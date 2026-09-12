@@ -7,6 +7,8 @@
 #ifndef GPIO_ZEPHYR_H
 #define GPIO_ZEPHYR_H
 
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include "peripherals/gpio.h"
 
 #ifdef __cplusplus
@@ -14,17 +16,20 @@ extern "C" {
 #endif
 
 /**
- * OpenRTX gpioDev instances backed by Zephyr GPIO controllers.
+ * Instantiate a GPIO device backed by a Zephyr GPIO controller, for the
+ * generic OpenRTX drivers based on the gpioPin API: on Zephyr targets the
+ * GPIOs are owned by the Zephyr device model. Pin numbers are those of the
+ * controller.
  *
- * These allow generic OpenRTX drivers, based on the gpioPin API, to run on
- * Zephyr targets such as the Retevis C62 (CSK6011B), where GPIOs are owned
- * by the Zephyr device model.
- *
- * Pin numbers match the SoC GPIO numbering, e.g. ``{ &GpioA, 13 }`` is
- * GPIOA pin 13. They must be kept in sync with the board devicetree.
+ * @param name: device name.
+ * @param label: devicetree node label of the GPIO controller.
  */
-extern const struct gpioDev GpioA;
-extern const struct gpioDev GpioB;
+#define GPIO_ZEPHYR_DEVICE_DEFINE(name, label)      \
+    extern const struct gpioApi gpioZephyr_ops;     \
+    const struct gpioDev name = {                   \
+        .api = &gpioZephyr_ops,                     \
+        .priv = DEVICE_DT_GET(DT_NODELABEL(label)), \
+    };
 
 #ifdef __cplusplus
 }
