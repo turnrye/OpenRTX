@@ -40,6 +40,18 @@ enum {
     BK4819_REG_WRITE = 0,
 };
 
+/* REG_07: CTCSS/CDCSS frequency */
+enum {
+    BK4819_REG07_MODE_CDCSS = 0x4000,
+    BK4819_CDCSS_BIT_RATE = 1344, ///< 134.4 Hz, in 0.1 Hz.
+};
+
+/* REG_08: CDCSS code */
+enum {
+    BK4819_REG08_CDCSS_HIGH = BIT(15), ///< High 12 bits; clear for the low.
+    BK4819_REG08_CDCSS_CODE_MASK = 0x0fff,
+};
+
 /* REG_0C: status (read only) */
 enum {
     BK4819_REG0C_CTC1_RECEIVED = BIT(10),
@@ -197,6 +209,17 @@ enum {
 #define BK4819_REG4E_GLITCH_OPEN(x) ((x) & BK4819_REG4E_GLITCH_OPEN_MASK)
 #define BK4819_REG4F_NOISE_CLOSE(x) (((x) << 8) & BK4819_REG4F_NOISE_CLOSE_MASK)
 #define BK4819_REG4F_NOISE_OPEN(x) ((x) & BK4819_REG4F_NOISE_OPEN_MASK)
+
+/* REG_51: CTCSS/CDCSS */
+enum {
+    BK4819_REG51_CXCSS_TX_ENABLE = BIT(15),
+    BK4819_REG51_TX_CDCSS_NEGATIVE = BIT(13),
+    BK4819_REG51_CTCSS_MODE = BIT(12), ///< Set for CTCSS, clear for CDCSS.
+    BK4819_REG51_CDCSS_24BIT = BIT(11),
+    BK4819_REG51_CXCSS_TX_GAIN_MASK = 0x007f,
+};
+
+#define BK4819_REG51_CXCSS_TX_GAIN(x) ((x) & BK4819_REG51_CXCSS_TX_GAIN_MASK)
 
 /* REG_67: RSSI (read only) */
 enum {
