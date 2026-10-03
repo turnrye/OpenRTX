@@ -416,3 +416,31 @@ TEST_CASE("BK4819 reports CTCSS detection", "[bk4819]")
     chip.regs[0x0c] = 0x0400;
     REQUIRE(bk4819_getCtcss(&dev));
 }
+
+TEST_CASE("BK4819 tone words follow the reference", "[bk4819]")
+{
+    // freq * 10.32444, or 10.48576 for 12.8/19.2/25.6/38.4 MHz, rounded
+    resetChip();
+    bk4819_enableTxTone(&dev, 1750, 40);
+    REQUIRE(chip.regs[0x71] == 18068);
+    REQUIRE(chip.regs[0x70] == (0x8000 | (40 << 8)));
+    REQUIRE((chip.regs[0x30] & 0x0004) == 0); // microphone muted
+
+    bk4819_enableTxTone(&dev25M6, 1750, 40);
+    REQUIRE(chip.regs[0x71] == 18350);
+
+    bk4819_disableTxTone(&dev);
+    REQUIRE((chip.regs[0x70] & 0x8000) == 0);
+}
+
+TEST_CASE("BK4819 beeps play the tone on the AF output", "[bk4819]")
+{
+    resetChip();
+    bk4819_beepStart(&dev, 1000, false);
+    REQUIRE(chip.regs[0x71] == 10324);
+    REQUIRE((chip.regs[0x47] & 0x0f00) == 0x0300); // AF output: beep
+    REQUIRE((chip.regs[0x70] & 0x8000) != 0);
+
+    bk4819_beepStop(&dev);
+    REQUIRE((chip.regs[0x50] & 0x8000) != 0); // AF TX mute
+}
