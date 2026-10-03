@@ -344,3 +344,26 @@ TEST_CASE("BK4819 reports the microphone level", "[bk4819]")
     chip.regs[0x6f] = 0x8000 | 0x0021; // reserved bits ignored
     REQUIRE(bk4819_getMicLevel(&dev) == 0x42);
 }
+
+TEST_CASE("BK4819 squelch sets only the thresholds", "[bk4819]")
+{
+    resetChip(0xffff);
+    bk4819_setSquelch(&dev, 0x50, 0x48, 0x20, 0x28, 0x10, 0x14);
+
+    REQUIRE(chip.regs[0x78] == 0x5048);
+    REQUIRE(chip.regs[0x4f] == 0xa8a0);
+}
+
+TEST_CASE("BK4819 VOX sets its thresholds and reports detection", "[bk4819]")
+{
+    resetChip();
+    bk4819_enableVox(&dev, 0, 2, 0x40, 0x30);
+
+    REQUIRE((chip.regs[0x31] & 0x0004) != 0);
+    REQUIRE(chip.regs[0x79] == ((2 << 10) | 0x30));
+    REQUIRE(chip.regs[0x46] == 0x40);
+
+    REQUIRE_FALSE(bk4819_getVox(&dev));
+    chip.regs[0x0c] = 0x0004;
+    REQUIRE(bk4819_getVox(&dev));
+}

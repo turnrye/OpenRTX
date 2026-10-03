@@ -317,6 +317,43 @@ void bk4819_setAfOutput(const struct BK4819 *dev, enum bk4819_afOutput af)
                            BK4819_REG47_AF_OUTPUT(af));
 }
 
+void bk4819_enableVox(const struct BK4819 *dev, uint8_t delay, uint8_t interval,
+                      uint16_t thresholdOn, uint16_t thresholdOff)
+{
+    const uint16_t timing = BK4819_REG79_VOX_INTERVAL(interval) | thresholdOff;
+
+    (void)delay;
+    bk4819_maskSetRegister(dev, 0x31, BK4819_REG31_VOX, BK4819_REG31_VOX);
+    bk4819_writeReg(dev, 0x79, timing);
+    bk4819_writeReg(dev, 0x46, thresholdOn);
+}
+
+bool bk4819_getVox(const struct BK4819 *dev)
+{
+    return (bk4819_readReg(dev, 0x0C) & BK4819_REG0C_VOX) != 0;
+}
+
+void bk4819_setSquelch(const struct BK4819 *dev, uint8_t rssiOpen,
+                       uint8_t rssiClose, uint8_t noiseOpen, uint8_t noiseClose,
+                       uint8_t glitchOpen, uint8_t glitchClose)
+{
+    const uint16_t rssi = BK4819_REG78_RSSI_OPEN(rssiOpen)
+                        | BK4819_REG78_RSSI_CLOSE(rssiClose);
+    const uint16_t noiseMask = BK4819_REG4F_NOISE_CLOSE_MASK
+                             | BK4819_REG4F_NOISE_OPEN_MASK;
+    const uint16_t noise = BK4819_REG4F_NOISE_CLOSE(noiseClose)
+                         | BK4819_REG4F_NOISE_OPEN(noiseOpen);
+
+    bk4819_writeReg(dev, 0x78, rssi);
+
+    // Only the thresholds: timing and reserved bits are kept
+    bk4819_maskSetRegister(dev, 0x4F, noiseMask, noise);
+    bk4819_maskSetRegister(dev, 0x4D, BK4819_REG4D_GLITCH_CLOSE_MASK,
+                           BK4819_REG4D_GLITCH_CLOSE(glitchClose));
+    bk4819_maskSetRegister(dev, 0x4E, BK4819_REG4E_GLITCH_OPEN_MASK,
+                           BK4819_REG4E_GLITCH_OPEN(glitchOpen));
+}
+
 void bk4819_setAudioMode(const struct BK4819 *dev, enum bk4819_audioMode mode)
 {
     const bool bypass = (mode == BK4819_AUDIO_BYPASS);

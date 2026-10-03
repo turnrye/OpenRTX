@@ -153,6 +153,41 @@ void bk4819_setModulation(const struct BK4819 *dev, bool fm);
 void bk4819_setAfOutput(const struct BK4819 *dev, enum bk4819_afOutput af);
 
 /**
+ * Enable VOX.
+ *
+ * @param dev: pointer to device data.
+ * @param delay: detection delay, not used.
+ * @param interval: detection interval.
+ * @param thresholdOn: voice amplitude threshold for VOX on.
+ * @param thresholdOff: voice amplitude threshold for VOX off.
+ */
+void bk4819_enableVox(const struct BK4819 *dev, uint8_t delay, uint8_t interval,
+                      uint16_t thresholdOn, uint16_t thresholdOff);
+
+/**
+ * Get the VOX flag.
+ *
+ * @param dev: pointer to device data.
+ * @return true when voice is detected.
+ */
+bool bk4819_getVox(const struct BK4819 *dev);
+
+/**
+ * Set the squelch thresholds.
+ *
+ * @param dev: pointer to device data.
+ * @param rssiOpen: RSSI threshold to open, 0.5 dB/step.
+ * @param rssiClose: RSSI threshold to close, 0.5 dB/step.
+ * @param noiseOpen: ex-noise threshold to open.
+ * @param noiseClose: ex-noise threshold to close.
+ * @param glitchOpen: glitch threshold to open.
+ * @param glitchClose: glitch threshold to close.
+ */
+void bk4819_setSquelch(const struct BK4819 *dev, uint8_t rssiOpen,
+                       uint8_t rssiClose, uint8_t noiseOpen, uint8_t noiseClose,
+                       uint8_t glitchOpen, uint8_t glitchClose);
+
+/**
  * Set the audio processing mode. VOICE also sets the TX deviation, bandwidth
  * and gains to the values bk4819_init() uses; BYPASS, as the application
  * note's RF_EnterBypass(), leaves them to the caller. The RX output is chosen

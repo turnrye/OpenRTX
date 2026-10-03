@@ -40,6 +40,12 @@ enum {
     BK4819_REG_WRITE = 0,
 };
 
+/* REG_0C: status (read only) */
+enum {
+    BK4819_REG0C_CTC1_RECEIVED = BIT(10),
+    BK4819_REG0C_VOX = BIT(2),
+};
+
 /* REG_2B: AF filters */
 enum {
     /* RX HPF, LPF and de-emphasis, TX HPF, LPF1 and pre-emphasis */
@@ -176,6 +182,22 @@ enum {
     BK4819_REG4B_ALC_DISABLE = BIT(5),
 };
 
+/*
+ * REG_4D, REG_4E, REG_4F: squelch glitch and noise thresholds. "Close" is the
+ * register list's "squelch = 0" threshold, "open" its "squelch = 1".
+ */
+enum {
+    BK4819_REG4D_GLITCH_CLOSE_MASK = 0x00ff,
+    BK4819_REG4E_GLITCH_OPEN_MASK = 0x00ff,
+    BK4819_REG4F_NOISE_CLOSE_MASK = 0x7f00,
+    BK4819_REG4F_NOISE_OPEN_MASK = 0x007f,
+};
+
+#define BK4819_REG4D_GLITCH_CLOSE(x) ((x) & BK4819_REG4D_GLITCH_CLOSE_MASK)
+#define BK4819_REG4E_GLITCH_OPEN(x) ((x) & BK4819_REG4E_GLITCH_OPEN_MASK)
+#define BK4819_REG4F_NOISE_CLOSE(x) (((x) << 8) & BK4819_REG4F_NOISE_CLOSE_MASK)
+#define BK4819_REG4F_NOISE_OPEN(x) ((x) & BK4819_REG4F_NOISE_OPEN_MASK)
+
 /* REG_67: RSSI (read only) */
 enum {
     BK4819_REG67_RSSI_MASK = 0x01ff, ///< 0.5 dB/step.
@@ -194,6 +216,18 @@ enum {
 };
 
 #define BK4819_REG70_TONE1_GAIN(x) (((x) << 8) & BK4819_REG70_TONE1_GAIN_MASK)
+
+/* REG_78: squelch RSSI thresholds, 0.5 dB/step */
+enum {
+    BK4819_REG78_RSSI_OPEN_MASK = 0xff00,
+    BK4819_REG78_RSSI_CLOSE_MASK = 0x00ff,
+};
+
+#define BK4819_REG78_RSSI_OPEN(x) (((x) << 8) & BK4819_REG78_RSSI_OPEN_MASK)
+#define BK4819_REG78_RSSI_CLOSE(x) ((x) & BK4819_REG78_RSSI_CLOSE_MASK)
+
+/* REG_79: VOX timing */
+#define BK4819_REG79_VOX_INTERVAL(x) ((x) << 10)
 
 /* REG_7D: microphone sensitivity */
 enum {
