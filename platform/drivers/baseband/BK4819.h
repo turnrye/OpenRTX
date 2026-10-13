@@ -55,6 +55,19 @@ enum bk4819_bandwidth {
 };
 
 /**
+ * GPIO pins, named after their use in the UV-K5:
+ * https://github.com/DualTachyon/uv-k5-firmware/blob/6f8afac8864e0349ecf8b10f91ce8f69273013db/driver/bk4819-regs.h#L97-L104
+ */
+enum bk4819_gpio {
+    BK4819_GPIO0_PIN28_RX_ENABLE = 0, ///< RX enable.
+    BK4819_GPIO1_PIN29_PA_ENABLE = 1, ///< PA enable.
+    BK4819_GPIO3_PIN31_UHF_LNA = 3,   ///< UHF LNA.
+    BK4819_GPIO4_PIN32_VHF_LNA = 4,   ///< VHF LNA.
+    BK4819_GPIO5_PIN1_RED = 5,        ///< Red LED.
+    BK4819_GPIO6_PIN2_GREEN = 6,      ///< Green LED.
+};
+
+/**
  * Reference crystals or TCXOs the chip supports, from section 19 "XTAL" of
  * the BK4819 Application Note v1.0, page 28:
  * https://www.eevblog.com/forum/beginners/bk4819-programming-guide/?action=dlattach&attach=2469533
@@ -97,6 +110,39 @@ struct BK4819 {
     struct gpioPin scn;          ///< Chip select, active low
     const struct BK4819Cfg *cfg; ///< Board configuration
 };
+
+/**
+ * BK4819 private data, such as its GPIO state.
+ */
+struct BK4819Priv {
+    const struct BK4819 *bk4819; ///< Baseband device
+    uint8_t activeLowMask;       ///< Per-pin active-low mask
+};
+
+/**
+ * Instantiate a BK4819 GPIO device.
+ *
+ * Pins are numbered 0 through 6. Supported modes are INPUT, OUTPUT and
+ * OUTPUT_ACTIVE_LOW. Both output modes start logically off: OUTPUT drives
+ * low, OUTPUT_ACTIVE_LOW drives high. Active-low outputs invert set, clear
+ * and read. Read samples the pin via REG_0A. INPUT preserves the output latch.
+ * Other modes return -ENOTSUP; invalid pins passed to setMode return -EINVAL.
+ * Set, clear and read require a valid pin number. Each register update holds
+ * the bus lock, but the active-low bookkeeping of setMode is not protected.
+ *
+ * @param name: GPIO device name.
+ * @param bk4819Dev: BK4819 device instance, not a pointer.
+ */
+#define GPIO_BK4819_DEVICE_DEFINE(name, bk4819Dev) \
+    extern const struct gpioApi gpioBK4819_ops;    \
+    static struct BK4819Priv name##_priv = {       \
+        .bk4819 = &bk4819Dev,                      \
+        .activeLowMask = 0,                        \
+    };                                             \
+    const struct gpioDev name = {                  \
+        .api = &gpioBK4819_ops,                    \
+        .priv = &name##_priv,                      \
+    };
 
 /**
  * Initialise the BK4819 chip.

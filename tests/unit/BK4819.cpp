@@ -444,3 +444,73 @@ TEST_CASE("BK4819 beeps play the tone on the AF output", "[bk4819]")
     bk4819_beepStop(&dev);
     REQUIRE((chip.regs[0x50] & 0x8000) != 0); // AF TX mute
 }
+
+extern "C" const struct gpioApi gpioBK4819_ops;
+
+static struct BK4819Priv gpioPriv = {
+    &dev, // bk4819
+    0,    // activeLowMask
+};
+
+static const struct gpioDev bkGpio = {
+    &gpioBK4819_ops, // api
+    &gpioPriv,       // priv
+};
+
+TEST_CASE("BK4819 GPIO outputs drive their REG_33 latch", "[bk4819][gpio]")
+{
+    resetChip(0xffff);
+    gpioPriv.activeLowMask = 0;
+
+    // Pin 4: direction bit 10, output bit 2
+    REQUIRE(gpioDev_setMode(&bkGpio, 4, OUTPUT) == 0);
+    REQUIRE(chip.regs[0x33] == 0xfbfb);
+
+    gpioDev_set(&bkGpio, 4);
+    REQUIRE(chip.regs[0x33] == 0xfbff);
+
+    gpioDev_clear(&bkGpio, 4);
+    REQUIRE(chip.regs[0x33] == 0xfbfb);
+}
+
+TEST_CASE("BK4819 GPIO active-low outputs invert set, clear and read",
+          "[bk4819][gpio]")
+{
+    resetChip();
+    gpioPriv.activeLowMask = 0;
+
+    // Pin 2: output bit 4, starts logically off, so high
+    REQUIRE(gpioDev_setMode(&bkGpio, 2, OUTPUT_ACTIVE_LOW) == 0);
+    REQUIRE(chip.regs[0x33] == 0x0010);
+
+    gpioDev_set(&bkGpio, 2);
+    REQUIRE(chip.regs[0x33] == 0x0000);
+
+    gpioDev_clear(&bkGpio, 2);
+    REQUIRE(chip.regs[0x33] == 0x0010);
+
+    chip.regs[0x0a] = 0x0010; // pin high: logically off
+    REQUIRE_FALSE(gpioDev_read(&bkGpio, 2));
+    chip.regs[0x0a] = 0;
+    REQUIRE(gpioDev_read(&bkGpio, 2));
+}
+
+TEST_CASE("BK4819 GPIO inputs keep the output latch", "[bk4819][gpio]")
+{
+    resetChip(0x0040);
+    gpioPriv.activeLowMask = 0;
+
+    REQUIRE(gpioDev_setMode(&bkGpio, 0, INPUT) == 0);
+    REQUIRE(chip.regs[0x33] == 0x4040);
+
+    chip.regs[0x0a] = 0x0040;
+    REQUIRE(gpioDev_read(&bkGpio, 0));
+}
+
+TEST_CASE("BK4819 GPIO rejects bad pins and modes", "[bk4819][gpio]")
+{
+    resetChip();
+    REQUIRE(gpioDev_setMode(&bkGpio, 7, OUTPUT) == -EINVAL);
+    REQUIRE(gpioDev_setMode(&bkGpio, 0, ANALOG) == -ENOTSUP);
+    REQUIRE(chip.writes.empty());
+}
