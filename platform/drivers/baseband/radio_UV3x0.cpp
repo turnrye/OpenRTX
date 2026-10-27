@@ -103,7 +103,7 @@ void radio_setOpmode(const enum opmode mode)
         case OPMODE_DMR:
             at1846s.setOpMode(AT1846S_OpMode::DMR);
             at1846s.setBandwidth(AT1846S_BW::_12P5);
-//             C6000.dmrMode();
+            C6000.dmrMode();                        // HR_C6000 in DMR mode
             break;
 
         case OPMODE_M17:
@@ -154,6 +154,7 @@ void radio_enableRx()
 
     C6000.setModOffset(rxModBias);
     at1846s.setFrequency(config->rxFrequency);
+    at1846s.setDigitalModulation(false);    // Analog source, receiving
     at1846s.setFuncMode(AT1846S_FuncMode::RX);
 
     if(currRxBand == BND_VHF)
@@ -183,6 +184,7 @@ void radio_enableTx()
     gpio_clearPin(RF_APC_SW);
 
     C6000.setModOffset(txModBias);
+
     at1846s.setFrequency(config->txFrequency);
 
     // Constrain output power between 1W and 5W.
@@ -218,6 +220,12 @@ void radio_enableTx()
     //
     sleepFor(0, 50);
 
+    /*
+     * DMR is modulated by the HR_C6000 injecting its 4FSK straight into the
+     * synthesizer, so the transmitter has to take that external digital source.
+     * The analog modes keep the internal modulator.
+     */
+    at1846s.setDigitalModulation(config->opMode == OPMODE_DMR);
     at1846s.setFuncMode(AT1846S_FuncMode::TX);
 
 
@@ -254,8 +262,9 @@ void radio_disableRtx()
     gpio_clearPin(RF_APC_SW);
     DAC->DHR12L1 = 0;
 
-    // If we are currently transmitting, stop tone and C6000 TX
-    if(radioStatus == TX)
+    // If we are currently transmitting, stop tone and C6000 TX. DMR
+    // transmits through the slot machine, not the analog path.
+    if((radioStatus == TX) && (config->opMode != OPMODE_DMR))
     {
         C6000.stopAnalogTx();
     }
@@ -286,6 +295,7 @@ void radio_updateConfiguration()
     freq_t  *txCalPoints = calData.vhfCal.txFreq;
     uint8_t *loPwrCal    = calData.vhfCal.txLowPower;
     uint8_t *hiPwrCal    = calData.vhfCal.txHighPower;
+    uint8_t *iRangeCal   = calData.vhfCal.sendIrange;
     uint8_t *qRangeCal   = (config->opMode == OPMODE_FM)
                          ? calData.vhfCal.analogSendQrange
                          : calData.vhfCal.sendQrange;
@@ -296,6 +306,7 @@ void radio_updateConfiguration()
         txCalPoints = calData.uhfCal.txFreq;
         loPwrCal    = calData.uhfCal.txLowPower;
         hiPwrCal    = calData.uhfCal.txHighPower;
+        iRangeCal   = calData.uhfCal.sendIrange;
         qRangeCal   = (config->opMode == OPMODE_FM)
                     ? calData.uhfCal.analogSendQrange
                     : calData.uhfCal.sendQrange;
@@ -310,7 +321,20 @@ void radio_updateConfiguration()
     // HR_C6000 modulation amplitude
     uint8_t Q = interpCalParameter(config->txFrequency, txCalPoints, qRangeCal,
                                                                      calPoints);
-    C6000.setModAmplitude(0, Q);
+
+    /*
+     * DMR is modulated by the chip's own two-point injection, which needs both
+     * modulation points driven: leaving MOD2 (the I gain) at zero, as the other
+     * modes do, cripples the deviation and no 4FSK survives. FM and M17 reach
+     * the modulator through the analog audio path, where the I gain is not
+     * used, so they keep MOD2 at zero.
+     */
+    uint8_t I = 0;
+    if(config->opMode == OPMODE_DMR)
+        I = interpCalParameter(config->txFrequency, txCalPoints, iRangeCal,
+                                                                  calPoints);
+
+    C6000.setModAmplitude(I, Q);
 
     // Set bandwidth, only for analog FM mode
     if(config->opMode == OPMODE_FM)
