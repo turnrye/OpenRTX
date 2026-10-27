@@ -1304,6 +1304,52 @@ tones_test = executable('tones_test',
                         dependencies: [threads_dep, catch2_dep],
                         link_args: linux_l_args)
 
+dmr_harness_src = ['tests/unit/dmr_harness.cpp',
+                   'tests/harness/dmr/fakes.cpp',
+                   'platform/drivers/baseband/dmr_C6000.cpp',
+                   'platform/drivers/baseband/HR_C6000.cpp',
+                   'platform/drivers/baseband/HR_C6000_CS7000.cpp',
+                   'platform/drivers/baseband/HR_Cx000.cpp',
+                   'openrtx/src/protocols/DMR/LinkControl.c',
+                   'openrtx/src/protocols/DMR/VoiceFrame.c',
+                   'openrtx/src/protocols/DMR/CallControl.c',
+                   'openrtx/src/protocols/DMR/RepeaterSlot.c',
+                   'openrtx/src/protocols/DMR/VoiceSequence.c']
+
+dmr_harness_test = executable('dmr_harness_test',
+                              sources : dmr_harness_src,
+                              c_args  : linux_c_args,
+                              cpp_args: linux_cpp_args,
+                              include_directories: ['tests/harness/dmr',
+                                                    'openrtx/include',
+                                                    'platform',
+                                                    'platform/drivers/baseband'],
+                              dependencies: [threads_dep, catch2_dep],
+                              link_args: linux_l_args)
+
+dmr_harness_uv3x0_src = ['tests/unit/dmr_harness_uv3x0.cpp',
+                         'tests/harness/dmr/fakes.cpp',
+                         'platform/drivers/baseband/dmr_C6000.cpp',
+                         'platform/drivers/baseband/HR_C6000.cpp',
+                         'platform/drivers/baseband/HR_C6000_UV3x0.cpp',
+                         'platform/drivers/baseband/HR_Cx000.cpp',
+                         'openrtx/src/protocols/DMR/LinkControl.c',
+                         'openrtx/src/protocols/DMR/VoiceFrame.c',
+                         'openrtx/src/protocols/DMR/CallControl.c',
+                         'openrtx/src/protocols/DMR/RepeaterSlot.c',
+                         'openrtx/src/protocols/DMR/VoiceSequence.c']
+
+dmr_harness_uv3x0_test = executable('dmr_harness_uv3x0_test',
+                                    sources : dmr_harness_uv3x0_src,
+                                    c_args  : linux_c_args + ['-DPLATFORM_MDUV3x0'],
+                                    cpp_args: linux_cpp_args + ['-DPLATFORM_MDUV3x0'],
+                                    include_directories: ['tests/harness/dmr',
+                                                          'openrtx/include',
+                                                          'platform',
+                                                          'platform/drivers/baseband'],
+                                    dependencies: [threads_dep, catch2_dep],
+                                    link_args: linux_l_args)
+
 opmode_dmr_test = executable('opmode_dmr_test',
                              sources : ['tests/unit/OpMode_DMR.cpp',
                                         'openrtx/src/rtx/OpMode_DMR.cpp'],
@@ -1451,6 +1497,8 @@ test('DMR Call Control Test', dmr_call_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('DMR Driver Harness', dmr_harness_test)
+test('DMR Driver Harness, MD-UV3x0', dmr_harness_uv3x0_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
 test('DMR Voice Pipeline Test', dmr_audio_test)
 test('DMR Debug Tap Test', dmr_debug_test)
