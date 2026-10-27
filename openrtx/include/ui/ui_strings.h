@@ -107,6 +107,7 @@ typedef struct
     const char* send;
     const char* to;
     const char* message;
+    const char* dmrsettings;
 }
 stringsTable_t;
 

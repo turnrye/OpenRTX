@@ -102,5 +102,6 @@ const stringsTable_t englishStrings =
     .send              = "Send",
     .to                = "To",
     .message           = "Message",
+    .dmrsettings       = "DMR Settings",
 };
 #endif  // ENGLISHSTRINGS_H

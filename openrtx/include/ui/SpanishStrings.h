@@ -102,5 +102,6 @@ const stringsTable_t spanishStrings =
     .send              = "Enviar",
     .to                = "Para",
     .message           = "Mensaje",
+    .dmrsettings       = "Ajustes de DMR",
 };
 #endif  // SPANISHSTRINGS_H
