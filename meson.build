@@ -63,6 +63,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/LinkControl.c',
                'openrtx/src/protocols/DMR/VoiceFrame.c',
                'openrtx/src/protocols/DMR/CallControl.c',
+               'openrtx/src/protocols/DMR/RepeaterSlot.c',
                'openrtx/src/protocols/DMR/VoiceSequence.c',
                'openrtx/src/protocols/M17/DSP.cpp',
                'openrtx/src/protocols/M17/Golay.cpp',
@@ -1251,6 +1252,10 @@ dmr_call_test = executable('dmr_call_test',
                            sources : unit_test_src + ['tests/unit/DMR_callControl.cpp'],
                            kwargs  : unit_test_opts)
 
+dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_repeaterSlot.cpp'],
+                                   kwargs  : unit_test_opts)
+
 dmr_voice_sequence_test = executable('dmr_voice_sequence_test',
                                      sources : unit_test_src + ['tests/unit/DMR_voiceSequence.cpp'],
                                      kwargs  : unit_test_opts)
@@ -1360,6 +1365,7 @@ test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
 test('DMR Call Control Test', dmr_call_test)
+test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
