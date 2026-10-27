@@ -5,7 +5,11 @@
  */
 
 #include "core/utils.h"
+#include "peripherals/gpio.h"
+#include "peripherals/spi.h"
+#include "interfaces/delays.h"
 #include "drivers/baseband/HR_C6000.h"
+#include <string.h>
 
 /*
  * Table of HR_C6000 CTCSS tones, used for reverse lookup of tone index to be
@@ -76,4 +80,34 @@ void HR_C6000::sendTone(const uint32_t freq, const uint8_t deviation)
     writeCfgRegister(0xAD, 0x11);
     writeCfgRegister(0x60, 0x00);         // Disable FM transmission
     writeCfgRegister(0x60, 0x80);         // Enable FM transmission, start sending the tone
+}
+
+void HR_C6000::readDmrStatus(struct C6000_DmrStatus *status)
+{
+    status->intFlags   = readCfgRegister(0x82);
+    status->rxStatus   = readCfgRegister(0x51);
+    status->cach       = readCfgRegister(0x52);
+    status->syncStatus = readCfgRegister(0x5F);
+}
+
+void HR_C6000::writeDmrLinkControl(const uint8_t *lc)
+{
+    uint8_t cmd[2 + C6000_LC_LENGTH];
+
+    cmd[0] = static_cast< uint8_t >(C6000_SpiOpModes::DATA);
+    cmd[1] = 0x00;
+    memcpy(&cmd[2], lc, C6000_LC_LENGTH);
+
+    ScopedChipSelect cs(uSpi, uCs);
+    spi_send(uSpi, cmd, sizeof(cmd));
+}
+
+void HR_C6000::readDmrLinkControl(uint8_t *lc)
+{
+    readPage(C6000_SpiOpModes::DATA, 0x00, lc, C6000_LC_LENGTH);
+}
+
+void HR_C6000::readDmrVoicePayload(uint8_t *payload)
+{
+    readPage(C6000_SpiOpModes::DATA, 0x66, payload, C6000_VOICE_PAYLOAD_LENGTH);
 }
