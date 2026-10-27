@@ -54,6 +54,23 @@ typedef struct {
     char M17_link[10];            /**  M17 LSF traffic originator */
     char M17_refl[10];            /**  M17 LSF reflector module   */
     char M17_meta_text[53];       /**< M17 Meta Text              */
+
+    uint32_t dmrId;               /**< DMR radio ID               */
+    uint32_t dmrTalkgroup;        /**< DMR TX destination ID      */
+
+    uint8_t dmrColorCode   : 4;   /**< DMR color code             */
+    uint8_t dmrTimeslot    : 1;   /**< DMR timeslot, 0=TS1 1=TS2  */
+    uint8_t dmrRxPromisc   : 1;   /**< Accept any TG on RX        */
+    uint8_t dmrPrivateCall : 1;   /**< TX private, not group call */
+    uint8_t                : 1;
+
+    uint32_t dmrRxSrcId;        /**< DMR last heard source ID   */
+    uint32_t dmrRxDstId;        /**< DMR last heard destination */
+
+    uint8_t dmrRxColorCode : 4; /**< DMR color code of last LC  */
+    uint8_t dmrRxGroupCall : 1; /**< Last LC is a group call    */
+    uint8_t dmrLcValid     : 1; /**< DMR link control is valid  */
+    uint8_t                : 2;
 } rtxStatus_t;
 
 /**

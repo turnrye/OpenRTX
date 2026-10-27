@@ -1260,6 +1260,10 @@ dmr_voice_sequence_test = executable('dmr_voice_sequence_test',
                                      sources : unit_test_src + ['tests/unit/DMR_voiceSequence.cpp'],
                                      kwargs  : unit_test_opts)
 
+settings_layout_test = executable('settings_layout_test',
+                                  sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
+                                  kwargs  : unit_test_opts)
+
 dsp_oversampling_test = executable('dsp_oversampling_test',
                                     sources : unit_test_src + ['tests/unit/dsp_oversampling.cpp'],
                                     kwargs  : unit_test_opts)
@@ -1367,6 +1371,7 @@ test('DMR Link Control Test', dmr_lc_test)
 test('DMR Call Control Test', dmr_call_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
+test('Settings Layout Test', settings_layout_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('Audio Codec Test',     audio_codec_test)
