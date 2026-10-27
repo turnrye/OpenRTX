@@ -65,6 +65,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
+               'openrtx/src/rtx/OpMode_DMR.cpp',
                'openrtx/src/protocols/DMR/LinkControl.c',
                'openrtx/src/protocols/DMR/VoiceFrame.c',
                'openrtx/src/protocols/DMR/CallControl.c',
@@ -373,6 +374,7 @@ linux_src = ['platform/targets/linux/emulator/emulator.c',
              'platform/mcu/x86_64/drivers/delays.c',
              'platform/mcu/x86_64/drivers/rng.cpp',
              'platform/drivers/baseband/radio_linux.cpp',
+             'platform/drivers/baseband/dmr_linux.c',
              'platform/drivers/audio/audio_linux.c',
              'platform/drivers/audio/file_source.c',
              'platform/drivers/audio/audio_sdl.cpp',
@@ -1293,6 +1295,16 @@ tones_test = executable('tones_test',
                         dependencies: [threads_dep, catch2_dep],
                         link_args: linux_l_args)
 
+opmode_dmr_test = executable('opmode_dmr_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
 dmr_audio_test = executable('dmr_audio_test',
                             sources : ['tests/unit/dmr_audio.cpp',
                                        'openrtx/src/core/dmr_audio.c',
@@ -1428,6 +1440,7 @@ test('DMR Call Control Test', dmr_call_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('DMR Operating Mode Test', opmode_dmr_test)
 test('DMR Voice Pipeline Test', dmr_audio_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('GFX Text Test',        gfx_text_test)
