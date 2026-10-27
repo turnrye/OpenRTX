@@ -99,4 +99,24 @@
 #define DMR_MOSI  GPIOE,4
 #define DMR_MISO  GPIOE,5
 
+/*
+ * HR_C6000 interrupt lines, all active on the falling edge. This radio has no
+ * RF RX interrupt line, only the three below are brought out to the MCU.
+ */
+#define DMR_TS_INT  GPIOC,0
+#define DMR_SYS_INT GPIOC,1
+#define DMR_TX_INT  GPIOC,2
+
+/*
+ * HR_C6000 voice payload interface, the chip's second SPI bus on SPI2. The
+ * 27-byte page 0x03 AMBE payload crosses here, separate from the bitbanged
+ * control interface above which carries the configuration registers and the
+ * link control. The bus runs in SPI mode 2 (clock idle high, sampled on the
+ * falling edge).
+ */
+#define DMR_V_CS    GPIOB,12
+#define DMR_V_CLK   GPIOB,13
+#define DMR_V_MISO  GPIOB,14
+#define DMR_V_MOSI  GPIOB,15
+
 #endif /* PINMAP_H */
