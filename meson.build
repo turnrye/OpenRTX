@@ -61,6 +61,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
                'openrtx/src/protocols/DMR/LinkControl.c',
+               'openrtx/src/protocols/DMR/CallControl.c',
                'openrtx/src/protocols/M17/DSP.cpp',
                'openrtx/src/protocols/M17/Golay.cpp',
                'openrtx/src/protocols/M17/MetaText.cpp',
@@ -1244,6 +1245,10 @@ dmr_lc_test = executable('dmr_lc_test',
                          sources : unit_test_src + ['tests/unit/DMR_linkControl.cpp'],
                          kwargs  : unit_test_opts)
 
+dmr_call_test = executable('dmr_call_test',
+                           sources : unit_test_src + ['tests/unit/DMR_callControl.cpp'],
+                           kwargs  : unit_test_opts)
+
 dsp_oversampling_test = executable('dsp_oversampling_test',
                                     sources : unit_test_src + ['tests/unit/dsp_oversampling.cpp'],
                                     kwargs  : unit_test_opts)
@@ -1348,6 +1353,7 @@ test('M17 Frame Decoder Test', m17_decoder_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
+test('DMR Call Control Test', dmr_call_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('Audio Codec Test',     audio_codec_test)
