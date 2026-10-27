@@ -69,7 +69,8 @@ enum class C6000_DmrBurstType : uint8_t
 {
     VOICE        = 0x08,    ///< Voice frame, the frame number added.
     VOICE_HEADER = 0x10,    ///< Voice link control header.
-    TERMINATOR   = 0x20     ///< Terminator with link control.
+    TERMINATOR   = 0x20,    ///< Terminator with link control.
+    CSBK         = 0x30     ///< Control signalling block.
 };
 
 /**
@@ -118,6 +119,7 @@ static constexpr uint8_t C6000_DMR_SYNC_MASK       = 0x07;
 static constexpr uint8_t C6000_DMR_CLASS_VOICE     = 0x00;  ///< Frames B to F.
 static constexpr uint8_t C6000_DMR_CLASS_VOICE_SYNC = 0x01; ///< Frame A.
 static constexpr uint8_t C6000_DMR_CLASS_DATA      = 0x02;  ///< Data or control.
+static constexpr uint8_t C6000_DMR_CHECK_FAILED    = 0x04;  ///< The check failed.
 static constexpr uint8_t C6000_DMR_DATA_VOICE_HEADER = 0x01;
 static constexpr uint8_t C6000_DMR_DATA_TERMINATOR = 0x02;
 
@@ -143,6 +145,12 @@ struct C6000_DmrStatus
  * error corrected a burst.
  */
 static constexpr size_t C6000_LC_LENGTH = 12;
+
+/**
+ * Length of a control signalling block handed to the chip to transmit, the
+ * block without its CRC, which the chip adds.
+ */
+static constexpr size_t C6000_CSBK_LENGTH = 10;
 
 class HR_C6000 : public HR_Cx000 < C6000_SpiOpModes >
 {
@@ -377,6 +385,14 @@ public:
     void writeDmrLinkControl(const uint8_t *lc);
 
     /**
+     * Hand the chip a control signalling block to transmit in a CSBK burst.
+     * The chip adds the CRC and the error correction.
+     *
+     * @param csbk: control signalling block, C6000_CSBK_LENGTH bytes long.
+     */
+    void writeDmrCsbk(const uint8_t *csbk);
+
+    /**
      * Acknowledge the interrupt sources which have been served, leaving the
      * ones raised in the meantime untouched.
      *
@@ -418,7 +434,47 @@ public:
      */
     void dmrDirectMode();
 
+    /**
+     * Set up the DMR protocol side of the chip for reception through a
+     * repeater, the way the radio's stock firmware does: as for direct mode,
+     * with the repeater mode of the channel's timeslot. Only the CS7000 Plus
+     * has it so far.
+     *
+     * @param timeslot: the channel's timeslot, 1 or 2.
+     */
+    void dmrRepeaterMode(const uint8_t timeslot);
+
+    /**
+     * Read the voice payload of the last burst received through a repeater.
+     * The chip keeps a block per timeslot of the downlink on the data page,
+     * at offsets 0x30 and 0x60: three bytes, the burst's sync, then the
+     * payload.
+     *
+     * @param payload: destination buffer, C6000_VOICE_PAYLOAD_LENGTH bytes.
+     * @param block: 0 for the block at 0x30, 1 for the one at 0x60.
+     */
+    void readDmrRepeaterPayload(uint8_t *payload, const uint8_t block);
+
+    /**
+     * Tell whether a block holds a repeater's voice sync, as the block a
+     * voice frame A was just received into does.
+     *
+     * @param block: 0 for the block at 0x30, 1 for the one at 0x60.
+     * @return true if the block's sync is the repeater voice sync.
+     */
+    bool dmrRepeaterVoiceSync(const uint8_t block);
+
 private:
+
+    /**
+     * Set up the DMR protocol side of the chip, as the radio's stock firmware
+     * loads a digital channel.
+     *
+     * @param mode: DMR mode, register 0x10.
+     * @param modeFirst: write the mode before the sync pattern, as for a
+     * repeater, rather than after it.
+     */
+    void dmrSetup(const uint8_t mode, const bool modeFirst);
 
     /**
      * Write a register with 16-bit address.

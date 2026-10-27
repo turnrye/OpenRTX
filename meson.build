@@ -1315,6 +1315,7 @@ tones_test = executable('tones_test',
                         link_args: linux_l_args)
 
 dmr_harness_src = ['tests/unit/dmr_harness.cpp',
+                   'tests/unit/dmr_harness_repeater.cpp',
                    'tests/harness/dmr/fakes.cpp',
                    'platform/drivers/baseband/dmr_C6000.cpp',
                    'platform/drivers/baseband/HR_C6000.cpp',
