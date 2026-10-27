@@ -58,6 +58,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/nvmem_access.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/dmr_debug.c',
+               'openrtx/src/core/dmr_audio.c',
                'openrtx/src/core/mic_frame.c',
                'openrtx/src/core/rtttl.c',
                'openrtx/src/core/tones.c',
@@ -1292,6 +1293,19 @@ tones_test = executable('tones_test',
                         dependencies: [threads_dep, catch2_dep],
                         link_args: linux_l_args)
 
+dmr_audio_test = executable('dmr_audio_test',
+                            sources : ['tests/unit/dmr_audio.cpp',
+                                       'openrtx/src/core/dmr_audio.c',
+                                       'openrtx/src/core/mic_frame.c',
+                                       'openrtx/src/core/dsp.cpp',
+                                       'openrtx/src/protocols/DMR/VoiceFrame.c'],
+                            c_args  : linux_c_args,
+                            cpp_args: linux_cpp_args,
+                            include_directories: ['tests/harness/dmr_audio',
+                                                  'openrtx/include'],
+                            dependencies: [threads_dep, catch2_dep],
+                            link_args: linux_l_args)
+
 dmr_debug_test = executable('dmr_debug_test',
                             sources : ['tests/unit/dmr_debug.cpp',
                                        'openrtx/src/core/dmr_debug.c'],
@@ -1414,6 +1428,7 @@ test('DMR Call Control Test', dmr_call_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('DMR Voice Pipeline Test', dmr_audio_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
