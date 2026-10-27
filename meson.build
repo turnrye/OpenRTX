@@ -58,6 +58,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/nvmem_access.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/dmr_debug.c',
+               'openrtx/src/core/mic_frame.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
@@ -1270,6 +1271,10 @@ settings_layout_test = executable('settings_layout_test',
                                   sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
                                   kwargs  : unit_test_opts)
 
+mic_frame_test = executable('mic_frame_test',
+                            sources : unit_test_src + ['tests/unit/mic_frame.cpp'],
+                            kwargs  : unit_test_opts)
+
 dmr_debug_test = executable('dmr_debug_test',
                             sources : ['tests/unit/dmr_debug.cpp',
                                        'openrtx/src/core/dmr_debug.c'],
@@ -1385,6 +1390,7 @@ test('M17 Frame Decoder Test', m17_decoder_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
+test('Mic Frame Test', mic_frame_test)
 test('DMR Call Control Test', dmr_call_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
