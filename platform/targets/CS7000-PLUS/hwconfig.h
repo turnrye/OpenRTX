@@ -36,6 +36,7 @@ extern const struct spiCustomDevice det_spi;
 extern const struct spiCustomDevice pll_spi;
 extern const struct spiDevice flash_spi;
 extern const struct spiDevice c6000_spi;
+extern const struct spiDevice voc_spi;
 extern const struct gpioDev extGpio;
 extern const struct ak2365a detector;
 extern const struct sky73210 pll;
@@ -57,6 +58,9 @@ extern const struct gpsDevice gps;
 
 /* Device supports M17 mode */
 #define CONFIG_M17
+
+/* Device supports DMR mode */
+#define CONFIG_DMR
 
 /* Device has a GPS chip */
 #define CONFIG_GPS

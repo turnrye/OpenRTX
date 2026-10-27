@@ -604,7 +604,13 @@ cs7000p_src = ['platform/drivers/NVM/nvmem_CS7000.c',
                'platform/drivers/SPI/spi_custom.c',
                'platform/drivers/SPI/spi_bitbang.c',
                'platform/targets/CS7000-PLUS/hwconfig.c',
-               'platform/targets/CS7000-PLUS/platform.c']
+               'platform/targets/CS7000-PLUS/platform.c',
+               'platform/drivers/baseband/dmr_C6000.cpp',
+               'platform/drivers/baseband/dmrIrq_CS7000.cpp',
+               'platform/drivers/baseband/dmrPayload_CS7000.cpp',
+               'platform/drivers/baseband/paRamp_CS7000.cpp',
+               'platform/drivers/baseband/paRampShape_CS7000.cpp',
+               'platform/drivers/baseband/dmr_codec.c']
 
 cs7000p_inc = ['platform/targets/CS7000-PLUS']
 cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime'}
