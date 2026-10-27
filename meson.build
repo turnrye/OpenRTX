@@ -57,6 +57,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/voicePromptData.S',
                'openrtx/src/core/nvmem_access.c',
                'openrtx/src/core/messages.c',
+               'openrtx/src/core/dmr_debug.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
@@ -166,6 +167,11 @@ if r.returncode() != 0
 endif
 git_version  = '"'+r.stdout().strip()+'"'
 openrtx_def += {'GIT_VERSION': git_version}
+
+# DMR debug tap over USB serial, for bring-up on the bench
+if get_option('dmr_debug')
+  openrtx_def += {'CONFIG_DMR_DEBUG': ''}
+endif
 
 ##
 ## --------------------- Family-dependent source files -------------------------
@@ -1264,6 +1270,17 @@ settings_layout_test = executable('settings_layout_test',
                                   sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
                                   kwargs  : unit_test_opts)
 
+dmr_debug_test = executable('dmr_debug_test',
+                            sources : ['tests/unit/dmr_debug.cpp',
+                                       'openrtx/src/core/dmr_debug.c'],
+                            c_args  : ['-std=gnu17', '-Dsniprintf=snprintf',
+                                       '-Dvsniprintf=vsnprintf'],
+                            cpp_args: ['-std=c++14'],
+                            include_directories: ['tests/harness/dmr_debug',
+                                                  'openrtx/include',
+                                                  'platform/mcu/STM32F4xx'],
+                            dependencies: [threads_dep, catch2_dep])
+
 dsp_oversampling_test = executable('dsp_oversampling_test',
                                     sources : unit_test_src + ['tests/unit/dsp_oversampling.cpp'],
                                     kwargs  : unit_test_opts)
@@ -1372,6 +1389,7 @@ test('DMR Call Control Test', dmr_call_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('DMR Debug Tap Test', dmr_debug_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('Audio Codec Test',     audio_codec_test)
