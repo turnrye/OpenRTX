@@ -1260,6 +1260,11 @@ dmr_lc_test = executable('dmr_lc_test',
                          sources : unit_test_src + ['tests/unit/DMR_linkControl.cpp'],
                          kwargs  : unit_test_opts)
 
+cs7000_pa_ramp_test = executable('cs7000_pa_ramp_test',
+                                 sources : unit_test_src + ['tests/unit/CS7000_paRamp.cpp',
+                                           'platform/drivers/baseband/paRampShape_CS7000.cpp'],
+                                 kwargs  : unit_test_opts)
+
 dmr_call_test = executable('dmr_call_test',
                            sources : unit_test_src + ['tests/unit/DMR_callControl.cpp'],
                            kwargs  : unit_test_opts)
@@ -1437,6 +1442,7 @@ test('M17 Frame Decoder Test', m17_decoder_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
+test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
 test('Tones Test', tones_test)
