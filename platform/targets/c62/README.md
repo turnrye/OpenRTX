@@ -61,7 +61,10 @@ main PTT while it runs: it shares the boot ROM's UART RX line.
 
 Back up the whole 4 MiB flash first, and only ever restore a radio from its
 own backup: the OEM firmware is bound to the chip, and the data at `0x3b0000`
-is unique to each radio.
+is unique to each radio. OpenRTX keeps its settings over the OEM resources
+and channels, at `0x200000`-`0x3affff` and `0x3c0000`-`0x3fffff`: going back
+to the OEM firmware needs the whole backup. The first boot formats that
+storage and takes about 20 seconds with the screen dark.
 
 ```bash
 cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin
