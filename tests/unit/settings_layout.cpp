@@ -15,9 +15,10 @@ extern "C" {
 
 /*
  * The settings are stored as they sit in memory, so their layout is part of
- * what a radio reads back after an update. The DMR settings come after every
- * other field, in four bytes of ID, four of destination and one byte of bit
- * fields, so adding one in a spare bit leaves the rest where it was.
+ * what a radio reads back after an update. The DMR settings come after the
+ * M17 ones, in four bytes of ID, four of destination and one byte of bit
+ * fields, so adding one in a spare bit leaves the rest where it was. The P25
+ * settings follow them.
  */
 static_assert(offsetof(settings_t, dmr_id)
                   == offsetof(settings_t, M17_meta_text)
@@ -26,15 +27,17 @@ static_assert(offsetof(settings_t, dmr_id)
 static_assert(offsetof(settings_t, dmr_talkgroup)
                   == offsetof(settings_t, dmr_id) + sizeof(uint32_t),
               "the DMR destination follows the DMR ID");
-static_assert(sizeof(settings_t)
+static_assert(offsetof(settings_t, p25_preamble)
                   == offsetof(settings_t, dmr_talkgroup) + sizeof(uint32_t) + 1,
-              "the DMR bit fields take a single byte at the end");
+              "the DMR bit fields take a single byte before the P25 settings");
 
 /* The byte holding the DMR bit fields, as stored. */
 static uint8_t dmrFlags(const settings_t &s)
 {
     uint8_t b;
-    memcpy(&b, reinterpret_cast<const uint8_t *>(&s) + sizeof(settings_t) - 1,
+    memcpy(&b,
+           reinterpret_cast<const uint8_t *>(&s)
+               + offsetof(settings_t, p25_preamble) - 1,
            1);
     return b;
 }

@@ -81,6 +81,18 @@ typedef struct {
     uint8_t dmrRxGroupCall : 1; /**< Last LC is a group call    */
     uint8_t dmrLcValid     : 1; /**< DMR link control is valid  */
     uint8_t                : 2;
+
+    uint32_t P25_SrcId;      /**< P25 received call source ID    */
+    uint32_t P25_DstId;      /**< P25 received call destination  */
+    uint32_t p25SrcId;       /**< P25 own ID                     */
+    uint32_t p25DstId;       /**< P25 destination ID (talkgroup) */
+    uint16_t p25Nac;         /**< P25 network access code        */
+    uint8_t p25TxLevel;      /**< P25 TX baseband level          */
+    uint8_t p25Preamble;     /**< P25 TX preamble option         */
+    uint8_t p25TxInvert : 1; /**< P25 invert TX baseband      */
+    uint8_t p25RxInvert : 1; /**< P25 invert RX baseband      */
+    uint8_t p25DstCheck : 1; /**< P25 play only calls to us   */
+    uint8_t             : 5;
 } rtxStatus_t;
 
 /**
@@ -98,7 +110,8 @@ enum opmode {
     OPMODE_NONE = 0, /**< No opMode selected */
     OPMODE_FM = 1,   /**< Analog FM          */
     OPMODE_DMR = 2,  /**< DMR                */
-    OPMODE_M17 = 3   /**< M17                */
+    OPMODE_M17 = 3,  /**< M17                */
+    OPMODE_P25 = 4   /**< P25                */
 };
 
 /**

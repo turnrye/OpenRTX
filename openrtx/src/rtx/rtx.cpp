@@ -11,6 +11,9 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
 #include "rtx/OpMode_DMR.hpp"
+#ifdef CONFIG_P25
+#include "rtx/OpMode_P25.hpp"
+#endif
 
 static pthread_mutex_t *cfgMutex; // Mutex for incoming config messages
 static const rtxStatus_t *newCnf; // Pointer for incoming config messages
@@ -25,6 +28,9 @@ static OpMode_M17 m17Mode;        // M17 mode handler
 #endif
 #ifdef CONFIG_DMR
 static OpMode_DMR dmrMode; // DMR mode handler
+#endif
+#ifdef CONFIG_P25
+static OpMode_P25 p25Mode; // P25 mode handler
 #endif
 
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
@@ -158,6 +164,11 @@ void rtx_task()
 #ifdef CONFIG_DMR
                 case OPMODE_DMR:
                     currMode = &dmrMode;
+                    break;
+#endif
+#ifdef CONFIG_P25
+                case OPMODE_P25:
+                    currMode = &p25Mode;
                     break;
 #endif
                 default:
