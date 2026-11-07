@@ -108,6 +108,16 @@ typedef struct {
     uint16_t p25Nac;         /**< P25 network access code        */
     uint8_t p25DstCheck : 1; /**< P25 play only calls to us   */
     uint8_t             : 7;
+
+    struct {
+        uint8_t seq;      /**< Bumped for each GNSS metadata received   */
+        uint8_t valid;    /**< Bit 0 coordinates, 1 altitude, 2 velocity */
+        int32_t latitude; /**< Millionths of a degree, positive north   */
+        int32_t longitude;
+        int16_t altitude; /**< Metres                                   */
+        uint16_t speed;   /**< km/h                                     */
+        uint16_t bearing; /**< Degrees                                  */
+    } M17_gnss;           /**< Last M17 GNSS metadata, from M17_src     */
 } rtxStatus_t;
 
 /**

@@ -1918,6 +1918,10 @@ m17_sms_test = executable('m17_sms_test',
                                      'tests/unit/m17_sms.cpp'],
                           kwargs  : unit_test_opts)
 
+m17_gnss_test = executable('m17_gnss_test',
+                           sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
+                           kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2000,3 +2004,4 @@ test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Volume Filter Test', volume_test)
+test('M17 GNSS Meta Test', m17_gnss_test)
