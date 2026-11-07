@@ -73,18 +73,19 @@ typedef struct
 __attribute__((packed)) settings_t;
 
 /*
- * P25 TX preambles, a bring-up aid. Kenwood is a fielded configuration
- * (+3,+3,-3,-3, 144 or 255 repetitions), TIA the alternating +-3 preamble,
- * MMDVM the repeated 0x77 octets; the sweep visits all four levels.
+ * P25 TX preambles, a bring-up aid: short (120 ms) and long (212.5 ms)
+ * variants of three patterns. EFJ is the unmodulated carrier an EF Johnson
+ * radio sends, Kenwood the fielded +3,+3,-3,-3 square wave and TIA the
+ * alternating +-3 preamble.
  */
 enum p25_preamble_t
 {
-    P25_PREAMBLE_TIA180 = 0,
-    P25_PREAMBLE_MMDVM,
+    P25_PREAMBLE_EFJ_SHORT = 0,
+    P25_PREAMBLE_EFJ_LONG,
     P25_PREAMBLE_KENWOOD_SHORT,
     P25_PREAMBLE_KENWOOD_LONG,
-    P25_PREAMBLE_SWEEP_SHORT,
-    P25_PREAMBLE_SWEEP_LONG,
+    P25_PREAMBLE_TIA_SHORT,
+    P25_PREAMBLE_TIA_LONG,
     P25_PREAMBLE_NUM
 };
 
