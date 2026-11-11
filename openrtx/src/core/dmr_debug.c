@@ -18,7 +18,7 @@
 #if defined(PLATFORM_LINUX)
 #include <unistd.h>
 #else
-#include "drivers/usb_vcom.h"
+#include "interfaces/vcom.h"
 #endif
 
 /* Commands registered by the drivers, run on their key. */

@@ -18,7 +18,7 @@
 extern "C" {
 #include "core/dmr_debug.h"
 #include "interfaces/delays.h"
-#include "drivers/usb_vcom.h"
+#include "interfaces/vcom.h"
 }
 
 /* ---------------------------------------------------------------- the fakes */
