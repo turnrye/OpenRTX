@@ -1710,6 +1710,10 @@ dsp_dcblock_test = executable('dsp_dcblock_test',
 gfx_text_test_opts = unit_test_opts + {'include_directories' : linux_inc + ['openrtx/src/core'],
                                        'cpp_args' : linux_cpp_args +
       ['-DFONT_DIR="' + meson.project_source_root() / 'openrtx/fonts' + '"']}
+dsp_agc_test = executable('dsp_agc_test',
+                          sources : unit_test_src + ['tests/unit/dsp_agc.cpp'],
+                          kwargs  : unit_test_opts)
+
 gfx_text_test = executable('gfx_text_test',
                             sources : unit_test_src + ['tests/unit/gfx_text.cpp'],
                             kwargs  : gfx_text_test_opts)
@@ -1866,6 +1870,7 @@ test('DMR Voice Pipeline Test', dmr_audio_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('DMR Installer Test', find_program('python3'),
      args : files('tests/unit/dmr_installer.py'))
+test('DSP AGC Test',         dsp_agc_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('GFX Band Test',        gfx_band_test)
