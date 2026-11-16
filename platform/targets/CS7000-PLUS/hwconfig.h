@@ -88,6 +88,9 @@ extern const struct gpsDevice gps;
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 6
+#define CONFIG_MIC_AGC
+/* Its usual talker arrives about 15 dB under the AGC's target at gain 32 */
+#define CONFIG_MIC_AGC_START_DB 12.0f
 
 /* CAT control over the USB virtual COM port */
 #define CONFIG_CAT

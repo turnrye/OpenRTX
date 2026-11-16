@@ -66,6 +66,7 @@ extern const struct Adc adc1;
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8
+#define CONFIG_MIC_AGC
 
 /* CAT control over the USB virtual COM port */
 #define CONFIG_CAT
