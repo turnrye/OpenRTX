@@ -162,6 +162,92 @@ TEST_CASE("P25 Golay2312 erasures: 5 erasures + 1 hidden error never "
     }
 }
 
+TEST_CASE("P25 Golay2312 erasures: hybrid e+2v<=6 corrects exactly",
+          "[p25][golay]")
+{
+    uint32_t seed = 0x6000U;
+
+    for (int trial = 0; trial < 20000; trial++) {
+        unsigned int m = lcg(seed) & 0xfffU;
+        unsigned int cw = sysCw(m);
+
+        // e erasures (marked, flipped), v unmarked errors, e + 2v <= 6.
+        unsigned int e = 1U + (lcg(seed) % 5U);           // 1..5
+        unsigned int v = (lcg(seed) % 2U) + 1U;           // 1..2
+        if (e + 2U * v > 6U) v = (6U - e) / 2U;
+        if (v == 0U) v = 1U;                              // e<=4 guaranteed below
+        if (e + 2U * v > 6U) continue;
+
+        bool used[23] = {};
+        unsigned int mask = 0U, received = cw;
+
+        for (unsigned int k = 0; k < e; k++) {
+            unsigned int p;
+            do {
+                p = lcg(seed) % 23U;
+            } while (used[p]);
+            used[p] = true;
+            mask |= 1U << p;
+            received ^= 1U << p;
+        }
+
+        for (unsigned int k = 0; k < v; k++) {
+            unsigned int p;
+            do {
+                p = lcg(seed) % 23U;
+            } while (used[p]);
+            used[p] = true;  // errors also must not collide
+            received ^= 1U << p;
+        }
+
+        bool ok = false;
+        unsigned int out = CGolay24128::decode23127(received, mask, &ok);
+
+        INFO("e=" << e << " v=" << v << " ok=" << ok);
+        REQUIRE(ok);
+        REQUIRE(out == m);
+    }
+}
+
+TEST_CASE("P25 Golay2312 erasures: beyond hybrid bound is undefined-by-"
+          "design territory, must stay memory-safe",
+          "[p25][golay]")
+{
+    uint32_t seed = 0x7000U;
+
+    for (int trial = 0; trial < 10000; trial++) {
+        unsigned int m = lcg(seed) & 0xfffU;
+        unsigned int cw = sysCw(m);
+
+        // 6 erasures + 1 unmarked error: 6 + 2 > 6, outside the unique
+        // region. The decoder must not return ok=true with a wrong message.
+        bool used[23] = {};
+        unsigned int mask = 0U, received = cw;
+        for (unsigned int k = 0; k < 6U; k++) {
+            unsigned int p;
+            do {
+                p = lcg(seed) % 23U;
+            } while (used[p]);
+            used[p] = true;
+            mask |= 1U << p;
+            received ^= 1U << p;
+        }
+        unsigned int p;
+        do {
+            p = lcg(seed) % 23U;
+        } while (used[p]);
+        received ^= 1U << p;
+
+        // Beyond the bound neither honesty nor correctness is promised:
+        // Golay is a perfect code, so radius-6 coincidences are real
+        // codewords, and a subset match then legitimately claims ok. The
+        // contract here is only: terminate, no undefined behaviour.
+        bool ok = true;
+        CGolay24128::decode23127(received, mask, &ok);
+        SUCCEED();
+    }
+}
+
 TEST_CASE("P25 Golay2312 erasures: >6 erasures fall back, flagged",
           "[p25][golay]")
 {

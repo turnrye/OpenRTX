@@ -59,6 +59,29 @@ void CP25Utils::decode(const unsigned char *in, unsigned char *out,
     }
 }
 
+void CP25Utils::softSlice(const unsigned char *in, unsigned char *out,
+                          unsigned int start, unsigned int stop)
+{
+    unsigned int ss0Pos = P25_SS0_START;
+    unsigned int ss1Pos = P25_SS1_START;
+
+    while (ss0Pos < start) {
+        ss0Pos += P25_SS_INCREMENT;
+        ss1Pos += P25_SS_INCREMENT;
+    }
+
+    unsigned int n = 0U;
+    for (unsigned int i = start; i < stop; i++) {
+        if (i == ss0Pos) {
+            ss0Pos += P25_SS_INCREMENT;
+        } else if (i == ss1Pos) {
+            ss1Pos += P25_SS_INCREMENT;
+        } else {
+            out[n++] = in[i];
+        }
+    }
+}
+
 void CP25Utils::encode(const unsigned char *in, unsigned char *out,
                        unsigned int start, unsigned int stop)
 {

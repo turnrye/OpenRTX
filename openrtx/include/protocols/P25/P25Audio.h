@@ -27,7 +27,15 @@ public:
     CP25Audio();
     ~CP25Audio();
 
-    unsigned int process(unsigned char *data);
+    /**
+     * Descramble, FEC-repair and re-embed the IMBE fields of an LDU.
+     *
+     * @param data: the LDU audio block, repaired in place.
+     * @param soft: optional per-bit reliabilities of the LDU (one byte per
+     *              bit, demodulator order); forwarded to the IMBE FEC.
+     *              NULL keeps the historical behaviour exactly.
+     */
+    unsigned int process(unsigned char *data, const uint8_t *soft = NULL);
 
     void encode(unsigned char *data, const unsigned char *imbe, unsigned int n);
 

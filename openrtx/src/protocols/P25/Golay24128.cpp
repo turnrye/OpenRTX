@@ -1614,8 +1614,51 @@ unsigned int CGolay24128::decode23127(unsigned int code,
         }
     }
 
-    // No subset explains the syndrome: uncorrectable with this mask
-    // (errors outside it, or too many). Error-only fallback, flagged.
+    // Hybrid tier: erasures plus errors at unmarked positions are decodable
+    // while erasures + 2*errors <= 6. Errors are rare, so scan them in
+    // increasing count after the pure-erasure subsets came up empty: any
+    // found match is unique within the bound.
+    {
+        const unsigned int budget = (6U - n) / 2U;
+
+        // unmarked positions
+        unsigned int free_[23];
+        unsigned int nf = 0U;
+        for (unsigned int i = 0U; i < 23U; i++)
+            if ((erasureMask & (1U << i)) == 0U)
+                free_[nf++] = i;
+
+        if (budget >= 1U) {
+            unsigned int fsyn[23];
+            for (unsigned int a = 0U; a < nf; a++) {
+                fsyn[a] = ::get_syndrome_23127(1U << free_[a]);
+                for (unsigned int s = 0U; s < count; s++)
+                    if ((syn[s] ^ fsyn[a]) == target) {
+                        if (ok != nullptr)
+                            *ok = true;
+                        return (code ^ flip[s] ^ (1U << free_[a])) >> 11;
+                    }
+            }
+
+            if (budget >= 2U) {
+                for (unsigned int a = 0U; a < nf; a++)
+                    for (unsigned int b = a + 1U; b < nf; b++) {
+                        const unsigned int pair = fsyn[a] ^ fsyn[b];
+                        for (unsigned int s = 0U; s < count; s++)
+                            if ((syn[s] ^ pair) == target) {
+                                if (ok != nullptr)
+                                    *ok = true;
+                                return (code ^ flip[s] ^ (1U << free_[a])
+                                        ^ (1U << free_[b]))
+                                       >> 11;
+                            }
+                    }
+            }
+        }
+    }
+
+    // Nothing within the erasure+error bound explains the syndrome:
+    // flagged fallback to the error-only decoder.
     if (ok != nullptr)
         *ok = false;
     return decode23127(code);

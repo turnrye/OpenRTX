@@ -265,7 +265,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             // The return value counts the voice bits the FEC had to
             // change: a quality metric for the frames below.
             memcpy(txUnit, unit.data(), 216);
-            const unsigned int voiceErrs = audio.process(txUnit);
+            const unsigned int voiceErrs =
+                audio.process(txUnit, demodulator.getFrameSoft().data());
 
             if (duid == Nid::DUID_LDU1) {
                 // The link control carries the call's addresses: the

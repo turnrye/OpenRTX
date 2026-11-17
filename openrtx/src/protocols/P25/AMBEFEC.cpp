@@ -828,17 +828,69 @@ unsigned int CAMBEFEC::regenerateYSFDN(unsigned char *bytes) const
     return errors;
 }
 
-unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes) const
+/*
+ * Erasure declaration for the IMBE Golay words, from demodulator dibit
+ * reliabilities (0..255, 255 = fully confident).
+ *
+ * Absolute thresholds proved useless on the field captures: the dibit
+ * margin distribution is close to uniform across the scale, so any fixed
+ * cut either marks nothing or marks at the same rate everywhere. Instead
+ * each Golay word erases its own K least-reliable bits: a ranking, immune
+ * to the calibration of the confidence scale, and bounded below the
+ * erasure capacity of the code by construction.
+ */
+#define AMBE_SOFT_ERASURE_K 2
+
+/* Rescue statistics (test builds only): words where the erasure match
+ * produced a codeword the error-only decoder did not reach. */
+#ifdef P25_SOFT_STATS
+unsigned long softStats[4];  /* words, mask>0, rescues, no-match */
+#endif
+
+/*
+ * Mask of the K least-confident positions among the 23 slots starting at
+ * temp index base (numeric Golay bit p = 22 - slot, matching the MSB-first
+ * read). Ties keep the later scan slot. K is compile-time and small.
+ */
+static unsigned int leastConfidentMask(const uint8_t *soft, bool *erasure,
+                                       unsigned int base)
+{
+    unsigned int mask = 0U;
+
+    for (int k = 0; k < AMBE_SOFT_ERASURE_K; k++) {
+        int best = -1;
+        unsigned char bestC = 255U;
+        for (unsigned int i = 0U; i < 23U; i++) {
+            if (erasure[base + i])
+                continue;
+            if (soft[base + i] <= bestC) {
+                bestC = soft[base + i];
+                best = (int)i;
+            }
+        }
+        if (best < 0)
+            break;
+        erasure[base + (unsigned)best] = true;
+        mask |= 1U << (22U - (unsigned)best);
+    }
+
+    return mask;
+}
+
+unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
+                                      const uint8_t *soft) const
 {
     assert(bytes != NULL);
 
     bool orig[144U];
     bool temp[144U];
+    bool erasure[144U];
 
     // De-interleave
     for (unsigned int i = 0U; i < 144U; i++) {
         unsigned int n = IMBE_INTERLEAVE[i];
         orig[i] = temp[i] = READ_BIT(bytes, n);
+        erasure[i] = false;
     }
 
     // now ..
@@ -872,10 +924,25 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes) const
     bool *bit = temp;
 
     // c0
-    unsigned int g1 = 0U;
+    unsigned int g1 = 0U, gMask = 0U;
     for (unsigned int i = 0U; i < 23U; i++)
         g1 = (g1 << 1) | (bit[i] ? 0x01U : 0x00U);
-    unsigned int c0data = CGolay24128::decode23127(g1);
+    if (soft != NULL)
+        gMask = leastConfidentMask(soft, erasure,
+                                   static_cast<unsigned int>(bit - temp));
+    unsigned int c0data = CGolay24128::decode23127(g1, gMask);
+#ifdef P25_SOFT_STATS
+    softStats[0]++;
+    if (gMask != 0U) {
+        softStats[1]++;
+        bool erOk = false;
+        CGolay24128::decode23127(g1, gMask, &erOk);
+        if (erOk && CGolay24128::decode23127(g1) != c0data)
+            softStats[2]++;
+        else if (!erOk)
+            softStats[3]++;
+    }
+#endif
     unsigned int g2 = CGolay24128::encode23127(c0data);
     for (int i = 23; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
@@ -898,9 +965,25 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes) const
 
     // c1
     g1 = 0U;
+    gMask = 0U;
     for (unsigned int i = 0U; i < 23U; i++)
         g1 = (g1 << 1) | (bit[i] ? 0x01U : 0x00U);
-    unsigned int c1data = CGolay24128::decode23127(g1);
+    if (soft != NULL)
+        gMask = leastConfidentMask(soft, erasure,
+                                   static_cast<unsigned int>(bit - temp));
+    unsigned int c1data = CGolay24128::decode23127(g1, gMask);
+#ifdef P25_SOFT_STATS
+    softStats[0]++;
+    if (gMask != 0U) {
+        softStats[1]++;
+        bool erOk = false;
+        CGolay24128::decode23127(g1, gMask, &erOk);
+        if (erOk && CGolay24128::decode23127(g1) != c1data)
+            softStats[2]++;
+        else if (!erOk)
+            softStats[3]++;
+    }
+#endif
     g2 = CGolay24128::encode23127(c1data);
     for (int i = 23; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
@@ -910,9 +993,25 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes) const
 
     // c2
     g1 = 0;
+    gMask = 0U;
     for (unsigned int i = 0U; i < 23U; i++)
         g1 = (g1 << 1) | (bit[i] ? 0x01U : 0x00U);
-    unsigned int c2data = CGolay24128::decode23127(g1);
+    if (soft != NULL)
+        gMask = leastConfidentMask(soft, erasure,
+                                   static_cast<unsigned int>(bit - temp));
+    unsigned int c2data = CGolay24128::decode23127(g1, gMask);
+#ifdef P25_SOFT_STATS
+    softStats[0]++;
+    if (gMask != 0U) {
+        softStats[1]++;
+        bool erOk = false;
+        CGolay24128::decode23127(g1, gMask, &erOk);
+        if (erOk && CGolay24128::decode23127(g1) != c2data)
+            softStats[2]++;
+        else if (!erOk)
+            softStats[3]++;
+    }
+#endif
     g2 = CGolay24128::encode23127(c2data);
     for (int i = 23; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
@@ -922,9 +1021,25 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes) const
 
     // c3
     g1 = 0U;
+    gMask = 0U;
     for (unsigned int i = 0U; i < 23U; i++)
         g1 = (g1 << 1) | (bit[i] ? 0x01U : 0x00U);
-    unsigned int c3data = CGolay24128::decode23127(g1);
+    if (soft != NULL)
+        gMask = leastConfidentMask(soft, erasure,
+                                   static_cast<unsigned int>(bit - temp));
+    unsigned int c3data = CGolay24128::decode23127(g1, gMask);
+#ifdef P25_SOFT_STATS
+    softStats[0]++;
+    if (gMask != 0U) {
+        softStats[1]++;
+        bool erOk = false;
+        CGolay24128::decode23127(g1, gMask, &erOk);
+        if (erOk && CGolay24128::decode23127(g1) != c3data)
+            softStats[2]++;
+        else if (!erOk)
+            softStats[3]++;
+    }
+#endif
     g2 = CGolay24128::encode23127(c3data);
     for (int i = 23; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;

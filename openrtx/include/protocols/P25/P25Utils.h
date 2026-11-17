@@ -28,6 +28,15 @@ public:
     static void decode(const unsigned char *in, unsigned char *out,
                        unsigned int start, unsigned int stop);
 
+    /**
+     * Slice per-bit reliabilities through the same window-and-SS-skip walk
+     * decode() uses for the bits themselves. Descrambling XORs bits with a
+     * known pattern, which leaves confidence unchanged - it only has to
+     * follow the positions.
+     */
+    static void softSlice(const unsigned char *in, unsigned char *out,
+                          unsigned int start, unsigned int stop);
+
     static unsigned int compare(const unsigned char *data1,
                                 const unsigned char *data2,
                                 unsigned int length);

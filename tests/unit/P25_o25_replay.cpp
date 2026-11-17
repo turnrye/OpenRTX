@@ -47,8 +47,13 @@ static const char *duidName(uint8_t duid)
     }
 }
 
+static bool softHist = false;
+static unsigned long softHistB[32];
+
 int main(int argc, char **argv)
 {
+    for (int ai = 1; ai < argc; ai++)
+        if (strcmp(argv[ai], "--softhist") == 0) softHist = true;
     if (argc < 2) {
         fprintf(stderr, "usage: %s <baseband.s16> [--invert]\n", argv[0]);
         return 1;
@@ -96,9 +101,13 @@ int main(int argc, char **argv)
 
         const frame_t &frame = dem.getFrame();
         if ((duid == Nid::DUID_LDU1) || (duid == Nid::DUID_LDU2)) {
+            if (softHist) {
+                const soft_t &sf = dem.getFrameSoft();
+                for (unsigned q = 0; q < 1728; q++) softHistB[sf[q] / 8]++;
+            }
             uint8_t copy[216];
             memcpy(copy, frame.data(), 216);
-            unsigned errs = audio.process(copy);
+            unsigned errs = audio.process(copy, dem.getFrameSoft().data());
             fecErrors += errs;
             if (errs > worstLdu)
                 worstLdu = errs;
@@ -139,6 +148,21 @@ int main(int argc, char **argv)
     printf("LDU1 link control: %u decoded, %u failed; last src %u dst %u "
            "lcf 0x%02X\n",
            lcOk, lcBad, lastSrc, lastDst, lastLcf);
+
+    if (softHist) {
+        extern unsigned long softStats[4];
+        printf("Golay words %lu, with-mask %lu, erasure rescues %lu, "
+               "no-match %lu\n",
+               softStats[0], softStats[1], softStats[2], softStats[3]);
+
+        unsigned long tot = 0;
+        for (int q = 0; q < 32; q++) tot += softHistB[q];
+        printf("soft confidence histogram (LDU bits, bucket of 8):\n");
+        for (int q = 0; q < 32; q++)
+            if (softHistB[q])
+                printf("  %3d-%3d : %8lu (%.2f%%)\n", q * 8, q * 8 + 7,
+                       softHistB[q], 100.0 * softHistB[q] / tot);
+    }
 
     return (ldus > 0) ? 0 : 2;
 }

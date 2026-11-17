@@ -19,6 +19,9 @@
 #if !defined(AMBEFEC_H)
 #define AMBEFEC_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 class CAMBEFEC
 {
 public:
@@ -31,7 +34,20 @@ public:
 
     unsigned int regenerateYSFDN(unsigned char *bytes) const;
 
-    unsigned int regenerateIMBE(unsigned char *bytes) const;
+    /**
+     * Repair one 144-bit IMBE half-frame (Golay + Hamming + whitening).
+     *
+     * @param bytes: the half-frame, repaired in place.
+     * @param soft:  optional per-bit reliabilities (0..255, 255 = fully
+     *               confident, one byte per bit of this half-frame, taken
+     *               before de-interleaving). Bits below the erasure
+     *               threshold are declared unknown and handed to the
+     *               erasure-capable Golay decoders, which recover cases the
+     *               error-only decoder misses. NULL keeps the historical
+     *               behaviour exactly.
+     */
+    unsigned int regenerateIMBE(unsigned char *bytes,
+                                const uint8_t *soft = NULL) const;
 
 private:
     unsigned int regenerate(unsigned int &a, unsigned int &b, unsigned int &c,

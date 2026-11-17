@@ -53,49 +53,31 @@ CP25Audio::~CP25Audio()
 {
 }
 
-unsigned int CP25Audio::process(unsigned char *data)
+unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft)
 {
     assert(data != NULL);
 
     unsigned int errs = 0U;
 
     unsigned char imbe[18U];
+    unsigned char imbeSoft[144U];
 
-    CP25Utils::decode(data, imbe, 114U, 262U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 114U, 262U);
+    /* The nine IMBE fields of an LDU audio block. */
+    static const struct {
+        unsigned int start;
+        unsigned int stop;
+    } fields[] = { { 114U, 262U }, { 262U, 410U }, { 452U, 600U },
+                   { 640U, 788U }, { 830U, 978U }, { 1020U, 1168U },
+                   { 1208U, 1356U }, { 1398U, 1546U }, { 1578U, 1726U } };
 
-    CP25Utils::decode(data, imbe, 262U, 410U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 262U, 410U);
-
-    CP25Utils::decode(data, imbe, 452U, 600U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 452U, 600U);
-
-    CP25Utils::decode(data, imbe, 640U, 788U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 640U, 788U);
-
-    CP25Utils::decode(data, imbe, 830U, 978U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 830U, 978U);
-
-    CP25Utils::decode(data, imbe, 1020U, 1168U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 1020U, 1168U);
-
-    CP25Utils::decode(data, imbe, 1208U, 1356U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 1208U, 1356U);
-
-    CP25Utils::decode(data, imbe, 1398U, 1546U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 1398U, 1546U);
-
-    CP25Utils::decode(data, imbe, 1578U, 1726U);
-    errs += m_fec.regenerateIMBE(imbe);
-    CP25Utils::encode(imbe, data, 1578U, 1726U);
+    for (const auto &f : fields) {
+        CP25Utils::decode(data, imbe, f.start, f.stop);
+        if (soft != NULL)
+            CP25Utils::softSlice(soft, imbeSoft, f.start,
+                                   f.stop);
+        errs += m_fec.regenerateIMBE(imbe, soft != NULL ? imbeSoft : NULL);
+        CP25Utils::encode(imbe, data, f.start, f.stop);
+    }
 
     return errs;
 }
