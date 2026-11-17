@@ -1420,6 +1420,10 @@ p25_o25_golay_test = executable('p25_o25_golay_test',
                                 sources : unit_test_src + ['tests/unit/P25_o25_golay_erasures.cpp'],
                                 kwargs  : unit_test_opts)
 
+p25_o25_hamming_test = executable('p25_o25_hamming_test',
+                                  sources : unit_test_src + ['tests/unit/P25_o25_hamming_erasures.cpp'],
+                                  kwargs  : unit_test_opts)
+
 p25_o25_framing_test = executable('p25_o25_framing_test',
                                   sources : unit_test_src + ['tests/unit/P25_o25_framing.cpp'],
                                   kwargs  : unit_test_opts)
@@ -1737,6 +1741,7 @@ test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
 test('P25 Audio Queue Test', p25_audio_queue_test)
 test('P25 o25 NID Unit Test', p25_o25_nid_test)
 test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
+test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
 test('P25 o25 Framing Unit Test', p25_o25_framing_test)
 test('Codeplug Test',         cps_test)
 ## test('Linux InputStream Test', linux_inputStream_test)

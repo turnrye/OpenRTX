@@ -844,7 +844,8 @@ unsigned int CAMBEFEC::regenerateYSFDN(unsigned char *bytes) const
 /* Rescue statistics (test builds only): words where the erasure match
  * produced a codeword the error-only decoder did not reach. */
 #ifdef P25_SOFT_STATS
-unsigned long softStats[4];  /* words, mask>0, rescues, no-match */
+unsigned long softStats[8];  /* 0-3 Golay: words, mask>0, rescues, no-match;
+                                4-6 Hamming: words, differs, applied */
 #endif
 
 /*
@@ -875,6 +876,53 @@ static unsigned int leastConfidentMask(const uint8_t *soft, bool *erasure,
     }
 
     return mask;
+}
+
+/*
+ * (15,11,3) Hamming block with erasure assistance: mark the two
+ * least-confident slots of the block (distance 3 spends its whole budget
+ * on two erasures or one blind error) and hand the block to the erasure
+ * decoder, which keeps the error-only correction as its own fallback.
+ */
+static void imbeHamming(bool *bit, const uint8_t *soft, unsigned int base)
+{
+    bool erasure[15U];
+    for (unsigned int i = 0U; i < 15U; i++)
+        erasure[i] = false;
+
+    for (int k = 0; k < 2; k++) {
+        int best = -1;
+        unsigned char bestC = 255U;
+        for (unsigned int i = 0U; i < 15U; i++) {
+            if (erasure[i] || soft[base + i] > bestC)
+                continue;
+            bestC = soft[base + i];
+            best = (int)i;
+        }
+        if (best >= 0)
+            erasure[best] = true;
+    }
+
+#ifdef P25_SOFT_STATS
+    softStats[4]++;
+    bool withE[15U], hardOnly[15U];
+    for (unsigned int i = 0U; i < 15U; i++)
+        withE[i] = hardOnly[i] = bit[i];
+    CHamming::decode15113_1(withE, erasure);
+    CHamming::decode15113_1(hardOnly, NULL);
+    bool diff = false;
+    for (unsigned int i = 0U; i < 15U; i++)
+        if (withE[i] != hardOnly[i])
+            diff = true;
+    if (diff) {
+        softStats[5]++;
+        softStats[6]++;
+    }
+    for (unsigned int i = 0U; i < 15U; i++)
+        bit[i] = withE[i];
+#else
+    CHamming::decode15113_1(bit, erasure);
+#endif
 }
 
 unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
@@ -1048,15 +1096,24 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
     bit += 23U;
 
     // c4
-    CHamming::decode15113_1(bit);
+    if (soft != NULL)
+        imbeHamming(bit, soft, static_cast<unsigned int>(bit - temp));
+    else
+        CHamming::decode15113_1(bit);
     bit += 15U;
 
     // c5
-    CHamming::decode15113_1(bit);
+    if (soft != NULL)
+        imbeHamming(bit, soft, static_cast<unsigned int>(bit - temp));
+    else
+        CHamming::decode15113_1(bit);
     bit += 15U;
 
     // c6
-    CHamming::decode15113_1(bit);
+    if (soft != NULL)
+        imbeHamming(bit, soft, static_cast<unsigned int>(bit - temp));
+    else
+        CHamming::decode15113_1(bit);
 
     // Whiten some bits
     for (unsigned int i = 0U; i < 114U; i++)

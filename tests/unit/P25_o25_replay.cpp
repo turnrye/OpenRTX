@@ -150,10 +150,12 @@ int main(int argc, char **argv)
            lcOk, lcBad, lastSrc, lastDst, lastLcf);
 
     if (softHist) {
-        extern unsigned long softStats[4];
+        extern unsigned long softStats[8];
         printf("Golay words %lu, with-mask %lu, erasure rescues %lu, "
                "no-match %lu\n",
                softStats[0], softStats[1], softStats[2], softStats[3]);
+        printf("Hamming words %lu, erasure-vs-hard differ %lu\n",
+               softStats[4], softStats[5]);
 
         unsigned long tot = 0;
         for (int q = 0; q < 32; q++) tot += softHistB[q];

@@ -24,6 +24,14 @@ class CHamming
 public:
     static void encode15113_1(bool *d);
     static bool decode15113_1(bool *d);
+    /**
+     * Erasure-assisted (15,11,3) decode. erasure marks at most two
+     * positions as unknown; the syndrome is first matched against their
+     * single/pair column combinations (a provably exact correction when
+     * the true errors lie inside that set), then falls back to the plain
+     * error-only correction. NULL erasure is the historical behaviour.
+     */
+    static bool decode15113_1(bool *d, const bool *erasure);
 
     static void encode15113_2(bool *d);
     static bool decode15113_2(bool *d);

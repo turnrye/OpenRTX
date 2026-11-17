@@ -24,6 +24,19 @@
 // Hamming (15,11,3) check a boolean data array
 bool CHamming::decode15113_1(bool *d)
 {
+    return decode15113_1(d, NULL);
+}
+
+// Hamming (15,11,3) with erasure assistance. Positions marked in erasure
+// (at most two; the code's distance-3 budget is spent entirely on them or
+// on one blind error) are resolved as unknowns: the syndrome is matched
+// against the empty, single and pair combinations of their column vectors
+// first - all distinct and nonzero, so a match, when the true error
+// pattern lies inside the erased set, is the exact correction. When it
+// finds nothing it falls through to the plain error-only logic, so the
+// behaviour is never worse than the blind decoder.
+bool CHamming::decode15113_1(bool *d, const bool *erasure)
+{
     assert(d != NULL);
 
     // Calculate the parity it should have
@@ -37,6 +50,40 @@ bool CHamming::decode15113_1(bool *d)
     n |= (c1 != d[12]) ? 0x02U : 0x00U;
     n |= (c2 != d[13]) ? 0x04U : 0x00U;
     n |= (c3 != d[14]) ? 0x08U : 0x00U;
+
+    if (erasure != NULL && n != 0U) {
+        // Syndrome column of each position of the (15,11,3) code above.
+        static const unsigned char COL[15U] = {
+            0xFU, 0x7U, 0xBU, 0x3U, 0xDU, 0x5U, 0x9U, 0xEU,
+            0x6U, 0xAU, 0xCU, 0x1U, 0x2U, 0x4U, 0x8U };
+
+        unsigned int epos[2];
+        unsigned int ecount = 0U;
+        for (unsigned int i = 0U; i < 15U && ecount < 2U; i++)
+            if (erasure[i])
+                epos[ecount++] = i;
+
+        if (ecount == 1U) {
+            if (COL[epos[0]] == n) {
+                d[epos[0]] = !d[epos[0]];
+                return true;
+            }
+        } else if (ecount == 2U) {
+            if (COL[epos[0]] == n) {
+                d[epos[0]] = !d[epos[0]];
+                return true;
+            }
+            if (COL[epos[1]] == n) {
+                d[epos[1]] = !d[epos[1]];
+                return true;
+            }
+            if ((COL[epos[0]] ^ COL[epos[1]]) == n) {
+                d[epos[0]] = !d[epos[0]];
+                d[epos[1]] = !d[epos[1]];
+                return true;
+            }
+        }
+    }
 
     switch (n) {
         // Parity bit errors
