@@ -51,12 +51,21 @@ public:
      * Decode a NID, correcting up to ERRORS bit errors in the BCH codeword.
      * The parity bit is ignored.
      *
+     * When a reliability vector is given, a failed hard decode is retried
+     * Chase-style: first flipping each of the least reliable bits alone,
+     * then flipping the worst PAIRWISE, accepting the first codeword that
+     * decodes. This is the NID-side analogue of the M17 soft-decision work
+     * (soft dibits making a hard FEC go further), not maximum likelihood.
+     *
      * @param in: NID, 8 bytes, MSB first.
      * @param nac: decoded network access code.
      * @param duid: decoded data unit ID.
+     * @param reliability: optional per-bit reliabilities, 64 bytes, 0 =
+     * worst. Ignored when the hard decode succeeds.
      * @return true if the codeword was valid or correctable.
      */
-    static bool decode(const uint8_t *in, uint16_t &nac, uint8_t &duid);
+    static bool decode(const uint8_t *in, uint16_t &nac, uint8_t &duid,
+                       const uint8_t *reliability = nullptr);
 
     /**
      * Copy the NID out of a raw frame: bits 48 to 113 of the frame, skipping

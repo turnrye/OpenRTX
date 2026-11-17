@@ -24,8 +24,12 @@ namespace P25
 static constexpr size_t SYMBOL_RATE = 4800;
 static constexpr size_t FRAME_BYTES = 216; ///< One LDU: 180 ms
 static constexpr size_t FRAME_SYMBOLS = FRAME_BYTES * 4;
-
 using frame_t = std::array<uint8_t, FRAME_BYTES>;
+/**
+ * Reliability of every dibit bit of a frame: two confidence bytes per
+ * symbol, 0 = worst, 255 = best (see Demodulator::softDibit).
+ */
+using soft_t = std::array<uint8_t, FRAME_SYMBOLS * 2>;
 
 /*
  * Frame synchronization: P25 uses a single 48-bit frame sync (FS), the same

@@ -12,6 +12,7 @@
 #include "hwconfig.h"
 #include <math.h>
 #include <cstring>
+#include <algorithm>
 #include <stdio.h>
 
 using namespace P25;
@@ -36,6 +37,8 @@ void Demodulator::init()
     baseband_buffer = std::make_unique<int16_t[]>(2 * SAMPLE_BUF_SIZE);
     demodFrame = std::make_unique<frame_t>();
     readyFrame = std::make_unique<frame_t>();
+    demodSoft = std::make_unique<soft_t>();
+    readySoft = std::make_unique<soft_t>();
 
     reset();
 }
@@ -49,6 +52,8 @@ void Demodulator::terminate()
     baseband_buffer.reset();
     demodFrame.reset();
     readyFrame.reset();
+    demodSoft.reset();
+    readySoft.reset();
 }
 
 void Demodulator::startBasebandSampling()
@@ -76,6 +81,11 @@ const frame_t &Demodulator::getFrame()
     // When a frame is read is not new anymore
     newFrame = false;
     return *readyFrame;
+}
+
+const soft_t &Demodulator::getFrameSoft()
+{
+    return *readySoft;
 }
 
 bool Demodulator::isLocked()
@@ -169,7 +179,46 @@ void Demodulator::quantize(const float sample)
     }
 
     setSymbol(*demodFrame, frameIndex, symbol);
+
+    uint8_t msbConf;
+    uint8_t lsbConf;
+    softDibit(sample, msbConf, lsbConf);
+    (*demodSoft)[2 * frameIndex] = msbConf;
+    (*demodSoft)[2 * frameIndex + 1] = lsbConf;
+
     frameIndex += 1;
+}
+
+void Demodulator::softDibit(const float sample, uint8_t &msb, uint8_t &lsb)
+{
+    auto outerDeviation = devEstimator.outerDeviation();
+    const float zero = static_cast<float>(devEstimator.zeroOffset());
+    float du = static_cast<float>(
+        std::max(std::abs(outerDeviation.first),
+                 std::abs(outerDeviation.second))) / 3.0f;
+    if (du < 1.0f) {
+        // Levels not trained yet: everything is equally (un)reliable.
+        msb = 255;
+        lsb = 255;
+        return;
+    }
+
+    // First dibit bit: the sign about zeroOffset. Second bit: outer versus
+    // inner about the +-2/3 deviation boundaries. Confidence is the margin
+    // from the corresponding boundary, saturating at SOFT_FULL deviation
+    // units.
+    const float mag = std::abs(sample - zero);
+    float msbMargin = mag;
+    float lsbMargin = std::abs(mag - 2.0f * du);
+
+    auto scale = [du](float margin) {
+        float c = margin * 255.0f / (SOFT_FULL * du);
+        if (c > 255.0f)
+            c = 255.0f;
+        return static_cast<uint8_t>(c);
+    };
+    msb = scale(msbMargin);
+    lsb = scale(lsbMargin);
 }
 
 void Demodulator::reset()
@@ -234,8 +283,13 @@ void Demodulator::unlockedState()
     devEstimator.init(correlator.maxDeviation(phase));
 
     // The frame sync is known: store it and start on the first NID symbol.
+    // Its bits are perfectly reliable by assumption, like the reference
+    // demodulators that acquire on the syncword.
+    demodSoft->fill(0);
     for (size_t i = 0; i < FS_SYNC_BYTES.size(); i++)
         (*demodFrame)[i] = FS_SYNC_BYTES[i];
+    for (size_t i = 0; i < 2 * SYNCWORD_SYMBOLS; i++)
+        (*demodSoft)[i] = 255;
     frameIndex = SYNCWORD_SYMBOLS;
 
     setTiming(static_cast<float>(peak) + fsSync.fractionalOffset()
@@ -321,10 +375,24 @@ void Demodulator::lockedState()
         uint8_t nid[Nid::BYTES];
         Nid::fromFrame(demodFrame->data(), nid);
 
+        // Reliability of the 64 NID bits, gathered from the dibit soft
+        // metrics: frame bits 48 to 113 skipping the status dibit, the
+        // same walk Nid::fromFrame() does.
+        uint8_t rel[64];
+        {
+            unsigned n = 0;
+            for (unsigned i = 48; i < 114; i++) {
+                if ((i == 70) || (i == 71))
+                    continue;
+                rel[n] = (*demodSoft)[i];
+                n += 1;
+            }
+        }
+
         uint16_t nac;
         uint8_t duid;
         size_t bytes = 0;
-        if (Nid::decode(nid, nac, duid))
+        if (Nid::decode(nid, nac, duid, rel))
             bytes = Nid::frameBytes(duid);
 
         if (bytes == 0) {
@@ -339,6 +407,7 @@ void Demodulator::lockedState()
 
     if ((frameSymbols != 0) && (frameIndex == frameSymbols)) {
         std::swap(readyFrame, demodFrame);
+        std::swap(readySoft, demodSoft);
         readyBytes = frameSymbols / 4;
         readyDuid = frameDuid;
         readyNac = frameNac;

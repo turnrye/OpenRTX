@@ -10,7 +10,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <cmath>
 #include <cstring>
+#include <random>
 #include <vector>
 #include "protocols/P25/modem/Nid.hpp"
 
@@ -181,4 +183,111 @@ TEST_CASE("NID raw frame layout skips the status symbol", "[p25][o25][nid]")
     Nid::fromFrame(frame, back);
     for (int i = 0; i < 8; i++)
         CHECK(back[i] == nid[i]);
+}
+
+/*
+ * Soft-decision Chase decoding over the actual dibit channel: each codeword
+ * bit is transmitted as its dibit, corrupted by Gaussian deviation noise,
+ * sliced exactly like Demodulator::quantize (deviation unit du = 1), and
+ * accompanied by the boundary-margin reliabilities Demodulator::softDibit
+ * produces. The dibit channel couples bit errors the way the air does:
+ * outer-vs-inner mistakes hit only the second bit, sign mistakes both.
+ */
+TEST_CASE("NID Chase decode over a soft dibit channel", "[p25][o25][nid][soft]")
+{
+    struct Res
+    {
+        double hardFail;
+        double hardWrong;
+        double chaseFail;
+        double wrong;
+    };
+
+    auto run = [](float sigma, int trials, uint32_t seed) -> Res {
+        std::mt19937 rng(seed);
+        std::normal_distribution<float> noise(0.0f,
+                                              sigma > 0.0f ? sigma : 1.0f);
+        int hardFail = 0;
+        int hardWrong = 0;
+        int chaseFail = 0;
+        int wrong = 0;
+
+        for (int t = 0; t < trials; t++) {
+            const uint16_t nac = static_cast<uint16_t>(rng() & 0x0FFF);
+            const uint8_t duid = duids[rng() % (sizeof(duids) / sizeof(duids[0]))];
+            uint8_t nid[8];
+            Nid::encode(nac, duid, nid);
+
+            uint8_t rx[8] = { 0 };
+            uint8_t rel[64];
+            // Each symbol carries two codeword bits: the first decides the
+            // sign (about zero), the second outer-vs-inner (about +-2).
+            for (unsigned k = 0; k < 32; k++) {
+                const bool b1 = (nid[(2 * k) >> 3] >> (7 - ((2 * k) & 7))) & 1;
+                const bool b2 =
+                    (nid[(2 * k + 1) >> 3] >> (7 - ((2 * k + 1) & 7))) & 1;
+                // TIA dibit map: 01 = +3, 00 = +1, 10 = -1, 11 = -3
+                const float level = b1 ? (b2 ? -3.0f : -1.0f)
+                                       : (b2 ? 3.0f : 1.0f);
+                const float v = sigma > 0.0f ? level + noise(rng) : level;
+
+                const int8_t s = (v > 2.0f)   ? 3
+                                 : (v < -2.0f) ? -3
+                                               : ((v > 0.0f) ? 1 : -1);
+                const bool d1 = (s < 0);
+                const bool d2 = (s == 3 || s == -3);
+                if (d1)
+                    rx[(2 * k) >> 3] |=
+                        static_cast<uint8_t>(0x80 >> ((2 * k) & 7));
+                if (d2)
+                    rx[(2 * k + 1) >> 3] |=
+                        static_cast<uint8_t>(0x80 >> ((2 * k + 1) & 7));
+
+                // softDibit margins with du = 1, zero = 0.
+                const float mag = std::fabs(v);
+                const float msbMargin = mag;
+                const float lsbMargin = std::fabs(mag - 2.0f);
+                rel[2 * k] = static_cast<uint8_t>(msbMargin > 1.0f
+                                                      ? 255.0f
+                                                      : msbMargin * 255.0f);
+                rel[2 * k + 1] = static_cast<uint8_t>(lsbMargin > 1.0f
+                                                          ? 255.0f
+                                                          : lsbMargin * 255.0f);
+            }
+
+            uint16_t nac2;
+            uint8_t duid2;
+            if (!Nid::decode(rx, nac2, duid2, nullptr))
+                hardFail += 1;
+            else if (nac2 != nac || duid2 != duid)
+                hardWrong += 1;
+
+            bool chase = Nid::decode(rx, nac2, duid2, rel);
+            if (!chase)
+                chaseFail += 1;
+            else if (nac2 != nac || duid2 != duid)
+                wrong += 1;
+        }
+        return { hardFail / static_cast<double>(trials),
+                 hardWrong / static_cast<double>(trials),
+                 chaseFail / static_cast<double>(trials),
+                 wrong / static_cast<double>(trials) };
+    };
+
+    // Noiseless: both perfect, Chase never changes a good decode.
+    const Res clean = run(0.0f, 500, 1);
+    REQUIRE(clean.hardFail == 0.0);
+    REQUIRE(clean.chaseFail == 0.0);
+    REQUIRE(clean.wrong == 0.0);
+
+    // Just past the hard decoder's knee: Chase must strictly reduce
+    // uncorrectable NIDs and must not fabricate wrong ones.
+    const Res noisy = run(1.5f, 3000, 7);
+    INFO("hardFail=" << noisy.hardFail << " hardWrong=" << noisy.hardWrong
+         << " chaseFail=" << noisy.chaseFail << " chaseWrong=" << noisy.wrong);
+    REQUIRE(noisy.hardFail > 0.01);
+    REQUIRE(noisy.chaseFail < noisy.hardFail);
+    // Chase must not be a lie factory: its wrong-decode rate stays within
+    // half a point of the hard decoder's own wrong-decode rate.
+    REQUIRE(noisy.wrong < noisy.hardWrong + 0.005);
 }

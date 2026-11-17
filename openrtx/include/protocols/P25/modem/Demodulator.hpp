@@ -110,6 +110,13 @@ public:
     }
 
     /**
+     * @return reliability bytes matching the last decoded frame, as
+     * produced by softDibit(). Only the bits of getFrameLength() bytes are
+     * meaningful.
+     */
+    const soft_t &getFrameSoft();
+
+    /**
      * Demodulates data from the ADC and fills the idle frame.
      * Everytime this function is called a whole ADC buffer is consumed.
      *
@@ -141,6 +148,19 @@ private:
      * @param sample: baseband sample at the symbol centre.
      */
     void quantize(const float sample);
+
+    /**
+     * Confidence of the two dibit bits of a sample read at a symbol
+     * centre, in the TIA dibit map (01 = +3, 00 = +1, 10 = -1, 11 = -3).
+     * Each confidence is the distance of the sample from the decision
+     * boundary of that bit, saturating at SOFT_FULL deviation units,
+     * scaled to 0..255.
+     *
+     * @param sample: filtered baseband sample at the symbol centre.
+     * @param msb: confidence of the sign bit (first dibit bit).
+     * @param lsb: confidence of the outer/inner bit (second dibit bit).
+     */
+    void softDibit(const float sample, uint8_t &msb, uint8_t &lsb);
 
     /**
      * Reset the demodulator state.
@@ -232,6 +252,13 @@ private:
     static constexpr uint32_t DC_FAST_SAMPLES = RX_SAMPLE_RATE / 10;
     static constexpr float DC_SLOW_ALPHA = 1.0e-4f;
 
+    /*
+     * Dibit confidence saturation: a decision margin of SOFT_FULL times
+     * the deviation unit (a third of the outer level) maps to confidence
+     * 255.
+     */
+    static constexpr float SOFT_FULL = 1.0f;
+
     DemodState demodState; ///< Demodulator state
     std::unique_ptr<int16_t[]>
         baseband_buffer;   ///< Buffer for baseband audio handling.
@@ -240,6 +267,9 @@ private:
     std::unique_ptr<frame_t> demodFrame; ///< Frame being demodulated.
     std::unique_ptr<frame_t>
         readyFrame;        ///< Fully demodulated frame to be returned.
+    std::unique_ptr<soft_t> demodSoft; ///< Reliabilities of demodFrame bits
+    std::unique_ptr<soft_t>
+        readySoft;         ///< Reliabilities of the delivered frame
     bool newFrame;         ///< A new frame has been fully decoded.
     uint16_t frameIndex;   ///< Index for filling the raw frame.
     uint16_t frameSymbols; ///< Length of the unit being received, symbols

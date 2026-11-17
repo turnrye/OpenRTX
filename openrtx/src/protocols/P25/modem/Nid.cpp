@@ -84,6 +84,11 @@ inline void setBit(uint8_t *data, const unsigned pos, const bool value)
         data[pos >> 3] &= ~mask;
 }
 
+inline void flipBit(uint8_t *data, const unsigned pos)
+{
+    data[pos >> 3] ^= static_cast<uint8_t>(0x80u >> (pos & 7));
+}
+
 // Position in the 64-bit NID of the codeword coefficient of x^degree.
 inline unsigned bitOfDegree(const unsigned degree)
 {
@@ -131,7 +136,11 @@ void Nid::encode(const uint16_t nac, const uint8_t duid, uint8_t *out)
     setBit(out, 63, duid == DUID_LDU1 || duid == DUID_LDU2);
 }
 
-bool Nid::decode(const uint8_t *in, uint16_t &nac, uint8_t &duid)
+namespace
+{
+
+// Hard-decision BCH decode of one candidate 8-byte NID.
+bool decodeHard(const uint8_t *in, uint16_t &nac, uint8_t &duid)
 {
     const Field &gf = field();
 
@@ -221,6 +230,114 @@ bool Nid::decode(const uint8_t *in, uint16_t &nac, uint8_t &duid)
     duid = info & 0x0F;
 
     return true;
+}
+
+} // namespace
+
+/*
+ * Chase-lite, list style: try the raw word; if the hard decode fails,
+ * decode again with each of the least reliable bits flipped alone, then
+ * with the worst eight flipped pairwise. A candidate is accepted only
+ * where the syndrome machinery accepts it, and among accepted candidates
+ * the winner is the one whose re-encoded codeword differs from the
+ * received word by the least TOTAL reliability: near-threshold error
+ * counts let plain Berlekamp-Massey occasionally settle on a neighbouring
+ * codeword, and a wrong neighbour is always far from the received word in
+ * reliability-weighted terms while the true one is close. (The same reason
+ * soft information pays: hard decisions ask "which codeword?", soft ones
+ * also ask "how sure were you?".)
+ */
+bool Nid::decode(const uint8_t *in, uint16_t &nac, uint8_t &duid,
+                 const uint8_t *reliability)
+{
+    if (decodeHard(in, nac, duid))
+        return true;
+    if (reliability == nullptr)
+        return false;
+
+    // Positions ordered worst-first (insertion sort; 64 entries).
+    uint8_t order[64];
+    for (unsigned i = 0; i < 64; i++)
+        order[i] = static_cast<uint8_t>(i);
+    for (unsigned i = 1; i < 64; i++) {
+        uint8_t key = order[i];
+        int j = static_cast<int>(i) - 1;
+        while ((j >= 0) && (reliability[order[j]] > reliability[key])) {
+            order[j + 1] = order[j];
+            j -= 1;
+        }
+        order[j + 1] = key;
+    }
+
+    bool found = false;
+    uint32_t bestCost = 0;
+    uint16_t bestNac = 0;
+    uint8_t bestDuid = 0;
+
+    // Acceptance limit: a candidate's mismatch mass must stay under a
+    // sixth of the total reliability. The true codeword mismatches the
+    // received word only in error positions, which are low-reliability by
+    // construction (an error takes a symbol across a boundary, so its
+    // margin is small); a wrong clean decode sits at a codeword-to-
+    // codeword distance landing on essentially random positions, whose
+    // average reliability is the mean of the whole vector. The ratio
+    // between the two masses, not their absolute size, is what accepts.
+    uint32_t total = 0;
+    for (unsigned i = 0; i < 63; i++)
+        total += reliability[i];
+    const uint32_t limit = total / 6;
+
+    auto consider = [&](const uint8_t *cand, unsigned extraFlips) {
+        uint16_t n;
+        uint8_t d;
+        if (!decodeHard(cand, n, d))
+            return;
+        // Reliability-weighted distance between the received word and the
+        // codeword this candidate decodes to.
+        uint8_t cw[BYTES];
+        encode(n, d, cw);
+        uint32_t cost = 0;
+        for (unsigned i = 0; i < 63; i++)
+            if (getBit(cw, i) != getBit(cand, i))
+                cost += reliability[i];
+        if (cost > limit)
+            return;
+        // A small bonus breaks ties toward the fewer artificial flips.
+        cost *= 16;
+        cost += extraFlips;
+        if (!found || cost < bestCost) {
+            found = true;
+            bestCost = cost;
+            bestNac = n;
+            bestDuid = d;
+        }
+    };
+
+    uint8_t cand[BYTES];
+
+    // Single flips, worst first.
+    for (unsigned i = 0; i < 64; i++) {
+        memcpy(cand, in, BYTES);
+        flipBit(cand, order[i]);
+        consider(cand, 1);
+    }
+
+    // Pairwise flips among the worst eight.
+    constexpr unsigned PAIR_POOL = 8;
+    for (unsigned i = 0; i < PAIR_POOL; i++) {
+        for (unsigned j = i + 1; j < PAIR_POOL; j++) {
+            memcpy(cand, in, BYTES);
+            flipBit(cand, order[i]);
+            flipBit(cand, order[j]);
+            consider(cand, 2);
+        }
+    }
+
+    if (found) {
+        nac = bestNac;
+        duid = bestDuid;
+    }
+    return found;
 }
 
 void Nid::fromFrame(const uint8_t *frame, uint8_t *out)
