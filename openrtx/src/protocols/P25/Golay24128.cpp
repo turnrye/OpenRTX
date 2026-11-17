@@ -1500,6 +1500,11 @@ static unsigned int get_syndrome_23127(unsigned int pattern)
 {
     unsigned int aux = X22;
 
+    /* The (23,12) code contract is bits 22..0; anything above has no
+     * reduction cursor (aux starts at bit 22) and would spin forever
+     * looking for a top bit it can never reach. */
+    pattern &= 0x007fffffU;
+
     if (pattern >= X11) {
         while (pattern & MASK12) {
             while (!(aux & pattern))
@@ -1530,6 +1535,90 @@ unsigned int CGolay24128::decode23127(unsigned int code)
     code ^= error_pattern;
 
     return code >> 11;
+}
+
+unsigned int CGolay24128::decode23127(unsigned int code,
+                                      unsigned int erasureMask, bool* ok)
+{
+    // Defensive: get_syndrome_23127() cannot terminate on inputs above
+    // bit 22 (its reduction cursor shifts past zero looking for a hit).
+    // Wire codewords are 23 bits, but never hang on anything else.
+    code &= 0x007fffffU;
+    erasureMask &= 0x007fffffU;
+
+    if (erasureMask == 0U) {
+        if (ok != nullptr)
+            *ok = true;
+        return decode23127(code);
+    }
+
+    // Collect the erasure bit positions.
+    unsigned int pos[23];
+    unsigned int n = 0U;
+    for (unsigned int i = 0U; i < 23U; i++) {
+        if ((erasureMask & (1U << i)) != 0U)
+            pos[n++] = i;
+    }
+
+    // More than six erasures: unique recovery is no longer guaranteed
+    // (a weight-7 codeword can hide inside the unknown set). Fall back to
+    // the error-only decoder and flag the result.
+    if (n > 6U) {
+        if (ok != nullptr)
+            *ok = false;
+        return decode23127(code);
+    }
+
+    const unsigned int target = ::get_syndrome_23127(code);
+
+    if (target == 0U) {
+        // Already a codeword: with erasures present this means the erased
+        // bits happened to agree - accept as is (minimum-weight argument).
+        if (ok != nullptr)
+            *ok = true;
+        return code >> 11;
+    }
+
+    // Syndrome of every subset of the erasure positions, built by DP over
+    // subsets: syn[S] = syn[S - lowest] XOR syn[lowest]. Linearity of the
+    // syndrome makes a subset's syndrome the XOR of its single bits'.
+    unsigned int single[6];
+    for (unsigned int i = 0U; i < n; i++)
+        single[i] = ::get_syndrome_23127(1U << pos[i]);
+
+    unsigned int syn[64];
+    unsigned int flip[64];
+    syn[0] = 0U;
+    flip[0] = 0U;
+
+    const unsigned int count = 1U << n;
+
+    for (unsigned int s = 1U; s < count; s++) {
+        unsigned int low = s & (~s + 1U);
+        unsigned int idx = 0U;
+        while (((1U << idx) & low) == 0U)
+            idx++;
+
+        syn[s] = syn[s ^ low] ^ single[idx];
+        flip[s] = flip[s ^ low] | (1U << pos[idx]);
+
+        if (syn[s] == target) {
+            // code XOR flip[s] has zero syndrome: a codeword agreeing with
+            // the received word outside the erasure set. Both this flip and
+            // the true error pattern lie inside a set of <= 6 positions,
+            // so their XOR - a codeword of weight <= 6 - must be zero:
+            // this is the exact transmitted codeword.
+            if (ok != nullptr)
+                *ok = true;
+            return (code ^ flip[s]) >> 11;
+        }
+    }
+
+    // No subset explains the syndrome: uncorrectable with this mask
+    // (errors outside it, or too many). Error-only fallback, flagged.
+    if (ok != nullptr)
+        *ok = false;
+    return decode23127(code);
 }
 
 unsigned int CGolay24128::decode24128(unsigned int code)

@@ -26,6 +26,28 @@ public:
     static unsigned int encode24128(unsigned int data);
 
     static unsigned int decode23127(unsigned int code);
+
+    /**
+     * Erasure-assisted (23,12) Golay decode.
+     *
+     * Bits marked in the erasure mask are treated as "known unreliable":
+     * the decoder searches for the unique combination of them that yields a
+     * valid codeword. Two distinct codewords cannot agree outside a set of
+     * at most six positions (minimum distance 7), so for up to six erasures
+     * a match, if any, is the exact transmitted codeword - not a guess.
+     * Residual errors outside the mask are NOT corrected in this path.
+     *
+     * @param code:        received 23-bit word (bits 22..0).
+     * @param erasureMask: bit set = position to be resolved, same bit
+     *                     numbering as code.
+     * @param ok:          optional; true when the result is an exact
+     *                     erasure match (or already a codeword), false when
+     *                     the decoder fell back to the error-only path and
+     *                     the result may be garbage.
+     * @return 12-bit message, as decode23127().
+     */
+    static unsigned int decode23127(unsigned int code, unsigned int erasureMask,
+                                    bool* ok = nullptr);
     static unsigned int decode24128(unsigned int code);
     static unsigned int decode24128(unsigned char *bytes);
 };
