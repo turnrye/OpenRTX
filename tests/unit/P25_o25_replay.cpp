@@ -48,12 +48,16 @@ static const char *duidName(uint8_t duid)
 }
 
 static bool softHist = false;
+static bool noSoft = false;
 static unsigned long softHistB[32];
+static unsigned good20 = 0, good24 = 0, good28 = 0, good32 = 0;
 
 int main(int argc, char **argv)
 {
-    for (int ai = 1; ai < argc; ai++)
+    for (int ai = 1; ai < argc; ai++) {
         if (strcmp(argv[ai], "--softhist") == 0) softHist = true;
+        if (strcmp(argv[ai], "--nosoft") == 0) noSoft = true;
+    }
     if (argc < 2) {
         fprintf(stderr, "usage: %s <baseband.s16> [--invert]\n", argv[0]);
         return 1;
@@ -107,14 +111,20 @@ int main(int argc, char **argv)
             }
             uint8_t copy[216];
             memcpy(copy, frame.data(), 216);
-            unsigned errs = audio.process(copy, dem.getFrameSoft().data());
+            unsigned errs = audio.process(
+                copy, noSoft ? nullptr : dem.getFrameSoft().data());
+            if (errs <= 20) good20++;
+            if (errs <= 24) good24++;
+            if (errs <= 28) good28++;
+            if (errs <= 32) good32++;
             fecErrors += errs;
             if (errs > worstLdu)
                 worstLdu = errs;
             ldus += 1;
 
             if (duid == Nid::DUID_LDU1) {
-                if (data.decodeLDU1(copy)) {
+                if (data.decodeLDU1(copy,
+                                    noSoft ? nullptr : dem.getFrameSoft().data())) {
                     lcOk += 1;
                     lastSrc = data.getSrcId();
                     lastDst = data.getDstId();
@@ -156,6 +166,9 @@ int main(int argc, char **argv)
                softStats[0], softStats[1], softStats[2], softStats[3]);
         printf("Hamming words %lu, erasure-vs-hard differ %lu\n",
                softStats[4], softStats[5]);
+        printf("LDUs delivered below concealment threshold: <=20: %u, "
+               "<=24: %u, <=28: %u, <=32: %u\n",
+               good20, good24, good28, good32);
 
         unsigned long tot = 0;
         for (int q = 0; q < 32; q++) tot += softHistB[q];

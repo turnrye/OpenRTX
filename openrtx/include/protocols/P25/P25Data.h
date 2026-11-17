@@ -21,6 +21,9 @@
 
 #include "RS241213.h"
 
+#include <stddef.h>
+#include <stdint.h>
+
 class CP25Data
 {
 public:
@@ -29,7 +32,15 @@ public:
 
     void encodeHeader(unsigned char *data);
 
-    bool decodeLDU1(const unsigned char *data);
+    /**
+     * Extract and validate the link control from an LDU1.
+     *
+     * @param data: the LDU1 unit bits.
+     * @param soft: optional per-bit reliabilities (one byte per bit,
+     *              demodulator order) forwarded to the embed Hamming
+     *              decoders. NULL keeps the historical behaviour.
+     */
+    bool decodeLDU1(const unsigned char *data, const uint8_t *soft = NULL);
     void encodeLDU1(unsigned char *data);
 
     bool decodeLDU2(const unsigned char *data);
@@ -72,7 +83,8 @@ private:
     unsigned int m_dstId;
     CRS241213 m_rs241213;
 
-    void decodeLDUHamming(const unsigned char *raw, unsigned char *data);
+    void decodeLDUHamming(const unsigned char *raw, unsigned char *data,
+                          const uint8_t *soft = NULL);
     void encodeLDUHamming(unsigned char *data, const unsigned char *raw);
 };
 

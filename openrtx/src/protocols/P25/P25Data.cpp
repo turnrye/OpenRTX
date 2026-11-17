@@ -75,30 +75,31 @@ void CP25Data::encodeHeader(unsigned char *data)
     CP25Utils::encode(DUMMY_HEADER, data, 114U, 780U);
 }
 
-bool CP25Data::decodeLDU1(const unsigned char *data)
+bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
 {
     assert(data != NULL);
 
     unsigned char rs[18U];
 
     unsigned char raw[5U];
-    CP25Utils::decode(data, raw, 410U, 452U);
-    decodeLDUHamming(raw, rs + 0U);
+    uint8_t rawSoft[40U];
+    const struct {
+        unsigned int start;
+        unsigned int stop;
+        unsigned int rsOff;
+    } fields[] = { { 410U, 452U, 0U },  { 600U, 640U, 3U },
+                   { 788U, 830U, 6U },  { 978U, 1020U, 9U },
+                   { 1168U, 1208U, 12U }, { 1356U, 1398U, 15U } };
 
-    CP25Utils::decode(data, raw, 600U, 640U);
-    decodeLDUHamming(raw, rs + 3U);
-
-    CP25Utils::decode(data, raw, 788U, 830U);
-    decodeLDUHamming(raw, rs + 6U);
-
-    CP25Utils::decode(data, raw, 978U, 1020U);
-    decodeLDUHamming(raw, rs + 9U);
-
-    CP25Utils::decode(data, raw, 1168U, 1208U);
-    decodeLDUHamming(raw, rs + 12U);
-
-    CP25Utils::decode(data, raw, 1356U, 1398U);
-    decodeLDUHamming(raw, rs + 15U);
+    for (const auto &f : fields) {
+        CP25Utils::decode(data, raw, f.start, f.stop);
+        if (soft != NULL) {
+            CP25Utils::softSlice(soft, rawSoft, f.start, f.stop);
+            decodeLDUHamming(raw, rs + f.rsOff, rawSoft);
+        } else {
+            decodeLDUHamming(raw, rs + f.rsOff, NULL);
+        }
+    }
 
     bool ret = m_rs241213.decode(rs);
     if (!ret)
@@ -334,7 +335,8 @@ void CP25Data::reset()
     m_emergency = false;
 }
 
-void CP25Data::decodeLDUHamming(const unsigned char *data, unsigned char *raw)
+void CP25Data::decodeLDUHamming(const unsigned char *data,
+                                unsigned char *raw, const uint8_t *soft)
 {
     unsigned int n = 0U;
     unsigned int m = 0U;
@@ -346,7 +348,27 @@ void CP25Data::decodeLDUHamming(const unsigned char *data, unsigned char *raw)
             n++;
         }
 
-        CHamming::decode1063(hamming);
+        if (soft != NULL) {
+            // Two least-confident slots of this codeword become erasures
+            // (the code's distance-3 budget); the erasure decoder keeps
+            // the blind correction as its own fallback.
+            bool erasure[10U] = {};
+            for (int k = 0; k < 2; k++) {
+                int best = -1;
+                unsigned char bestC = 255U;
+                for (unsigned int j = 0U; j < 10U; j++) {
+                    if (erasure[j] || soft[n - 10U + j] > bestC)
+                        continue;
+                    bestC = soft[n - 10U + j];
+                    best = (int)j;
+                }
+                if (best >= 0)
+                    erasure[best] = true;
+            }
+            CHamming::decode1063(hamming, erasure);
+        } else {
+            CHamming::decode1063(hamming);
+        }
 
         for (unsigned int j = 0U; j < 6U; j++) {
             WRITE_BIT(raw, m, hamming[j]);

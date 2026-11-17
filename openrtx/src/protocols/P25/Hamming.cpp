@@ -317,6 +317,16 @@ void CHamming::encode1393(bool *d)
 // Hamming (10,6,3) check a boolean data array
 bool CHamming::decode1063(bool *d)
 {
+    return decode1063(d, NULL);
+}
+
+// (10,6,3) erasure-assisted decode: at most two marked positions, syndrome
+// matched against their single/pair column combinations before the blind
+// single-error correction. Same distinctness argument as the (15,11,3)
+// overload makes a match, when the true errors lie inside the marked set,
+// the exact correction; otherwise the blind logic runs unchanged.
+bool CHamming::decode1063(bool *d, const bool *erasure)
+{
     assert(d != NULL);
 
     // Calculate the checksum this column should have
@@ -330,6 +340,38 @@ bool CHamming::decode1063(bool *d)
     n |= (c1 != d[7]) ? 0x02U : 0x00U;
     n |= (c2 != d[8]) ? 0x04U : 0x00U;
     n |= (c3 != d[9]) ? 0x08U : 0x00U;
+
+    if (erasure != NULL && n != 0U) {
+        static const unsigned char COL[10U] = {
+            0x7U, 0xBU, 0xDU, 0xEU, 0xCU, 0x3U, 0x1U, 0x2U, 0x4U, 0x8U };
+
+        unsigned int epos[2];
+        unsigned int ecount = 0U;
+        for (unsigned int i = 0U; i < 10U && ecount < 2U; i++)
+            if (erasure[i])
+                epos[ecount++] = i;
+
+        if (ecount == 1U) {
+            if (COL[epos[0]] == n) {
+                d[epos[0]] = !d[epos[0]];
+                return true;
+            }
+        } else if (ecount == 2U) {
+            if (COL[epos[0]] == n) {
+                d[epos[0]] = !d[epos[0]];
+                return true;
+            }
+            if (COL[epos[1]] == n) {
+                d[epos[1]] = !d[epos[1]];
+                return true;
+            }
+            if ((COL[epos[0]] ^ COL[epos[1]]) == n) {
+                d[epos[0]] = !d[epos[0]];
+                d[epos[1]] = !d[epos[1]];
+                return true;
+            }
+        }
+    }
 
     switch (n) {
         // Parity bit errors

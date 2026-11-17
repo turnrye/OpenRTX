@@ -41,6 +41,11 @@ public:
 
     static void encode1063(bool *d);
     static bool decode1063(bool *d);
+    /**
+     * Erasure-assisted (10,6,3) decode; same contract as the (15,11,3)
+     * erasure overload, at most two marked positions.
+     */
+    static bool decode1063(bool *d, const bool *erasure);
 
     static void encode16114(bool *d);
     static bool decode16114(bool *d);

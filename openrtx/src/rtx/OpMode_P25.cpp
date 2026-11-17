@@ -32,7 +32,15 @@ constexpr size_t IMBE_PER_LDU = 9;
 /// Voice frames of an LDU whose FEC needed more than this many bit
 /// corrections are muted as erased: they decode to loud noise. A clean
 /// unit typically needs a handful; a faded one hundreds.
-constexpr unsigned int VOICE_ERASURE_THRESHOLD = 20;
+// Concealment gate: LDUs whose FEC repair touched more voice bits than
+// this are muted instead of played. Raised 20 -> 24 with the erasure
+// decoders (line 7c): provably-exact rescues legitimately change more
+// bits than blind correction did, and on the field captures T=24 restores
+// the delivered-frame count to at least the pre-erasure level at T=20
+// (walkA 418 vs 415, walkB 485 vs 468) while still concealing the
+// deepest fades (worst LDU touches 163 bits). Bench-listen confirmation
+// pending; see FOD-ROADMAP.md line 7c.
+constexpr unsigned int VOICE_ERASURE_THRESHOLD = 24;
 
 /// Erasure concealment: the last good frame is repeated with the
 /// output gain halved every frame, then silence. The ramp prevents the
@@ -271,7 +279,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             if (duid == Nid::DUID_LDU1) {
                 // The link control carries the call's addresses: the
                 // decision taken here holds for the LDU2s that follow.
-                if (rxData.decodeLDU1(txUnit)) {
+                if (rxData.decodeLDU1(txUnit,
+                                      demodulator.getFrameSoft().data())) {
                     status->P25_SrcId = rxData.getSrcId();
                     status->P25_DstId = rxData.getDstId();
                     callForUs = callAccepted(status);

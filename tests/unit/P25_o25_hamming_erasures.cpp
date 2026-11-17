@@ -199,3 +199,69 @@ TEST_CASE("P25 Hamming1511 erasures: two uncorrectable errors outside the "
         SUCCEED();
     }
 }
+
+/* ---------- (10,6,3) LDU1 embed code ---------- */
+
+static void encode1063local(bool *d)
+{
+    d[6] = d[0] ^ d[1] ^ d[2] ^ d[5];
+    d[7] = d[0] ^ d[1] ^ d[3] ^ d[5];
+    d[8] = d[0] ^ d[2] ^ d[3] ^ d[4];
+    d[9] = d[1] ^ d[2] ^ d[3] ^ d[4];
+}
+
+TEST_CASE("P25 Hamming1063 erasures: <=2 marked flips recover exactly",
+          "[p25][hamming]")
+{
+    uint32_t seed = 0xACCE55U;
+
+    for (int trial = 0; trial < 30000; trial++) {
+        unsigned int m = lcg(seed) & 0x3fU;
+        bool cw[10], clean[10];
+        for (unsigned int i = 0; i < 6U; i++)
+            cw[i] = ((m >> i) & 1U) != 0U;
+        encode1063local(cw);
+        for (unsigned int i = 0; i < 10U; i++)
+            clean[i] = cw[i];
+
+        unsigned int n = 1U + (lcg(seed) % 2U);
+        bool erasure[10] = {};
+        bool used[10] = {};
+        for (unsigned int k = 0; k < n; k++) {
+            unsigned int p;
+            do {
+                p = lcg(seed) % 10U;
+            } while (used[p]);
+            used[p] = true;
+            erasure[p] = true;
+            cw[p] = !cw[p];
+        }
+
+        CHamming::decode1063(cw, erasure);
+
+        for (unsigned int i = 0; i < 10U; i++)
+            REQUIRE(cw[i] == clean[i]);
+    }
+}
+
+TEST_CASE("P25 Hamming1063 erasures: NULL is the old decoder",
+          "[p25][hamming]")
+{
+    uint32_t seed = 0xB0BAU;
+
+    for (int trial = 0; trial < 10000; trial++) {
+        unsigned int raw = lcg(seed) & 0x3ffU;
+        bool a[10], b[10];
+        for (unsigned int i = 0; i < 10U; i++) {
+            a[i] = ((raw >> i) & 1U) != 0U;
+            b[i] = a[i];
+        }
+
+        bool ra = CHamming::decode1063(a);
+        bool rb = CHamming::decode1063(b, NULL);
+
+        REQUIRE(ra == rb);
+        for (unsigned int i = 0; i < 10U; i++)
+            REQUIRE(a[i] == b[i]);
+    }
+}
