@@ -96,7 +96,9 @@ struct settings
              gpsSetTime      : 1,  ///< Use GPS to ajust RTC time
              m17_can_rx      : 1,  ///< Check M17 CAN on RX
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
-             _reserved       : 19; ///< Reserved for future use, keep set to 0
+             highContrast    : 1,  ///< High-contrast (mono) UI theme (colour only)
+             crispText       : 1,  ///< Non-anti-aliased (1bpp) text (colour only)
+             _reserved       : 17; ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -119,6 +121,8 @@ static const struct settings default_settings =
     false,                        // Don't update RTC with GPS
     false,                        // Do not check M17 CAN on RX
     false,                        // No battery icon
+    false,                        // High-contrast theme off
+    false,                        // Crisp (non-AA) text off
     0,                            // not used
 };
 
