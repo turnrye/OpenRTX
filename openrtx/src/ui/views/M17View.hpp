@@ -82,7 +82,7 @@ private:
 
     /* Callsign edit state: the buffer is edited through the shared TextInput
      * widget (inline bracket rendering), which owns the cursor. */
-    char callBuf_[10] = {};
+    char callBuf_[sizeof(channel_t::m17_dest)] = {};
     TextInput callsign_;
 
     /* Change-gate mirrors. */
