@@ -70,7 +70,7 @@ RUN git clone https://github.com/open-ham/OpenGD77.git /tmp/OpenGD77
 ENV PATH="$PATH:/tmp/OpenGD77/tools/Python/FirmwareLoader:/tmp/OpenGD77/firmware/tools"
 
 # faketime freezes the clock shown by the emulator in the UI tests. It has its
-# own layer so that adding it did not invalidate the toolchain layers above.
+# own layer, so changing it does not rebuild the toolchain layers above.
 RUN apt-get update -y && apt-get install -y --no-install-recommends \
   faketime \
   && rm -rf /var/lib/apt/lists/*
