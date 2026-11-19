@@ -241,6 +241,26 @@ void radio_disableRtx()
     radioStatus = OFF;
 }
 
+void radio_setPa(bool enable)
+{
+    const bool vhf = (config->txFrequency < 174000000);
+
+    // Driver before amplifier when switching on, the reverse when off
+    if (enable) {
+        bk4819_enablePa(&c62_bk4819, true);
+        if (vhf)
+            gpioDev_set(PA_VHF_EN);
+        else
+            gpioDev_set(PA_UHF_EN);
+    } else {
+        if (vhf)
+            gpioDev_clear(PA_VHF_EN);
+        else
+            gpioDev_clear(PA_UHF_EN);
+        bk4819_enablePa(&c62_bk4819, false);
+    }
+}
+
 void radio_updateConfiguration()
 {
     // TX calibration at the TX frequency, from the band its PA is in

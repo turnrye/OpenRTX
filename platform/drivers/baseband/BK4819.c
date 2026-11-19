@@ -281,6 +281,12 @@ void bk4819_disableTxTone(const struct BK4819 *dev)
     bk4819_maskSetRegister(dev, 0x70, BK4819_REG70_TONE1_ENABLE, 0);
 }
 
+void bk4819_enablePa(const struct BK4819 *dev, bool enable)
+{
+    bk4819_maskSetRegister(dev, 0x30, BK4819_REG30_PA_GAIN_ENABLE,
+                           enable ? BK4819_REG30_PA_GAIN_ENABLE : 0);
+}
+
 void bk4819_disableRtx(const struct BK4819 *dev)
 {
     bk4819_writeReg(dev, 0x30, 0x00); /* reset */
