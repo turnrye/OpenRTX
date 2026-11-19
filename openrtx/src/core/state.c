@@ -127,9 +127,9 @@ void state_task()
     state.time = platform_getCurrentTime();
 #endif
 
-    pthread_mutex_unlock(&state_mutex);
-
     ui_pushEvent(EVENT_STATUS, 0);
+
+    pthread_mutex_unlock(&state_mutex);
 }
 
 void state_resetSettingsAndVfo()
