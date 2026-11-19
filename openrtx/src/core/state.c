@@ -256,10 +256,11 @@ void state_task()
     state.time = platform_getCurrentTime();
 #endif
 
+    ui_pushEvent(EVENT_STATUS, 0);
+
     pthread_mutex_unlock(&state_mutex);
 
     updatePersistentStorage();
-    ui_pushEvent(EVENT_STATUS, 0);
 }
 
 void state_resetSettingsAndVfo()
