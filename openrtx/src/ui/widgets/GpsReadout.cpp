@@ -8,6 +8,7 @@
 #include "base/Layout.hpp"
 #include "base/UiText.hpp"
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -60,18 +61,11 @@ static const char *formatCoord(int32_t coord, bool isLat, char *val,
  */
 static void formatLocator(int32_t lat, int32_t lon, char *out, size_t outSize)
 {
+    /* Clamp to the valid grid to keep the arithmetic in range. */
     float a = static_cast<float>(lon) / 1000000.0f + 180.0f;
     float b = static_cast<float>(lat) / 1000000.0f + 90.0f;
-
-    /* Clamp to the valid grid to keep the arithmetic in range. */
-    if (a < 0.0f)
-        a = 0.0f;
-    if (a >= 360.0f)
-        a = 359.999f;
-    if (b < 0.0f)
-        b = 0.0f;
-    if (b >= 180.0f)
-        b = 179.999f;
+    a = std::min(std::max(a, 0.0f), 359.999f);
+    b = std::min(std::max(b, 0.0f), 179.999f);
 
     char loc[7];
     loc[0] = static_cast<char>('A' + static_cast<int>(a / 20.0f));
@@ -119,11 +113,9 @@ void GpsReadout::onLayout()
     if ((cw <= 0) || (ch <= 0))
         return;
 
-    const int lineH = textRow.natural().h;
-    int free = ch - RowCount * lineH;
-    if (free < 0)
-        free = 0;
-    rowH = static_cast<uint16_t>(lineH + free / RowCount);
+    const int32_t lineH = textRow.natural().h;
+    const int32_t spare = std::max<int32_t>(ch - RowCount * lineH, 0);
+    rowH = static_cast<uint16_t>(lineH + spare / RowCount);
 }
 
 const char *GpsReadout::composeRow(uint8_t row, char *val, size_t n) const
