@@ -96,7 +96,7 @@ struct settings
              gpsSetTime      : 1,  ///< Use GPS to ajust RTC time
              m17_can_rx      : 1,  ///< Check M17 CAN on RX
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
-             highContrast    : 1,  ///< High-contrast (mono) UI theme (colour only)
+             highContrast    : 1,  ///< High Contrast UI theme (colour only)
              crispText       : 1,  ///< Crisp text (colour only)
              _reserved       : 17; ///< Reserved for future use, keep set to 0
 }
