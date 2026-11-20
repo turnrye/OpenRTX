@@ -187,6 +187,12 @@ else
 endif
 
 ##
+## CAT control, for targets with a CAT transport
+##
+cat_src = ['openrtx/src/core/cat/CatAnswer.cpp',
+           'openrtx/src/core/cat/CatParser.cpp']
+
+##
 ## External libraries
 ##
 
@@ -458,6 +464,8 @@ linux_src = ['platform/targets/linux/emulator/emulator.c',
              'platform/drivers/tones/toneGenerator_sdl.cpp',
              'platform/drivers/CPS/cps_io_libc.c',
              'platform/drivers/NVM/posix_file.c']
+
+linux_src += cat_src
 
 linux_inc = ['platform/targets/linux',
              'platform/targets/linux/emulator',
@@ -1383,6 +1391,10 @@ m17_metatext_test = executable('m17_metatext_test',
                       sources : unit_test_src + ['tests/unit/M17_metatext.cpp'],
                       kwargs  : unit_test_opts)
                  
+cat_test = executable('cat_test',
+                      sources : unit_test_src + ['tests/unit/cat.cpp'],
+                      kwargs  : unit_test_opts)
+
 # Test signals shared by the M17 tests (tests/platform/M17Signal.hpp)
 m17_signal_src = ['tests/platform/NoisyChannel.cpp', 'tests/platform/M17Signal.cpp']
 m17_signal_inc = linux_inc + ['tests/platform']
@@ -1746,6 +1758,7 @@ test('P25 o25 NID Unit Test', p25_o25_nid_test)
 test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
 test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
 test('P25 o25 Framing Unit Test', p25_o25_framing_test)
+test('CAT Test',              cat_test)
 test('Codeplug Test',         cps_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
