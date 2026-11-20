@@ -15,6 +15,10 @@
 #include "rtx/OpMode_P25.hpp"
 #endif
 
+#include <atomic>
+#include "interfaces/platform.h"
+#include "interfaces/delays.h"
+
 static pthread_mutex_t *cfgMutex; // Mutex for incoming config messages
 static const rtxStatus_t *newCnf; // Pointer for incoming config messages
 static rtxStatus_t rtxStatus;     // RTX driver status
@@ -36,6 +40,9 @@ static OpMode_P25 p25Mode; // P25 mode handler
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
  * may read the squelch before the rtx thread has started. */
 static OpMode *currMode = &noMode;
+
+static std::atomic<bool> pttHeld(false);      // PTT held by a remote controller
+static std::atomic<uint32_t> pttHeldUntil(0); // End of the hold, from getTick()
 
 void rtx_init(pthread_mutex_t *m)
 {
@@ -233,6 +240,55 @@ rssi_t rtx_getRssi()
 bool rtx_rxSquelchOpen()
 {
     return currMode->rxSquelchOpen();
+}
+
+/**
+ * Check whether a remote controller holds the PTT, ending a hold whose time
+ * limit has passed.
+ *
+ * @return true while the hold runs.
+ */
+static bool pttHoldRunning()
+{
+    if (pttHeld == false)
+        return false;
+
+    // Wrap-safe: the end of the hold is close ahead of now
+    uint32_t now = static_cast<uint32_t>(getTick());
+    int32_t left = static_cast<int32_t>(pttHeldUntil - now);
+    if (left > 0)
+        return true;
+
+    pttHeld = false;
+    return false;
+}
+
+bool rtx_pttActive()
+{
+    if (pttHoldRunning())
+        return true;
+
+    return platform_getPttStatus();
+}
+
+int rtx_holdPtt(const long long until)
+{
+    // The PTT gate of release-v0.5.0: RX-only channels and the UI's menus
+    if (rtxStatus.pttDisable != 0)
+        return -EPERM;
+
+    // The time limit counts from the first hold
+    if (pttHoldRunning() == false) {
+        pttHeldUntil = static_cast<uint32_t>(until);
+        pttHeld = true;
+    }
+
+    return 0;
+}
+
+void rtx_releasePtt()
+{
+    pttHeld = false;
 }
 
 int rtx_addPacketRx(struct pktDesc *packet)
