@@ -36,6 +36,10 @@ enum Mod17Flags {
 /* Device supports DMR mode */
 #define CONFIG_DMR
 
+/* CAT control over a pseudo-terminal */
+#define CONFIG_CAT
+extern const struct chardev_ops cat_chardev;
+
 #ifdef __cplusplus
 }
 #endif
