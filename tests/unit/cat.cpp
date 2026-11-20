@@ -202,7 +202,7 @@ static void setUp()
 {
     REQUIRE(cat_init(&loopDev) == 0);
 
-    state.txDisable = false;
+    state.pttDisable = false;
     state.channel = channel_t();
     state.channel.mode = OPMODE_FM;
     state.channel.bandwidth = BW_25;
@@ -421,15 +421,15 @@ TEST_CASE("CAT holds the PTT for at most two minutes", "[cat][commands]")
     // the rtx module has it configured
     static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER;
     rtx_init(&rtxMutex);
-    rtxStatus_t cfg = rtx_getCurrentStatus();
-    cfg.txDisable = 1;
+    rtxStatus_t cfg = *rtx_getStatus();
+    cfg.pttDisable = 1;
     rtx_configure(&cfg);
     rtx_task();
 
     REQUIRE(answers("TX1;", "?;"));
     REQUIRE_FALSE(rtx_pttActive());
 
-    cfg.txDisable = 0;
+    cfg.pttDisable = 0;
     rtx_configure(&cfg);
     rtx_task();
     rtx_terminate();

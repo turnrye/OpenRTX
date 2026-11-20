@@ -267,7 +267,7 @@ static void closeMacro()
  */
 static void updateLowBattery()
 {
-    const bool empty = !state.emergency && !platform_getPttStatus()
+    const bool empty = !state.emergency && !rtx_pttActive()
                     && (state.charge == 0u);
     if (empty == lowBatteryShown)
         return;
