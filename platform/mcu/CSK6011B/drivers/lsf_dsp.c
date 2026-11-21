@@ -121,3 +121,10 @@ int lsfDsp_init(void)
 
     return 0;
 }
+
+void lsfDsp_terminate(void)
+{
+    __HAL_SYS_CP_STALL();
+    __HAL_SYS_CP_RESET();
+    __HAL_CRM_CP_CLK_DISABLE();
+}
