@@ -191,6 +191,7 @@ endif
 ##
 cat_src = ['openrtx/src/core/cat/cat.cpp',
            'openrtx/src/core/cat/CatAnswer.cpp',
+           'openrtx/src/core/cat/CatCall.cpp',
            'openrtx/src/core/cat/CatParser.cpp',
            'openrtx/src/core/cat/levels.cpp',
            'openrtx/src/core/cat/m17.cpp',

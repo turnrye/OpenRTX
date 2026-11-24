@@ -5,8 +5,8 @@
  */
 
 #include "core/cat/cat.h"
+#include "core/cat/CatCall.hpp"
 #include "core/cat/debug.hpp"
-#include "interfaces/delays.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -21,16 +21,6 @@
 struct EmitBuffer {
     std::array<char, 512> text; ///< Lines, each as ZZ<line>;.
     size_t length;              ///< Characters in text.
-};
-
-/**
- * State of the call cat_debugRunOnRtx() hands to the RTX thread.
- */
-enum class RtxCall {
-    IDLE,    ///< No call.
-    QUEUED,  ///< Waiting for the RTX thread.
-    RUNNING, ///< Running on the RTX thread.
-    DONE,    ///< Returned, result in callResult.
 };
 
 // Longest parameters of a debug command
@@ -48,11 +38,7 @@ static size_t emitFilling;
 static uint32_t emitDropped;
 static pthread_mutex_t emitMutex = PTHREAD_MUTEX_INITIALIZER;
 
-static std::atomic<RtxCall> callState{ RtxCall::IDLE };
-static int (*callFunction)(void *ctx);
-static void *callContext;
-static int callResult;
-static pthread_mutex_t callMutex = PTHREAD_MUTEX_INITIALIZER;
+static CatCall rtxCall;
 
 /**
  * Find a registered debug command.
@@ -120,56 +106,12 @@ int cat_debugParseHex(const CatRequest &req, uint32_t *values, const size_t max)
 
 int cat_debugRunOnRtx(int (*fn)(void *ctx), void *ctx)
 {
-    pthread_mutex_lock(&callMutex);
-    callFunction = fn;
-    callContext = ctx;
-    callState = RtxCall::QUEUED;
-    pthread_mutex_unlock(&callMutex);
-
-    for (unsigned int waited = 0;; waited++) {
-        pthread_mutex_lock(&callMutex);
-        RtxCall status = callState;
-        bool timeout = (status == RtxCall::QUEUED)
-                    && (waited >= RTX_TIMEOUT_MS);
-        if ((status == RtxCall::DONE) || timeout)
-            callState = RtxCall::IDLE;
-
-        int ret = callResult;
-        pthread_mutex_unlock(&callMutex);
-
-        // A call already running is waited for, as it uses ctx
-        if (status == RtxCall::DONE)
-            return ret;
-
-        if (timeout)
-            return -ETIMEDOUT;
-
-        sleepFor(0, 1);
-    }
+    return rtxCall.run(fn, ctx, RTX_TIMEOUT_MS);
 }
 
 void cat_debugService()
 {
-    // Nothing queued, the common case: no lock on the RTX thread
-    if (callState != RtxCall::QUEUED)
-        return;
-
-    pthread_mutex_lock(&callMutex);
-    bool queued = (callState == RtxCall::QUEUED);
-    if (queued)
-        callState = RtxCall::RUNNING;
-
-    pthread_mutex_unlock(&callMutex);
-
-    if (queued == false)
-        return;
-
-    int ret = callFunction(callContext);
-
-    pthread_mutex_lock(&callMutex);
-    callResult = ret;
-    callState = RtxCall::DONE;
-    pthread_mutex_unlock(&callMutex);
+    rtxCall.service();
 }
 
 void cat_debugEmit(const char *line, const size_t len)
