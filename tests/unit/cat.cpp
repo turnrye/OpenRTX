@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <pthread.h>
@@ -17,6 +18,8 @@
 #include "core/cat/CatParser.hpp"
 #include "core/cat/cat.h"
 #include "core/cps.h"
+#include "protocols/M17/MessageSource.h"
+#include "core/messages.h"
 #include "core/state.h"
 #include "interfaces/delays.h"
 #include "rtx/rtx.h"
@@ -498,4 +501,231 @@ TEST_CASE("CAT refuses the bootloader without CONFIG_BOOTLOADER_ENTRY",
     setUp();
 
     REQUIRE(answers("ZB;ZB0;ZB1;", "?;?;?;"));
+}
+
+/**
+ * Run CAT commands while another thread serves the calls CAT hands to the UI
+ * thread, which owns the message inbox.
+ *
+ * @param cmds: commands.
+ * @return what the radio answered.
+ */
+static Text catWithUi(const char *cmds)
+{
+    std::atomic<bool> running(true);
+    std::thread ui([&running]() {
+        while (running) {
+            cat_messagesService();
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+    });
+
+    Text out = cat(cmds);
+    running = false;
+    ui.join();
+    return out;
+}
+
+/**
+ * Check what the radio answers with its UI thread served.
+ *
+ * @param cmds: commands.
+ * @param expected: expected answers.
+ * @return true if the answers match.
+ */
+static bool uiAnswers(const char *cmds, const char *expected)
+{
+    return strcmp(catWithUi(cmds).data(), expected) == 0;
+}
+
+/**
+ * Start CAT and an empty M17 message inbox.
+ */
+static void setUpInbox()
+{
+    static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER;
+
+    setUp();
+    rtx_init(&rtxMutex);
+    messages_init();
+    REQUIRE(messages_registerSource(&m17_sms_src) == 0);
+    state.channel.mode = OPMODE_M17;
+    strcpy(state.settings.callsign, "N0CALL");
+    messages_task(OPMODE_M17);
+    REQUIRE(messages_canCompose(OPMODE_M17));
+    REQUIRE(uiAnswers("ZW0;", ""));
+}
+
+/**
+ * Stop the inbox and the rtx module started by setUpInbox().
+ */
+static void tearDownInbox()
+{
+    messages_terminate();
+    rtx_terminate();
+}
+
+/**
+ * File a received message in the inbox.
+ *
+ * @param from: sender.
+ * @param text: message text.
+ * @return sequence number of the message.
+ */
+static uint32_t receive(const char *from, const char *text)
+{
+    struct message msg = {};
+    msg.body = text;
+    msg.bodyLen = strlen(text);
+    msg.mode = OPMODE_M17;
+    msg.direction = MSG_DIR_RX;
+    msg.status = MSG_STATUS_RECEIVED;
+    msg.unread = 1;
+    strcpy(msg.sender, from);
+    strcpy(msg.recipient, "N0CALL");
+
+    int32_t sequence = messages_store(&msg);
+    REQUIRE(sequence > 0);
+    return sequence;
+}
+
+/**
+ * Build a command or an answer from a format string.
+ *
+ * @param format: printf format.
+ * @param a: first number.
+ * @param b: second number.
+ * @return formatted text.
+ */
+static Text text(const char *format, const unsigned int a,
+                 const unsigned int b = 0)
+{
+    Text out = {};
+    snprintf(out.data(), out.size(), format, a, b);
+    return out;
+}
+
+TEST_CASE("CAT lists and reads the messages of the inbox", "[cat][messages]")
+{
+    setUpInbox();
+
+    REQUIRE(uiAnswers("ZI;", "ZI000000;"));
+    REQUIRE(uiAnswers("ZH000;", "?;"));
+
+    uint32_t first = receive("OAT1", "Hello");
+    uint32_t second = receive("W1AW-7", "Two; lines\nand more than sixteen");
+    REQUIRE(uiAnswers("ZI;", "ZI002002;"));
+
+    // Newest first: sequence, received, unread, length, sender, recipient
+    Text expected = text("ZH000%010u001032W1AW-7   N0CALL   ;", second);
+    REQUIRE(uiAnswers("ZH000;", expected.data()));
+    expected = text("ZH001%010u001005OAT1     N0CALL   ;", first);
+    REQUIRE(uiAnswers("ZH001;", expected.data()));
+    REQUIRE(uiAnswers("ZH002;ZH;ZH1;ZH00A;", "?;?;?;?;"));
+
+    // Text in hexadecimal, sixteen bytes from the offset asked for
+    Text cmd = text("ZT%010u000;", first);
+    expected = text("ZT%010u00048656C6C6F;", first);
+    REQUIRE(uiAnswers(cmd.data(), expected.data()));
+    cmd = text("ZT%010u000;", second);
+    expected = text("ZT%010u00054776F3B206C696E65730A616E64206D;", second);
+    REQUIRE(uiAnswers(cmd.data(), expected.data()));
+    cmd = text("ZT%010u016;", second);
+    expected = text("ZT%010u0166F7265207468616E207369787465656E;", second);
+    REQUIRE(uiAnswers(cmd.data(), expected.data()));
+
+    // Past the end there is nothing; an unknown message is an error
+    cmd = text("ZT%010u032;", second);
+    expected = text("ZT%010u032;", second);
+    REQUIRE(uiAnswers(cmd.data(), expected.data()));
+    cmd = text("ZT%010u000;", second + 100);
+    REQUIRE(uiAnswers(cmd.data(), "?;"));
+    REQUIRE(uiAnswers("ZT;ZT0000000001;ZT99999999990000;", "?;?;?;"));
+
+    tearDownInbox();
+}
+
+TEST_CASE("CAT deletes a message by its sequence number", "[cat][messages]")
+{
+    setUpInbox();
+
+    uint32_t first = receive("OAT1", "Hello");
+    uint32_t second = receive("OAT2", "World");
+
+    Text cmd = text("ZX%010u;ZI;", first);
+    REQUIRE(uiAnswers(cmd.data(), "ZI001001;"));
+    Text expected = text("ZH000%010u001005OAT2     N0CALL   ;", second);
+    REQUIRE(uiAnswers("ZH000;", expected.data()));
+
+    // Gone for good, and nothing else with it
+    cmd = text("ZX%010u;ZX;ZX1;ZI;", first);
+    REQUIRE(uiAnswers(cmd.data(), "?;?;?;ZI001001;"));
+
+    tearDownInbox();
+}
+
+TEST_CASE("CAT builds the draft of a message", "[cat][messages]")
+{
+    setUpInbox();
+
+    REQUIRE(uiAnswers("ZW;", "ZW000;"));
+    REQUIRE(uiAnswers("ZW148656C6C6F;ZW;", "ZW005;"));
+    REQUIRE(uiAnswers("ZW13B0A;ZW;", "ZW007;"));
+
+    // Odd digits, no digits, not hexadecimal, a NUL: refused, draft as it was
+    REQUIRE(uiAnswers("ZW1486;ZW1;ZW1ZZ;ZW14800;ZW2;ZW01;ZW;",
+                      "?;?;?;?;?;?;ZW007;"));
+
+    REQUIRE(uiAnswers("ZW0;ZW;", "ZW000;"));
+
+    tearDownInbox();
+}
+
+TEST_CASE("CAT sends the draft, as a new message or as a reply",
+          "[cat][messages]")
+{
+    setUpInbox();
+
+    uint32_t received = receive("OAT1", "Hello");
+
+    // Nothing to send without a draft, and nobody to send it to
+    Text reply = text("ZY%010u;", received);
+    REQUIRE(uiAnswers("ZSOAT1;", "?;"));
+    REQUIRE(uiAnswers(reply.data(), "?;"));
+    REQUIRE(uiAnswers("ZW148656C6C6F;ZS;ZS0123456789;", "?;?;"));
+
+    // No operating mode is running in this test, so the transmission can
+    // not start: the message is kept as failed, and the draft stays
+    REQUIRE(uiAnswers("ZSoat2;", "?;"));
+    REQUIRE(uiAnswers("ZI;ZW;", "ZI002001;ZW005;"));
+    const struct message *sent = messages_get(0);
+    REQUIRE(sent->direction == MSG_DIR_TX);
+    REQUIRE(sent->status == MSG_STATUS_FAILED);
+    REQUIRE(strcmp(sent->sender, "N0CALL") == 0);
+    REQUIRE(strcmp(sent->recipient, "OAT2") == 0);
+    REQUIRE(strcmp(sent->body, "Hello") == 0);
+
+    // The broadcast goes out under the address the protocol gives it
+    REQUIRE(uiAnswers("ZSALL;", "?;"));
+    REQUIRE(
+        strcmp(messages_get(0)->recipient, messages_broadcastAddr(OPMODE_M17))
+        == 0);
+
+    // A reply goes to the sender of the message it answers
+    REQUIRE(uiAnswers(reply.data(), "?;"));
+    REQUIRE(strcmp(messages_get(0)->recipient, "OAT1") == 0);
+
+    // Only a received message can be answered
+    reply = text("ZY%010u;", messages_get(0)->sequence);
+    size_t count = messages_count();
+    REQUIRE(uiAnswers(reply.data(), "?;"));
+    REQUIRE(uiAnswers("ZY0000099999;ZY;ZY1;", "?;?;?;"));
+    REQUIRE(messages_count() == count);
+
+    // In a mode without messages there is no inbox to send from
+    state.channel.mode = OPMODE_FM;
+    REQUIRE(uiAnswers("ZSOAT1;", "?;"));
+    REQUIRE(messages_count() == count);
+
+    tearDownInbox();
 }

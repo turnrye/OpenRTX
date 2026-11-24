@@ -96,6 +96,10 @@ void *ui_threadFunc(void *arg)
             vp_beep(BEEP_NEW_MESSAGE, LONG_BEEP);
         #endif
 
+        #if defined(CONFIG_CAT)
+        cat_messagesService();
+        #endif
+
         // If synchronization needed take mutex and update RTX configuration
         if(sync_rtx)
         {

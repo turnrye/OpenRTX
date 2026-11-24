@@ -20,8 +20,9 @@
 /*
  * CAT command handlers, grouped by what they control: the tuned channel
  * (vfo.cpp), TX power and receiver levels (levels.cpp), M17 settings
- * (m17.cpp) and the radio itself (system.cpp). cat.cpp holds the table that
- * dispatches a command to its handler.
+ * (m17.cpp), the message inbox (messages.cpp) and the radio itself
+ * (system.cpp). cat.cpp holds the table that dispatches a command to its
+ * handler.
  *
  * A handler returns 0 on success, with the answer to a read in answer, or
  * -EINVAL for malformed parameters and -ENOTSUP for a command the radio cannot
@@ -239,6 +240,45 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
  * NAC (3 hexadecimal digits) and the destination check (0 or 1).
  */
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZI: message inbox, the number of messages it holds and how many are unread.
+ */
+int cat_cmdZI(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZH: header of the message at an index, newest first: its sequence number,
+ * direction, status, unread flag, text length, sender and recipient.
+ */
+int cat_cmdZH(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZT: text of a message, a few bytes from an offset, in hexadecimal.
+ */
+int cat_cmdZT(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZX: delete a message.
+ */
+int cat_cmdZX(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZW: draft of the message to send: its length, ZW0 to clear it, ZW1 and
+ * hexadecimal bytes to append to it.
+ */
+int cat_cmdZW(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZS: send the draft to a callsign, ALL for the broadcast. Answers the
+ * sequence number of the outgoing message.
+ */
+int cat_cmdZS(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZY: send the draft as a reply to a received message. Answers the sequence
+ * number of the outgoing message.
+ */
+int cat_cmdZY(const CatRequest &req, CatAnswer &answer);
 
 /**
  * AI: auto information, always off.

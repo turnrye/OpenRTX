@@ -93,6 +93,12 @@ void cat_task(const long long now);
  */
 void cat_debugService();
 
+/**
+ * Run the call a CAT message command queued for the UI thread, which owns the
+ * message inbox, if any. Called periodically from the UI thread.
+ */
+void cat_messagesService();
+
 #ifdef __cplusplus
 }
 #endif
