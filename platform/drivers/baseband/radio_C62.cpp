@@ -7,7 +7,6 @@
 #include <hwconfig.h>
 #include <interfaces/nvmem.h>
 #include <interfaces/radio.h>
-#include <interfaces/delays.h>
 
 #include <algorithm>
 
@@ -145,16 +144,22 @@ void radio_disableAfOutput()
     bk4819_setAfOutput(&c62_bk4819, BK4819_AF_MUTE);
 }
 
-void radio_enableRx()
+/**
+ * Switch off the LNAs, the PAs and the TX LED. The GPIO driver writes only the
+ * pins that change.
+ */
+static void rfPathOff()
 {
     gpioDev_clear(LNA_VHF_EN);
     gpioDev_clear(LNA_UHF_EN);
     gpioDev_clear(PA_VHF_EN);
     gpioDev_clear(PA_UHF_EN);
     gpioDev_clear(ALC_TX_LED_EN);
+}
 
-    //Before enable RX path delay to allow hardware to settle
-    delayMs(5);
+void radio_enableRx()
+{
+    rfPathOff();
 
     if (config->rxFrequency < 174000000) {
         gpioDev_set(LNA_VHF_EN);
@@ -182,14 +187,7 @@ void radio_enableTx()
     if (config->txDisable == 1)
         return;
 
-    gpioDev_clear(LNA_VHF_EN);
-    gpioDev_clear(LNA_UHF_EN);
-    gpioDev_clear(PA_VHF_EN);
-    gpioDev_clear(PA_UHF_EN);
-    gpioDev_clear(ALC_TX_LED_EN);
-
-    //Before enable TX path delay to allow hardware to settle
-    delayMs(5);
+    rfPathOff();
 
     if (config->txFrequency < 136000000 || config->txFrequency > 600000000)
         return;
@@ -223,14 +221,13 @@ void radio_enableTx()
 
 void radio_disableRtx()
 {
-    bk4819_disableCtdcss(&c62_bk4819);
-    bk4819_disableTxTone(&c62_bk4819);
+    // The baseband modes never enable a tone
+    if (radioMode != OPMODE_M17) {
+        bk4819_disableCtdcss(&c62_bk4819);
+        bk4819_disableTxTone(&c62_bk4819);
+    }
 
-    gpioDev_clear(LNA_VHF_EN);
-    gpioDev_clear(LNA_UHF_EN);
-    gpioDev_clear(PA_VHF_EN);
-    gpioDev_clear(PA_UHF_EN);
-    gpioDev_clear(ALC_TX_LED_EN);
+    rfPathOff();
 
     // Leaving RX closes the AF output: M17 opened it in radio_enableRx(),
     // FM's audio path closes it too
