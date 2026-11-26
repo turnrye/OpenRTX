@@ -94,6 +94,9 @@ extern const struct gpsDevice gps;
 
 /* CAT control over the USB virtual COM port */
 #define CONFIG_CAT
+
+/* TEST ONLY: software entry into the Connect Systems bootloader's robot mode */
+#define CONFIG_BOOTLOADER_ENTRY
 extern const struct chardev_ops cat_chardev;
 
 /* Decoded voice gain, so M17 plays as loud as FM */
