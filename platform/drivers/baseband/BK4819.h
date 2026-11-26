@@ -89,6 +89,7 @@ struct BK4819 {
  */
 struct BK4819Priv {
     const struct BK4819 *bk4819; ///< Baseband device
+    uint16_t reg33;              ///< Last value written to REG_33
     uint8_t activeLowMask;       ///< Per-pin active-low mask
 };
 
@@ -99,6 +100,9 @@ struct BK4819Priv {
  * OUTPUT_ACTIVE_LOW. Both output modes start logically off: OUTPUT drives
  * low, OUTPUT_ACTIVE_LOW drives high. Active-low outputs invert set, clear
  * and read. Read samples the pin via REG_0A. INPUT preserves the output latch.
+ * The driver keeps a copy of REG_33, read by setMode: set and clear write the
+ * register only when the level changes, without reading it back, so nothing
+ * else may write REG_33 and a pin must have a mode before it is driven.
  * Other modes return -ENOTSUP; invalid pins passed to setMode return -EINVAL.
  * Set, clear and read require a valid pin number. Operations are not atomic.
  *

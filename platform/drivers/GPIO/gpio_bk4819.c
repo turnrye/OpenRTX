@@ -57,8 +57,36 @@ static int gpio_bk4819_mode(const struct gpioDev *dev, const uint8_t pin,
             return -ENOTSUP;
     }
 
-    bk4819_maskSetRegister(cfg->bk4819, 0x33, mask, value);
+    const uint16_t reg33 = bk4819_readReg(cfg->bk4819, 0x33);
+
+    cfg->reg33 = (reg33 & ~mask) | value;
+    bk4819_writeReg(cfg->bk4819, 0x33, cfg->reg33);
     return 0;
+}
+
+/**
+ * Drive an output to a level through the copy of REG_33, writing the register
+ * only when the level changes.
+ *
+ * @param dev: GPIO device.
+ * @param pin: pin number, 0 to 6.
+ * @param high: true to drive the pin high.
+ */
+static void writePin(const struct gpioDev *dev, const uint8_t pin,
+                     const bool high)
+{
+    struct BK4819Priv *cfg = (struct BK4819Priv *)dev->priv;
+    const uint16_t output = BK4819_REG33_OUTPUT_PIN0 >> pin;
+    uint16_t value = cfg->reg33 & ~output;
+
+    if (high)
+        value |= output;
+
+    if (value == cfg->reg33)
+        return;
+
+    bk4819_writeReg(cfg->bk4819, 0x33, value);
+    cfg->reg33 = value;
 }
 
 /**
@@ -71,13 +99,9 @@ static void gpio_bk4819_set(const struct gpioDev *dev, const uint8_t pin)
 {
     assert(pin <= 6);
     const struct BK4819Priv *cfg = dev->priv;
-    const uint16_t output = BK4819_REG33_OUTPUT_PIN0 >> pin;
-    uint16_t level = output;
+    const bool activeLow = (cfg->activeLowMask & (1U << pin)) != 0;
 
-    if ((cfg->activeLowMask & (1U << pin)) != 0)
-        level = 0;
-
-    bk4819_maskSetRegister(cfg->bk4819, 0x33, output, level);
+    writePin(dev, pin, !activeLow);
 }
 
 /**
@@ -90,13 +114,9 @@ static void gpio_bk4819_clear(const struct gpioDev *dev, const uint8_t pin)
 {
     assert(pin <= 6);
     const struct BK4819Priv *cfg = dev->priv;
-    const uint16_t output = BK4819_REG33_OUTPUT_PIN0 >> pin;
-    uint16_t level = 0;
+    const bool activeLow = (cfg->activeLowMask & (1U << pin)) != 0;
 
-    if ((cfg->activeLowMask & (1U << pin)) != 0)
-        level = output;
-
-    bk4819_maskSetRegister(cfg->bk4819, 0x33, output, level);
+    writePin(dev, pin, activeLow);
 }
 
 /**
