@@ -42,6 +42,16 @@ uint16_t crc_m17(const void *data, const size_t len);
 uint16_t crc_ccitt(const void *data, const size_t len);
 
 /**
+ * Compute the CRC-16/AUG-CCITT over a given block of data: the CCITT
+ * CRC from 0x1D0F, so that leading zero bytes change it.
+ *
+ * @param data: input data.
+ * @param len: data length, in bytes.
+ * @return CRC-16/AUG-CCITT.
+ */
+uint16_t crc_augCcitt(const void *data, const size_t len);
+
+/**
  * Compute the 8-bit CRC over a given block of data using the Maxim/Dallas
  * 1-Write polynomial.
  *
