@@ -72,7 +72,7 @@ static constexpr std::array<float, 41> rrc_taps_24k =
 /*
  * FIR implementation of the RRC filter for baseband audio reception.
  */
-extern Fir< std::tuple_size< decltype(rrc_taps_24k) >::value > rrc_24k;
+extern Fir< float, std::tuple_size< decltype(rrc_taps_24k) >::value > rrc_24k;
 
 } /* M17 */
 
