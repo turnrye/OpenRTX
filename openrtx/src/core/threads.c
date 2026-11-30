@@ -24,6 +24,7 @@
 #include "core/voicePrompts.h"
 #include "core/messages.h"
 #include "protocols/M17/MessageSource.h"
+#include "protocols/P25/MessageSource.h"
 #include "core/beeps.h"
 #include "core/dmr_debug.h"
 
@@ -60,6 +61,10 @@ void *ui_threadFunc(void *arg)
 
     #if defined(CONFIG_M17_SMS)
     messages_registerSource(&m17_sms_src);
+    #endif
+
+    #if defined(CONFIG_P25_TEXT)
+    messages_registerSource(&p25_sms_src);
     #endif
 
     // Load initial state

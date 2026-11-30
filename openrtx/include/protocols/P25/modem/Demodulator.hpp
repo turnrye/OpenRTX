@@ -17,6 +17,7 @@
 #include <memory>
 #include <array>
 #include <cmath>
+#include <vector>
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
 #include "protocols/P25/modem/Constants.hpp"
@@ -92,6 +93,18 @@ public:
     size_t getFrameLength()
     {
         return readyBytes;
+    }
+
+    /**
+     * @return Raw bitstream of the delivered unit — frame sync first,
+     *         status dibits in place — including for packet data units,
+     *         which live in a growable buffer instead of the LDU-sized
+     *         frame. Valid together with getFrame() while a new frame is
+     *         pending.
+     */
+    const uint8_t *getRawUnit() const
+    {
+        return readyIsPdu ? readyPdu.data() : readyFrame->data();
     }
 
     /**
@@ -224,6 +237,14 @@ private:
      */
     static constexpr size_t NID_END_SYMBOLS = 57;
 
+    /*
+     * A packet data unit keeps receiving its header block right after the
+     * NID. The block's 98 information dibits end at unit slot 157 (the
+     * status dibits of slots 71, 107 and 143 in the block's span included),
+     * so the block is decodable when symbol 158 is in.
+     */
+    static constexpr size_t PDU_HEADER_END_SYMBOLS = 158;
+
     /**
      * Internal state of the demodulator.
      */
@@ -275,6 +296,16 @@ private:
         readyFrame; ///< Fully demodulated frame to be returned.
     std::unique_ptr<soft_t> demodSoft; ///< Reliabilities of demodFrame bits
     std::unique_ptr<soft_t> readySoft; ///< Reliabilities of the delivered frame
+    /*
+     * Packet data units are longer than the LDU-sized frame and carry no
+     * soft-bit consumer: they stream into a growable byte buffer instead,
+     * with the same slot indexing as demodFrame.
+     */
+    std::vector<uint8_t> demodPdu; ///< PDU being demodulated
+    std::vector<uint8_t> readyPdu; ///< Fully demodulated PDU
+    bool pduActive = false;        ///< The unit being received is a PDU
+    bool pduPending = false;       ///< PDU header block not decoded yet
+    bool readyIsPdu = false;       ///< The delivered unit is a PDU
     bool newFrame;                     ///< A new frame has been fully decoded.
     uint16_t frameIndex;               ///< Index for filling the raw frame.
     uint16_t frameSymbols; ///< Length of the unit being received, symbols

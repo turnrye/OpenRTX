@@ -126,8 +126,9 @@ static std::vector<Unit> receive(const std::vector<int16_t> &wire,
         if (dem.sample(wire[i], false)) {
             Unit u;
             u.duid = dem.getDuid();
-            const frame_t &f = dem.getFrame();
-            u.bytes.assign(f.begin(), f.begin() + dem.getFrameLength());
+            dem.getFrame(); // consumes the unit
+            const uint8_t *raw = dem.getRawUnit();
+            u.bytes.assign(raw, raw + dem.getFrameLength());
             rx.push_back(u);
         }
 
@@ -187,8 +188,9 @@ static void runFraming(const size_t decimationPhase)
             Unit u;
             u.duid = dem.getDuid();
             CHECK(dem.getNac() == NAC);
-            const frame_t &f = dem.getFrame();
-            u.bytes.assign(f.begin(), f.begin() + dem.getFrameLength());
+            dem.getFrame(); // consumes the unit
+            const uint8_t *raw = dem.getRawUnit();
+            u.bytes.assign(raw, raw + dem.getFrameLength());
             rx.push_back(u);
         }
     }
@@ -260,8 +262,9 @@ TEST_CASE("o25 framing: a unit with an undecodable NID drops the lock, the "
         if (dem.sample(wire[i], false)) {
             Unit u;
             u.duid = dem.getDuid();
-            const frame_t &f = dem.getFrame();
-            u.bytes.assign(f.begin(), f.begin() + dem.getFrameLength());
+            dem.getFrame(); // consumes the unit
+            const uint8_t *raw = dem.getRawUnit();
+            u.bytes.assign(raw, raw + dem.getFrameLength());
             rx.push_back(u);
         }
     }
@@ -309,7 +312,7 @@ TEST_CASE("o25 framing: TSDUs and PDUs inside a call keep the lock",
     }
 }
 
-TEST_CASE("o25 framing: a PDU longer than a frame is skipped, the lock kept",
+TEST_CASE("o25 framing: a PDU longer than a frame is received whole, the lock kept",
           "[p25][o25][framing]")
 {
     constexpr uint16_t NAC = 0x293;
@@ -325,9 +328,9 @@ TEST_CASE("o25 framing: a PDU longer than a frame is skipped, the lock kept",
 
     const std::vector<int16_t> wire = transmit({ ldu1, pdu, ldu2, tdu });
     size_t unlocked;
-    std::vector<Unit> rx = receive(wire, 1, 3, unlocked);
+    std::vector<Unit> rx = receive(wire, 1, 4, unlocked);
     CHECK(unlocked == 0);
-    checkUnits(rx, { ldu1, ldu2, tdu });
+    checkUnits(rx, { ldu1, pdu, ldu2, tdu });
 }
 
 TEST_CASE("o25 framing: a damaged TSBK drops the lock, the next unit is caught",

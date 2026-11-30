@@ -98,7 +98,13 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/P25Data.cpp',
                'openrtx/src/protocols/P25/P25_Audio.cpp',
                'openrtx/src/protocols/P25/Hamming.cpp',
-               'openrtx/src/protocols/P25/Golay24128.cpp']
+               'openrtx/src/protocols/P25/Golay24128.cpp',
+               'openrtx/src/protocols/P25/PduHeader.cpp',
+               'openrtx/src/protocols/P25/DataTrellis.cpp',
+               'openrtx/src/protocols/P25/PacketFramer.cpp',
+               'openrtx/src/protocols/P25/PacketDeframer.cpp',
+               'openrtx/src/protocols/P25/SmsPacket.cpp',
+               'openrtx/src/protocols/P25/MessageSource.cpp']
 
 # Operating mode
 p25_src = ['openrtx/src/rtx/OpMode_P25.cpp']
@@ -524,7 +530,7 @@ sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
 linux_inc  += openrtx_inc
-linux_def  += openrtx_def + {'CONFIG_P25': ''}
+linux_def  += openrtx_def + {'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''}
 linux_def  += cat_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
@@ -708,7 +714,7 @@ mod17_def = {'PLATFORM_MOD17': ''}
 
 mod17_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
 mod17_inc += openrtx_inc + stm32f405_inc
-mod17_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
+mod17_def += openrtx_def + {'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''} + stm32f405_def
 
 ##
 ## Connect Systems CS70000
@@ -737,7 +743,7 @@ cs7000_src = ['platform/drivers/NVM/nvmem_CS7000.c',
              'platform/targets/CS7000/platform.c']
 
 cs7000_inc = ['platform/targets/CS7000']
-cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
+cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''}
 
 cs7000_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000_inc += openrtx_inc + stm32f405_inc
@@ -774,7 +780,7 @@ cs7000p_src = ['platform/drivers/NVM/nvmem_CS7000.c',
                'platform/drivers/baseband/dmr_codec.c']
 
 cs7000p_inc = ['platform/targets/CS7000-PLUS']
-cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
+cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
@@ -1835,6 +1841,22 @@ m17_sms_test = executable('m17_sms_test',
                                      'tests/unit/m17_sms.cpp'],
                           kwargs  : unit_test_opts)
 
+p25_pdu_test = executable('p25_pdu_test',
+                          sources : unit_test_src + ['tests/unit/P25_pdu.cpp'],
+                          kwargs  : unit_test_opts)
+
+p25_sms_packet_test = executable('p25_sms_packet_test',
+                                 sources : unit_test_src + ['tests/unit/P25_sms_packet.cpp'],
+                                 kwargs  : unit_test_opts)
+
+p25_sms_test = executable('p25_sms_test',
+                          sources : ['openrtx/src/core/messages.c',
+                                     'tests/unit/rtx_packet_stub.cpp',
+                                     'openrtx/src/protocols/P25/MessageSource.cpp',
+                                     'openrtx/src/protocols/P25/SmsPacket.cpp',
+                                     'tests/unit/p25_sms.cpp'],
+                          kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -1905,3 +1927,6 @@ test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Volume Filter Test', volume_test)
+test('P25 PDU Packet Test', p25_pdu_test)
+test('P25 SMS Packet Test', p25_sms_packet_test)
+test('P25 SMS Source Test', p25_sms_test)
