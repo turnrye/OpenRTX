@@ -1845,6 +1845,10 @@ p25_pdu_test = executable('p25_pdu_test',
                           sources : unit_test_src + ['tests/unit/P25_pdu.cpp'],
                           kwargs  : unit_test_opts)
 
+p25_pdu_loopback_test = executable('p25_pdu_loopback_test',
+                                   sources : unit_test_src + ['tests/unit/P25_pdu_loopback.cpp'],
+                                   kwargs  : unit_test_opts)
+
 p25_sms_packet_test = executable('p25_sms_packet_test',
                                  sources : unit_test_src + ['tests/unit/P25_sms_packet.cpp'],
                                  kwargs  : unit_test_opts)
@@ -1928,5 +1932,6 @@ test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Volume Filter Test', volume_test)
 test('P25 PDU Packet Test', p25_pdu_test)
+test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
 test('P25 SMS Packet Test', p25_sms_packet_test)
 test('P25 SMS Source Test', p25_sms_test)
