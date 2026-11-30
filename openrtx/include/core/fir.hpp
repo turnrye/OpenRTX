@@ -122,7 +122,7 @@ private:
     static T scale(const A acc, std::true_type)
     {
         // Half an output LSB, to round to nearest; 0 when FRAC is 0
-        const A half = (A(1) << FRAC) >> 1;
+        static constexpr A half = (A(1) << FRAC) >> 1;
         const A out = (acc + half) >> FRAC;
         return static_cast< T >(std::min< A >(
             std::max< A >(out, std::numeric_limits< T >::min()),
