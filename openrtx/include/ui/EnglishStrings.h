@@ -103,7 +103,6 @@ const stringsTable_t englishStrings =
     .send              = N_("Send"),
     .to                = N_("To"),
     .message           = N_("Message"),
-    .dmrsettings       = N_("DMR Settings"),
     .squelch           = N_("Squelch"),
     // i18n: voice-operated transmit level
     .vox               = N_("Vox"),

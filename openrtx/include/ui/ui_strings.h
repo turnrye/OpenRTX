@@ -114,7 +114,6 @@ typedef struct
     const char* send;
     const char* to;
     const char* message;
-    const char* dmrsettings;
     const char* squelch;
     const char* vox;
     const char* battery;
