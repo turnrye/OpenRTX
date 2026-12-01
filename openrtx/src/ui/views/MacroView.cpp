@@ -177,6 +177,36 @@ void MacroView::doAction(MacroAction action)
     const bool fm = (ch.mode == OPMODE_FM);
     const enum vpQueueFlags flags = vp_getVoiceLevelQueueFlags();
 
+    /* In DMR the tone tiles switch the call type, the timeslot and whether
+     * calls to every talkgroup play. */
+    if (ch.mode == OPMODE_DMR) {
+        settings_t &st = state.settings;
+        switch (action) {
+            case MacroAction::ToneEnable:
+                st.dmr_private_call = static_cast<uint8_t>(st.dmr_private_call
+                                                           ^ 1u);
+                requestSyncRtx();
+                (st.dmr_private_call ? STR(privateCall) : STR(groupCall))
+                    .announce(flags);
+                return;
+            case MacroAction::ToneDown:
+                st.dmr_timeslot = static_cast<uint8_t>(st.dmr_timeslot ^ 1u);
+                requestSyncRtx();
+                vp_announceSettingsInt(&currentLanguage->timeslot, flags,
+                                       st.dmr_timeslot + 1);
+                return;
+            case MacroAction::ToneUp:
+                st.dmr_rx_promisc = static_cast<uint8_t>(st.dmr_rx_promisc
+                                                         ^ 1u);
+                requestSyncRtx();
+                (st.dmr_rx_promisc ? STR(allShort) : STR(ownShort))
+                    .announce(flags);
+                return;
+            default:
+                break;
+        }
+    }
+
     switch (action) {
         case MacroAction::ToneEnable:
             if (fm) {

@@ -248,5 +248,9 @@ const stringsTable_t englishStrings =
     .txInvert          = N_("TX Invert"),
     // i18n: play only P25 calls to our talkgroup or ID
     .tgRxCheck         = N_("TG RX Check"),
+    // i18n: macro tile: DMR calls to every talkgroup play; keep it short
+    .allShort          = N_("All"),
+    // i18n: macro tile: only DMR calls to us play; keep it short
+    .ownShort          = N_("Own"),
 };
 #endif  // ENGLISHSTRINGS_H

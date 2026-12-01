@@ -198,6 +198,8 @@ typedef struct
     const char* rxInvert;
     const char* txInvert;
     const char* tgRxCheck;
+    const char* allShort;
+    const char* ownShort;
 }
 stringsTable_t;
 

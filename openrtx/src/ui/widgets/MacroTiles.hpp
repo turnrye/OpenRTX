@@ -76,12 +76,15 @@ public:
 private:
     /** What the tiles show, copied from the state snapshot. */
     struct Readings {
-        uint32_t power;     ///< TX power, in mW
-        fmInfo_t fm;        ///< CTCSS settings
-        uint8_t mode;       ///< Operating mode
-        uint8_t bandwidth;  ///< FM bandwidth
-        uint8_t brightness; ///< Backlight level, in percent
-        bool locked;        ///< Keypad locked
+        uint32_t power;      ///< TX power, in mW
+        fmInfo_t fm;         ///< CTCSS settings
+        uint8_t mode;        ///< Operating mode
+        uint8_t bandwidth;   ///< FM bandwidth
+        uint8_t brightness;  ///< Backlight level, in percent
+        bool locked;         ///< Keypad locked
+        bool dmrPrivate;     ///< DMR private calls
+        uint8_t dmrTimeslot; ///< DMR timeslot, 0 for TS1
+        bool dmrPromisc;     ///< DMR calls to every talkgroup play
     };
 
     /**
@@ -97,10 +100,12 @@ private:
      * Set the scratch tile up for one tile.
      *
      * @param tile: tile index.
+     * @param mode: operating mode, which some key labels follow.
      * @param keyBuf: storage for the key text, at least 16 bytes.
      * @param value: value text, borrowed until the tile is painted.
      */
-    static void setUp(uint8_t tile, char *keyBuf, const char *value);
+    static void setUp(uint8_t tile, uint8_t mode, char *keyBuf,
+                      const char *value);
 
     /**
      * Compose a tile's value.

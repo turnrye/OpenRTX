@@ -9,6 +9,7 @@
 #include "base/UiText.hpp"
 #include "core/cps.h"
 #include "core/graphics.h"
+#include "core/utils.h"
 #include "layout/Flex.hpp"
 #include "render/DrawCtx.hpp"
 #include "style/Symbols.hpp"
@@ -34,6 +35,13 @@ static constexpr const char *KEY_LABELS[MacroTiles::TILES] = {
     "7 " SYMBOL_BRIGHTNESS "-", // brightness down
     "8 " SYMBOL_BRIGHTNESS "+", // brightness up
     "9 " SYMBOL_LOCK,           // keypad lock
+};
+
+/** Key labels of tiles 1-3 in DMR, where they act on the call. */
+static constexpr const char *DMR_KEY_LABELS[3] = {
+    "1 G/P", // group or private call
+    "2 TS",  // timeslot
+    "3 RX",  // calls to every talkgroup, or only to us
 };
 
 /** Key label of each tile on a compact screen, where icons do not fit. */
@@ -66,7 +74,8 @@ struct ScratchTile {
     Label value; ///< Live value
 };
 
-void MacroTiles::setUp(uint8_t tile, char *keyBuf, const char *value)
+void MacroTiles::setUp(uint8_t tile, uint8_t mode, char *keyBuf,
+                       const char *value)
 {
     const bool regular = (sizeClass() >= SizeClass::Regular);
     ScratchTile &scratch = Scratch::get<ScratchTile>();
@@ -77,7 +86,9 @@ void MacroTiles::setUp(uint8_t tile, char *keyBuf, const char *value)
     scratch.box.setAlign(Align::Center);
     scratch.box.setPadding(TILE_PAD_X, TILE_PAD_Y);
 
-    if (KEY_LABELS[tile] != nullptr)
+    if ((mode == OPMODE_DMR) && (tile < ARRAY_SIZE(DMR_KEY_LABELS)))
+        sniprintf(keyBuf, KEY_SIZE, "%s", DMR_KEY_LABELS[tile]);
+    else if (KEY_LABELS[tile] != nullptr)
         sniprintf(keyBuf, KEY_SIZE, "%s", KEY_LABELS[tile]);
     else
         sniprintf(keyBuf, KEY_SIZE, "5 %s", STR(mode).str());
@@ -114,6 +125,27 @@ void MacroTiles::composeValue(MacroAction action, const Readings &r, char *out,
                               size_t n)
 {
     const bool fm = (r.mode == OPMODE_FM);
+
+    /* In DMR the tone tiles act on the call instead. */
+    if (r.mode == OPMODE_DMR) {
+        switch (action) {
+            case MacroAction::ToneEnable:
+                sniprintf(
+                    out, n, "%s",
+                    (r.dmrPrivate ? STR(privateCall) : STR(groupCall)).str());
+                return;
+            case MacroAction::ToneDown:
+                sniprintf(out, n, "%s%u", STR(timeslotShort).str(),
+                          static_cast<unsigned>(r.dmrTimeslot + 1u));
+                return;
+            case MacroAction::ToneUp:
+                sniprintf(out, n, "%s",
+                          (r.dmrPromisc ? STR(allShort) : STR(ownShort)).str());
+                return;
+            default:
+                break;
+        }
+    }
 
     switch (action) {
         case MacroAction::ToneEnable:
@@ -161,13 +193,19 @@ bool MacroTiles::sync(const state_t &s, bool locked)
     r.bandwidth = ch.bandwidth;
     r.brightness = s.settings.brightness;
     r.locked = locked;
+    r.dmrPrivate = (s.settings.dmr_private_call != 0u);
+    r.dmrTimeslot = s.settings.dmr_timeslot;
+    r.dmrPromisc = (s.settings.dmr_rx_promisc != 0u);
 
     const bool changed = (r.power != shown.power)
                       || (memcmp(&r.fm, &shown.fm, sizeof(r.fm)) != 0)
                       || (r.mode != shown.mode)
                       || (r.bandwidth != shown.bandwidth)
                       || (r.brightness != shown.brightness)
-                      || (r.locked != shown.locked);
+                      || (r.locked != shown.locked)
+                      || (r.dmrPrivate != shown.dmrPrivate)
+                      || (r.dmrTimeslot != shown.dmrTimeslot)
+                      || (r.dmrPromisc != shown.dmrPromisc);
     shown = r;
     return changed;
 }
@@ -184,7 +222,7 @@ void MacroTiles::draw(DrawCtx &d)
         ScratchTile &scratch = Scratch::get<ScratchTile>();
 
         composeValue(static_cast<MacroAction>(i), shown, value, sizeof(value));
-        setUp(i, keyBuf, value);
+        setUp(i, shown.mode, keyBuf, value);
         scratch.key.setArea({ 0, 0, 0, 0 });
         scratch.value.setArea({ 0, 0, 0, 0 });
         if (!tile.empty()) {
