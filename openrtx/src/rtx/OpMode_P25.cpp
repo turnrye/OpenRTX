@@ -815,6 +815,12 @@ void OpMode_P25::handlePdu(rtxStatus_t *const status)
     PduHeader hdr;
     if (!PduHeader::decode(info, hdr) || hdr.confirmed() || (hdr.btf == 0))
         return;
+
+    // A structurally valid unit came in: light the data LED exactly as the
+    // voice path does at the HDU. On the bench this is the difference
+    // between "never locked" and "locked but the packet went nowhere".
+    dataValid = true;
+
     if ((hdr.llid != status->p25SrcId) && (hdr.llid != P25_BROADCAST_LLID))
         return;
 
