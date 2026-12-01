@@ -1,0 +1,114 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "views/DmrView.hpp"
+#include "base/UiFormat.hpp"
+#include "views/UiMemory.hpp"
+#include "core/state.h"
+
+#include <cstdio>
+
+namespace ortxui
+{
+
+/** Highest DMR colour code. */
+static constexpr uint8_t COLOR_CODE_MAX = 15;
+
+void DmrView::build()
+{
+    items[RowId].label = STR(radioId);
+    items[RowTalkgroup].label = STR(talkgroup);
+    items[RowColorCode].label = STR(colorCode);
+    items[RowTimeslot].label = STR(timeslot);
+    items[RowCallType].label = STR(callType);
+    items[RowAllCalls].label = STR(allCalls);
+    items[RowAllCalls].checkbox = true;
+    items[RowAllCalls].checked = state.settings.dmr_rx_promisc;
+
+    buildList(STR(dmr), items.data(), RowCount);
+}
+
+DmrView::RowKind DmrView::rowKind(uint8_t row) const
+{
+    switch (row) {
+        case RowId:
+        case RowTalkgroup:
+            return RowKind::Custom;
+        case RowAllCalls:
+            return RowKind::Checkbox;
+        default:
+            return RowKind::Stepper;
+    }
+}
+
+void DmrView::formatValue(uint8_t row, char *out, size_t cap)
+{
+    const settings_t &st = state.settings;
+
+    switch (row) {
+        case RowColorCode:
+            sniprintf(out, cap, "%u", static_cast<unsigned>(st.dmr_colorcode));
+            break;
+        case RowTimeslot:
+            sniprintf(out, cap, "%s%u", STR(timeslotShort).str(),
+                      static_cast<unsigned>(st.dmr_timeslot + 1u));
+            break;
+        default: /* RowCallType */
+            sniprintf(
+                out, cap, "%s",
+                (st.dmr_private_call ? STR(privateCall) : STR(groupCall)).str());
+            break;
+    }
+}
+
+void DmrView::onAdjust(uint8_t row, int8_t dir)
+{
+    settings_t &st = state.settings;
+
+    switch (row) {
+        case RowColorCode:
+            st.dmr_colorcode = static_cast<uint8_t>(
+                (st.dmr_colorcode + dir + COLOR_CODE_MAX + 1)
+                % (COLOR_CODE_MAX + 1));
+            break;
+        case RowTimeslot:
+            st.dmr_timeslot = static_cast<uint8_t>(st.dmr_timeslot ^ 1u);
+            break;
+        default: /* RowCallType */
+            st.dmr_private_call = static_cast<uint8_t>(st.dmr_private_call
+                                                       ^ 1u);
+            break;
+    }
+    requestSyncRtx();
+}
+
+void DmrView::onToggle(uint8_t row, bool on)
+{
+    /* All Calls is the only Checkbox row. */
+    (void)row;
+    state.settings.dmr_rx_promisc = on;
+    requestSyncRtx();
+}
+
+void DmrView::idField(uint8_t row, IdField &f) const
+{
+    const settings_t &st = state.settings;
+    f.value = (row == RowId) ? st.dmr_id : st.dmr_talkgroup;
+    f.max = ID_MAX;
+    f.base = 10;
+    f.digits = 0;
+}
+
+void DmrView::storeId(uint8_t row, uint32_t value)
+{
+    if (row == RowId)
+        state.settings.dmr_id = value;
+    else
+        state.settings.dmr_talkgroup = value;
+    requestSyncRtx();
+}
+
+} // namespace ortxui

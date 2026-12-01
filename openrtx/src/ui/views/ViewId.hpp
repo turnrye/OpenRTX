@@ -34,6 +34,7 @@ enum class ViewId : uint8_t {
     Fm,             ///< Settings > FM
     Radio,          ///< Settings > Radio
     M17,            ///< Settings > M17
+    Dmr,            ///< Settings > DMR
     Defaults,       ///< Settings > Default Settings
     Channels,       ///< Channel browser
     Contacts,       ///< Contact browser

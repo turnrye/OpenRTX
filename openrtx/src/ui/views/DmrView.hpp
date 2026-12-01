@@ -1,0 +1,74 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef ORTX_UI_DMRVIEW_HPP
+#define ORTX_UI_DMRVIEW_HPP
+
+#ifndef __cplusplus
+#error This header is C++ only!
+#endif
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include "views/IdSettingsView.hpp"
+
+namespace ortxui
+{
+
+/**
+ * Settings > DMR: the radio's ID, the talkgroup it calls, the colour code
+ * and timeslot it works on, group or private calls, and whether it plays
+ * calls to every talkgroup.
+ */
+class DmrView : public IdSettingsView
+{
+public:
+    /** Constructor. */
+    DmrView() = default;
+
+    /** Destructor. */
+    ~DmrView() = default;
+
+    /** Build the rows from the live settings. */
+    void build() override;
+
+private:
+    /** IDs are Custom, All Calls a Checkbox, the rest Steppers. */
+    RowKind rowKind(uint8_t row) const override;
+
+    /** Render a Stepper's value. */
+    void formatValue(uint8_t row, char *out, size_t cap) override;
+
+    /** Step a Stepper's value. */
+    void onAdjust(uint8_t row, int8_t dir) override;
+
+    /** Apply All Calls. */
+    void onToggle(uint8_t row, bool on) override;
+
+    /** Describe the radio ID or the talkgroup. */
+    void idField(uint8_t row, IdField &f) const override;
+
+    /** Store the radio ID or the talkgroup. */
+    void storeId(uint8_t row, uint32_t value) override;
+
+    /** Rows, top to bottom. */
+    enum Row : uint8_t {
+        RowId,        ///< Radio ID
+        RowTalkgroup, ///< Destination talkgroup or ID
+        RowColorCode, ///< Colour code
+        RowTimeslot,  ///< Timeslot
+        RowCallType,  ///< Group or private call
+        RowAllCalls,  ///< Play calls to every talkgroup
+        RowCount,     ///< Number of rows
+    };
+
+    std::array<ListItem, RowCount> items = {}; ///< Rows
+};
+
+} // namespace ortxui
+
+#endif /* ORTX_UI_DMRVIEW_HPP */

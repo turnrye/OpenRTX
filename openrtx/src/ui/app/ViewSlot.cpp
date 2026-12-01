@@ -59,6 +59,11 @@ static constexpr Builder BUILDERS[] = {
 #else
     { ViewId::M17, nullptr },
 #endif
+#ifdef CONFIG_DMR
+    { ViewId::Dmr, make<DmrView> },
+#else
+    { ViewId::Dmr, nullptr },
+#endif
     { ViewId::Defaults, make<DefaultsView> },
     { ViewId::Channels, make<ChannelsView> },
     { ViewId::Contacts, make<ContactsView> },

@@ -42,6 +42,9 @@ static constexpr MenuRow SETTINGS_MENU[] = {
 #ifdef CONFIG_M17
     { STR(m17), ViewId::M17 },
 #endif
+#ifdef CONFIG_DMR
+    { STR(dmr), ViewId::Dmr },
+#endif
     { STR(fm), ViewId::Fm },
     { STR(accessibility), ViewId::Accessibility },
     { STR(defaultSettings), ViewId::Defaults },

@@ -185,6 +185,14 @@ typedef struct
     const char* timeslotShort;
     const char* colorCodeShort;
     const char* NAC;
+    const char* radioId;
+    const char* talkgroup;
+    const char* colorCode;
+    const char* timeslot;
+    const char* callType;
+    const char* groupCall;
+    const char* privateCall;
+    const char* allCalls;
 }
 stringsTable_t;
 

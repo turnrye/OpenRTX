@@ -223,5 +223,20 @@ const stringsTable_t englishStrings =
     .colorCodeShort    = N_("CC"),
     // i18n: P25 network access code
     .NAC               = N_("NAC"),
+    // i18n: this radio's own DMR or P25 ID
+    .radioId           = N_("Radio ID"),
+    .talkgroup         = N_("Talkgroup"),
+    // i18n: DMR colour code
+    .colorCode         = N_("Color Code"),
+    // i18n: DMR timeslot
+    .timeslot          = N_("Timeslot"),
+    // i18n: DMR call to a talkgroup or to one radio
+    .callType          = N_("Call Type"),
+    // i18n: a DMR call to a talkgroup
+    .groupCall         = N_("Group"),
+    // i18n: a DMR call to one radio
+    .privateCall       = N_("Private"),
+    // i18n: receive calls to any talkgroup, not only ours
+    .allCalls          = N_("All Calls"),
 };
 #endif  // ENGLISHSTRINGS_H
