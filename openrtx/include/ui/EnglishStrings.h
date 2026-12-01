@@ -238,5 +238,15 @@ const stringsTable_t englishStrings =
     .privateCall       = N_("Private"),
     // i18n: receive calls to any talkgroup, not only ours
     .allCalls          = N_("All Calls"),
+    // i18n: P25 transmit preamble pattern
+    .preamble          = N_("Preamble"),
+    // i18n: P25 transmit baseband level
+    .txLevel           = N_("TX Level"),
+    // i18n: invert the received P25 baseband
+    .rxInvert          = N_("RX Invert"),
+    // i18n: invert the transmitted P25 baseband
+    .txInvert          = N_("TX Invert"),
+    // i18n: play only P25 calls to our talkgroup or ID
+    .tgRxCheck         = N_("TG RX Check"),
 };
 #endif  // ENGLISHSTRINGS_H

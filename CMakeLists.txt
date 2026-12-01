@@ -184,6 +184,7 @@ target_sources(app
     openrtx/src/ui/views/FmView.cpp
     openrtx/src/ui/views/RadioView.cpp
     openrtx/src/ui/views/M17View.cpp
+    openrtx/src/ui/views/P25View.cpp
     openrtx/src/ui/views/DmrView.cpp
     openrtx/src/ui/views/IdSettingsView.cpp
     openrtx/src/ui/views/GpsSettingsView.cpp

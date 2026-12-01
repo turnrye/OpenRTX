@@ -193,6 +193,11 @@ typedef struct
     const char* groupCall;
     const char* privateCall;
     const char* allCalls;
+    const char* preamble;
+    const char* txLevel;
+    const char* rxInvert;
+    const char* txInvert;
+    const char* tgRxCheck;
 }
 stringsTable_t;
 

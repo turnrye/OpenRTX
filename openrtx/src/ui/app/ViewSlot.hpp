@@ -28,6 +28,7 @@
 #include "views/FmView.hpp"
 #include "views/RadioView.hpp"
 #include "views/M17View.hpp"
+#include "views/P25View.hpp"
 #include "views/DmrView.hpp"
 #include "views/DefaultsView.hpp"
 #include "views/ChannelsView.hpp"
@@ -69,6 +70,9 @@ public:
 #endif
 #ifdef CONFIG_DMR
         sizeof(DmrView),
+#endif
+#ifdef CONFIG_P25
+        sizeof(P25View),
 #endif
         sizeof(DefaultsView),
         sizeof(ChannelsView),
