@@ -290,6 +290,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         case OPMODE_M17:
             t.mode = SYMBOL_M17;
             break;
+        case OPMODE_P25:
+            t.mode = STR(p25).str();
+            break;
         default:
             t.mode = "--";
             break;

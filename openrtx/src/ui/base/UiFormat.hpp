@@ -80,6 +80,29 @@ static constexpr uint32_t POWER_MAX_MW =
  */
 uint32_t nextPower(uint32_t mw);
 
+/** Operating modes the macro menu cycles through: the radio's own. */
+static constexpr uint8_t MODES[] = {
+    OPMODE_FM,
+#ifdef CONFIG_M17
+    OPMODE_M17,
+#endif
+#ifdef CONFIG_DMR
+    OPMODE_DMR,
+#endif
+#ifdef CONFIG_P25
+    OPMODE_P25,
+#endif
+};
+
+/**
+ * Get the operating mode after another in the macro menu's cycle.
+ *
+ * @param mode: operating mode.
+ * @return the next mode; FM after the last, and after a mode outside the
+ * cycle.
+ */
+uint8_t nextMode(uint8_t mode);
+
 /**
  * Get the label of an FM bandwidth.
  *
@@ -91,7 +114,7 @@ UiText bandwidthLabel(uint8_t bandwidth);
 /**
  * Get the label of an operating mode.
  *
- * @param mode: OPMODE_FM, OPMODE_DMR or OPMODE_M17.
+ * @param mode: OPMODE_FM, OPMODE_DMR, OPMODE_M17 or OPMODE_P25.
  * @return the label.
  */
 UiText modeLabel(uint8_t mode);

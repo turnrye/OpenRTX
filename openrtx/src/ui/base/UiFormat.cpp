@@ -78,6 +78,16 @@ uint32_t nextPower(uint32_t mw)
     return POWER_STEPS_MW[0];
 }
 
+uint8_t nextMode(uint8_t mode)
+{
+    for (size_t i = 0; (i + 1) < ARRAY_SIZE(MODES); i++) {
+        if (MODES[i] == mode)
+            return MODES[i + 1];
+    }
+
+    return MODES[0];
+}
+
 UiText bandwidthLabel(uint8_t bandwidth)
 {
     return (bandwidth == BW_25) ? STR(fm) : STR(nfm);
@@ -90,6 +100,8 @@ UiText modeLabel(uint8_t mode)
             return STR(m17);
         case OPMODE_DMR:
             return STR(dmr);
+        case OPMODE_P25:
+            return STR(p25);
         default:
             return STR(fm);
     }

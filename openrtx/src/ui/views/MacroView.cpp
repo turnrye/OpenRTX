@@ -209,11 +209,7 @@ void MacroView::doAction(MacroAction action)
             }
             break;
         case MacroAction::Mode:
-#ifdef CONFIG_M17
-            ch.mode = (ch.mode == OPMODE_FM) ? OPMODE_M17 : OPMODE_FM;
-#else
-            ch.mode = OPMODE_FM;
-#endif
+            ch.mode = nextMode(ch.mode);
             requestSyncRtx();
             vp_announceRadioMode(ch.mode, flags);
             break;
