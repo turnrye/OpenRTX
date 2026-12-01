@@ -213,5 +213,15 @@ const stringsTable_t englishStrings =
     // i18n: compass point and hemisphere on the GPS screen, one letter
     .west              = N_("W"),
     .p25               = N_("P25"),
+    // i18n: DMR and P25 talkgroup, prefixes its number; keep it short
+    .talkgroupShort    = N_("TG"),
+    // i18n: DMR and P25 radio ID, prefixes its number; keep it short
+    .idShort           = N_("ID"),
+    // i18n: DMR timeslot, keep it short
+    .timeslotShort     = N_("TS"),
+    // i18n: DMR colour code, keep it short
+    .colorCodeShort    = N_("CC"),
+    // i18n: P25 network access code
+    .NAC               = N_("NAC"),
 };
 #endif  // ENGLISHSTRINGS_H

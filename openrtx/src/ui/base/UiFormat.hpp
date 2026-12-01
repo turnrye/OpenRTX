@@ -103,6 +103,19 @@ static constexpr uint8_t MODES[] = {
  */
 uint8_t nextMode(uint8_t mode);
 
+/** Largest DMR or P25 ID or talkgroup: they are 24 bits. */
+static constexpr uint32_t ID_MAX = 0xFFFFFF;
+
+/**
+ * Read an ID typed in a text field, skipping its blank cells.
+ *
+ * @param text: digits, NUL terminated.
+ * @param base: 10 or 16.
+ * @param max: largest value accepted.
+ * @return the ID, or `max` if it is larger.
+ */
+uint32_t parseId(const char *text, uint8_t base, uint32_t max);
+
 /**
  * Get the label of an FM bandwidth.
  *

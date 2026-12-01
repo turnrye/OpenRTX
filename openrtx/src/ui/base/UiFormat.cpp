@@ -88,6 +88,27 @@ uint8_t nextMode(uint8_t mode)
     return MODES[0];
 }
 
+uint32_t parseId(const char *text, uint8_t base, uint32_t max)
+{
+    uint32_t value = 0;
+
+    for (const char *c = text; *c != '\0'; c++) {
+        uint32_t d;
+        if ((*c >= '0') && (*c <= '9'))
+            d = static_cast<uint32_t>(*c - '0');
+        else if ((base == 16) && (*c >= 'A') && (*c <= 'F'))
+            d = static_cast<uint32_t>(*c - 'A' + 10);
+        else
+            continue; /* a blank cell */
+
+        value = (value * base) + d;
+        if (value > max)
+            return max;
+    }
+
+    return value;
+}
+
 UiText bandwidthLabel(uint8_t bandwidth)
 {
     return (bandwidth == BW_25) ? STR(fm) : STR(nfm);

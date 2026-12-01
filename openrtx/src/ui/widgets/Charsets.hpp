@@ -57,6 +57,18 @@ constexpr Charset CHARSET_CALLSIGN{ CHARS_CALLSIGN,
 /** Character set of free text. */
 constexpr Charset CHARSET_TEXT{ CHARS_TEXT, sizeof(CHARS_TEXT) - 1 };
 
+/** Decimal IDs: DMR and P25 IDs and talkgroups. */
+constexpr char CHARS_DIGITS[] = " 0123456789";
+
+/** Hexadecimal codes: the P25 NAC. */
+constexpr char CHARS_HEX[] = " 0123456789ABCDEF";
+
+/** Character set of a decimal ID. */
+constexpr Charset CHARSET_DIGITS{ CHARS_DIGITS, sizeof(CHARS_DIGITS) - 1 };
+
+/** Character set of a hexadecimal code. */
+constexpr Charset CHARSET_HEX{ CHARS_HEX, sizeof(CHARS_HEX) - 1 };
+
 /**
  * ETSI phone-style multi-tap table for numeric keypads: repeated presses of one
  * key cycle through its string in place; a different key, or a pause of
@@ -93,6 +105,38 @@ constexpr MultiTapTable MTAP_TEXT = { {
     "wxyz9WXYZ",
     "",
     kbdSpaceOnHash() ? " " : "",
+} };
+
+/** Decimal ID: each key types its digit. */
+constexpr MultiTapTable MTAP_DIGITS = { {
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "",
+    "",
+} };
+
+/** Hexadecimal code: the digit first, then A-F on 2 and 3. */
+constexpr MultiTapTable MTAP_HEX = { {
+    "0",
+    "1",
+    "2ABC",
+    "3DEF",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "",
+    "",
 } };
 
 } // namespace ortxui

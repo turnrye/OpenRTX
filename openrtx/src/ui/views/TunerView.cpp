@@ -252,6 +252,61 @@ static void m17DstLabel(char *out, uint16_t sz)
         sniprintf(out, sz, "@%s", dst);
 }
 
+/**
+ * Compose the DMR or P25 destination label, "TG" or "ID" and its number.
+ *
+ * @param mode: OPMODE_DMR or OPMODE_P25.
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ */
+static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
+{
+    const settings_t &st = state.settings;
+    const bool dmr = (mode == OPMODE_DMR);
+    const bool individual = dmr && (st.dmr_private_call != 0u);
+    const uint32_t dst = dmr ? st.dmr_talkgroup : st.p25_dstId;
+    sniprintf(out, sz, "%s%lu",
+              (individual ? STR(idShort) : STR(talkgroupShort)).str(),
+              static_cast<unsigned long>(dst));
+}
+
+/**
+ * Compose the addresses of the DMR or P25 call being received, "source>TG
+ * destination".
+ *
+ * @param mode: OPMODE_DMR or OPMODE_P25.
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if no call is being received.
+ */
+static bool callLabel(uint8_t mode, char *out, uint16_t sz)
+{
+    const rtxStatus_t *rs = rtx_getStatus();
+    uint32_t src;
+    uint32_t dst;
+    bool group = true;
+
+    if (mode == OPMODE_DMR) {
+        if (rs->dmrLcValid == 0u)
+            return false;
+        src = rs->dmrRxSrcId;
+        dst = rs->dmrRxDstId;
+        group = (rs->dmrRxGroupCall != 0u);
+    } else if (mode == OPMODE_P25) {
+        if (!rs->lsfOk || (rs->P25_SrcId == 0u))
+            return false;
+        src = rs->P25_SrcId;
+        dst = rs->P25_DstId;
+    } else {
+        return false;
+    }
+
+    sniprintf(out, sz, "%lu>%s%lu", static_cast<unsigned long>(src),
+              group ? STR(talkgroupShort).str() : "",
+              static_cast<unsigned long>(dst));
+    return true;
+}
+
 bool TunerView::selectedLive()
 {
     return uiMemory.selectedTuner < LIVE_TUNERS;
@@ -316,14 +371,28 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
             formatTone(showTx ? ch.fm.txTone : ch.fm.rxTone, t.detail,
                        sizeof(t.detail));
         }
+    } else if (ch.mode == OPMODE_DMR) {
+        /* The timeslot and colour code the radio works on. */
+        t.detailTag = STR(timeslotShort).str();
+        sniprintf(t.detail, sizeof(t.detail), "%u %s%u",
+                  static_cast<unsigned>(s.settings.dmr_timeslot + 1u),
+                  STR(colorCodeShort).str(),
+                  static_cast<unsigned>(s.settings.dmr_colorcode));
+    } else if (ch.mode == OPMODE_P25) {
+        t.detailTag = STR(NAC).str();
+        sniprintf(t.detail, sizeof(t.detail), "%03X",
+                  static_cast<unsigned>(s.settings.p25_nac & 0xFFFu));
     }
 
     /* The channel line: "VFO" or the memory index, and the channel name or
-     * the M17 destination. An FM VFO has no name. */
+     * the M17, DMR or P25 destination. An FM VFO has no name. A DMR or P25
+     * call being received shows its addresses instead. */
     if (s.tuner_mode == VFO) {
         sniprintf(t.index, sizeof(t.index), "%s", STR(VFO).str());
         if (ch.mode == OPMODE_M17)
             m17DstLabel(t.name, sizeof(t.name));
+        else if ((ch.mode == OPMODE_DMR) || (ch.mode == OPMODE_P25))
+            idDstLabel(ch.mode, t.name, sizeof(t.name));
         else
             t.name[0] = '\0';
     } else {
@@ -331,6 +400,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         sniprintf(t.name, sizeof(t.name), "%s",
                   (ch.name[0] != '\0') ? ch.name : "---");
     }
+
+    if (!txing)
+        callLabel(ch.mode, t.name, sizeof(t.name));
 }
 
 void TunerView::syncFromState(const state_t &s)
@@ -408,8 +480,11 @@ NavIntent TunerView::onEvent(const Event &e)
         } else if ((k & KEY_ESC) != 0u) {
             toggleVfoMem();
         } else if ((k & KEY_HASH) != 0u) {
-            /* # opens the M17 destination editor, or keys the FM tone burst. */
-            if (state.channel.mode == OPMODE_M17) {
+            /* # opens the M17, DMR or P25 destination editor, or keys the FM
+             * tone burst. */
+            if ((state.channel.mode == OPMODE_M17)
+                || (state.channel.mode == OPMODE_DMR)
+                || (state.channel.mode == OPMODE_P25)) {
                 beginDstEdit();
             } else if ((state.channel.mode == OPMODE_FM)
                        && !state.tone_enabled) {
@@ -694,26 +769,40 @@ void TunerView::clearFmTone()
 
 void TunerView::renderDstEdit()
 {
-    /* The '@' stays pinned while the rest scrolls to keep the cursor in view,
-     * so a full-length destination keeps the channel line's font. */
+    /* The prefix, '@' for M17 or "TG"/"ID" for DMR and P25, stays pinned
+     * while the rest scrolls to keep the cursor in view, so a full-length
+     * destination keeps the channel line's font. */
     const fontSize_t font = selectedTuner().nameFont();
-    const uint16_t atW = gfx_getTextWidth(font, "@");
+    char prefix[4];
+    if (state.channel.mode == OPMODE_M17) {
+        sniprintf(prefix, sizeof(prefix), "@");
+    } else {
+        const bool individual = (state.channel.mode == OPMODE_DMR)
+                             && (state.settings.dmr_private_call != 0u);
+        sniprintf(prefix, sizeof(prefix), "%s",
+                  (individual ? STR(idShort) : STR(talkgroupShort)).str());
+    }
+    const uint16_t preW = gfx_getTextWidth(font, prefix);
     const uint16_t boxW = selectedTuner().nameWidth();
-    const uint16_t bodyW = (boxW > atW) ? static_cast<uint16_t>(boxW - atW) : 0;
+    const uint16_t bodyW = (boxW > preW) ? static_cast<uint16_t>(boxW - preW) :
+                                           0;
 
     char body[36];
     entry->input.formatWindow(body, sizeof(body), bodyW, font);
     char text[sizeof(TunerState::name)];
-    sniprintf(text, sizeof(text), "@%s", body);
+    sniprintf(text, sizeof(text), "%s%s", prefix, body);
     selectedTuner().showDestEntry(text);
 }
 
 void TunerView::bindDst(uint16_t cursor)
 {
+    /* M17 destinations are callsigns, DMR and P25 ones numbers. */
+    const bool m17 = (state.channel.mode == OPMODE_M17);
     Entry &n = *entry;
-    n.input.configure(n.dst, sizeof(n.dst), CHARSET_CALLSIGN,
+    n.input.configure(n.dst, sizeof(n.dst),
+                      m17 ? CHARSET_CALLSIGN : CHARSET_DIGITS,
                       TextInput::Mode::SingleLine, FONT_SIZE_8PT);
-    n.input.setMultiTap(MTAP_CALLSIGN);
+    n.input.setMultiTap(m17 ? MTAP_CALLSIGN : MTAP_DIGITS);
     n.input.resume(cursor, 0);
 }
 
@@ -735,8 +824,21 @@ void TunerView::beginDstEdit()
         return;
 
     Entry &n = *entry;
-    strncpy(n.dst, state.settings.m17_dest, sizeof(n.dst) - 1);
-    n.dst[sizeof(n.dst) - 1] = '\0';
+    const settings_t &st = state.settings;
+    switch (state.channel.mode) {
+        case OPMODE_DMR:
+            sniprintf(n.dst, sizeof(n.dst), "%lu",
+                      static_cast<unsigned long>(st.dmr_talkgroup));
+            break;
+        case OPMODE_P25:
+            sniprintf(n.dst, sizeof(n.dst), "%lu",
+                      static_cast<unsigned long>(st.p25_dstId));
+            break;
+        default:
+            strncpy(n.dst, st.m17_dest, sizeof(n.dst) - 1);
+            n.dst[sizeof(n.dst) - 1] = '\0';
+            break;
+    }
     bindDst(0);
     renderDstEdit();
     announceDstChar();
@@ -745,10 +847,20 @@ void TunerView::beginDstEdit()
 void TunerView::endDstEdit(bool commit)
 {
     if (commit) {
-        strncpy(state.settings.m17_dest, entry->dst,
-                sizeof(state.settings.m17_dest) - 1);
-        state.settings.m17_dest[sizeof(state.settings.m17_dest) - 1] = '\0';
-        requestSyncRtx(); /* the destination goes into the M17 LSF */
+        settings_t &st = state.settings;
+        switch (state.channel.mode) {
+            case OPMODE_DMR:
+                st.dmr_talkgroup = parseId(entry->dst, 10, ID_MAX);
+                break;
+            case OPMODE_P25:
+                st.p25_dstId = parseId(entry->dst, 10, ID_MAX);
+                break;
+            default:
+                strncpy(st.m17_dest, entry->dst, sizeof(st.m17_dest) - 1);
+                st.m17_dest[sizeof(st.m17_dest) - 1] = '\0';
+                break;
+        }
+        requestSyncRtx(); /* the destination goes into the next call */
     }
 
     closeEntry();

@@ -180,6 +180,11 @@ typedef struct
     const char* south;
     const char* west;
     const char* p25;
+    const char* talkgroupShort;
+    const char* idShort;
+    const char* timeslotShort;
+    const char* colorCodeShort;
+    const char* NAC;
 }
 stringsTable_t;
 
