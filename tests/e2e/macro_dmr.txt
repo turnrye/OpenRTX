@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+
+# Macro menu in DMR: tiles 1-3 switch the call type, the timeslot and
+# whether calls to every talkgroup play, in place of the FM tone tiles.
+rssi 0
+wait_stable 5000 3
+keycombo MONI 5
+wait_stable
+keycombo MONI 5
+wait_stable
+keyhold MONI
+wait_stable
+screenshot_sync macro_dmr.bmp
+# Key 2 switches TS2 -> TS1, key 3 every call -> only ours.
+key 2
+wait_stable
+key 3
+wait_stable
+screenshot_sync macro_dmr_switched.bmp
+keyrelease
+wait_stable
+key MONI
+wait_stable
+screenshot_sync macro_dmr_tuner.bmp
+quit

@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+
+# Menu > Settings > P25: the NAC typed in hex, then the rows below it.
+wait_stable 5000 3
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+# P25 is Settings row idx 6.
+key DOWN DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+screenshot_sync p25_settings.bmp
+# NAC: 293 -> F7E, the NAC that receives any. 3 3 3 3 cycles 3, D, E, F.
+key DOWN DOWN ENTER
+wait_stable
+key 3 3 3 3
+wait_stable
+key 7
+wait_stable
+key 3 3 3
+wait_stable
+screenshot_sync p25_nac_edit.bmp
+key ENTER
+wait_stable
+screenshot_sync p25_nac.bmp
+key DOWN DOWN DOWN DOWN DOWN
+wait_stable
+screenshot_sync p25_settings_scrolled.bmp
+quit
