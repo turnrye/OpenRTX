@@ -11,6 +11,7 @@
 #include "core/cps.h"
 #include "core/graphics.h"
 #include "core/voicePromptUtils.h"
+#include "core/utils.h"
 #include "style/Symbols.hpp"
 #include "interfaces/keyboard.h"
 #include "interfaces/display.h"
@@ -28,9 +29,6 @@ static constexpr int16_t FOOTER_H_REGULAR = 14;
 
 /** Height of the squelch footer on the compact screen. */
 static constexpr int16_t FOOTER_H_COMPACT = 10;
-
-/** Highest squelch level. */
-static constexpr uint8_t SQL_MAX = 15;
 
 /** Lowest brightness the brightness actions set, in percent. */
 static constexpr int BRIGHTNESS_MIN = 5;
@@ -139,17 +137,17 @@ void MacroView::syncFromState(const state_t &s)
 
     /* Squelch gates only FM: grey it out in the other modes. */
     const bool fmSql = (s.channel.mode == OPMODE_FM);
+    /* Levels saved by older versions went up to 15. */
+    const uint8_t sql = std::min<uint8_t>(s.settings.sqlLevel, SLEVEL_MAX);
     char sq[8];
     if (fmSql)
-        sniprintf(sq, sizeof(sq), "%u",
-                  static_cast<unsigned>(s.settings.sqlLevel));
+        sniprintf(sq, sizeof(sq), "%u", static_cast<unsigned>(sql));
     else
         sniprintf(sq, sizeof(sq), "--");
     if (strncmp(sq, sqlBuf, sizeof(sqlBuf)) != 0) {
         strncpy(sqlBuf, sq, sizeof(sqlBuf) - 1);
         sqlBuf[sizeof(sqlBuf) - 1] = '\0';
-        sqlBar.setValue(
-            fmSql ? s.settings.sqlLevel / static_cast<float>(SQL_MAX) : 0.0f);
+        sqlBar.setValue(fmSql ? sql / static_cast<float>(SLEVEL_MAX) : 0.0f);
         sqlBar.setColors(Sem::SurfaceHigh,
                          fmSql ? Sem::TxDanger : Sem::OnSurfaceMuted);
         sqlBar.setTextColor(fmSql ? Sem::OnSurface : Sem::OnSurfaceMuted);
@@ -164,7 +162,7 @@ void MacroView::stepSquelch(int dir)
         return;
 
     const int32_t next = state.settings.sqlLevel + dir;
-    const int32_t v = std::min<int32_t>(std::max<int32_t>(next, 0), SQL_MAX);
+    const int32_t v = std::min<int32_t>(std::max<int32_t>(next, 0), SLEVEL_MAX);
     if (static_cast<uint8_t>(v) != state.settings.sqlLevel) {
         state.settings.sqlLevel = static_cast<uint8_t>(v);
         requestSyncRtx();

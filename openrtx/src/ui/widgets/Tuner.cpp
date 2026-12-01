@@ -352,7 +352,7 @@ void Tuner::updateMeter(const TunerState &t)
              * RSSI. */
             if (t.opMode == OPMODE_FM)
                 meter.setMarker(
-                    rssiToFrac(static_cast<float>(squelchToRssi(t.squelch))));
+                    rssiToFrac(static_cast<float>(sLevelToRssi(t.squelch))));
             else
                 meter.setMarker(-1.0f);
         }

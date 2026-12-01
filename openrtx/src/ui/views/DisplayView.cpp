@@ -33,7 +33,7 @@ static constexpr RowInfo ROWS[] = {
 #ifdef CONFIG_SCREEN_CONTRAST
     { STR(contrast), 0u, 255u, 4u },         // Display contrast
 #endif
-    { STR(squelch), 0u, 15u, 1u },           // FM squelch level
+    { STR(squelch), 0u, SLEVEL_MAX, 1u },    // FM squelch, in S-levels
     { STR(timer), TIMER_OFF, TIMER_1H, 1u }, // Standby timeout
     { STR(battery), 0u, 1u, 1u },            // Percent or icon
 #ifdef CONFIG_PIX_FMT_RGB565
@@ -73,7 +73,8 @@ uint8_t DisplayView::curValue(uint8_t row) const
             return state.settings.contrast;
 #endif
         case RowSquelch:
-            return state.settings.sqlLevel;
+            /* Levels saved by older versions went up to 15. */
+            return std::min<uint8_t>(state.settings.sqlLevel, SLEVEL_MAX);
         case RowTimer:
             return state.settings.display_timer;
         case RowBattery:
