@@ -212,5 +212,6 @@ const stringsTable_t englishStrings =
     .south             = N_("S"),
     // i18n: compass point and hemisphere on the GPS screen, one letter
     .west              = N_("W"),
+    .p25               = N_("P25"),
 };
 #endif  // ENGLISHSTRINGS_H
