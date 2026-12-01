@@ -193,9 +193,9 @@ void Demodulator::softDibit(const float sample, uint8_t &msb, uint8_t &lsb)
 {
     auto outerDeviation = devEstimator.outerDeviation();
     const float zero = static_cast<float>(devEstimator.zeroOffset());
-    float du = static_cast<float>(
-        std::max(std::abs(outerDeviation.first),
-                 std::abs(outerDeviation.second))) / 3.0f;
+    float du = static_cast<float>(std::max(std::abs(outerDeviation.first),
+                                           std::abs(outerDeviation.second)))
+             / 3.0f;
     if (du < 1.0f) {
         // Levels not trained yet: everything is equally (un)reliable.
         msb = 255;

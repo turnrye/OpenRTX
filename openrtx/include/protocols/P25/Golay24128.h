@@ -47,7 +47,7 @@ public:
      * @return 12-bit message, as decode23127().
      */
     static unsigned int decode23127(unsigned int code, unsigned int erasureMask,
-                                    bool* ok = nullptr);
+                                    bool *ok = nullptr);
     static unsigned int decode24128(unsigned int code);
     static unsigned int decode24128(unsigned char *bytes);
 };

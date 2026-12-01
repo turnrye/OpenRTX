@@ -66,15 +66,14 @@ unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft)
     static const struct {
         unsigned int start;
         unsigned int stop;
-    } fields[] = { { 114U, 262U }, { 262U, 410U }, { 452U, 600U },
-                   { 640U, 788U }, { 830U, 978U }, { 1020U, 1168U },
+    } fields[] = { { 114U, 262U },   { 262U, 410U },   { 452U, 600U },
+                   { 640U, 788U },   { 830U, 978U },   { 1020U, 1168U },
                    { 1208U, 1356U }, { 1398U, 1546U }, { 1578U, 1726U } };
 
     for (const auto &f : fields) {
         CP25Utils::decode(data, imbe, f.start, f.stop);
         if (soft != NULL)
-            CP25Utils::softSlice(soft, imbeSoft, f.start,
-                                   f.stop);
+            CP25Utils::softSlice(soft, imbeSoft, f.start, f.stop);
         errs += m_fec.regenerateIMBE(imbe, soft != NULL ? imbeSoft : NULL);
         CP25Utils::encode(imbe, data, f.start, f.stop);
     }

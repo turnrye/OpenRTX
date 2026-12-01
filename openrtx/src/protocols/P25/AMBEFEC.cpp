@@ -844,7 +844,7 @@ unsigned int CAMBEFEC::regenerateYSFDN(unsigned char *bytes) const
 /* Rescue statistics (test builds only): words where the erasure match
  * produced a codeword the error-only decoder did not reach. */
 #ifdef P25_SOFT_STATS
-unsigned long softStats[8];  /* 0-3 Golay: words, mask>0, rescues, no-match;
+unsigned long softStats[8]; /* 0-3 Golay: words, mask>0, rescues, no-match;
                                 4-6 Hamming: words, differs, applied */
 #endif
 

@@ -49,16 +49,9 @@ const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
                         (p[(i) >> 3] & ~BIT_MASK_TABLE[(i) & 7])
 #define READ_BIT(p, i) (p[(i) >> 3] & BIT_MASK_TABLE[(i) & 7])
 
-CP25Data::CP25Data()
-    : m_mi(NULL)
-    , m_mfId(0U)
-    , m_algId(0x80U)
-    , m_kId(0U)
-    , m_lcf(0x00U)
-    , m_emergency(false)
-    , m_srcId(0U)
-    , m_dstId(0U)
-    , m_rs241213()
+CP25Data::CP25Data() :
+    m_mi(NULL), m_mfId(0U), m_algId(0x80U), m_kId(0U), m_lcf(0x00U),
+    m_emergency(false), m_srcId(0U), m_dstId(0U), m_rs241213()
 {
     m_mi = new unsigned char[P25_MI_LENGTH_BYTES];
 }
@@ -87,8 +80,8 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
         unsigned int start;
         unsigned int stop;
         unsigned int rsOff;
-    } fields[] = { { 410U, 452U, 0U },  { 600U, 640U, 3U },
-                   { 788U, 830U, 6U },  { 978U, 1020U, 9U },
+    } fields[] = { { 410U, 452U, 0U },    { 600U, 640U, 3U },
+                   { 788U, 830U, 6U },    { 978U, 1020U, 9U },
                    { 1168U, 1208U, 12U }, { 1356U, 1398U, 15U } };
 
     for (const auto &f : fields) {
@@ -335,8 +328,8 @@ void CP25Data::reset()
     m_emergency = false;
 }
 
-void CP25Data::decodeLDUHamming(const unsigned char *data,
-                                unsigned char *raw, const uint8_t *soft)
+void CP25Data::decodeLDUHamming(const unsigned char *data, unsigned char *raw,
+                                const uint8_t *soft)
 {
     unsigned int n = 0U;
     unsigned int m = 0U;

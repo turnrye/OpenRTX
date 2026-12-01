@@ -55,8 +55,10 @@ static unsigned good20 = 0, good24 = 0, good28 = 0, good32 = 0;
 int main(int argc, char **argv)
 {
     for (int ai = 1; ai < argc; ai++) {
-        if (strcmp(argv[ai], "--softhist") == 0) softHist = true;
-        if (strcmp(argv[ai], "--nosoft") == 0) noSoft = true;
+        if (strcmp(argv[ai], "--softhist") == 0)
+            softHist = true;
+        if (strcmp(argv[ai], "--nosoft") == 0)
+            noSoft = true;
     }
     if (argc < 2) {
         fprintf(stderr, "usage: %s <baseband.s16> [--invert]\n", argv[0]);
@@ -107,24 +109,29 @@ int main(int argc, char **argv)
         if ((duid == Nid::DUID_LDU1) || (duid == Nid::DUID_LDU2)) {
             if (softHist) {
                 const soft_t &sf = dem.getFrameSoft();
-                for (unsigned q = 0; q < 1728; q++) softHistB[sf[q] / 8]++;
+                for (unsigned q = 0; q < 1728; q++)
+                    softHistB[sf[q] / 8]++;
             }
             uint8_t copy[216];
             memcpy(copy, frame.data(), 216);
             unsigned errs = audio.process(
                 copy, noSoft ? nullptr : dem.getFrameSoft().data());
-            if (errs <= 20) good20++;
-            if (errs <= 24) good24++;
-            if (errs <= 28) good28++;
-            if (errs <= 32) good32++;
+            if (errs <= 20)
+                good20++;
+            if (errs <= 24)
+                good24++;
+            if (errs <= 28)
+                good28++;
+            if (errs <= 32)
+                good32++;
             fecErrors += errs;
             if (errs > worstLdu)
                 worstLdu = errs;
             ldus += 1;
 
             if (duid == Nid::DUID_LDU1) {
-                if (data.decodeLDU1(copy,
-                                    noSoft ? nullptr : dem.getFrameSoft().data())) {
+                if (data.decodeLDU1(copy, noSoft ? nullptr :
+                                                   dem.getFrameSoft().data())) {
                     lcOk += 1;
                     lastSrc = data.getSrcId();
                     lastDst = data.getDstId();
@@ -164,14 +171,15 @@ int main(int argc, char **argv)
         printf("Golay words %lu, with-mask %lu, erasure rescues %lu, "
                "no-match %lu\n",
                softStats[0], softStats[1], softStats[2], softStats[3]);
-        printf("Hamming words %lu, erasure-vs-hard differ %lu\n",
-               softStats[4], softStats[5]);
+        printf("Hamming words %lu, erasure-vs-hard differ %lu\n", softStats[4],
+               softStats[5]);
         printf("LDUs delivered below concealment threshold: <=20: %u, "
                "<=24: %u, <=28: %u, <=32: %u\n",
                good20, good24, good28, good32);
 
         unsigned long tot = 0;
-        for (int q = 0; q < 32; q++) tot += softHistB[q];
+        for (int q = 0; q < 32; q++)
+            tot += softHistB[q];
         printf("soft confidence histogram (LDU bits, bucket of 8):\n");
         for (int q = 0; q < 32; q++)
             if (softHistB[q])

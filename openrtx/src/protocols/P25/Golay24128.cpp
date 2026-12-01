@@ -1538,7 +1538,7 @@ unsigned int CGolay24128::decode23127(unsigned int code)
 }
 
 unsigned int CGolay24128::decode23127(unsigned int code,
-                                      unsigned int erasureMask, bool* ok)
+                                      unsigned int erasureMask, bool *ok)
 {
     // Defensive: get_syndrome_23127() cannot terminate on inputs above
     // bit 22 (its reduction cursor shifts past zero looking for a hit).
@@ -1650,7 +1650,7 @@ unsigned int CGolay24128::decode23127(unsigned int code,
                                     *ok = true;
                                 return (code ^ flip[s] ^ (1U << free_[a])
                                         ^ (1U << free_[b]))
-                                       >> 11;
+                                    >> 11;
                             }
                     }
             }

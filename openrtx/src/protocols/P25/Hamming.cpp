@@ -53,9 +53,9 @@ bool CHamming::decode15113_1(bool *d, const bool *erasure)
 
     if (erasure != NULL && n != 0U) {
         // Syndrome column of each position of the (15,11,3) code above.
-        static const unsigned char COL[15U] = {
-            0xFU, 0x7U, 0xBU, 0x3U, 0xDU, 0x5U, 0x9U, 0xEU,
-            0x6U, 0xAU, 0xCU, 0x1U, 0x2U, 0x4U, 0x8U };
+        static const unsigned char COL[15U] = { 0xFU, 0x7U, 0xBU, 0x3U, 0xDU,
+                                                0x5U, 0x9U, 0xEU, 0x6U, 0xAU,
+                                                0xCU, 0x1U, 0x2U, 0x4U, 0x8U };
 
         unsigned int epos[2];
         unsigned int ecount = 0U;
@@ -342,8 +342,8 @@ bool CHamming::decode1063(bool *d, const bool *erasure)
     n |= (c3 != d[9]) ? 0x08U : 0x00U;
 
     if (erasure != NULL && n != 0U) {
-        static const unsigned char COL[10U] = {
-            0x7U, 0xBU, 0xDU, 0xEU, 0xCU, 0x3U, 0x1U, 0x2U, 0x4U, 0x8U };
+        static const unsigned char COL[10U] = { 0x7U, 0xBU, 0xDU, 0xEU, 0xCU,
+                                                0x3U, 0x1U, 0x2U, 0x4U, 0x8U };
 
         unsigned int epos[2];
         unsigned int ecount = 0U;

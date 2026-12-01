@@ -88,7 +88,7 @@ TEST_CASE("P25 Hamming1511 erasures: marked-but-correct bits stay put",
                 p = lcg(seed) % 15U;
             } while (used[p]);
             used[p] = true;
-            erasure[p] = true;  // marked but NOT flipped
+            erasure[p] = true; // marked but NOT flipped
         }
 
         CHamming::decode15113_1(cw, erasure);
@@ -155,7 +155,7 @@ TEST_CASE("P25 Hamming1511 erasures: one blind error outside the marks "
 
     INFO("ambiguous rate " << (100.0 * ambiguous / 30000.0) << "%");
     REQUIRE(ambiguous < 30000 * 12 / 100);
-    REQUIRE(ambiguous > 0);  // the coincidence must actually occur
+    REQUIRE(ambiguous > 0); // the coincidence must actually occur
 }
 
 TEST_CASE("P25 Hamming1511 erasures: NULL erasure is the old decoder",
@@ -164,7 +164,7 @@ TEST_CASE("P25 Hamming1511 erasures: NULL erasure is the old decoder",
     uint32_t seed = 0x1234U;
 
     for (int trial = 0; trial < 10000; trial++) {
-        unsigned int raw = lcg(seed) & 0x7fffU;  // arbitrary 15 bits
+        unsigned int raw = lcg(seed) & 0x7fffU; // arbitrary 15 bits
         bool a[15], b[15];
         for (unsigned int i = 0; i < 15U; i++) {
             a[i] = ((raw >> i) & 1U) != 0U;
@@ -244,8 +244,7 @@ TEST_CASE("P25 Hamming1063 erasures: <=2 marked flips recover exactly",
     }
 }
 
-TEST_CASE("P25 Hamming1063 erasures: NULL is the old decoder",
-          "[p25][hamming]")
+TEST_CASE("P25 Hamming1063 erasures: NULL is the old decoder", "[p25][hamming]")
 {
     uint32_t seed = 0xB0BAU;
 

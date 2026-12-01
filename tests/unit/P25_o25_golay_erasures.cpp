@@ -62,7 +62,7 @@ TEST_CASE("P25 Golay2312 erasures: <=6 marked erasures recover the "
     for (int trial = 0; trial < 20000; trial++) {
         unsigned int m = lcg(seed) & 0xfffU;
         unsigned int cw = sysCw(m);
-        const unsigned int ref = m;  // systematic
+        const unsigned int ref = m; // systematic
 
         unsigned int n = 1U + (lcg(seed) % 6U);
         bool used[23] = {};
@@ -102,7 +102,7 @@ TEST_CASE("P25 Golay2312 erasures: <=6 erasures reconstruct the codeword "
     for (int trial = 0; trial < 5000; trial++) {
         unsigned int m = lcg(seed) & 0xfffU;
         unsigned int cw = sysCw(m);
-        const unsigned int ref = m;  // systematic
+        const unsigned int ref = m; // systematic
 
         unsigned int n = 1U + (lcg(seed) % 6U);
         bool used[23] = {};
@@ -115,7 +115,7 @@ TEST_CASE("P25 Golay2312 erasures: <=6 erasures reconstruct the codeword "
             } while (used[p]);
             used[p] = true;
             mask |= 1U << p;
-            received ^= 1U << p;  // every erased position flipped
+            received ^= 1U << p; // every erased position flipped
         }
 
         bool ok = false;
@@ -172,11 +172,14 @@ TEST_CASE("P25 Golay2312 erasures: hybrid e+2v<=6 corrects exactly",
         unsigned int cw = sysCw(m);
 
         // e erasures (marked, flipped), v unmarked errors, e + 2v <= 6.
-        unsigned int e = 1U + (lcg(seed) % 5U);           // 1..5
-        unsigned int v = (lcg(seed) % 2U) + 1U;           // 1..2
-        if (e + 2U * v > 6U) v = (6U - e) / 2U;
-        if (v == 0U) v = 1U;                              // e<=4 guaranteed below
-        if (e + 2U * v > 6U) continue;
+        unsigned int e = 1U + (lcg(seed) % 5U); // 1..5
+        unsigned int v = (lcg(seed) % 2U) + 1U; // 1..2
+        if (e + 2U * v > 6U)
+            v = (6U - e) / 2U;
+        if (v == 0U)
+            v = 1U; // e<=4 guaranteed below
+        if (e + 2U * v > 6U)
+            continue;
 
         bool used[23] = {};
         unsigned int mask = 0U, received = cw;
@@ -196,7 +199,7 @@ TEST_CASE("P25 Golay2312 erasures: hybrid e+2v<=6 corrects exactly",
             do {
                 p = lcg(seed) % 23U;
             } while (used[p]);
-            used[p] = true;  // errors also must not collide
+            used[p] = true; // errors also must not collide
             received ^= 1U << p;
         }
 
@@ -286,8 +289,8 @@ TEST_CASE("P25 Golay2312 erasures: empty mask is the old decoder",
     for (int trial = 0; trial < 5000; trial++) {
         unsigned int received = lcg(seed) & 0x7fffffU;
         bool ok = false;
-        REQUIRE(CGolay24128::decode23127(received, 0U, &ok) ==
-                CGolay24128::decode23127(received));
+        REQUIRE(CGolay24128::decode23127(received, 0U, &ok)
+                == CGolay24128::decode23127(received));
         REQUIRE(ok);
     }
 }
@@ -296,7 +299,7 @@ TEST_CASE("P25 Golay2312 erasures: exhaustive flip patterns of a fixed "
           "6-erasure set",
           "[p25][golay]")
 {
-    const unsigned int pos[6] = {0U, 4U, 8U, 12U, 16U, 20U};
+    const unsigned int pos[6] = { 0U, 4U, 8U, 12U, 16U, 20U };
     unsigned int mask = 0U;
     for (unsigned int i = 0; i < 6U; i++)
         mask |= 1U << pos[i];
@@ -305,7 +308,7 @@ TEST_CASE("P25 Golay2312 erasures: exhaustive flip patterns of a fixed "
     for (int t = 0; t < 300; t++) {
         unsigned int m = lcg(seed) & 0xfffU;
         unsigned int cw = sysCw(m);
-        const unsigned int ref = m;  // systematic
+        const unsigned int ref = m; // systematic
 
         for (unsigned int pat = 0; pat < 64U; pat++) {
             unsigned int received = cw;

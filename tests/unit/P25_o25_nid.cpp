@@ -195,8 +195,7 @@ TEST_CASE("NID raw frame layout skips the status symbol", "[p25][o25][nid]")
  */
 TEST_CASE("NID Chase decode over a soft dibit channel", "[p25][o25][nid][soft]")
 {
-    struct Res
-    {
+    struct Res {
         double hardFail;
         double hardWrong;
         double chaseFail;
@@ -214,7 +213,8 @@ TEST_CASE("NID Chase decode over a soft dibit channel", "[p25][o25][nid][soft]")
 
         for (int t = 0; t < trials; t++) {
             const uint16_t nac = static_cast<uint16_t>(rng() & 0x0FFF);
-            const uint8_t duid = duids[rng() % (sizeof(duids) / sizeof(duids[0]))];
+            const uint8_t duid =
+                duids[rng() % (sizeof(duids) / sizeof(duids[0]))];
             uint8_t nid[8];
             Nid::encode(nac, duid, nid);
 
@@ -227,18 +227,18 @@ TEST_CASE("NID Chase decode over a soft dibit channel", "[p25][o25][nid][soft]")
                 const bool b2 =
                     (nid[(2 * k + 1) >> 3] >> (7 - ((2 * k + 1) & 7))) & 1;
                 // TIA dibit map: 01 = +3, 00 = +1, 10 = -1, 11 = -3
-                const float level = b1 ? (b2 ? -3.0f : -1.0f)
-                                       : (b2 ? 3.0f : 1.0f);
+                const float level = b1 ? (b2 ? -3.0f : -1.0f) :
+                                         (b2 ? 3.0f : 1.0f);
                 const float v = sigma > 0.0f ? level + noise(rng) : level;
 
-                const int8_t s = (v > 2.0f)   ? 3
-                                 : (v < -2.0f) ? -3
-                                               : ((v > 0.0f) ? 1 : -1);
+                const int8_t s = (v > 2.0f)  ? 3 :
+                                 (v < -2.0f) ? -3 :
+                                               ((v > 0.0f) ? 1 : -1);
                 const bool d1 = (s < 0);
                 const bool d2 = (s == 3 || s == -3);
                 if (d1)
-                    rx[(2 * k) >> 3] |=
-                        static_cast<uint8_t>(0x80 >> ((2 * k) & 7));
+                    rx[(2 * k) >> 3] |= static_cast<uint8_t>(0x80
+                                                             >> ((2 * k) & 7));
                 if (d2)
                     rx[(2 * k + 1) >> 3] |=
                         static_cast<uint8_t>(0x80 >> ((2 * k + 1) & 7));
@@ -247,12 +247,10 @@ TEST_CASE("NID Chase decode over a soft dibit channel", "[p25][o25][nid][soft]")
                 const float mag = std::fabs(v);
                 const float msbMargin = mag;
                 const float lsbMargin = std::fabs(mag - 2.0f);
-                rel[2 * k] = static_cast<uint8_t>(msbMargin > 1.0f
-                                                      ? 255.0f
-                                                      : msbMargin * 255.0f);
-                rel[2 * k + 1] = static_cast<uint8_t>(lsbMargin > 1.0f
-                                                          ? 255.0f
-                                                          : lsbMargin * 255.0f);
+                rel[2 * k] = static_cast<uint8_t>(
+                    msbMargin > 1.0f ? 255.0f : msbMargin * 255.0f);
+                rel[2 * k + 1] = static_cast<uint8_t>(
+                    lsbMargin > 1.0f ? 255.0f : lsbMargin * 255.0f);
             }
 
             uint16_t nac2;
@@ -284,7 +282,8 @@ TEST_CASE("NID Chase decode over a soft dibit channel", "[p25][o25][nid][soft]")
     // uncorrectable NIDs and must not fabricate wrong ones.
     const Res noisy = run(1.5f, 3000, 7);
     INFO("hardFail=" << noisy.hardFail << " hardWrong=" << noisy.hardWrong
-         << " chaseFail=" << noisy.chaseFail << " chaseWrong=" << noisy.wrong);
+                     << " chaseFail=" << noisy.chaseFail
+                     << " chaseWrong=" << noisy.wrong);
     REQUIRE(noisy.hardFail > 0.01);
     REQUIRE(noisy.chaseFail < noisy.hardFail);
     // Chase must not be a lie factory: its wrong-decode rate stays within
