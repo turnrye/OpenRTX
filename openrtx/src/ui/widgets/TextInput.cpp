@@ -424,8 +424,11 @@ void TextInput::tapKey(uint8_t keyIndex, long long nowTick)
     if ((str == nullptr) || (str[0] == '\0'))
         return; /* the key types nothing */
 
+    /* A key with one character has nothing to cycle: it types on the next
+     * cell straight away, as on a numeric field. */
     const size_t n = strlen(str);
-    const bool cont = tapActive && (tapKeyIdx == static_cast<int8_t>(keyIndex))
+    const bool cont = (n > 1) && tapActive
+                   && (tapKeyIdx == static_cast<int8_t>(keyIndex))
                    && ((nowTick - tapTick) < input_longPressTimeout);
     if (cont) {
         /* Same key within the window: cycle the character in place. */
