@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-11-19 18:29-0600\n"
+"POT-Creation-Date: 2026-12-01 16:51-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -680,4 +680,107 @@ msgstr ""
 #. i18n: compass point and hemisphere on the GPS screen, one letter
 #: openrtx/include/ui/EnglishStrings.h
 msgid "W"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "P25"
+msgstr ""
+
+#. i18n: DMR and P25 talkgroup, prefixes its number; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TG"
+msgstr ""
+
+#. i18n: DMR and P25 radio ID, prefixes its number; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ID"
+msgstr ""
+
+#. i18n: DMR timeslot, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TS"
+msgstr ""
+
+#. i18n: DMR colour code, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CC"
+msgstr ""
+
+#. i18n: P25 network access code
+#: openrtx/include/ui/EnglishStrings.h
+msgid "NAC"
+msgstr ""
+
+#. i18n: this radio's own DMR or P25 ID
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Radio ID"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Talkgroup"
+msgstr ""
+
+#. i18n: DMR colour code
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Color Code"
+msgstr ""
+
+#. i18n: DMR timeslot
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Timeslot"
+msgstr ""
+
+#. i18n: DMR call to a talkgroup or to one radio
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Call Type"
+msgstr ""
+
+#. i18n: a DMR call to a talkgroup
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Group"
+msgstr ""
+
+#. i18n: a DMR call to one radio
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Private"
+msgstr ""
+
+#. i18n: receive calls to any talkgroup, not only ours
+#: openrtx/include/ui/EnglishStrings.h
+msgid "All Calls"
+msgstr ""
+
+#. i18n: P25 transmit preamble pattern
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Preamble"
+msgstr ""
+
+#. i18n: P25 transmit baseband level
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TX Level"
+msgstr ""
+
+#. i18n: invert the received P25 baseband
+#: openrtx/include/ui/EnglishStrings.h
+msgid "RX Invert"
+msgstr ""
+
+#. i18n: invert the transmitted P25 baseband
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TX Invert"
+msgstr ""
+
+#. i18n: play only P25 calls to our talkgroup or ID
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TG RX Check"
+msgstr ""
+
+#. i18n: macro tile: DMR calls to every talkgroup play; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "All"
+msgstr ""
+
+#. i18n: macro tile: only DMR calls to us play; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Own"
 msgstr ""
