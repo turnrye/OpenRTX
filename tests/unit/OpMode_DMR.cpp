@@ -25,6 +25,7 @@
 #include "core/dmr_debug.h"
 #include "core/tones.h"
 #include "protocols/DMR/LinkControl.h"
+#include "protocols/DMR/TalkerAlias.h"
 #include "protocols/DMR/VoiceFrame.h"
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/rtx.h"
@@ -298,10 +299,11 @@ static void run(OpMode_DMR &mode, rtxStatus_t &s, int steps = 4)
  * group call to a talkgroup, encrypted or not. Returns what the mode asked
  * of the baseband.
  */
-static enum dmrRxAction callIn(bool encrypted = false, uint32_t dst = 9)
+static enum dmrRxAction callIn(bool encrypted = false, uint32_t dst = 9,
+                               uint32_t src = 2357322)
 {
     uint8_t lc[DMR_LC_LENGTH];
-    dmr_buildVoiceLc(lc, true, dst, 2357322);
+    dmr_buildVoiceLc(lc, true, dst, src);
     if (encrypted)
         lc[2] |= 0x40;
 
@@ -939,4 +941,181 @@ TEST_CASE("DMR opmode plays the talk reject tone while the PTT stays down",
     run(mode, s, 2);
     REQUIRE_FALSE(tonePlaying);
     REQUIRE(count("toneOff") == 1);
+}
+
+/* ------------------------------------------------- talker alias and position */
+
+/*
+ * "AB1CDE Ryan Turner, Memphis TN!", 7-bit, header and three blocks, from the
+ * talker alias tests (DMR_talkerAlias.cpp).
+ */
+static const uint8_t ALIAS_LC[DMR_TA_PDUS][DMR_BURST_LC_LENGTH] = {
+    { 0x04, 0x00, 0x3F, 0x06, 0x13, 0x18, 0x71, 0x22, 0xA0 },
+    { 0x05, 0x00, 0xA5, 0xE7, 0x0E, 0xE4, 0x15, 0x3A, 0xF2 },
+    { 0x06, 0x00, 0xDD, 0x97, 0x92, 0xC4, 0x13, 0x72, 0xED },
+    { 0x07, 0x00, 0xE1, 0xA3, 0x4F, 0x34, 0x15, 0x27, 0x21 },
+};
+
+static const char ALIAS[] = "AB1CDE Ryan Turner, Memphis TN!";
+
+/* Memphis, 35.1495 N 90.0490 W, within 20 m, from DMR_linkControl.cpp. */
+static const uint8_t GPS_LC[DMR_BURST_LC_LENGTH] = {
+    0x08, 0x00, 0x03, 0x7F, 0xEE, 0x29, 0x31, 0xFD, 0x8B,
+};
+
+/*
+ * The baseband hands up a completed embedded link control. Returns what the
+ * mode asked of the baseband.
+ */
+static enum dmrRxAction embeddedLc(const uint8_t *lc, bool locked = true)
+{
+    struct dmrBurst b;
+    memset(&b, 0, sizeof(b));
+    b.kind = DMR_BURST_EMBEDDED_LC;
+    b.colorCode = 1;
+    b.crcOk = true;
+    b.locked = locked;
+    b.length = DMR_BURST_LC_LENGTH;
+    memcpy(b.data, lc, DMR_BURST_LC_LENGTH);
+    return rxOps->burst(&b);
+}
+
+/* Start the mode receiving on a channel with no call. */
+static rtxStatus_t receiving(OpMode_DMR &mode)
+{
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 443700000);
+    run(mode, s);
+    return s;
+}
+
+TEST_CASE("DMR opmode collects the talker alias of the call", "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    callIn();
+
+    SECTION("In order, partial from the header on")
+    {
+        REQUIRE(embeddedLc(ALIAS_LC[0]) == DMR_RX_NONE);
+        run(mode, s, 1);
+        REQUIRE(std::string(s.dmrRxAlias) == "AB1CDE ");
+        REQUIRE(s.dmrRxAliasDone == 0);
+
+        for (size_t i = 1; i < DMR_TA_PDUS; i++)
+            embeddedLc(ALIAS_LC[i]);
+        run(mode, s, 1);
+        REQUIRE(std::string(s.dmrRxAlias) == ALIAS);
+        REQUIRE(s.dmrRxAliasDone == 1);
+    }
+
+    SECTION("Out of order, nothing before the header")
+    {
+        embeddedLc(ALIAS_LC[3]);
+        embeddedLc(ALIAS_LC[1]);
+        run(mode, s, 1);
+        REQUIRE(s.dmrRxAlias[0] == '\0');
+        REQUIRE(s.dmrRxAliasDone == 0);
+
+        embeddedLc(ALIAS_LC[0]);
+        embeddedLc(ALIAS_LC[2]);
+        run(mode, s, 1);
+        REQUIRE(std::string(s.dmrRxAlias) == ALIAS);
+        REQUIRE(s.dmrRxAliasDone == 1);
+    }
+
+    // The call is still the same one
+    REQUIRE(s.dmrLcValid == 1);
+    REQUIRE(s.dmrRxSrcId == 2357322);
+}
+
+TEST_CASE("DMR opmode takes the position of the call", "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    REQUIRE(s.dmrRxGpsValid == 0);
+
+    callIn();
+    REQUIRE(embeddedLc(GPS_LC) == DMR_RX_NONE);
+    run(mode, s, 1);
+    REQUIRE(s.dmrRxGpsValid == 1);
+    REQUIRE(s.dmrRxLatitude == 35149502);
+    REQUIRE(s.dmrRxLongitude == -90048999);
+    REQUIRE(s.dmrRxPosError == DMR_POS_ERROR_20M);
+}
+
+TEST_CASE("DMR opmode keeps the talker alias until the next call",
+          "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    callIn();
+    for (size_t i = 0; i < DMR_TA_PDUS; i++)
+        embeddedLc(ALIAS_LC[i]);
+    embeddedLc(GPS_LC);
+    run(mode, s, 1);
+
+    // Kept once the call is over, as the last heard IDs are
+    callOver();
+    run(mode, s);
+    REQUIRE(s.dmrLcValid == 0);
+    REQUIRE(std::string(s.dmrRxAlias) == ALIAS);
+    REQUIRE(s.dmrRxGpsValid == 1);
+
+    // And put back when a new configuration overwrites the status
+    rtxStatus_t fresh = channel(443700000, 443700000);
+    fresh.opStatus = s.opStatus;
+    mode.update(&fresh, true);
+    REQUIRE(std::string(fresh.dmrRxAlias) == ALIAS);
+    REQUIRE(fresh.dmrRxGpsValid == 1);
+
+    SECTION("Another station")
+    {
+        REQUIRE(callIn(false, 9, 3101003) == DMR_RX_FOLLOW);
+    }
+
+    SECTION("The same station, keying up again")
+    {
+        REQUIRE(callIn() == DMR_RX_FOLLOW);
+    }
+
+    run(mode, fresh, 1);
+    REQUIRE(fresh.dmrLcValid == 1);
+    REQUIRE(fresh.dmrRxAlias[0] == '\0');
+    REQUIRE(fresh.dmrRxAliasDone == 0);
+    REQUIRE(fresh.dmrRxGpsValid == 0);
+}
+
+TEST_CASE("DMR opmode takes a talker alias only during a call", "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    // No call yet
+    for (size_t i = 0; i < DMR_TA_PDUS; i++)
+        embeddedLc(ALIAS_LC[i]);
+    embeddedLc(GPS_LC);
+    run(mode, s, 1);
+    REQUIRE(s.dmrRxAlias[0] == '\0');
+    REQUIRE(s.dmrRxGpsValid == 0);
+
+    // A call, but its link controls came before the baseband locked
+    callIn();
+    embeddedLc(ALIAS_LC[0], false);
+    embeddedLc(GPS_LC, false);
+    run(mode, s, 1);
+    REQUIRE(s.dmrRxAlias[0] == '\0');
+    REQUIRE(s.dmrRxGpsValid == 0);
+
+    // The call is over
+    callOver();
+    embeddedLc(ALIAS_LC[0]);
+    embeddedLc(GPS_LC);
+    run(mode, s, 1);
+    REQUIRE(s.dmrRxAlias[0] == '\0');
+    REQUIRE(s.dmrRxGpsValid == 0);
 }

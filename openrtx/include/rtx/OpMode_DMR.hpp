@@ -125,6 +125,8 @@ private:
     long long wakeupTick = 0;   ///< When the last wake-up was sent.
     bool permitPending = false; ///< The permit tone plays, key-up owed.
     bool rejectTone = false;    ///< The talk reject tone plays.
+    uint8_t talkerSeen = 0;     ///< Talker changes put in the status.
+    bool talkerStale = false;   ///< The status lost the talker alias.
 };
 
 #endif /* OPMODE_DMR_H */

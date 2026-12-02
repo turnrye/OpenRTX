@@ -13,6 +13,7 @@
 #include "core/tones.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/Receiver.h"
+#include "protocols/DMR/TalkerAlias.h"
 #include "protocols/DMR/VoiceFrame.h"
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/rtx.h"
@@ -28,14 +29,110 @@ static struct dmrReceiver receiver;
 static struct dmrRxCall heard; // The receiver's call, for the rtx thread
 static pthread_mutex_t rxMutex = PTHREAD_MUTEX_INITIALIZER;
 
+/*
+ * What the station talking tells about itself in the embedded signalling of
+ * its call: its talker alias and its position. Like the last heard IDs, it is
+ * kept after the call ends, until the next call starts.
+ */
+struct talkerInfo {
+    struct dmrTalkerAlias alias; ///< Talker alias, as collected so far.
+    struct dmrGpsInfo gps;       ///< Position, if gpsValid.
+    bool gpsValid;               ///< A position was received.
+    uint8_t changes;             ///< Bumped on every change.
+};
+
+static struct talkerInfo talker; // Taken under rxMutex
+
+/**
+ * Forget the talker alias and position, for a new call.
+ */
+static void resetTalker()
+{
+    dmrTalkerAlias_reset(&talker.alias);
+    talker.gps.latitude = 0;
+    talker.gps.longitude = 0;
+    talker.gps.error = DMR_POS_ERROR_UNKNOWN;
+    talker.gpsValid = false;
+    talker.changes++;
+}
+
+/**
+ * Take the talker alias or the position a link control carries, if it is the
+ * embedded signalling of the call being received. GPS Info carries no
+ * address: it belongs to whichever call it comes in.
+ *
+ * @param burst: received burst.
+ */
+static void takeTalkerLc(const struct dmrBurst *burst)
+{
+    bool embedded = (burst->kind == DMR_BURST_EMBEDDED_LC)
+                 && (burst->length >= DMR_BURST_LC_LENGTH);
+    if ((embedded == false) || (burst->crcOk == false)
+        || (burst->locked == false) || (receiver.call.active == false))
+        return;
+
+    struct dmrTalkerAliasLc ta;
+    struct dmrGpsInfo gps;
+
+    switch (dmr_lcOpcode(burst->data)) {
+        case DMR_FLCO_TA_HEADER:
+        case DMR_FLCO_TA_BLOCK1:
+        case DMR_FLCO_TA_BLOCK2:
+        case DMR_FLCO_TA_BLOCK3:
+            if ((dmr_parseTalkerAliasLc(burst->data, &ta) == 0)
+                && dmrTalkerAlias_add(&talker.alias, &ta))
+                talker.changes++;
+            break;
+
+        case DMR_FLCO_GPS_INFO:
+            if (dmr_parseGpsInfoLc(burst->data, &gps) == 0) {
+                talker.gps = gps;
+                talker.gpsValid = true;
+                talker.changes++;
+            }
+            break;
+
+        default:
+            break;
+    }
+}
+
 static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
 {
     pthread_mutex_lock(&rxMutex);
     enum dmrRxAction action = dmrRx_takeBurst(&receiver, burst, getTick());
     heard = receiver.call;
+    if (action == DMR_RX_FOLLOW)
+        resetTalker();
+    else
+        takeTalkerLc(burst);
     pthread_mutex_unlock(&rxMutex);
 
     return action;
+}
+
+/**
+ * Put the talker alias and position of the last call heard in the rtx status.
+ * A partial alias goes in too, flagged as such.
+ *
+ * @param status: rtx status.
+ * @param info: talker alias and position.
+ */
+static void publishTalker(rtxStatus_t *const status,
+                          const struct talkerInfo *info)
+{
+#ifdef CONFIG_DMR
+    int ret = dmrTalkerAlias_getText(&info->alias, status->dmrRxAlias,
+                                     sizeof(status->dmrRxAlias));
+    status->dmrRxAliasDone = (ret == 0) ? 1 : 0;
+    status->dmrRxGpsValid = (info->gpsValid) ? 1 : 0;
+    status->dmrRxPosError = info->gps.error;
+    status->dmrRxLatitude = info->gps.latitude;
+    status->dmrRxLongitude = info->gps.longitude;
+#else
+    (void)status;
+    (void)info;
+#endif
 }
 
 /*
@@ -160,9 +257,18 @@ void OpMode_DMR::update(rtxStatus_t *const status, const bool newCfg)
     buildConfig(status, &config);
     buildFilter(status, &filter);
 
+    /*
+     * A new configuration overwrites the rtx status with the UI's copy: the
+     * talker alias and position are put back.
+     */
+    if (newCfg)
+        talkerStale = true;
+
     if (enabled == false) {
         dmrRx_reset(&receiver, &filter);
         heard = receiver.call;
+        resetTalker();
+        talkerStale = true;
         dmr_init(&config, &RX_OPS);
         enabled = true;
         startRx = true;
@@ -226,7 +332,18 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
 
     pthread_mutex_lock(&rxMutex);
     struct dmrRxCall rx = heard;
+    bool talkerNew = talkerStale || (talker.changes != talkerSeen);
+    struct talkerInfo info;
+    if (talkerNew) {
+        info = talker;
+        talkerSeen = talker.changes;
+    }
     pthread_mutex_unlock(&rxMutex);
+
+    if (talkerNew) {
+        publishTalker(status, &info);
+        talkerStale = false;
+    }
 
     status->dmrRxSrcId = rx.call.srcId;
     status->dmrRxDstId = rx.call.dstId;
