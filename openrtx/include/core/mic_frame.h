@@ -48,7 +48,9 @@ struct micFrameState {
 
 /**
  * Set a state up for a new capture, with the thresholds of the radio. Release
- * it with micFrame_terminate(), whether this succeeded or not.
+ * it with micFrame_terminate(), whether this succeeded or not. With
+ * CONFIG_MIC_AGC the AGC, shared by every capture, keeps its gain and finds
+ * the noise floor again.
  *
  * @param state: state to initialise.
  * @return 0 on success, a negative error code if the decimation filter could
@@ -67,7 +69,8 @@ void micFrame_terminate(struct micFrameState *state);
  * Condition one block of the oversampled ADC stream into a frame, in place:
  * decimate by CONFIG_MIC_OVERSAMPLE through a low pass filter, so that audio
  * above 4 kHz does not fold into the band, block the DC and apply
- * CONFIG_MIC_GAIN.
+ * CONFIG_MIC_GAIN. On targets with CONFIG_MIC_AGC the automatic gain control
+ * applies the gain instead, levelling speech for the voice encoders.
  *
  * @param state: capture state.
  * @param buf: samples in, frame out.

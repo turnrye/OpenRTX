@@ -26,12 +26,41 @@
 #define CONFIG_MIC_GATE_CLOSE 0
 #endif
 
+#ifdef CONFIG_MIC_AGC
+// Speech level the mic AGC aims at, in dBFS: speech settles about 3 dB under
+// it, at the louder end of the range codec2 3200 and IMBE encode cleanly
+#define MIC_AGC_TARGET_DB -18.0f
+
+// The AGC's gain at the first transmission, for a target whose usual talker
+// needs more than the fixed mic gain gives; later ones start where the last
+// one ended
+#ifndef CONFIG_MIC_AGC_START_DB
+#define CONFIG_MIC_AGC_START_DB 0.0f
+#endif
+
+// One mic and one talker: the AGC is shared by every codec and kept across
+// transmissions, so each one starts at the gain the last one ended on
+static struct agc micAgc;
+static bool micAgcReady = false;
+#endif
+
 int micFrame_init(struct micFrameState *state)
 {
     memset(state, 0, sizeof(*state));
     state->openLevel = CONFIG_MIC_GATE_OPEN;
     state->closeLevel = CONFIG_MIC_GATE_CLOSE;
     state->open = true;
+
+#ifdef CONFIG_MIC_AGC
+    // A new transmission: find the noise floor again, keep the gain
+    if (micAgcReady) {
+        dsp_agcRestart(&micAgc);
+    } else {
+        dsp_agcInit(&micAgc, MIC_AGC_TARGET_DB, CONFIG_MIC_GAIN / 32768.0f,
+                    CONFIG_MIC_AGC_START_DB);
+        micAgcReady = true;
+    }
+#endif
 
 #if CONFIG_MIC_OVERSAMPLE > 1
     return dsp_lowPassInit(&state->lowPass, CONFIG_MIC_OVERSAMPLE);
@@ -58,8 +87,17 @@ size_t micFrame_condition(struct micFrameState *state, int16_t *buf, size_t len)
 #endif
 
         sample = dsp_dcBlockFilter(&state->dcBlock, sample);
+#ifdef CONFIG_MIC_AGC
+        // The AGC applies the mic gain, without saturating
+        buf[out++] = sample;
+#else
         buf[out++] = s16_mulSat(sample, CONFIG_MIC_GAIN);
+#endif
     }
+
+#ifdef CONFIG_MIC_AGC
+    dsp_agcProcess(&micAgc, buf, out);
+#endif
 
     return out;
 }
