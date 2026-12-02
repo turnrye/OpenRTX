@@ -1462,6 +1462,10 @@ m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
 
+modulator_test = executable('modulator_test',
+                            sources : unit_test_src + ['tests/unit/modulator.cpp'],
+                            kwargs  : unit_test_opts)
+
 cps_test = executable('cps_test',
                       sources : unit_test_src + ['tests/unit/cps.cpp'],
                       kwargs  : unit_test_opts)
@@ -1805,6 +1809,7 @@ test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
 test('M17 RRC Test',          m17_rrc_test)
+test('Modulator Test',        modulator_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
