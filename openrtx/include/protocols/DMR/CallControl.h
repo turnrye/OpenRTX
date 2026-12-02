@@ -7,6 +7,7 @@
 #ifndef DMR_CALLCONTROL_H
 #define DMR_CALLCONTROL_H
 
+#include "protocols/DMR/Burst.h"
 #include "protocols/DMR/LinkControl.h"
 #include <stdint.h>
 #include <stdbool.h>
@@ -23,28 +24,6 @@ extern "C" {
  * they stop. A receiver keeps one of these per call it follows: one in direct
  * mode, one per timeslot through a repeater.
  */
-
-/**
- * Kinds of received burst, as far as the colour code is concerned.
- */
-enum dmrBurstKind {
-    DMR_BURST_DATA,       ///< Data or control burst: its slot type has a CC.
-    DMR_BURST_VOICE_SYNC, ///< Voice frame A: sync in place of the CC.
-    DMR_BURST_VOICE       ///< Voice frames B to F: the EMB has a CC.
-};
-
-/**
- * Tell whether a kind of burst carries a colour code to be checked. Voice
- * frame A carries the voice sync where the others carry the embedded
- * signalling with the colour code, so it has none.
- *
- * @param kind: kind of burst.
- * @return true if the burst has a colour code.
- */
-static inline bool dmr_burstHasColorCode(const enum dmrBurstKind kind)
-{
-    return kind != DMR_BURST_VOICE_SYNC;
-}
 
 /**
  * State of a received call.

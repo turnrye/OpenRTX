@@ -110,6 +110,7 @@ TEST_CASE("DMR colour code is carried by every burst but voice frame A",
     REQUIRE(dmr_burstHasColorCode(DMR_BURST_DATA));
     REQUIRE(dmr_burstHasColorCode(DMR_BURST_VOICE));
     REQUIRE_FALSE(dmr_burstHasColorCode(DMR_BURST_VOICE_SYNC));
+    REQUIRE_FALSE(dmr_burstHasColorCode(DMR_BURST_EMBEDDED_LC));
 }
 
 TEST_CASE("DMR calls for this radio only, unless promiscuous", "[dmr][call]")
