@@ -151,6 +151,10 @@ void state_init()
         state.settings.brightness = 100;
     }
 
+    // Settings saved before the transmit timeout existed carry any value
+    if (state.settings.tx_timeout > TX_TIMEOUT_MAX)
+        state.settings.tx_timeout = TX_TIMEOUT_DEFAULT;
+
     debouncer_init(&settingsDb, &state.settings, sizeof(settings_t));
     debouncer_init(&vfoDb, &state.channel, sizeof(channel_t));
 }

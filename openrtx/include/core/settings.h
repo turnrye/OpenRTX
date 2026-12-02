@@ -31,6 +31,18 @@ typedef enum
 }
 display_timer_t;
 
+/**
+ * Transmit timeout, the longest a single transmission lasts, in steps of
+ * TX_TIMEOUT_STEP_S seconds, 0 for none. The default is 180 s, the longest
+ * a DMR Tier II radio may use (ETSI TS 102 361-2 annex A, T_TO).
+ */
+enum txTimeout {
+    TX_TIMEOUT_OFF     = 0,  ///< No transmit timeout
+    TX_TIMEOUT_STEP_S  = 15, ///< Seconds in one step
+    TX_TIMEOUT_DEFAULT = 12, ///< 180 s
+    TX_TIMEOUT_MAX     = 40, ///< 600 s
+};
+
 typedef struct
 {
     uint8_t brightness;           // Display brightness
@@ -65,6 +77,7 @@ typedef struct
     uint16_t p25_nac;             // P25 network access code, 12 bits
     uint8_t  p25_dst_check  : 1,  // Check the P25 destination ID on RX
              _p25_reserved  : 7;
+    uint8_t  tx_timeout;          // Transmit timeout, enum txTimeout steps
 }
 __attribute__((packed)) settings_t;
 
@@ -107,6 +120,7 @@ static const settings_t default_settings =
     0x293,                        // P25 NAC, the default $293
     0,                            // P25 destination check off
     0,                            // not used
+    TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
 };
 
 #endif /* SETTINGS_H */
