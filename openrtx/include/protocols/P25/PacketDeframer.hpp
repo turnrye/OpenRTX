@@ -83,6 +83,16 @@ public:
      * @return Source radio ID after COMPLETE (0 when the packet carried no
      *         second header).
      */
+    /**
+     * @return The CRC-32 value the completed packet verified against. Two
+     *         retransmitted copies of a unit carry it identically; the
+     *         receiver uses it to swallow duplicates.
+     */
+    uint32_t packetCrc() const
+    {
+        return rxCrc;
+    }
+
     uint32_t sourceId() const
     {
         return src;
@@ -107,6 +117,7 @@ private:
     size_t written = 0;        ///< Payload octets copied so far
     size_t payloadLen = 0;     ///< Payload length, from the header
     uint32_t crcState = crc32Init(); ///< Running packet CRC over data + pad
+    uint32_t rxCrc = 0;              ///< CRC the completed packet matched
     uint8_t tail[4] = { 0 };   ///< Last four octets of the data region
     uint32_t src = 0;          ///< Source radio ID (enhanced addressing)
     uint32_t dst = 0;          ///< Destination radio ID

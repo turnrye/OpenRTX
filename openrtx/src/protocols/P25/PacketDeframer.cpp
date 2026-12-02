@@ -114,6 +114,7 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         written = 0;
         return DeframerResult::ERR_CRC;
     }
+    rxCrc = expected;
     return DeframerResult::COMPLETE;
 }
 

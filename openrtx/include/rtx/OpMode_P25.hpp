@@ -345,6 +345,8 @@ private:
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX
     P25::PacketDeframer pktDeframer; ///< Packet deframer for RX
+    uint32_t lastRxPktCrc = 0;  ///< CRC of the last stored packet unit
+    uint32_t lastRxPktSrc = 0;  ///< ... and its source, for duplicate copies
 
     NbRingBuffer<struct pktDesc *, 1>
         rxPktQueue;            ///< Pending RX descriptor (single-slot)
