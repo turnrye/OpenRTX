@@ -7,6 +7,7 @@
 #ifndef OPMODE_DMR_H
 #define OPMODE_DMR_H
 
+#include "protocols/DMR/ChannelAccess.h"
 #include "rtx/OpMode.hpp"
 
 /**
@@ -115,6 +116,32 @@ private:
      */
     bool pttAsksTx(const rtxStatus_t *const status);
 
+    /**
+     * Send the Feature Not Supported answer owed to a station, if one is,
+     * once the channel is free: ETSI TS 102 361-2 clause 5.1.2, with the
+     * polite channel access of ETSI TS 102 361-1 clause 5.2.2.3. The answer
+     * is dropped where transmitting is not allowed, through a repeater not
+     * heard, and on a channel that stays busy.
+     *
+     * @param status: rtx status.
+     * @param callActive: a call is being received.
+     * @return true if the answer is being sent, the radio transmitting.
+     */
+    bool answerFns(rtxStatus_t *const status, const bool callActive);
+
+    /**
+     * Drop the Feature Not Supported answer owed, if any.
+     *
+     * @param reason: why, for the log.
+     */
+    void dropFns(const char *reason);
+
+    /**
+     * Answer handling: wait for the answer to go out, then go back to
+     * reception.
+     */
+    void replyState(rtxStatus_t *const status);
+
     bool enabled = false;       ///< Baseband brought up.
     bool startRx = false;       ///< Reception has still to be armed.
     bool startTx = false;       ///< A transmission has still to be keyed.
@@ -127,6 +154,9 @@ private:
     bool rejectTone = false;    ///< The talk reject tone plays.
     uint8_t talkerSeen = 0;     ///< Talker changes put in the status.
     bool talkerStale = false;   ///< The status lost the talker alias.
+    bool replying = false;      ///< A Feature Not Supported answer goes out.
+    long long fnsAsked = -1;    ///< Request the access below is for.
+    struct dmrPoliteAccess fnsAccess = {}; ///< Access for the answer.
 };
 
 #endif /* OPMODE_DMR_H */

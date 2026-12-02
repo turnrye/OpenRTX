@@ -45,6 +45,21 @@ struct talkerInfo {
 static struct talkerInfo talker; // Taken under rxMutex
 static struct dmrCsbkRx csbkRx;  // Taken under rxMutex
 
+/*
+ * The Feature Not Supported answer owed to a station, which the rtx thread
+ * sends once the channel is free, and when the channel last carried anything.
+ * One answer is owed at a time: a request coming while one is owed goes
+ * unanswered, and its sender asks again.
+ */
+struct fnsAnswer {
+    long long asked;                 ///< When the request came, ms.
+    uint8_t answer[DMR_CSBK_LENGTH]; ///< The NACK_Rsp to send.
+    bool owed;                       ///< An answer is to be sent.
+};
+
+static struct fnsAnswer fns;    // Taken under rxMutex
+static long long channelActive; // Taken under rxMutex
+
 /**
  * Forget the talker alias and position, for a new call.
  */
@@ -119,6 +134,25 @@ static void takeCsbk(const struct dmrBurst *burst, const long long now)
                  csbk.opcode, csbk.fid, (unsigned long)dmrCsbk_source(&csbk),
                  (unsigned long)dmrCsbk_target(&csbk),
                  (route == DMR_CSBK_UNSUPPORTED) ? ", not supported" : "");
+
+    if ((route != DMR_CSBK_UNSUPPORTED) || fns.owed)
+        return;
+
+    dmrCsbkRx_buildFns(&csbk, receiver.filter.ownId, fns.answer);
+    fns.asked = now;
+    fns.owed = true;
+}
+
+/**
+ * Tell whether a burst shows the channel in use: anything that passed the
+ * baseband's check, but the idle bursts a repeater fills its slots with.
+ */
+static bool showsActivity(const struct dmrBurst *burst)
+{
+    bool idle = (burst->kind == DMR_BURST_DATA)
+             && (burst->dataType == DMR_DATA_IDLE);
+
+    return burst->crcOk && (idle == false);
 }
 
 static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
@@ -133,6 +167,8 @@ static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
     else
         takeTalkerLc(burst);
     takeCsbk(burst, now);
+    if (showsActivity(burst))
+        channelActive = now;
     pthread_mutex_unlock(&rxMutex);
 
     return action;
@@ -213,6 +249,8 @@ void OpMode_DMR::enable()
     wakeupSending = false;
     permitPending = false;
     rejectTone = false;
+    replying = false;
+    fnsAsked = -1;
 }
 
 void OpMode_DMR::disable()
@@ -294,6 +332,8 @@ void OpMode_DMR::update(rtxStatus_t *const status, const bool newCfg)
     if (enabled == false) {
         dmrRx_reset(&receiver, &filter);
         dmrCsbkRx_reset(&csbkRx);
+        fns.owed = false;
+        channelActive = 0;
         heard = receiver.call;
         resetTalker();
         talkerStale = true;
@@ -405,10 +445,14 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
      * call being received is no longer played.
      */
     if (pttAsksTx(status)) {
+        dropFns("keyed up");
         dmrAudio_stopRx();
         status->opStatus = OFF;
         return;
     }
+
+    if (answerFns(status, rx.active))
+        return;
 
     /*
      * Reception runs on the baseband's own thread: this step only hands its
@@ -593,6 +637,101 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
     sleepFor(0u, 10u);
 }
 
+/*
+ * A transmission comes as bursts a slot pair apart, 60 ms. The channel is
+ * idle once three in a row are missing.
+ */
+static constexpr long long CHANNEL_IDLE_GAP = 180;
+
+void OpMode_DMR::dropFns(const char *reason)
+{
+    pthread_mutex_lock(&rxMutex);
+    bool owed = fns.owed;
+    fns.owed = false;
+    pthread_mutex_unlock(&rxMutex);
+
+    if (owed)
+        dmrDebug_log(DMR_DBG_INFO, "fns: not sent, %s", reason);
+}
+
+bool OpMode_DMR::answerFns(rtxStatus_t *const status, const bool callActive)
+{
+    pthread_mutex_lock(&rxMutex);
+    struct fnsAnswer owed = fns;
+    long long active = channelActive;
+    pthread_mutex_unlock(&rxMutex);
+
+    if (owed.owed == false)
+        return false;
+
+    long long now = getTick();
+    if (owed.asked != fnsAsked) {
+        fnsAsked = owed.asked;
+        dmrPolite_start(&fnsAccess, now, (uint32_t)now ^ status->dmrId);
+    }
+
+    /*
+     * Never where transmitting is not allowed, nor through a repeater the
+     * radio is not aligned to: waking one up is not worth an answer.
+     */
+    if (status->txDisable) {
+        dropFns("transmit disabled");
+        return false;
+    }
+
+    if (dmr_txReadiness() != DMR_TX_READY) {
+        dropFns("no repeater timing");
+        return false;
+    }
+
+    bool idle = (callActive == false) && ((now - active) >= CHANNEL_IDLE_GAP);
+    switch (dmrPolite_step(&fnsAccess, idle, now)) {
+        case DMR_POLITE_SEND:
+            break;
+
+        case DMR_POLITE_GIVE_UP:
+            dropFns("channel busy");
+            return false;
+
+        default:
+            return false;
+    }
+
+    pthread_mutex_lock(&rxMutex);
+    fns.owed = false;
+    pthread_mutex_unlock(&rxMutex);
+
+    dmrDebug_log(DMR_DBG_INFO, "tx: feature not supported, %lu ms after asked",
+                 (unsigned long)(now - owed.asked));
+
+    replying = true;
+    status->opStatus = TX;
+    dmrAudio_stopRx();
+    platform_ledOff(GREEN);
+    platform_ledOn(RED);
+    radio_disableRtx();
+    radio_enableTx();
+    dmr_sendCsbk(owed.answer);
+
+    return true;
+}
+
+void OpMode_DMR::replyState(rtxStatus_t *const status)
+{
+    /* Keeps the interrupt watchdog fed, as dmr_task() is not called. */
+    dmr_txTask();
+
+    if (dmr_txActive()) {
+        sleepFor(0u, 10u);
+        return;
+    }
+
+    replying = false;
+    platform_ledOff(RED);
+    startRx = true;
+    status->opStatus = OFF;
+}
+
 void OpMode_DMR::txState(rtxStatus_t *const status)
 {
     if (startTx) {
@@ -637,6 +776,11 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
 
     if (waking) {
         wakeupState(status);
+        return;
+    }
+
+    if (replying) {
+        replyState(status);
         return;
     }
 

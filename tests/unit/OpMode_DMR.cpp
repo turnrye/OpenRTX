@@ -53,6 +53,8 @@ static bool startGroup;
 static uint32_t startDst;
 static uint32_t startSrc;
 static uint8_t wakeupCsbk[DMR_CSBK_LENGTH]; // The last wake-up sent
+static std::vector<uint8_t> sentCsbk;       // The last CSBK sent
+static bool csbkHeld;                       // The CSBK stays in progress
 
 extern "C" {
 
@@ -203,6 +205,13 @@ void dmr_startWakeup(const uint8_t *csbk)
     baseband_tx = wakeupHeld;
 }
 
+void dmr_sendCsbk(const uint8_t *csbk)
+{
+    calls.push_back("csbk");
+    sentCsbk.assign(csbk, csbk + DMR_CSBK_LENGTH);
+    baseband_tx = csbkHeld;
+}
+
 bool dmr_txActive()
 {
     return baseband_tx;
@@ -278,6 +287,8 @@ static void resetFakes()
     startDst = 0;
     startSrc = 0;
     memset(wakeupCsbk, 0, sizeof(wakeupCsbk));
+    sentCsbk.clear();
+    csbkHeld = false;
 }
 
 static rtxStatus_t channel(freq_t rx, freq_t tx)
@@ -1205,4 +1216,185 @@ TEST_CASE("DMR opmode routes CSBKs by feature set and target",
     csbkIn(other);
     REQUIRE(loggedLines("to 3101004") == 1);
     REQUIRE(loggedLines("not supported") == 0);
+}
+
+/* The Feature Not Supported answer to UNDEFINED_TO_US. */
+static const std::vector<uint8_t> FNS_ANSWER = { 0xA6, 0x00, 0xFE, 0x21, 0x2F,
+                                                 0x51, 0x4B, 0x12, 0xD6, 0x87 };
+
+/* Step the mode for a while, the clock moving on as it sleeps. */
+static void runFor(OpMode_DMR &mode, rtxStatus_t &s, long long ms)
+{
+    long long end = clockMs + ms;
+    while (clockMs < end) {
+        long long before = clockMs;
+        mode.update(&s, false);
+        if (clockMs == before)
+            clockMs += 1; // A step that moved on without sleeping
+    }
+}
+
+static bool sentAnswer()
+{
+    return std::find(calls.begin(), calls.end(), "csbk") != calls.end();
+}
+
+TEST_CASE("DMR opmode answers an unsupported CSBK once the channel is idle",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    calls.clear();
+
+    // Sent three times, a burst apart
+    long long last = clockMs;
+    csbkIn(UNDEFINED_TO_US, false);
+    for (int i = 0; i < 2; i++) {
+        runFor(mode, s, 60);
+        last = clockMs;
+        csbkIn(UNDEFINED_TO_US);
+    }
+
+    // Not while its copies come, nor straight after
+    runFor(mode, s, 170);
+    REQUIRE_FALSE(sentAnswer());
+
+    // Then once, three bursts after the last copy
+    while ((sentAnswer() == false) && (clockMs < last + 1000))
+        mode.update(&s, false);
+    REQUIRE(sentAnswer());
+    REQUIRE(clockMs - last >= 180);
+    REQUIRE(clockMs - last <= 200);
+    REQUIRE(sentCsbk == FNS_ANSWER);
+    REQUIRE(s.opStatus == TX);
+    REQUIRE(calls
+            == std::vector<std::string>({ "disableRtx", "enableTx", "csbk" }));
+
+    // Back to reception once it is out, and not sent again
+    calls.clear();
+    run(mode, s);
+    REQUIRE(s.opStatus == RX);
+    REQUIRE(std::find(calls.begin(), calls.end(), "enableRx") != calls.end());
+    runFor(mode, s, 4000);
+    REQUIRE(std::count(calls.begin(), calls.end(), "csbk") == 0);
+}
+
+TEST_CASE("DMR opmode refuses a presence check with Feature Not Supported",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    std::vector<uint8_t> uuVReq = UNDEFINED_TO_US;
+    uuVReq[0] = 0x84;
+    csbkIn(uuVReq);
+    runFor(mode, s, 300);
+    REQUIRE(sentAnswer());
+
+    std::vector<uint8_t> expected = FNS_ANSWER;
+    expected[2] = 0xC4; // Service type: UU_V_Req
+    REQUIRE(sentCsbk == expected);
+}
+
+TEST_CASE("DMR opmode stays with the radio while it answers",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    csbkHeld = true;
+
+    csbkIn(UNDEFINED_TO_US);
+    runFor(mode, s, 300);
+    REQUIRE(sentAnswer());
+    REQUIRE(s.opStatus == TX);
+
+    // Held while the burst goes out, the PTT waiting
+    ptt = true;
+    run(mode, s);
+    REQUIRE(s.opStatus == TX);
+    REQUIRE(std::count(calls.begin(), calls.end(), "startTx") == 0);
+
+    // Then reception, and the PTT's call
+    baseband_tx = false;
+    run(mode, s, 8);
+    REQUIRE(std::count(calls.begin(), calls.end(), "startTx") == 1);
+}
+
+TEST_CASE("DMR opmode does not answer over a call", "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    callIn();
+    csbkIn(UNDEFINED_TO_US);
+    runFor(mode, s, 3500);
+    REQUIRE_FALSE(sentAnswer());
+    REQUIRE(loggedLines("fns: not sent, channel busy") == 1);
+}
+
+TEST_CASE("DMR opmode answers after a busy channel frees up",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    // Someone else's CSBKs keep the channel busy for 800 ms
+    std::vector<uint8_t> other = UNDEFINED_TO_US;
+    other[0] = 0xBD; // Pre_CSBK, to another station
+    other[6] = 0x4C;
+    csbkIn(UNDEFINED_TO_US);
+    for (int i = 0; i < 13; i++) {
+        runFor(mode, s, 60);
+        other[2] = i; // Each a new one
+        csbkIn(other);
+        REQUIRE_FALSE(sentAnswer());
+    }
+
+    runFor(mode, s, 3000);
+    REQUIRE(sentAnswer());
+    REQUIRE(sentCsbk == FNS_ANSWER);
+    REQUIRE(loggedLines("fns: not sent") == 0);
+}
+
+TEST_CASE("DMR opmode never answers where it may not transmit",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    SECTION("Transmission disabled")
+    {
+        s.txDisable = 1;
+        csbkIn(UNDEFINED_TO_US);
+        runFor(mode, s, 500);
+        REQUIRE(loggedLines("fns: not sent, transmit disabled") == 1);
+    }
+
+    SECTION("A repeater not heard")
+    {
+        readiness = DMR_TX_WAKEUP;
+        csbkIn(UNDEFINED_TO_US);
+        runFor(mode, s, 500);
+        REQUIRE(loggedLines("fns: not sent, no repeater timing") == 1);
+        REQUIRE(std::count(calls.begin(), calls.end(), "wakeup") == 0);
+    }
+
+    SECTION("The PTT pressed")
+    {
+        csbkIn(UNDEFINED_TO_US);
+        ptt = true;
+        run(mode, s, 1);
+        REQUIRE(loggedLines("fns: not sent, keyed up") == 1);
+        ptt = false;
+        baseband_tx = false;
+        runFor(mode, s, 500);
+    }
+
+    REQUIRE_FALSE(sentAnswer());
 }
