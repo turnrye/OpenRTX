@@ -14,7 +14,7 @@
 static struct micFrameState gated()
 {
     struct micFrameState st;
-    micFrame_init(&st);
+    REQUIRE(micFrame_init(&st) == 0);
     st.openLevel = 1000;
     st.closeLevel = 500;
     return st;
@@ -39,7 +39,7 @@ TEST_CASE("Mic frame RMS", "[mic]")
 TEST_CASE("Mic gate stays open without thresholds", "[mic]")
 {
     struct micFrameState st;
-    micFrame_init(&st);
+    REQUIRE(micFrame_init(&st) == 0);
     st.openLevel = 0;
     for (int n = 0; n < 50; n++)
         REQUIRE(micFrame_hasVoice(&st, tone(0).data(), MIC_FRAME_SAMPLES));
@@ -86,8 +86,9 @@ TEST_CASE("Mic gate does not chatter between the thresholds", "[mic]")
 TEST_CASE("Mic frame conditioning keeps a frame of samples", "[mic]")
 {
     struct micFrameState st;
-    micFrame_init(&st);
+    REQUIRE(micFrame_init(&st) == 0);
     std::vector<int16_t> buf(MIC_FRAME_SAMPLES, 100);
     size_t n = micFrame_condition(&st, buf.data(), buf.size());
     REQUIRE(n == MIC_FRAME_SAMPLES); // Linux: no oversampling
+    micFrame_terminate(&st);
 }

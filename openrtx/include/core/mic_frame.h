@@ -38,8 +38,8 @@ extern "C" {
 #define MIC_GATE_HOLD_FRAMES 10
 
 struct micFrameState {
+    struct lowPassDecimator lowPass; ///< Anti-alias decimator.
     struct dcBlock dcBlock;
-    struct decimatorState decimator;
     uint16_t openLevel;  ///< RMS opening the gate, 0 for always open.
     uint16_t closeLevel; ///< RMS below which it closes.
     uint16_t hold;       ///< Frames left before closing.
@@ -47,15 +47,27 @@ struct micFrameState {
 };
 
 /**
- * Set a state up for a new capture, with the thresholds of the radio.
+ * Set a state up for a new capture, with the thresholds of the radio. Release
+ * it with micFrame_terminate(), whether this succeeded or not.
  *
  * @param state: state to initialise.
+ * @return 0 on success, a negative error code if the decimation filter could
+ * not be set up.
  */
-void micFrame_init(struct micFrameState *state);
+int micFrame_init(struct micFrameState *state);
+
+/**
+ * Release what micFrame_init() set up.
+ *
+ * @param state: capture state.
+ */
+void micFrame_terminate(struct micFrameState *state);
 
 /**
  * Condition one block of the oversampled ADC stream into a frame, in place:
- * decimate by CONFIG_MIC_OVERSAMPLE, block the DC and apply CONFIG_MIC_GAIN.
+ * decimate by CONFIG_MIC_OVERSAMPLE through a low pass filter, so that audio
+ * above 4 kHz does not fold into the band, block the DC and apply
+ * CONFIG_MIC_GAIN.
  *
  * @param state: capture state.
  * @param buf: samples in, frame out.

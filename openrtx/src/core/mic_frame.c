@@ -26,12 +26,23 @@
 #define CONFIG_MIC_GATE_CLOSE 0
 #endif
 
-void micFrame_init(struct micFrameState *state)
+int micFrame_init(struct micFrameState *state)
 {
     memset(state, 0, sizeof(*state));
     state->openLevel = CONFIG_MIC_GATE_OPEN;
     state->closeLevel = CONFIG_MIC_GATE_CLOSE;
     state->open = true;
+
+#if CONFIG_MIC_OVERSAMPLE > 1
+    return dsp_lowPassInit(&state->lowPass, CONFIG_MIC_OVERSAMPLE);
+#else
+    return 0;
+#endif
+}
+
+void micFrame_terminate(struct micFrameState *state)
+{
+    dsp_lowPassTerminate(&state->lowPass);
 }
 
 size_t micFrame_condition(struct micFrameState *state, int16_t *buf, size_t len)
@@ -42,8 +53,7 @@ size_t micFrame_condition(struct micFrameState *state, int16_t *buf, size_t len)
         int16_t sample = buf[i];
 
 #if CONFIG_MIC_OVERSAMPLE > 1
-        if (dsp_decimator(&state->decimator, &sample, CONFIG_MIC_OVERSAMPLE)
-            == false)
+        if (dsp_lowPassDecimate(&state->lowPass, &sample) == false)
             continue;
 #endif
 

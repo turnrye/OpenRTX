@@ -61,30 +61,26 @@ void *encodeFunc(void *arg)
 {
     pathId iPath = *((pathId *)arg);
     struct micFrameState mic;
+    stream_sample_t *adcBuf = nullptr;
+    streamId iStream;
+
+    // Set up first: the exit path releases it
+    if (micFrame_init(&mic) < 0)
+        goto exit;
 
     // Allocate on the heap, as the stack isn't big enough for oversampling
     // above 2 or so.
-    stream_sample_t *adcBuf = static_cast<stream_sample_t *>(malloc(
+    adcBuf = static_cast<stream_sample_t *>(malloc(
         DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE * sizeof(stream_sample_t)));
-    if (adcBuf == NULL) {
-        if (reqStop == false)
-            pthread_detach(pthread_self());
-        isRunning = false;
-        return NULL;
-    }
+    if (adcBuf == NULL)
+        goto exit;
 
-    streamId iStream = audioStream_start(
-        iPath, adcBuf, DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE,
-        8000 * CONFIG_MIC_OVERSAMPLE, STREAM_INPUT | BUF_CIRC_DOUBLE);
-    if (iStream < 0) {
-        free(adcBuf);
-        if (reqStop == false)
-            pthread_detach(pthread_self());
-        isRunning = false;
-        return NULL;
-    }
-
-    micFrame_init(&mic);
+    iStream = audioStream_start(iPath, adcBuf,
+                                DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE,
+                                8000 * CONFIG_MIC_OVERSAMPLE,
+                                STREAM_INPUT | BUF_CIRC_DOUBLE);
+    if (iStream < 0)
+        goto exit;
 
     while (reqStop == false) {
         // Invalid audio path, quit
@@ -123,7 +119,10 @@ void *encodeFunc(void *arg)
     }
 
     audioStream_terminate(iStream);
+
+exit:
     free(adcBuf);
+    micFrame_terminate(&mic);
 
     // In case thread terminates due to invalid path or stream error, detach
     // it to ensure that its memory gets freed by the OS.

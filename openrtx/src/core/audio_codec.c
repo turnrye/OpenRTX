@@ -193,11 +193,16 @@ static void *encodeFunc(void *arg)
     struct CODEC2 *codec2;
     struct micFrameState mic;
     uint64_t silence = 0;
+    stream_sample_t *adcBuf = NULL;
+
+    // Set up first: the exit path releases it
+    if (micFrame_init(&mic) < 0)
+        goto exit;
 
     // Allocate on the heap, as the stack isn't big enough for oversampling
     // above 2 or so.
-    stream_sample_t *adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
-                                     * sizeof(stream_sample_t));
+    adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
+                    * sizeof(stream_sample_t));
     if (adcBuf == NULL)
         goto exit;
 
@@ -208,7 +213,6 @@ static void *encodeFunc(void *arg)
     if (iStream < 0)
         goto exit;
 
-    micFrame_init(&mic);
     codec2 = codec2_create(CODEC2_MODE_3200);
 
     // The silence frame: what the encoder makes of digital silence.
@@ -264,6 +268,7 @@ static void *encodeFunc(void *arg)
 
 exit:
     free(adcBuf);
+    micFrame_terminate(&mic);
 
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.

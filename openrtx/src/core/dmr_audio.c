@@ -253,11 +253,17 @@ static void *captureFunc(void *arg)
     pathId path = *((pathId *)arg);
     struct micFrameState mic;
 
+    stream_sample_t *adcBuf = NULL;
+
+    /* Set up first: the exit path releases it. */
+    if (micFrame_init(&mic) < 0)
+        goto freebuf;
+
     /* Oversampled ADC buffer is too big for the stack. */
-    stream_sample_t *adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
-                                     * sizeof(stream_sample_t));
+    adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
+                    * sizeof(stream_sample_t));
     if (adcBuf == NULL)
-        goto end;
+        goto freebuf;
 
     if (dmr_codec_init() == false)
         goto freebuf;
@@ -268,8 +274,6 @@ static void *captureFunc(void *arg)
                                     STREAM_INPUT | BUF_CIRC_DOUBLE);
     if (is < 0)
         goto freebuf;
-
-    micFrame_init(&mic);
 
     while (txReqStop == false) {
         if (audioPath_getStatus(path) != PATH_OPEN)
@@ -301,7 +305,7 @@ static void *captureFunc(void *arg)
 
 freebuf:
     free(adcBuf);
-end:
+    micFrame_terminate(&mic);
     txRunning = false;
     return NULL;
 }
