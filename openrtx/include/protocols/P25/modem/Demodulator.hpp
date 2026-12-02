@@ -20,8 +20,8 @@
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
 #include "protocols/P25/modem/Constants.hpp"
-#include "protocols/P25/modem/Correlator.hpp"
-#include "protocols/P25/modem/Synchronizer.hpp"
+#include "protocols/modem/Correlator.hpp"
+#include "protocols/modem/Synchronizer.hpp"
 #include "protocols/P25/modem/DevEstimator.hpp"
 
 namespace P25
@@ -289,8 +289,8 @@ private:
     std::array<int16_t, 4> history; ///< Last filtered samples, newest last
     std::array<int32_t, SAMPLES_PER_SYMBOL> fsCorr; ///< FS correlations
 
-    Correlator<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> correlator;
-    Synchronizer<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> fsSync{
+    Modem::Correlator<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> correlator;
+    Modem::Synchronizer<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> fsSync{
         std::array<int8_t, SYNCWORD_SYMBOLS>(FS_SYNC_WORD)
     };
     Iir<3> sampleFilter{ sfNum, sfDen };

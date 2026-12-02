@@ -7,6 +7,7 @@
 #include "protocols/P25/modem/Demodulator.hpp"
 #include "protocols/P25/modem/DSP.hpp"
 #include "protocols/P25/modem/Utils.hpp"
+#include "protocols/modem/Interpolation.hpp"
 #include "protocols/P25/modem/Nid.hpp"
 #include "core/audio_stream.h"
 #include "hwconfig.h"
@@ -329,7 +330,7 @@ void Demodulator::lockedState()
     if (sampleCount != (symbolBase + 2))
         return;
 
-    float value = cubicInterpolate(history.data(), symbolFrac);
+    float value = Modem::cubicInterpolate(history.data(), symbolFrac);
     quantize(value);
     devEstimator.sample(static_cast<int16_t>(value));
     symbolBase += SAMPLES_PER_SYMBOL;
@@ -432,8 +433,9 @@ void Demodulator::refineTiming()
     }
 
     float offset = static_cast<float>(peakIdx - 2)
-                 + parabolicPeakOffset(fsCorr[peakIdx - 1], fsCorr[peakIdx],
-                                       fsCorr[peakIdx + 1]);
+                 + Modem::parabolicPeakOffset(fsCorr[peakIdx - 1],
+                                              fsCorr[peakIdx],
+                                              fsCorr[peakIdx + 1]);
 
     // symbolBase already points at the next symbol's integer base: the
     // measured offset is the full fractional position relative to that

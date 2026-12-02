@@ -78,7 +78,6 @@ openrtx/include/protocols/M17/Modulator.hpp
 openrtx/include/protocols/M17/Prbs.hpp
 openrtx/include/protocols/M17/PwmCompensator.hpp
 openrtx/include/protocols/M17/StreamFrame.hpp
-openrtx/include/protocols/M17/Synchronizer.hpp
 openrtx/include/protocols/M17/Utils.hpp
 openrtx/include/protocols/M17/Viterbi.hpp
 openrtx/include/rtx/OpMode_FM.hpp

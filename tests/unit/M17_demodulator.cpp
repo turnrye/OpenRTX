@@ -12,14 +12,14 @@
 #include <random>
 #include <vector>
 
-#include "protocols/M17/Correlator.hpp"
+#include "protocols/modem/Correlator.hpp"
 #include "protocols/M17/Constants.hpp"
 #include "protocols/M17/Demodulator.hpp"
 #include "protocols/M17/DevEstimator.hpp"
 #include "protocols/M17/Utils.hpp"
 #include "protocols/M17/DSP.hpp"
 #include "protocols/M17/FrameDecoder.hpp"
-#include "protocols/M17/Synchronizer.hpp"
+#include "protocols/modem/Synchronizer.hpp"
 #include "core/fir.hpp"
 #include "M17Signal.hpp"
 
@@ -33,14 +33,14 @@ static constexpr std::array<int8_t, N> STREAM_SYNC = { -3, -3, -3, -3,
                                                        +3, +3, -3, +3 };
 
 // Prime the correlator with zeros to fill its internal history
-static void primeCorrelator(Correlator<N, SAMPLES_PER_SYM> &corr)
+static void primeCorrelator(Modem::Correlator<N, SAMPLES_PER_SYM> &corr)
 {
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++)
         corr.sample(0);
 }
 
 // Feed one full syncword pattern (each symbol repeated SAMPLES_PER_SYM times)
-static void feedSyncword(Correlator<N, SAMPLES_PER_SYM> &corr,
+static void feedSyncword(Modem::Correlator<N, SAMPLES_PER_SYM> &corr,
                          const std::array<int8_t, N> &syncword)
 {
     for (auto sym : syncword)
@@ -55,7 +55,7 @@ TEST_CASE("Correlator peaks at maximum for matching M17 stream syncword",
     // symbol amplitude is 3, so 8 * 9 * 1000 = 72000
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
     primeCorrelator(corr);
     feedSyncword(corr, STREAM_SYNC);
 
@@ -72,7 +72,7 @@ TEST_CASE("Correlator convolution is proportional to syncword sum for DC signal"
     static constexpr int32_t SYNC_SUM = -6;
     static constexpr int32_t EXPECTED = SYNC_SUM * SCALE;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
 
     // Fill with constant positive value
     for (size_t i = 0; i < N * SAMPLES_PER_SYM * 2; i++)
@@ -89,8 +89,8 @@ TEST_CASE(
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
     static constexpr int32_t THRESHOLD = PEAK_CORR / 2;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
-    Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
         -3, -3, -3, -3, +3, +3, -3, +3 } };
 
     primeCorrelator(corr);
@@ -122,8 +122,8 @@ TEST_CASE(
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
     static constexpr int32_t HIGH_THRESHOLD = PEAK_CORR + 1;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
-    Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
         -3, -3, -3, -3, +3, +3, -3, +3 } };
 
     primeCorrelator(corr);

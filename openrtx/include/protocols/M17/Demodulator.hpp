@@ -22,8 +22,8 @@
 #include "core/audio_stream.h"
 #include "protocols/M17/Datatypes.hpp"
 #include "protocols/M17/Constants.hpp"
-#include "protocols/M17/Correlator.hpp"
-#include "protocols/M17/Synchronizer.hpp"
+#include "protocols/modem/Correlator.hpp"
+#include "protocols/modem/Synchronizer.hpp"
 #include "protocols/M17/DevEstimator.hpp"
 #include "protocols/M17/ClockRecovery.hpp"
 
@@ -241,8 +241,8 @@ private:
     float                          corrThreshold;   ///< Correlation threshold
     struct dcBlock                 dcBlock;         ///< State of the DC removal filter
 
-    Correlator   < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > correlator;
-    Synchronizer < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > lsfSync   {{ +3, +3, +3, +3, -3, -3, +3, -3 }};
+    Modem::Correlator   < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > correlator;
+    Modem::Synchronizer < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > lsfSync   {{ +3, +3, +3, +3, -3, -3, +3, -3 }};
     Iir          < 3 >                                        sampleFilter{sfNum, sfDen};
     DevEstimator                                              devEstimator;
     ClockRecovery< SAMPLES_PER_SYMBOL >                       clockRec;

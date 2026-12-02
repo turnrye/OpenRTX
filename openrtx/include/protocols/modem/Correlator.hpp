@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef P25_MODEM_CORRELATOR_H
-#define P25_MODEM_CORRELATOR_H
+#ifndef MODEM_CORRELATOR_H
+#define MODEM_CORRELATOR_H
 
 #include <cstdint>
 #include <array>
 
-namespace P25
+namespace Modem
 {
 
 /**
@@ -159,6 +159,6 @@ private:
     size_t prevIdx; ///< Index of the last written sample
 };
 
-} /* P25 */
+} /* Modem */
 
 #endif
