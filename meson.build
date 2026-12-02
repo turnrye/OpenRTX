@@ -69,6 +69,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/Receiver.c',
                'openrtx/src/protocols/DMR/RepeaterSlot.c',
                'openrtx/src/protocols/DMR/VoiceSequence.c',
+               'openrtx/src/protocols/DMR/DataHeader.c',
                'openrtx/src/protocols/modem/BasebandInput.cpp',
                'openrtx/src/protocols/modem/BasebandOutput.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
@@ -1574,6 +1575,10 @@ dmr_ta_test = executable('dmr_ta_test',
                          sources : unit_test_src + ['tests/unit/DMR_talkerAlias.cpp'],
                          kwargs  : unit_test_opts)
 
+dmr_data_header_test = executable('dmr_data_header_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataHeader.cpp'],
+                                  kwargs  : unit_test_opts)
+
 cs7000_pa_ramp_test = executable('cs7000_pa_ramp_test',
                                  sources : unit_test_src + ['tests/unit/CS7000_paRamp.cpp',
                                            'platform/drivers/baseband/paRampShape_CS7000.cpp'],
@@ -1872,6 +1877,7 @@ test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
 test('DMR Talker Alias Test', dmr_ta_test)
+test('DMR Data Header Test', dmr_data_header_test)
 test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
