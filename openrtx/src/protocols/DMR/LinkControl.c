@@ -5,6 +5,47 @@
  */
 
 #include "protocols/DMR/LinkControl.h"
+#include <errno.h>
+#include <string.h>
+
+/*
+ * Layout of a full link control, ETSI TS 102 361-1 clause 7.1, figure 7.1
+ * (page 62): octet 0 holds the protect flag, a reserved bit and the opcode,
+ * octet 1 the feature set ID, octets 2 to 8 the data.
+ */
+#define DMR_LC_PF 0x80        // Protect flag, octet 0 bit 7
+#define DMR_FID_STANDARD 0x00 // Standard feature set, SFID
+
+/*
+ * GPS Info, ETSI TS 102 361-2 clause 7.1.1.3, table 7.3 (page 74): octet 2
+ * holds four reserved bits, the 3-bit position error and the top bit of the
+ * 25-bit longitude; octets 3 to 5 the rest of the longitude; octets 6 to 8
+ * the 24-bit latitude.
+ */
+#define DMR_GPS_ERROR_SHIFT 1
+#define DMR_GPS_ERROR_MASK 0x07
+#define DMR_GPS_LON_MSB 0x01
+#define DMR_GPS_LON_BITS 25
+#define DMR_GPS_LAT_BITS 24
+
+/*
+ * Both coordinates step by the same angle: 360 / 2^25 degrees for longitude,
+ * clause 7.2.16 (page 83), and 180 / 2^24 degrees for latitude, clause 7.2.17
+ * (page 84). In millionths of a degree that is 180e6 / 2^24.
+ */
+#define DMR_GPS_SPAN_UDEG 180000000LL
+#define DMR_GPS_STEPS (1LL << DMR_GPS_LAT_BITS)
+
+/*
+ * Talker alias header, ETSI TS 102 361-2 clause 7.1.1.4, table 7.4 (page 74):
+ * octet 2 holds the 2-bit format, the 5-bit length and the first of the 49
+ * data bits; octets 3 to 8 the other 48.
+ */
+#define DMR_TA_FORMAT_SHIFT 6
+#define DMR_TA_FORMAT_MASK 0x03
+#define DMR_TA_LENGTH_SHIFT 1
+#define DMR_TA_LENGTH_MASK 0x1F
+#define DMR_TA_HEADER_MSB 0x01
 
 void dmr_buildVoiceLc(uint8_t *lc, const bool groupCall, const uint32_t dstId,
                       const uint32_t srcId)
@@ -57,4 +98,86 @@ bool dmr_parseVoiceLc(const uint8_t *lc, struct dmrVoiceCall *call)
     call->srcId = (lc[6] << 16) | (lc[7] << 8) | lc[8];
 
     return true;
+}
+
+/**
+ * Check the link control carries one of a range of standard opcodes and can be
+ * read: a protect flag is reserved, ETSI TS 102 361-1 clause 9.3.10, table 9.25
+ * (page 101), so a link control carrying one is not one this code knows.
+ */
+static int checkLc(const uint8_t *lc, const uint8_t first, const uint8_t last)
+{
+    uint8_t flco = dmr_lcOpcode(lc);
+
+    if ((flco < first) || (flco > last) || (lc[1] != DMR_FID_STANDARD))
+        return -EINVAL;
+
+    if ((lc[0] & DMR_LC_PF) != 0)
+        return -EACCES;
+
+    return 0;
+}
+
+/**
+ * Sign extend a two's complement field.
+ */
+static int32_t signExtend(const uint32_t value, const uint8_t bits)
+{
+    const uint32_t sign = 1UL << (bits - 1);
+
+    return (int32_t)(value ^ sign) - (int32_t)sign;
+}
+
+/**
+ * Convert a coordinate in steps of 180 / 2^24 degrees to millionths of a
+ * degree, rounding half away from zero so both hemispheres round alike.
+ */
+static int32_t toMicrodegrees(const int32_t steps)
+{
+    int64_t scaled = (int64_t)steps * DMR_GPS_SPAN_UDEG;
+
+    if (scaled >= 0)
+        scaled += DMR_GPS_STEPS / 2;
+    else
+        scaled -= DMR_GPS_STEPS / 2;
+
+    return (int32_t)(scaled / DMR_GPS_STEPS);
+}
+
+int dmr_parseGpsInfoLc(const uint8_t *lc, struct dmrGpsInfo *gps)
+{
+    int ret = checkLc(lc, DMR_FLCO_GPS_INFO, DMR_FLCO_GPS_INFO);
+    if (ret < 0)
+        return ret;
+
+    uint32_t lon = ((uint32_t)(lc[2] & DMR_GPS_LON_MSB) << 24)
+                 | ((uint32_t)lc[3] << 16) | ((uint32_t)lc[4] << 8) | lc[5];
+    uint32_t lat = ((uint32_t)lc[6] << 16) | ((uint32_t)lc[7] << 8) | lc[8];
+
+    gps->error = (lc[2] >> DMR_GPS_ERROR_SHIFT) & DMR_GPS_ERROR_MASK;
+    gps->longitude = toMicrodegrees(signExtend(lon, DMR_GPS_LON_BITS));
+    gps->latitude = toMicrodegrees(signExtend(lat, DMR_GPS_LAT_BITS));
+
+    return 0;
+}
+
+int dmr_parseTalkerAliasLc(const uint8_t *lc, struct dmrTalkerAliasLc *ta)
+{
+    int ret = checkLc(lc, DMR_FLCO_TA_HEADER, DMR_FLCO_TA_BLOCK3);
+    if (ret < 0)
+        return ret;
+
+    ta->block = dmr_lcOpcode(lc) - DMR_FLCO_TA_HEADER;
+    memcpy(ta->data, &lc[2], DMR_TA_DATA_LENGTH);
+
+    if (ta->block == 0) {
+        ta->format = (lc[2] >> DMR_TA_FORMAT_SHIFT) & DMR_TA_FORMAT_MASK;
+        ta->length = (lc[2] >> DMR_TA_LENGTH_SHIFT) & DMR_TA_LENGTH_MASK;
+        ta->data[0] &= DMR_TA_HEADER_MSB;
+    } else {
+        ta->format = 0;
+        ta->length = 0;
+    }
+
+    return 0;
 }

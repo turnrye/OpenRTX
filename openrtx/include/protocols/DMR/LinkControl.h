@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,9 +22,19 @@ extern "C" {
  */
 #define DMR_LC_LENGTH 12
 
-/* Full link control opcodes distinguishing a group call from a private one. */
-#define DMR_FLCO_GROUP 0x00
-#define DMR_FLCO_PRIVATE 0x03
+/**
+ * Full link control opcodes of the standard feature set, ETSI TS 102 361-2
+ * clause 7.1.1, tables 7.1 to 7.5 (pages 73 and 74).
+ */
+enum dmrFlco {
+    DMR_FLCO_GROUP = 0x00,     ///< Group voice call, Grp_V_Ch_Usr.
+    DMR_FLCO_PRIVATE = 0x03,   ///< Private voice call, UU_V_Ch_Usr.
+    DMR_FLCO_TA_HEADER = 0x04, ///< Talker alias header.
+    DMR_FLCO_TA_BLOCK1 = 0x05, ///< Talker alias block 1.
+    DMR_FLCO_TA_BLOCK2 = 0x06, ///< Talker alias block 2.
+    DMR_FLCO_TA_BLOCK3 = 0x07, ///< Talker alias block 3.
+    DMR_FLCO_GPS_INFO = 0x08,  ///< Position of the talking station.
+};
 
 /**
  * Build the full link control transmitted in a voice header or terminator
@@ -93,6 +104,84 @@ static inline uint8_t dmr_lcOpcode(const uint8_t *lc)
 {
     return lc[0] & 0x3F;
 }
+
+/**
+ * Accuracy of a reported position, ETSI TS 102 361-2 clause 7.2.15, table 7.24
+ * (page 83). Each step is ten times the one before.
+ */
+enum dmrPositionError {
+    DMR_POS_ERROR_2M = 0,      ///< Less than 2 m.
+    DMR_POS_ERROR_20M = 1,     ///< Less than 20 m.
+    DMR_POS_ERROR_200M = 2,    ///< Less than 200 m.
+    DMR_POS_ERROR_2KM = 3,     ///< Less than 2 km.
+    DMR_POS_ERROR_20KM = 4,    ///< Less than 20 km.
+    DMR_POS_ERROR_200KM = 5,   ///< 200 km or less.
+    DMR_POS_ERROR_OVER = 6,    ///< More than 200 km.
+    DMR_POS_ERROR_UNKNOWN = 7, ///< Not known, or no valid fix.
+};
+
+/**
+ * The position a GPS Info link control carries. Coordinates are in millionths
+ * of a degree, the unit of `latitude` and `longitude` in `core/gps.h`. The
+ * link control resolves about 1.07e-5 degrees, so no precision is lost.
+ */
+struct dmrGpsInfo {
+    int32_t latitude;  ///< Millionths of a degree, north positive.
+    int32_t longitude; ///< Millionths of a degree, east positive.
+    uint8_t error;     ///< Accuracy, an enum dmrPositionError.
+};
+
+/**
+ * Read the position in a GPS Info link control, FLCO 8, as received in the
+ * embedded signalling of a voice superframe.
+ *
+ * @param lc: full link control, at least 9 bytes.
+ * @param gps: destination for the position.
+ * @return 0 on success, -EINVAL if the link control is not a standard GPS
+ * Info one, -EACCES if its protect flag is set; the position is untouched on
+ * failure.
+ */
+int dmr_parseGpsInfoLc(const uint8_t *lc, struct dmrGpsInfo *gps);
+
+/**
+ * Character encodings of a talker alias, ETSI TS 102 361-2 clause 7.2.18,
+ * table 7.25 (page 84).
+ */
+enum dmrTalkerAliasFormat {
+    DMR_TA_FORMAT_7BIT = 0,  ///< 7-bit ASCII.
+    DMR_TA_FORMAT_ISO8 = 1,  ///< ISO/IEC 8859, 8 bits.
+    DMR_TA_FORMAT_UTF8 = 2,  ///< Unicode UTF-8.
+    DMR_TA_FORMAT_UTF16 = 3, ///< Unicode UTF-16, big endian.
+};
+
+/** Bytes of alias data in each talker alias link control. */
+#define DMR_TA_DATA_LENGTH 7
+
+/**
+ * One talker alias link control, header or block.
+ *
+ * The alias is a single bit stream running through the header and the three
+ * blocks. The header carries its first 49 bits, the blocks 56 bits each. The
+ * data of the header is kept right aligned: its top seven bits are zero.
+ */
+struct dmrTalkerAliasLc {
+    uint8_t data[DMR_TA_DATA_LENGTH]; ///< Alias data, most significant first.
+    uint8_t block;                    ///< 0 for the header, 1 to 3 for blocks.
+    uint8_t format; ///< Header only: an enum dmrTalkerAliasFormat.
+    uint8_t length; ///< Header only: length of the alias, in code units.
+};
+
+/**
+ * Read a talker alias header or block link control, FLCO 4 to 7, as received
+ * in the embedded signalling of a voice superframe.
+ *
+ * @param lc: full link control, at least 9 bytes.
+ * @param ta: destination for the alias data.
+ * @return 0 on success, -EINVAL if the link control is not a standard talker
+ * alias one, -EACCES if its protect flag is set; the destination is untouched
+ * on failure.
+ */
+int dmr_parseTalkerAliasLc(const uint8_t *lc, struct dmrTalkerAliasLc *ta);
 
 #ifdef __cplusplus
 }
