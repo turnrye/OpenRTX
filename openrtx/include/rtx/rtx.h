@@ -13,6 +13,9 @@
 #include <pthread.h>
 #include <sys/types.h>
 #include "hwconfig.h"
+#ifdef CONFIG_DMR
+#include "protocols/DMR/TalkerAlias.h"
+#endif
 
 /**
  * TX powers the radio offers, in mW and rising, for the UI and a remote
@@ -81,6 +84,17 @@ typedef struct {
     uint8_t dmrRxGroupCall : 1; /**< Last LC is a group call    */
     uint8_t dmrLcValid     : 1; /**< DMR link control is valid  */
     uint8_t                : 2;
+
+#ifdef CONFIG_DMR
+    uint8_t dmrRxPosError  : 3; /**< Last heard position accuracy   */
+    uint8_t dmrRxGpsValid  : 1; /**< Last heard position is valid   */
+    uint8_t dmrRxAliasDone : 1; /**< Last heard alias is complete   */
+    uint8_t _reserved      : 3;
+
+    char dmrRxAlias[DMR_TA_TEXT_SIZE]; /**< Last heard alias, UTF-8 */
+    int32_t dmrRxLatitude;  /**< Last heard latitude, microdegrees  */
+    int32_t dmrRxLongitude; /**< Last heard longitude, microdegrees */
+#endif
 
     uint32_t P25_SrcId;      /**< P25 received call source ID    */
     uint32_t P25_DstId;      /**< P25 received call destination  */
