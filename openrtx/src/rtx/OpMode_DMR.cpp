@@ -11,6 +11,7 @@
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
 #include "core/tones.h"
+#include "protocols/DMR/CsbkControl.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/Receiver.h"
 #include "protocols/DMR/TalkerAlias.h"
@@ -42,6 +43,7 @@ struct talkerInfo {
 };
 
 static struct talkerInfo talker; // Taken under rxMutex
+static struct dmrCsbkRx csbkRx;  // Taken under rxMutex
 
 /**
  * Forget the talker alias and position, for a new call.
@@ -97,15 +99,40 @@ static void takeTalkerLc(const struct dmrBurst *burst)
     }
 }
 
+/**
+ * Take the CSBK a burst carries, if it is one: its first copy, whether or not
+ * the baseband had locked to the transmission when it came. A manufacturer's
+ * CSBK is left alone.
+ *
+ * @param burst: received burst.
+ * @param now: current time, ms.
+ */
+static void takeCsbk(const struct dmrBurst *burst, const long long now)
+{
+    struct dmrCsbk csbk;
+    enum dmrCsbkRoute route = dmrCsbkRx_take(&csbkRx, burst,
+                                             receiver.filter.ownId, now, &csbk);
+    if (route == DMR_CSBK_DROP)
+        return;
+
+    dmrDebug_log(DMR_DBG_LC, "csbk: opcode %02X fid %02X, %lu to %lu%s",
+                 csbk.opcode, csbk.fid, (unsigned long)dmrCsbk_source(&csbk),
+                 (unsigned long)dmrCsbk_target(&csbk),
+                 (route == DMR_CSBK_UNSUPPORTED) ? ", not supported" : "");
+}
+
 static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
 {
+    long long now = getTick();
+
     pthread_mutex_lock(&rxMutex);
-    enum dmrRxAction action = dmrRx_takeBurst(&receiver, burst, getTick());
+    enum dmrRxAction action = dmrRx_takeBurst(&receiver, burst, now);
     heard = receiver.call;
     if (action == DMR_RX_FOLLOW)
         resetTalker();
     else
         takeTalkerLc(burst);
+    takeCsbk(burst, now);
     pthread_mutex_unlock(&rxMutex);
 
     return action;
@@ -266,6 +293,7 @@ void OpMode_DMR::update(rtxStatus_t *const status, const bool newCfg)
 
     if (enabled == false) {
         dmrRx_reset(&receiver, &filter);
+        dmrCsbkRx_reset(&csbkRx);
         heard = receiver.call;
         resetTalker();
         talkerStale = true;

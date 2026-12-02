@@ -102,13 +102,21 @@ long long getTick()
     return clockMs;
 }
 
-static int refusals; // "tx: refused" lines logged
+static int refusals;                  // "tx: refused" lines logged
+static std::vector<std::string> logs; // Every line logged
 
 void dmrDebug_log(const enum dmrDebugChannel channel, const char *fmt, ...)
 {
     (void)channel;
     if (strstr(fmt, "tx: refused") != NULL)
         refusals++;
+
+    char line[160];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(line, sizeof(line), fmt, args);
+    va_end(args);
+    logs.push_back(line);
 }
 
 void dmr_init(const struct dmrConfig *config, const struct dmr_rx_ops *ops)
@@ -263,6 +271,7 @@ static void resetFakes()
     playbackAsks = playbackStops = 0;
     pushed.clear();
     refusals = 0;
+    logs.clear();
     memset(&lastConfig, 0, sizeof(lastConfig));
     inits = configures = 0;
     startGroup = false;
@@ -1118,4 +1127,82 @@ TEST_CASE("DMR opmode takes a talker alias only during a call", "[dmr][opmode]")
     run(mode, s, 1);
     REQUIRE(s.dmrRxAlias[0] == '\0');
     REQUIRE(s.dmrRxGpsValid == 0);
+}
+
+/* ------------------------------------------------------------------ CSBKs */
+
+/* The radio's ID, 3101003, as a CSBK carries it. */
+static const std::vector<uint8_t> UNDEFINED_TO_US = { 0xBE, 0x00, 0x00, 0x00,
+                                                      0x2F, 0x51, 0x4B, 0x12,
+                                                      0xD6, 0x87 };
+
+/* A CSBK comes in, as the baseband hands it up. */
+static enum dmrRxAction csbkIn(const std::vector<uint8_t> &block,
+                               bool locked = true, bool crcOk = true)
+{
+    struct dmrBurst b;
+    memset(&b, 0, sizeof(b));
+    b.kind = DMR_BURST_DATA;
+    b.dataType = DMR_DATA_CSBK;
+    b.colorCode = 1;
+    b.crcOk = crcOk;
+    b.locked = locked;
+    b.length = DMR_CSBK_LENGTH;
+    memcpy(b.data, block.data(), block.size());
+    return rxOps->burst(&b);
+}
+
+static int loggedLines(const char *text)
+{
+    return std::count_if(logs.begin(), logs.end(), [&](const std::string &l) {
+        return l.find(text) != std::string::npos;
+    });
+}
+
+TEST_CASE("DMR opmode takes a CSBK once, even before the lock",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    // The first copy came before the lock, the others are repeats
+    REQUIRE(csbkIn(UNDEFINED_TO_US, false) == DMR_RX_NONE);
+    clockMs += 60;
+    csbkIn(UNDEFINED_TO_US);
+    clockMs += 60;
+    csbkIn(UNDEFINED_TO_US);
+    REQUIRE(loggedLines("csbk: opcode 3E fid 00, 1234567 to 3101003, "
+                        "not supported")
+            == 1);
+
+    // One that failed the check is not taken
+    clockMs += 1000;
+    csbkIn(UNDEFINED_TO_US, true, false);
+    REQUIRE(loggedLines("csbk:") == 1);
+
+    // Nor does a CSBK start a call
+    run(mode, s, 1);
+    REQUIRE(s.dmrLcValid == 0);
+}
+
+TEST_CASE("DMR opmode routes CSBKs by feature set and target",
+          "[dmr][opmode][csbk]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    (void)s;
+
+    std::vector<uint8_t> vendor = UNDEFINED_TO_US;
+    vendor[1] = 0x10;
+    csbkIn(vendor);
+    REQUIRE(loggedLines("fid 10, 1234567 to 3101003") == 1);
+    REQUIRE(loggedLines("not supported") == 0);
+
+    std::vector<uint8_t> other = UNDEFINED_TO_US;
+    other[6] = 0x4C;
+    csbkIn(other);
+    REQUIRE(loggedLines("to 3101004") == 1);
+    REQUIRE(loggedLines("not supported") == 0);
 }
