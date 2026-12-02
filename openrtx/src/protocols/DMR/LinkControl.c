@@ -13,8 +13,7 @@
  * (page 62): octet 0 holds the protect flag, a reserved bit and the opcode,
  * octet 1 the feature set ID, octets 2 to 8 the data.
  */
-#define DMR_LC_PF 0x80        // Protect flag, octet 0 bit 7
-#define DMR_FID_STANDARD 0x00 // Standard feature set, SFID
+#define DMR_LC_PF 0x80 // Protect flag, octet 0 bit 7
 
 /*
  * GPS Info, ETSI TS 102 361-2 clause 7.1.1.3, table 7.3 (page 74): octet 2
@@ -69,18 +68,14 @@ void dmr_buildVoiceLc(uint8_t *lc, const bool groupCall, const uint32_t dstId,
 
 void dmr_buildWakeupCsbk(uint8_t *csbk, const uint32_t srcId)
 {
-    csbk[0] = 0x80 | DMR_CSBKO_BS_DWN_ACT; // Last block
-    csbk[1] = 0x00;                        // Feature set ID, standard
-    csbk[2] = 0x00;                        // Reserved
-    csbk[3] = 0x00;
+    const struct dmrBsDwnAct act = {
+        .bsId = DMR_BS_ID_ALL,
+        .srcId = srcId,
+    };
+    struct dmrCsbk block;
 
-    csbk[4] = 0xFF; // Repeater address, all
-    csbk[5] = 0xFF;
-    csbk[6] = 0xFF;
-
-    csbk[7] = (srcId >> 16) & 0xFF;
-    csbk[8] = (srcId >> 8) & 0xFF;
-    csbk[9] = srcId & 0xFF;
+    dmrCsbk_buildBsDwnAct(&block, &act);
+    dmrCsbk_build(&block, csbk);
 }
 
 /* Service options bit marking an encrypted call. */

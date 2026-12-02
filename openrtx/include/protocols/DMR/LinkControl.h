@@ -7,6 +7,7 @@
 #ifndef DMR_LINKCONTROL_H
 #define DMR_LINKCONTROL_H
 
+#include "protocols/DMR/Csbk.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -53,15 +54,6 @@ enum dmrFlco {
  */
 void dmr_buildVoiceLc(uint8_t *lc, const bool groupCall, const uint32_t dstId,
                       const uint32_t srcId);
-
-/**
- * Length of a control signalling block, CSBK, as handed to the chip: the 80-bit
- * block without its CRC, which the chip adds.
- */
-#define DMR_CSBK_LENGTH 10
-
-/* CSBK opcode asking a repeater to start its downlink, BS_Dwn_Act. */
-#define DMR_CSBKO_BS_DWN_ACT 0x38
 
 /**
  * Build the control signalling block that wakes a repeater up, BS_Dwn_Act, as

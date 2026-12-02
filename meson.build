@@ -63,6 +63,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/rtx/OpMode_M17.cpp',
                'openrtx/src/rtx/OpMode_DMR.cpp',
                'openrtx/src/protocols/DMR/LinkControl.c',
+               'openrtx/src/protocols/DMR/Csbk.c',
                'openrtx/src/protocols/DMR/TalkerAlias.c',
                'openrtx/src/protocols/DMR/VoiceFrame.c',
                'openrtx/src/protocols/DMR/CallControl.c',
@@ -1570,6 +1571,10 @@ dmr_lc_test = executable('dmr_lc_test',
                          sources : unit_test_src + ['tests/unit/DMR_linkControl.cpp'],
                          kwargs  : unit_test_opts)
 
+dmr_csbk_test = executable('dmr_csbk_test',
+                           sources : unit_test_src + ['tests/unit/DMR_csbk.cpp'],
+                           kwargs  : unit_test_opts)
+
 dmr_ta_test = executable('dmr_ta_test',
                          sources : unit_test_src + ['tests/unit/DMR_talkerAlias.cpp'],
                          kwargs  : unit_test_opts)
@@ -1630,6 +1635,7 @@ dmr_harness_src = ['tests/unit/dmr_harness.cpp',
                    'platform/drivers/baseband/HR_C6000_CS7000.cpp',
                    'platform/drivers/baseband/HR_Cx000.cpp',
                    'openrtx/src/protocols/DMR/LinkControl.c',
+                   'openrtx/src/protocols/DMR/Csbk.c',
                    'openrtx/src/protocols/DMR/VoiceFrame.c',
                    'openrtx/src/protocols/DMR/CallControl.c',
                    'openrtx/src/protocols/DMR/Receiver.c',
@@ -1654,6 +1660,7 @@ dmr_harness_uv3x0_src = ['tests/unit/dmr_harness_uv3x0.cpp',
                          'platform/drivers/baseband/HR_C6000_UV3x0.cpp',
                          'platform/drivers/baseband/HR_Cx000.cpp',
                          'openrtx/src/protocols/DMR/LinkControl.c',
+                         'openrtx/src/protocols/DMR/Csbk.c',
                          'openrtx/src/protocols/DMR/VoiceFrame.c',
                          'openrtx/src/protocols/DMR/CallControl.c',
                          'openrtx/src/protocols/DMR/Receiver.c',
@@ -1677,6 +1684,7 @@ opmode_dmr_test = executable('opmode_dmr_test',
                                         'openrtx/src/protocols/DMR/Receiver.c',
                                         'openrtx/src/protocols/DMR/CallControl.c',
                                         'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
                                         'openrtx/src/protocols/DMR/TalkerAlias.c'],
                              c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG'],
                              cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG'],
@@ -1872,6 +1880,7 @@ test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
 test('DMR Talker Alias Test', dmr_ta_test)
+test('DMR CSBK Test', dmr_csbk_test)
 test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
