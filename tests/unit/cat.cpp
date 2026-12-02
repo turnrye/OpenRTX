@@ -405,6 +405,23 @@ TEST_CASE("CAT M17 settings", "[cat][commands]")
     REQUIRE(answers("ZN16;", "?;"));
 }
 
+TEST_CASE("CAT transmit timeout", "[cat][commands]")
+{
+    setUp();
+
+    REQUIRE(answers("ZL045;ZL;", "ZL045;"));
+    REQUIRE(state.settings.tx_timeout == 3);
+    REQUIRE(answers("ZL000;ZL;", "ZL000;"));
+    REQUIRE(state.settings.tx_timeout == 0);
+    REQUIRE(answers("ZL600;ZL;", "ZL600;"));
+
+    // Not a step, past the longest, short
+    REQUIRE(answers("ZL050;", "?;"));
+    REQUIRE(answers("ZL615;", "?;"));
+    REQUIRE(answers("ZL45;", "?;"));
+    REQUIRE(state.settings.tx_timeout == TX_TIMEOUT_MAX);
+}
+
 TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
 {
     setUp();

@@ -302,6 +302,12 @@ int cat_cmdPS(const CatRequest &req, CatAnswer &answer);
 int cat_cmdTX(const CatRequest &req, CatAnswer &answer);
 
 /**
+ * ZL: transmit timeout in seconds, 3 digits, a multiple of 15 up to 600, 000
+ * for none.
+ */
+int cat_cmdZL(const CatRequest &req, CatAnswer &answer);
+
+/**
  * ZR: battery charge, percent.
  */
 int cat_cmdZR(const CatRequest &req, CatAnswer &answer);

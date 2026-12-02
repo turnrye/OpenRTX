@@ -86,6 +86,30 @@ int cat_cmdTX(const CatRequest &req, CatAnswer &answer)
     return 0;
 }
 
+int cat_cmdZL(const CatRequest &req, CatAnswer &answer)
+{
+    uint32_t seconds;
+
+    if (req.len == 0) {
+        seconds = cat_lockState(
+            [](const state_t &s) { return s.settings.tx_timeout; });
+
+        answer.append("ZL", 2);
+        answer.appendNumber(seconds * TX_TIMEOUT_STEP_S, 3);
+        return 0;
+    }
+
+    bool valid = (req.len == 3) && cat_parseNumber(req.args, 3, seconds)
+              && ((seconds % TX_TIMEOUT_STEP_S) == 0)
+              && (seconds <= (TX_TIMEOUT_MAX * TX_TIMEOUT_STEP_S));
+    if (valid == false)
+        return -EINVAL;
+
+    uint8_t steps = seconds / TX_TIMEOUT_STEP_S;
+    cat_editSettings([steps](settings_t &st) { st.tx_timeout = steps; });
+    return 0;
+}
+
 int cat_cmdZR(const CatRequest &req, CatAnswer &answer)
 {
     if (req.len != 0)
