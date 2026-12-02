@@ -95,6 +95,43 @@ TEST_CASE("DMR TMS text messages", "[dmr][data]")
         REQUIRE(dmrText_parseUdp(&dg, text, sizeof(text)) == -ENOMSG);
     }
 
+    SECTION("An acknowledgement request")
+    {
+        uint8_t seq = 0xFF;
+        uint8_t asked[sizeof(TMS_HELLO)];
+        memcpy(asked, TMS_HELLO, sizeof(asked));
+
+        auto dg = datagram(DMR_PORT_TMS, asked, sizeof(asked));
+        REQUIRE(dmrText_tmsAckRequest(&dg, &seq) == -ENOMSG);
+
+        asked[2] = 0xE0;
+        REQUIRE(dmrText_tmsAckRequest(&dg, &seq) == 0);
+        REQUIRE(seq == 3);
+        REQUIRE(dmrText_parseUdp(&dg, text, sizeof(text)) == 0);
+        REQUIRE(std::string(text) == "HELLO");
+
+        static const uint8_t ack[] = { 0x00, 0x03, 0xBF, 0x00, 0x0A };
+        dg = datagram(DMR_PORT_TMS, ack, sizeof(ack));
+        REQUIRE(dmrText_tmsAckRequest(&dg, &seq) == -EPROTO);
+        dg = datagram(DMR_PORT_TEXT, asked, sizeof(asked));
+        REQUIRE(dmrText_tmsAckRequest(&dg, &seq) == -EPROTO);
+    }
+
+    SECTION("Build an acknowledgement")
+    {
+        static const uint8_t ack10[] = { 0x00, 0x03, 0xBF, 0x00, 0x0A };
+        static const uint8_t ack126[] = { 0x00, 0x04, 0xBF, 0x00, 0x9E, 0x60 };
+
+        REQUIRE(dmrText_buildTmsAck(10, out, sizeof(out)) == 5);
+        REQUIRE(memcmp(out, ack10, sizeof(ack10)) == 0);
+        REQUIRE(dmrText_buildTmsAck(126, out, sizeof(out)) == 6);
+        REQUIRE(memcmp(out, ack126, sizeof(ack126)) == 0);
+        REQUIRE(dmrText_buildTmsAck(126, out, 5) == -EMSGSIZE);
+
+        auto dg = datagram(DMR_PORT_TMS, ack126, sizeof(ack126));
+        REQUIRE(dmrText_parseUdp(&dg, text, sizeof(text)) == -ENOMSG);
+    }
+
     SECTION("An address and no extension chain")
     {
         /* Address of 2 octets, then the text straight away. */

@@ -60,6 +60,21 @@
 #define TMS_SEQUENCE_MASK 0x7F
 #define TMS_LAST_EXTENSION 0x04
 
+/*
+ * TMS acknowledgements, as RadioFoundry recorded them from MOTOTRBO radios
+ * and BrandMeister (docs/spec/dmr-data.md, 5.1): header bit 0x40 asks for
+ * one; the acknowledgement has header 0xBF, no address, and the sequence
+ * number of the message, its low 5 bits in one octet and, past 31, bits 5
+ * and 6 in bits 5 and 6 of a second octet, the first then marked
+ * TMS_MORE: 00 03 BF 00 0A for 10, 00 04 BF 00 9E 60 for 126. A text
+ * message carries the sequence number the same way in its extension octets.
+ */
+#define TMS_ACK_REQUESTED 0x40
+#define TMS_HEADER_ACK 0xBF
+#define TMS_SEQ_LOW_MASK 0x1F
+#define TMS_SEQ_HIGH_SHIFT 5
+#define TMS_SEQ_HIGH_MASK 0x03
+
 /**
  * Text being written out as UTF-8.
  */
@@ -390,6 +405,35 @@ int dmrText_parseUdp(const struct dmrUdpDatagram *datagram, char *text,
     }
 }
 
+int dmrText_tmsAckRequest(const struct dmrUdpDatagram *datagram,
+                          uint8_t *sequence)
+{
+    const uint8_t *data = datagram->payload;
+    size_t length = datagram->length;
+    size_t pos;
+
+    if ((datagram->dstPort != DMR_PORT_TMS) || (length < TMS_EXTENSION)
+        || ((data[TMS_HEADER] & TMS_ACK_MASK) != 0))
+        return -EPROTO;
+
+    if ((data[TMS_HEADER] & TMS_ACK_REQUESTED) == 0)
+        return -ENOMSG;
+
+    *sequence = 0;
+    pos = TMS_EXTENSION + data[TMS_ADDRESS_LENGTH];
+    if ((pos >= length) || ((data[pos] & TMS_MORE) == 0))
+        return 0;
+
+    *sequence = data[pos] & TMS_SEQ_LOW_MASK;
+    if ((pos + 1) < length) {
+        uint8_t high = (data[pos + 1] >> TMS_SEQ_HIGH_SHIFT)
+                     & TMS_SEQ_HIGH_MASK;
+        *sequence |= high << TMS_SEQ_HIGH_SHIFT;
+    }
+
+    return 0;
+}
+
 int dmrText_parseDefined(const struct dmrDataHeader *header,
                          const uint8_t *data, const size_t length, char *text,
                          const size_t size)
@@ -549,6 +593,25 @@ int dmrText_buildTms(const char *text, const uint8_t sequence, uint8_t *out,
     out[1] = length & 0xFF;
 
     return o.used;
+}
+
+int dmrText_buildTmsAck(const uint8_t sequence, uint8_t *out, const size_t size)
+{
+    struct octetsOut o;
+    bool high = sequence > TMS_SEQ_LOW_MASK;
+    uint8_t low = sequence & TMS_SEQ_LOW_MASK;
+
+    octetsInit(&o, out, size);
+    put16(&o, high ? 4 : 3, true);
+    octetsPut(&o, TMS_HEADER_ACK);
+    octetsPut(&o, 0); // No address
+    octetsPut(&o, high ? (low | TMS_MORE) : low);
+    if (high) {
+        uint8_t bits = (sequence >> TMS_SEQ_HIGH_SHIFT) & TMS_SEQ_HIGH_MASK;
+        octetsPut(&o, bits << TMS_SEQ_HIGH_SHIFT);
+    }
+
+    return o.full ? -EMSGSIZE : (int)o.used;
 }
 
 /* Pack 7-bit codes most significant bit first; non-ASCII becomes '?'. */

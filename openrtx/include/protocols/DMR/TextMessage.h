@@ -82,6 +82,30 @@ int dmrText_buildTms(const char *text, const uint8_t sequence, uint8_t *out,
                      const size_t size);
 
 /**
+ * Tell whether a Motorola TMS text message asks for a TMS acknowledgement,
+ * and with which sequence number. The layout comes from RadioFoundry's
+ * captures of MOTOTRBO radios and BrandMeister, open-source behaviour.
+ * @param datagram: the datagram, sent to port 4007.
+ * @param sequence: set to the message's sequence number, 7 bits, 0 if it
+ * carries none.
+ * @return 0 if it asks for one, -ENOMSG if it does not, -EPROTO for another
+ * port, a TMS acknowledgement or a malformed message.
+ */
+int dmrText_tmsAckRequest(const struct dmrUdpDatagram *datagram,
+                          uint8_t *sequence);
+
+/**
+ * Build the UDP payload of a TMS acknowledgement, port 4007, as MOTOTRBO
+ * radios and BrandMeister send it.
+ * @param sequence: sequence number of the message acknowledged, 7 bits.
+ * @param out: destination.
+ * @param size: size of the destination.
+ * @return octets written on success, -EMSGSIZE if they do not fit.
+ */
+int dmrText_buildTmsAck(const uint8_t sequence, uint8_t *out,
+                        const size_t size);
+
+/**
  * Read the text of defined short data in the character set its header gives.
  * ISO 8859 parts 2 to 16 are decoded in their ASCII half only; their upper
  * halves become '?'. 7-bit text is read as 7-bit codes packed most
