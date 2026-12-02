@@ -18,7 +18,7 @@
 
 using namespace P25;
 
-Demodulator::Demodulator() : basebandId(-1), basebandPath(-1)
+Demodulator::Demodulator()
 {
 }
 
@@ -29,13 +29,7 @@ Demodulator::~Demodulator()
 
 void Demodulator::init()
 {
-    /*
-     * Allocate a chunk of memory to contain two complete buffers for baseband
-     * audio. Split this chunk in two separate blocks for double buffering using
-     * placement new.
-     */
-
-    baseband_buffer = std::make_unique<int16_t[]>(2 * SAMPLE_BUF_SIZE);
+    input.init(SAMPLE_BUF_SIZE);
     demodFrame = std::make_unique<frame_t>();
     readyFrame = std::make_unique<frame_t>();
     demodSoft = std::make_unique<soft_t>();
@@ -46,11 +40,8 @@ void Demodulator::init()
 
 void Demodulator::terminate()
 {
-    // Ensure proper termination of baseband sampling
-    stopBasebandSampling();
-
-    // Delete the buffers and deallocate memory.
-    baseband_buffer.reset();
+    // Stop the baseband sampling and deallocate memory.
+    input.terminate();
     demodFrame.reset();
     readyFrame.reset();
     demodSoft.reset();
@@ -59,22 +50,14 @@ void Demodulator::terminate()
 
 void Demodulator::startBasebandSampling()
 {
-    basebandPath = audioPath_request(SOURCE_RTX, SINK_MCU, PRIO_RX);
-    basebandId = audioStream_start(basebandPath, baseband_buffer.get(),
-                                   2 * SAMPLE_BUF_SIZE, RX_SAMPLE_RATE,
-                                   STREAM_INPUT | BUF_CIRC_DOUBLE);
+    input.start(RX_SAMPLE_RATE);
 
     reset();
 }
 
 void Demodulator::stopBasebandSampling()
 {
-    audioStream_terminate(basebandId);
-    audioPath_release(basebandPath);
-
-    // Stream slots are reused once released: forget both ids
-    basebandId = -1;
-    basebandPath = -1;
+    input.stop();
 }
 
 const frame_t &Demodulator::getFrame()
@@ -148,12 +131,8 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
 
 bool Demodulator::update(const bool invertPhase)
 {
-    // Audio path closed, nothing to do
-    if (audioPath_getStatus(basebandPath) != PATH_OPEN)
-        return false;
-
-    // Read samples from the ADC
-    dataBlock_t baseband = inputStream_getData(basebandId);
+    // Read samples from the ADC: none with the audio path closed
+    dataBlock_t baseband = input.read();
     if (baseband.data == NULL)
         return false;
 

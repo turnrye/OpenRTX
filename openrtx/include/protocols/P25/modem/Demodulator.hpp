@@ -20,6 +20,7 @@
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
 #include "protocols/P25/modem/Constants.hpp"
+#include "protocols/modem/BasebandInput.hpp"
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/Synchronizer.hpp"
 #include "protocols/modem/DevEstimator.hpp"
@@ -259,11 +260,8 @@ private:
      */
     static constexpr float SOFT_FULL = 1.0f;
 
-    DemodState demodState; ///< Demodulator state
-    std::unique_ptr<int16_t[]>
-        baseband_buffer;   ///< Buffer for baseband audio handling.
-    streamId basebandId;   ///< Id of the baseband input stream.
-    pathId basebandPath;   ///< Id of the baseband input path.
+    DemodState demodState;               ///< Demodulator state
+    Modem::BasebandInput input;          ///< Baseband on its way in.
     std::unique_ptr<frame_t> demodFrame; ///< Frame being demodulated.
     std::unique_ptr<frame_t>
         readyFrame; ///< Fully demodulated frame to be returned.
