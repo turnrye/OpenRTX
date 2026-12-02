@@ -106,6 +106,16 @@ public:
     }
 
     /**
+     * Tell whether a transmission is in progress.
+     *
+     * @return true between start() and stop().
+     */
+    bool running() const
+    {
+        return output.running();
+    }
+
+    /**
      * Queue a symbol. A chunk goes out, blocking until the one before it
      * has, whenever CHUNK_SYMBOLS symbols are queued.
      *

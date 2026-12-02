@@ -107,29 +107,6 @@ inline void setSymbol(std::array<uint8_t, N> &array, const size_t pos,
     }
 }
 
-/**
- * Utility function to encode a given byte of data into 4FSK symbols, most
- * significant dibit first.
- */
-inline std::array<int8_t, 4> byteToSymbols(uint8_t value)
-{
-    std::array<int8_t, 4> symbols;
-    for (size_t i = 0; i < 4; i++) {
-        bool b1 = (value >> (7 - 2 * i)) & 0x01;
-        bool b2 = (value >> (7 - 2 * i - 1)) & 0x01;
-
-        if (!b1 && b2)
-            symbols[i] = +3;
-        if (!b1 && !b2)
-            symbols[i] = +1;
-        if (b1 && !b2)
-            symbols[i] = -1;
-        if (b1 && b2)
-            symbols[i] = -3;
-    }
-    return symbols;
-}
-
 } /* P25 */
 
 #endif /* P25_MODEM_UTILS_H */

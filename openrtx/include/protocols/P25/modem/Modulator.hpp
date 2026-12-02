@@ -11,24 +11,19 @@
 #error This header is C++ only!
 #endif
 
-#include "core/audio_stream.h"
-#include "protocols/modem/PwmCompensator.hpp"
 #include "protocols/P25/modem/Constants.hpp"
-#include "core/audio_path.h"
+#include "protocols/modem/FskModulator.hpp"
+#include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <array>
 
 namespace P25
 {
 
 /**
- * Modulator device for P25 Phase 1 (C4FM), M17-style architecture:
- * 4FSK symbols zero-stuffed at 10 samples/symbol, shaped by the TIA-102
- * C4FM transmit filter at 48 kHz (Nyquist raised cosine, beta = 0.2,
- * times the x/sin(x) shaping filter that pre-compensates the receiver's
- * integrate-and-dump), optionally compensated for the MDx PWM output
- * stage.
+ * Modulator device for P25 Phase 1 (C4FM): the FSK modulator at 10
+ * samples/symbol with the TIA-102 C4FM transmit filter at 48 kHz (Nyquist
+ * raised cosine, beta = 0.2, times the x/sin(x) shaping filter that
+ * pre-compensates the receiver's integrate-and-dump).
  */
 class Modulator
 {
@@ -117,13 +112,14 @@ public:
      */
     void invertPhase(const bool status);
 
-    /** Set an optional sample sink for host-side testing, before start(). */
-    using SampleSink = void (*)(const int16_t *, size_t, void *);
-    void setSampleSink(SampleSink sink, void *context)
-    {
-        sampleSink = sink;
-        sinkContext = context;
-    }
+    /**
+     * Give the baseband to a function as well, a chunk at a time, for a
+     * host to see it.
+     *
+     * @param sink: the function, or nullptr for none.
+     * @param context: pointer handed to the function.
+     */
+    void setSampleSink(Modem::BasebandOutput::SampleSink sink, void *context);
 
     static constexpr size_t TX_SAMPLE_RATE = 48000;
     static constexpr size_t SAMPLES_PER_SYMBOL = TX_SAMPLE_RATE / SYMBOL_RATE;
@@ -153,42 +149,16 @@ public:
      *
      * @param outerLevel: steady +3 level, in stream counts.
      */
-    void setLevel(const float outerLevel)
-    {
-        pulseGain = outerLevel * SAMPLES_PER_SYMBOL / 3.0f;
-    }
+    void setLevel(const float outerLevel);
 
 private:
-    /**
-     * Queue one symbol; emits a chunk of baseband whenever CHUNK_SYMBOLS
-     * symbols are pending.
-     */
-    void queueSymbol(const int8_t symbol);
+    static constexpr size_t PULSE_TAPS = 131;
 
     /**
-     * Shape the pending chunk of symbols into baseband and hand it to the
-     * output stage. Chunks are half an LDU long to bound the double-buffer
-     * size (full-LDU double buffering would cost 34 kB on RAM-constrained
-     * targets).
+     * Chunks are half an LDU long to bound the double-buffer size (full-LDU
+     * double buffering would cost 34 kB on RAM-constrained targets).
      */
-    void sendChunk();
-
-    std::array<int8_t, CHUNK_SYMBOLS> symbols; ///< Pending symbols
-    size_t pendingSymbols;                     ///< Number of pending symbols
-    std::unique_ptr<int16_t[]>
-        baseband_buffer;         ///< Buffer for baseband audio handling.
-    stream_sample_t *idleBuffer; ///< Half baseband buffer, free for processing.
-    streamId outStream;          ///< Baseband output stream ID.
-    pathId outPath;              ///< Baseband output path ID.
-    bool txRunning;              ///< Transmission running.
-    bool invPhase;               ///< Invert signal phase
-    float pulseGain = DEFAULT_OUTER_LEVEL * SAMPLES_PER_SYMBOL / 3.0f;
-    SampleSink sampleSink = nullptr;
-    void *sinkContext = nullptr;
-
-#if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
-    Modem::PwmCompensator pwmComp;
-#endif
+    Modem::FskModulator<CHUNK_SYMBOLS, SAMPLES_PER_SYMBOL, PULSE_TAPS> modulator;
 };
 
 } /* P25 */

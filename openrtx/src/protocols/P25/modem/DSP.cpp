@@ -9,8 +9,6 @@
 
 #ifdef CONFIG_P25
 
-Fir<std::tuple_size<decltype(P25::tx_pulse_48k)>::value>
-    P25::pulse_48k(P25::tx_pulse_48k);
 Fir<std::tuple_size<decltype(P25::rx_filter_24k)>::value>
     P25::rxf_24k(P25::rx_filter_24k);
 
