@@ -100,14 +100,9 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
     if (!ret)
         return false;
 
-    // Simple validation of the source id.  The original MMDVM code
-    // required >= 1000000 (assuming 7-digit ham-style IDs), but P25
-    // unit IDs are plain 24-bit values and commercial fleets
-    // routinely use 6-digit IDs - reject only clearly bogus small
-    // values instead.
+    // Any 24-bit unit ID is valid: hotspots and reflectors use short ones
+    // such as 9998, and the RS code above already rejects a damaged LC.
     unsigned int srcId = (rs[6U] << 16) + (rs[7U] << 8) + rs[8U];
-    if (srcId < 100000U)
-        return false;
 
     switch (rs[0U]) {
         case P25_LCF_GROUP:
