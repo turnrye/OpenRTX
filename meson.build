@@ -65,6 +65,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/LinkControl.c',
                'openrtx/src/protocols/DMR/VoiceFrame.c',
                'openrtx/src/protocols/DMR/CallControl.c',
+               'openrtx/src/protocols/DMR/Receiver.c',
                'openrtx/src/protocols/DMR/RepeaterSlot.c',
                'openrtx/src/protocols/DMR/VoiceSequence.c',
                'openrtx/src/protocols/modem/BasebandInput.cpp',
@@ -1577,6 +1578,10 @@ dmr_call_test = executable('dmr_call_test',
                            sources : unit_test_src + ['tests/unit/DMR_callControl.cpp'],
                            kwargs  : unit_test_opts)
 
+dmr_receiver_test = executable('dmr_receiver_test',
+                               sources : unit_test_src + ['tests/unit/DMR_receiver.cpp'],
+                               kwargs  : unit_test_opts)
+
 dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
                                    sources : unit_test_src + ['tests/unit/DMR_repeaterSlot.cpp'],
                                    kwargs  : unit_test_opts)
@@ -1860,6 +1865,7 @@ test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
 test('Tones Test', tones_test)
 test('DMR Call Control Test', dmr_call_test)
+test('DMR Receiver Test', dmr_receiver_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
