@@ -73,7 +73,6 @@ openrtx/include/protocols/M17/FrameEncoder.hpp
 openrtx/include/protocols/M17/Golay.hpp
 openrtx/include/protocols/M17/Interleaver.hpp
 openrtx/include/protocols/M17/LinkSetupFrame.hpp
-openrtx/include/protocols/M17/Modulator.hpp
 openrtx/include/protocols/M17/Prbs.hpp
 openrtx/include/protocols/M17/StreamFrame.hpp
 openrtx/include/protocols/M17/Utils.hpp
@@ -102,7 +101,6 @@ openrtx/src/protocols/M17/FrameEncoder.cpp
 openrtx/src/protocols/M17/Golay.cpp
 openrtx/src/protocols/M17/LinkSetupFrame.cpp
 openrtx/src/protocols/M17/MetaText.cpp
-openrtx/src/protocols/M17/Modulator.cpp
 openrtx/src/rtx/OpMode_FM.cpp
 openrtx/src/ui/ui_strings.c
 platform/drivers/ADC/ADC0_GDx.c

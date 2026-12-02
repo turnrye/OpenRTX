@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <vector>
 
@@ -22,7 +21,6 @@
 
 static constexpr size_t SAMPLES_PER_SYMBOL = 10;
 static constexpr float M17_GAIN = 23000.0f;
-static constexpr const char *M17_OUTPUT = "/tmp/m17_output.raw";
 
 /* The dibit to symbol map both modes share: 01, 00, 10, 11. */
 static int8_t symbolOf(const uint8_t dibit)
@@ -107,43 +105,33 @@ static std::vector<uint8_t> payload(const size_t bytes, uint32_t seed)
     return data;
 }
 
-/* The baseband the emulator's M17 modulator wrote for one transmission. */
-static std::vector<int16_t> m17Transmit(const std::vector<M17::frame_t> &frames,
-                                        const bool invert)
-{
-    remove(M17_OUTPUT);
-
-    M17::Modulator mod;
-    mod.init();
-    mod.invertPhase(invert);
-    REQUIRE(mod.start());
-    mod.sendPreamble();
-    for (const auto &frame : frames)
-        mod.sendFrame(frame);
-    mod.stop();
-
-    std::vector<int16_t> wire;
-    FILE *file = fopen(M17_OUTPUT, "rb");
-    REQUIRE(file != nullptr);
-    int16_t sample;
-    while (fread(&sample, sizeof(sample), 1, file) == 1)
-        wire.push_back(sample);
-    fclose(file);
-    remove(M17_OUTPUT);
-
-    return wire;
-}
-
 static void collect(const int16_t *samples, size_t count, void *context)
 {
     auto &out = *static_cast<std::vector<int16_t> *>(context);
     out.insert(out.end(), samples, samples + count);
 }
 
+/* The baseband of one M17 transmission. */
+static std::vector<int16_t> m17Transmit(const std::vector<M17::frame_t> &frames,
+                                        const bool invert)
+{
+    std::vector<int16_t> wire;
+    M17::Modulator mod;
+    mod.init();
+    mod.invertPhase(invert);
+    mod.setSampleSink(collect, &wire);
+    REQUIRE(mod.start());
+    mod.sendPreamble();
+    for (const auto &frame : frames)
+        mod.sendFrame(frame);
+    mod.stop();
+
+    return wire;
+}
+
 TEST_CASE("M17 modulator shapes a preamble and its frames with the RRC",
           "[m17][modulator]")
 {
-    // One transmission per process: the M17 shaping filter keeps its state
     std::vector<M17::frame_t> frames(2);
     for (size_t i = 0; i < frames.size(); i++) {
         auto data = payload(frames[i].size(), 17 + i);
@@ -156,10 +144,20 @@ TEST_CASE("M17 modulator shapes a preamble and its frames with the RRC",
     for (const auto &frame : frames)
         appendBytes(symbols, frame.data(), frame.size());
 
-    auto wire = m17Transmit(frames, true);
-    auto expected = shape(symbols, M17::rrc_taps_48k, M17_GAIN, true);
-    REQUIRE(wire.size() == symbols.size() * SAMPLES_PER_SYMBOL);
-    REQUIRE(maxDifference(wire, expected) <= 1);
+    SECTION("Inverted, as most radios need it")
+    {
+        auto wire = m17Transmit(frames, true);
+        auto expected = shape(symbols, M17::rrc_taps_48k, M17_GAIN, true);
+        REQUIRE(wire.size() == symbols.size() * SAMPLES_PER_SYMBOL);
+        REQUIRE(maxDifference(wire, expected) <= 1);
+    }
+
+    SECTION("Upright, and again: a transmission starts from a clean filter")
+    {
+        auto expected = shape(symbols, M17::rrc_taps_48k, M17_GAIN, false);
+        REQUIRE(maxDifference(m17Transmit(frames, false), expected) <= 1);
+        REQUIRE(maxDifference(m17Transmit(frames, false), expected) <= 1);
+    }
 }
 
 /* A P25 transmission through the modulator's sample sink. */

@@ -16,6 +16,7 @@
 #include "protocols/M17/LinkSetupFrame.hpp"
 #include "protocols/M17/PacketFrame.hpp"
 #include "protocols/M17/Utils.hpp"
+#include "protocols/modem/Fsk4.hpp"
 #include "M17Signal.hpp"
 
 using namespace M17;
@@ -52,7 +53,7 @@ void M17Signal::appendPreamble(std::vector<int8_t> &symbols, const size_t count)
 void M17Signal::appendFrame(std::vector<int8_t> &symbols, const frame_t &frame)
 {
     for (uint8_t byte : frame) {
-        auto s = byteToSymbols(byte);
+        auto s = Modem::byteToSymbols(byte);
         symbols.insert(symbols.end(), s.begin(), s.end());
     }
 }
@@ -76,8 +77,8 @@ std::vector<int8_t> M17Signal::otherSymbols(const uint32_t seed,
 
     for (const syncw_t &sw :
          { LSF_SYNC_WORD, STREAM_SYNC_WORD, PACKET_SYNC_WORD }) {
-        auto hi = byteToSymbols(sw[0]);
-        auto lo = byteToSymbols(sw[1]);
+        auto hi = Modem::byteToSymbols(sw[0]);
+        auto lo = Modem::byteToSymbols(sw[1]);
         std::array<int8_t, 8> symbols;
         std::copy(hi.begin(), hi.end(), symbols.begin());
         std::copy(lo.begin(), lo.end(), symbols.begin() + 4);
