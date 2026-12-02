@@ -8,8 +8,7 @@
 #include "protocols/P25/modem/Vocoder.hpp"
 #include "core/audio_stream.h"
 #include "core/threads.h"
-#include "core/dsp.h"
-#include "core/utils.h"
+#include "core/mic_frame.h"
 #include "hwconfig.h"
 #include <pthread.h>
 #include <cstdlib>
@@ -17,10 +16,6 @@
 #include <errno.h>
 
 #ifdef CONFIG_P25
-
-#ifndef CONFIG_MIC_GAIN
-#define CONFIG_MIC_GAIN 1
-#endif
 
 #ifndef CONFIG_MIC_OVERSAMPLE
 #define CONFIG_MIC_OVERSAMPLE 1
@@ -65,8 +60,7 @@ Vocoder vocoder;
 void *encodeFunc(void *arg)
 {
     pathId iPath = *((pathId *)arg);
-    struct dcBlock dcBlock;
-    struct decimatorState decimator;
+    struct micFrameState mic;
 
     // Allocate on the heap, as the stack isn't big enough for oversampling
     // above 2 or so.
@@ -90,8 +84,7 @@ void *encodeFunc(void *arg)
         return NULL;
     }
 
-    dsp_resetState(dcBlock);
-    dsp_resetState(decimator);
+    micFrame_init(&mic);
 
     while (reqStop == false) {
         // Invalid audio path, quit
@@ -103,21 +96,9 @@ void *encodeFunc(void *arg)
             break;
 
         // Each inputStream_getData call returns one half of the double
-        // buffer: FRAME_SAMPLES * CONFIG_MIC_OVERSAMPLE raw samples.
-        // Decimate by averaging each group of CONFIG_MIC_OVERSAMPLE
-        // samples.
-        size_t outIdx = 0;
-        for (size_t i = 0; i < audio.len; i++) {
-            int16_t sample = audio.data[i];
-
-#if CONFIG_MIC_OVERSAMPLE > 1
-            if (!dsp_decimator(&decimator, &sample, CONFIG_MIC_OVERSAMPLE))
-                continue;
-#endif
-
-            sample = dsp_dcBlockFilter(&dcBlock, sample);
-            audio.data[outIdx++] = s16_mulSat(sample, CONFIG_MIC_GAIN);
-        }
+        // buffer: FRAME_SAMPLES * CONFIG_MIC_OVERSAMPLE raw samples,
+        // conditioned into one 160-sample frame as for the other codecs.
+        micFrame_condition(&mic, audio.data, audio.len);
 
         ImbeFrame frame;
         vocoder.encode(audio.data, frame.bytes);
