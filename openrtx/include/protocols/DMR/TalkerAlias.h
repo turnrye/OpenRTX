@@ -82,6 +82,52 @@ bool dmrTalkerAlias_add(struct dmrTalkerAlias *ta,
 int dmrTalkerAlias_getText(const struct dmrTalkerAlias *ta, char *text,
                            const size_t size);
 
+/**
+ * Set the alias a station sends from UTF-8 text, encoded in the given format.
+ *
+ * A character the format cannot carry becomes '?', as does a byte of the text
+ * that is not valid UTF-8. The alias is cut short at the last character that
+ * fits whole in a header and three blocks: 31 code units in 7-bit, 27 in the
+ * 8-bit formats, 13 in UTF-16.
+ *
+ * @param ta: talker alias.
+ * @param text: the alias, UTF-8, NUL terminated.
+ * @param format: the encoding to send it in.
+ * @return 0 on success, -ENOSPC when the text was cut short to fit.
+ */
+int dmrTalkerAlias_setText(struct dmrTalkerAlias *ta, const char *text,
+                           const enum dmrTalkerAliasFormat format);
+
+/**
+ * Pick the format that carries a text in the fewest bits: 7-bit ASCII when
+ * every character is ASCII, ISO 8-bit when every one is in ISO/IEC 8859-1,
+ * else the shorter of UTF-8 and UTF-16.
+ *
+ * @param text: the alias, UTF-8, NUL terminated.
+ * @return the format.
+ */
+enum dmrTalkerAliasFormat dmrTalkerAlias_formatFor(const char *text);
+
+/**
+ * Get the number of link controls an alias set with dmrTalkerAlias_setText()
+ * spans: the header and the blocks its length needs, ETSI TS 102 361-2 clause
+ * 5.4.3 (page 54).
+ *
+ * @param ta: talker alias.
+ * @return 1 to DMR_TA_PDUS.
+ */
+uint8_t dmrTalkerAlias_lcCount(const struct dmrTalkerAlias *ta);
+
+/**
+ * Build one of the link controls an alias is sent in.
+ *
+ * @param ta: talker alias, set with dmrTalkerAlias_setText().
+ * @param block: 0 for the header, 1 to 3 for the blocks.
+ * @param lc: destination buffer, DMR_LC_LENGTH bytes long.
+ */
+void dmrTalkerAlias_buildLc(const struct dmrTalkerAlias *ta,
+                            const uint8_t block, uint8_t *lc);
+
 #ifdef __cplusplus
 }
 #endif

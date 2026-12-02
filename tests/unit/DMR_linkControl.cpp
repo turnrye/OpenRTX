@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cerrno>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 
@@ -282,4 +283,142 @@ TEST_CASE("DMR talker alias refuses other link controls", "[dmr][lc][ta]")
     }
 
     REQUIRE(ta.block == 9);
+}
+
+/* Build a GPS Info link control, then read it back. */
+static struct dmrGpsInfo gpsRoundTrip(int32_t latitude, int32_t longitude,
+                                      uint8_t error, uint8_t *lc)
+{
+    struct dmrGpsInfo in = { latitude, longitude, error };
+    struct dmrGpsInfo out;
+
+    dmr_buildGpsInfoLc(lc, &in);
+    REQUIRE(dmr_parseGpsInfoLc(lc, &out) == 0);
+    return out;
+}
+
+TEST_CASE("DMR GPS Info link control builds the vectors back", "[dmr][lc][gps]")
+{
+    // The vectors the parser is checked on, which sit on a step each
+    struct Vector {
+        uint8_t lc[DMR_LC_LENGTH];
+        int32_t latitude;
+        int32_t longitude;
+        uint8_t error;
+    };
+
+    static const Vector vectors[] = {
+        { { 0x08, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF },
+          89999989,
+          179999989,
+          DMR_POS_ERROR_2M },
+        { { 0x08, 0x00, 0x0F, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00 },
+          -90000000,
+          -180000000,
+          DMR_POS_ERROR_UNKNOWN },
+        { { 0x08, 0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+          -11,
+          -11,
+          DMR_POS_ERROR_2KM },
+        { { 0x08, 0x00, 0x03, 0x7F, 0xEE, 0x29, 0x31, 0xFD, 0x8B },
+          35149502,
+          -90048999,
+          DMR_POS_ERROR_20M },
+        { { 0x08, 0x00, 0x04, 0xD7, 0x0D, 0xA0, 0xCF, 0xD4, 0xBF },
+          -33868800,
+          151209297,
+          DMR_POS_ERROR_200M },
+    };
+
+    for (const Vector &v : vectors) {
+        uint8_t lc[DMR_LC_LENGTH];
+        struct dmrGpsInfo gps = { v.latitude, v.longitude, v.error };
+
+        dmr_buildGpsInfoLc(lc, &gps);
+        REQUIRE(memcmp(lc, v.lc, sizeof(lc)) == 0);
+    }
+}
+
+TEST_CASE("DMR GPS Info link control round trip", "[dmr][lc][gps]")
+{
+    // One step is 180e6 / 2^24 = 10.7 millionths of a degree: rounding to
+    // the nearest step is off by half a step at most
+    static const int32_t HALF_STEP = 6;
+    uint8_t lc[DMR_LC_LENGTH];
+
+    for (int32_t lat = -89999000; lat <= 89999000; lat += 7654321) {
+        for (int32_t lon = -179999000; lon <= 179999000; lon += 12345677) {
+            struct dmrGpsInfo gps = gpsRoundTrip(lat, lon, 5, lc);
+            REQUIRE(std::abs(gps.latitude - lat) <= HALF_STEP);
+            REQUIRE(std::abs(gps.longitude - lon) <= HALF_STEP);
+            REQUIRE(gps.error == 5);
+        }
+    }
+
+    // Reserved bits are sent as zero, the link control is the standard one
+    gpsRoundTrip(35149502, -90048999, 7, lc);
+    REQUIRE(lc[0] == DMR_FLCO_GPS_INFO);
+    REQUIRE(lc[1] == 0x00);
+    REQUIRE((lc[2] & 0xF0) == 0x00);
+    REQUIRE((lc[9] | lc[10] | lc[11]) == 0x00);
+}
+
+TEST_CASE("DMR GPS Info link control at the edges", "[dmr][lc][gps]")
+{
+    uint8_t lc[DMR_LC_LENGTH];
+
+    // The north pole is past the last step, and held at it
+    struct dmrGpsInfo gps = gpsRoundTrip(90000000, 0, 0, lc);
+    REQUIRE(gps.latitude == 89999989);
+
+    gps = gpsRoundTrip(-90000000, 0, 0, lc);
+    REQUIRE(gps.latitude == -90000000);
+
+    // 180 east is the antimeridian, sent as 180 west
+    gps = gpsRoundTrip(0, 180000000, 0, lc);
+    REQUIRE(gps.longitude == -180000000);
+
+    gps = gpsRoundTrip(0, -180000000, 0, lc);
+    REQUIRE(gps.longitude == -180000000);
+}
+
+TEST_CASE("DMR position error classes", "[dmr][lc][gps]")
+{
+    REQUIRE(dmr_positionError(0) == DMR_POS_ERROR_2M);
+    REQUIRE(dmr_positionError(1) == DMR_POS_ERROR_2M);
+    REQUIRE(dmr_positionError(2) == DMR_POS_ERROR_20M);
+    REQUIRE(dmr_positionError(19) == DMR_POS_ERROR_20M);
+    REQUIRE(dmr_positionError(20) == DMR_POS_ERROR_200M);
+    REQUIRE(dmr_positionError(199) == DMR_POS_ERROR_200M);
+    REQUIRE(dmr_positionError(200) == DMR_POS_ERROR_2KM);
+    REQUIRE(dmr_positionError(1999) == DMR_POS_ERROR_2KM);
+    REQUIRE(dmr_positionError(2000) == DMR_POS_ERROR_20KM);
+    REQUIRE(dmr_positionError(19999) == DMR_POS_ERROR_20KM);
+    REQUIRE(dmr_positionError(20000) == DMR_POS_ERROR_200KM);
+    REQUIRE(dmr_positionError(200000) == DMR_POS_ERROR_200KM);
+    REQUIRE(dmr_positionError(200001) == DMR_POS_ERROR_OVER);
+    REQUIRE(dmr_positionError(UINT32_MAX) == DMR_POS_ERROR_OVER);
+}
+
+TEST_CASE("DMR talker alias link control builds back what was parsed",
+          "[dmr][lc][ta]")
+{
+    const uint8_t block[] = { 0x06, 0x00, 0x4A, 0x6F, 0x61,
+                              0x6E, 0x6E, 0x00, 0xFF };
+    struct dmrTalkerAliasLc ta;
+    uint8_t lc[DMR_LC_LENGTH];
+
+    for (const uint8_t *in : { TA_HEADER_OPENRTX, block }) {
+        REQUIRE(dmr_parseTalkerAliasLc(in, &ta) == 0);
+        memset(lc, 0xAA, sizeof(lc));
+        dmr_buildTalkerAliasLc(lc, &ta);
+        REQUIRE(memcmp(lc, in, 9) == 0);
+        REQUIRE((lc[9] | lc[10] | lc[11]) == 0x00);
+    }
+
+    // Only the lowest bit of the header's first data byte is sent
+    REQUIRE(dmr_parseTalkerAliasLc(TA_HEADER_OPENRTX, &ta) == 0);
+    ta.data[0] = 0xFE;
+    dmr_buildTalkerAliasLc(lc, &ta);
+    REQUIRE(lc[2] == 0x0E);
 }

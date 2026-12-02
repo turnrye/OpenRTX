@@ -144,6 +144,26 @@ struct dmrGpsInfo {
 int dmr_parseGpsInfoLc(const uint8_t *lc, struct dmrGpsInfo *gps);
 
 /**
+ * Build a GPS Info link control, FLCO 8, to send the station's position in the
+ * embedded signalling of its voice superframes. Coordinates are rounded to the
+ * nearest step of the link control; a latitude past the last step, at the
+ * poles, is held at it, and 180 degrees east is sent as 180 degrees west.
+ *
+ * @param lc: destination buffer, DMR_LC_LENGTH bytes long.
+ * @param gps: the position, latitude within -90 to 90 degrees and longitude
+ * within -180 to 180 degrees.
+ */
+void dmr_buildGpsInfoLc(uint8_t *lc, const struct dmrGpsInfo *gps);
+
+/**
+ * Get the position error class of an estimated error.
+ *
+ * @param meters: estimated horizontal error, in metres.
+ * @return the narrowest class the error falls into.
+ */
+enum dmrPositionError dmr_positionError(const uint32_t meters);
+
+/**
  * Character encodings of a talker alias, ETSI TS 102 361-2 clause 7.2.18,
  * table 7.25 (page 84).
  */
@@ -182,6 +202,16 @@ struct dmrTalkerAliasLc {
  * on failure.
  */
 int dmr_parseTalkerAliasLc(const uint8_t *lc, struct dmrTalkerAliasLc *ta);
+
+/**
+ * Build a talker alias header or block link control, FLCO 4 to 7, the reverse
+ * of dmr_parseTalkerAliasLc().
+ *
+ * @param lc: destination buffer, DMR_LC_LENGTH bytes long.
+ * @param ta: the header or block; for the header only the lowest bit of the
+ * first data byte is sent.
+ */
+void dmr_buildTalkerAliasLc(uint8_t *lc, const struct dmrTalkerAliasLc *ta);
 
 #ifdef __cplusplus
 }

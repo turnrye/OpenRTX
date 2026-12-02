@@ -30,6 +30,11 @@
 #define SURROGATE_END 0xDFFF
 #define SURROGATE_BASE 0x10000
 #define SURROGATE_BITS 10
+#define UTF8_MAX_BYTES 4
+
+/* Largest code point of the 7-bit and the ISO 8-bit formats. */
+#define ASCII_MAX 0x7F
+#define LATIN1_MAX 0xFF
 
 /**
  * Size of a code unit in bits, for each format, ETSI TS 102 361-2 clause 3.1
@@ -299,38 +304,53 @@ static void decode(const struct dmrTalkerAlias *ta, const size_t unit,
 }
 
 /**
+ * Encode a character as UTF-8.
+ *
+ * @param codePoint: the character, a Unicode scalar value.
+ * @param bytes: destination, room for four bytes.
+ * @return the number of bytes written.
+ */
+static size_t utf8Encode(const uint32_t codePoint, uint8_t *bytes)
+{
+    if (codePoint < 0x80) {
+        bytes[0] = codePoint;
+        return 1;
+    }
+
+    if (codePoint < 0x800) {
+        bytes[0] = 0xC0 | (codePoint >> 6);
+        bytes[1] = 0x80 | (codePoint & 0x3F);
+        return 2;
+    }
+
+    if (codePoint < SURROGATE_BASE) {
+        bytes[0] = 0xE0 | (codePoint >> 12);
+        bytes[1] = 0x80 | ((codePoint >> 6) & 0x3F);
+        bytes[2] = 0x80 | (codePoint & 0x3F);
+        return 3;
+    }
+
+    bytes[0] = 0xF0 | (codePoint >> 18);
+    bytes[1] = 0x80 | ((codePoint >> 12) & 0x3F);
+    bytes[2] = 0x80 | ((codePoint >> 6) & 0x3F);
+    bytes[3] = 0x80 | (codePoint & 0x3F);
+    return 4;
+}
+
+/**
  * Append a character to the text as UTF-8, if it fits whole.
  *
  * @return false if there is no room for it.
  */
 static bool append(struct textOut *out, uint32_t codePoint)
 {
-    uint8_t bytes[4];
-    size_t len;
+    uint8_t bytes[UTF8_MAX_BYTES];
 
     // C0 and C1 control codes, and delete
     if ((codePoint < 0x20) || ((codePoint >= 0x7F) && (codePoint < 0xA0)))
         codePoint = TA_REPLACEMENT;
 
-    if (codePoint < 0x80) {
-        bytes[0] = codePoint;
-        len = 1;
-    } else if (codePoint < 0x800) {
-        bytes[0] = 0xC0 | (codePoint >> 6);
-        bytes[1] = 0x80 | (codePoint & 0x3F);
-        len = 2;
-    } else if (codePoint < SURROGATE_BASE) {
-        bytes[0] = 0xE0 | (codePoint >> 12);
-        bytes[1] = 0x80 | ((codePoint >> 6) & 0x3F);
-        bytes[2] = 0x80 | (codePoint & 0x3F);
-        len = 3;
-    } else {
-        bytes[0] = 0xF0 | (codePoint >> 18);
-        bytes[1] = 0x80 | ((codePoint >> 12) & 0x3F);
-        bytes[2] = 0x80 | ((codePoint >> 6) & 0x3F);
-        bytes[3] = 0x80 | (codePoint & 0x3F);
-        len = 4;
-    }
+    const size_t len = utf8Encode(codePoint, bytes);
 
     if ((out->used + len) >= out->size)
         return false;
@@ -384,4 +404,206 @@ int dmrTalkerAlias_getText(const struct dmrTalkerAlias *ta, char *text,
     text[out.used] = '\0';
 
     return ret;
+}
+
+/**
+ * Write bits into the alias stream, most significant first.
+ */
+static void writeBits(struct dmrTalkerAlias *ta, const size_t start,
+                      const uint8_t count, const uint32_t value)
+{
+    uint8_t *data = &ta->data[0][0];
+
+    for (uint8_t i = 0; i < count; i++) {
+        const size_t pos = start + i + TA_HEADER_PAD_BITS;
+        const uint8_t mask = 1 << (7 - (pos % 8));
+
+        if ((value >> (count - 1 - i)) & 1)
+            data[pos / 8] |= mask;
+        else
+            data[pos / 8] &= ~mask;
+    }
+}
+
+/**
+ * Read the next character of a UTF-8 text, and move past it. A byte that does
+ * not start a valid sequence reads as '?' and is skipped alone.
+ *
+ * @param text: the text, moved past the character read.
+ * @return the character.
+ */
+static uint32_t nextCodePoint(const char **text)
+{
+    const uint8_t *in = (const uint8_t *)*text;
+    const uint8_t lead = in[0];
+    uint32_t codePoint;
+    uint32_t min;
+    size_t len;
+
+    *text += 1;
+
+    if (lead < 0x80)
+        return lead;
+
+    if ((lead & 0xE0) == 0xC0) {
+        codePoint = lead & 0x1F;
+        min = 0x80;
+        len = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+        codePoint = lead & 0x0F;
+        min = 0x800;
+        len = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+        codePoint = lead & 0x07;
+        min = SURROGATE_BASE;
+        len = 4;
+    } else {
+        return TA_REPLACEMENT;
+    }
+
+    // A NUL ends the text, and is not a continuation byte either
+    for (size_t i = 1; i < len; i++) {
+        if ((in[i] & 0xC0) != 0x80)
+            return TA_REPLACEMENT;
+
+        codePoint = (codePoint << 6) | (in[i] & 0x3F);
+    }
+
+    if ((codePoint < min) || (codePoint > UNICODE_MAX)
+        || ((codePoint >= SURROGATE_HIGH) && (codePoint <= SURROGATE_END)))
+        return TA_REPLACEMENT;
+
+    *text += len - 1;
+
+    return codePoint;
+}
+
+/**
+ * Encode a character in the code units of a format.
+ *
+ * @param format: an enum dmrTalkerAliasFormat.
+ * @param codePoint: the character.
+ * @param units: destination, room for UTF8_MAX_BYTES code units.
+ * @return the number of code units written.
+ */
+static size_t encodeChar(const uint8_t format, uint32_t codePoint,
+                         uint32_t *units)
+{
+    uint8_t bytes[UTF8_MAX_BYTES];
+    size_t len;
+
+    switch (format) {
+        case DMR_TA_FORMAT_7BIT:
+            units[0] = (codePoint <= ASCII_MAX) ? codePoint : TA_REPLACEMENT;
+            return 1;
+
+        case DMR_TA_FORMAT_ISO8:
+            units[0] = (codePoint <= LATIN1_MAX) ? codePoint : TA_REPLACEMENT;
+            return 1;
+
+        case DMR_TA_FORMAT_UTF8:
+            len = utf8Encode(codePoint, bytes);
+            for (size_t i = 0; i < len; i++)
+                units[i] = bytes[i];
+            return len;
+
+        default:
+            if (codePoint < SURROGATE_BASE) {
+                units[0] = codePoint;
+                return 1;
+            }
+
+            codePoint -= SURROGATE_BASE;
+            units[0] = SURROGATE_HIGH + (codePoint >> SURROGATE_BITS);
+            units[1] = SURROGATE_LOW
+                     + (codePoint & ((1 << SURROGATE_BITS) - 1));
+            return 2;
+    }
+}
+
+int dmrTalkerAlias_setText(struct dmrTalkerAlias *ta, const char *text,
+                           const enum dmrTalkerAliasFormat format)
+{
+    const uint8_t size = unitBits[format];
+    const size_t start = skipBits[format];
+    const size_t fits = (TA_STREAM_BITS - start) / size;
+    size_t count = 0;
+    int ret = 0;
+
+    dmrTalkerAlias_reset(ta);
+    ta->format = format;
+
+    while (*text != '\0') {
+        uint32_t units[UTF8_MAX_BYTES];
+        const size_t len = encodeChar(format, nextCodePoint(&text), units);
+
+        if ((count + len) > fits) {
+            ret = -ENOSPC;
+            break;
+        }
+
+        for (size_t i = 0; i < len; i++)
+            writeBits(ta, start + ((count + i) * size), size, units[i]);
+
+        count += len;
+    }
+
+    ta->length = count;
+    ta->received = (1 << dmrTalkerAlias_lcCount(ta)) - 1;
+
+    return ret;
+}
+
+enum dmrTalkerAliasFormat dmrTalkerAlias_formatFor(const char *text)
+{
+    uint32_t widest = 0;
+    size_t utf8Bytes = 0;
+    size_t utf16Units = 0;
+
+    while (*text != '\0') {
+        uint32_t units[UTF8_MAX_BYTES];
+        const uint32_t codePoint = nextCodePoint(&text);
+
+        if (codePoint > widest)
+            widest = codePoint;
+
+        utf8Bytes += encodeChar(DMR_TA_FORMAT_UTF8, codePoint, units);
+        utf16Units += encodeChar(DMR_TA_FORMAT_UTF16, codePoint, units);
+    }
+
+    if (widest <= ASCII_MAX)
+        return DMR_TA_FORMAT_7BIT;
+
+    if (widest <= LATIN1_MAX)
+        return DMR_TA_FORMAT_ISO8;
+
+    if ((utf16Units * unitBits[DMR_TA_FORMAT_UTF16])
+        < (utf8Bytes * unitBits[DMR_TA_FORMAT_UTF8]))
+        return DMR_TA_FORMAT_UTF16;
+
+    return DMR_TA_FORMAT_UTF8;
+}
+
+uint8_t dmrTalkerAlias_lcCount(const struct dmrTalkerAlias *ta)
+{
+    const size_t bits = skipBits[ta->format]
+                      + (unitCount(ta) * unitBits[ta->format]);
+
+    if (bits == 0)
+        return 1;
+
+    return pduOf(bits - 1) + 1;
+}
+
+void dmrTalkerAlias_buildLc(const struct dmrTalkerAlias *ta,
+                            const uint8_t block, uint8_t *lc)
+{
+    struct dmrTalkerAliasLc pdu = {
+        .block = block,
+        .format = ta->format,
+        .length = ta->length,
+    };
+
+    memcpy(pdu.data, ta->data[block], DMR_TA_DATA_LENGTH);
+    dmr_buildTalkerAliasLc(lc, &pdu);
 }
