@@ -200,7 +200,8 @@ cat_src = ['openrtx/src/core/cat/cat.cpp',
 
 # Debug commands for bench testing, never in a release
 cat_def       = {}
-cat_debug_src = ['openrtx/src/core/cat/debug.cpp']
+cat_debug_src = ['openrtx/src/core/cat/debug.cpp',
+                 'openrtx/src/core/cat/rtxdebug.cpp']
 if get_option('cat_debug')
   cat_src += cat_debug_src
   cat_def += {'CONFIG_CAT_DEBUG': ''}

@@ -106,4 +106,10 @@ void cat_debugFlush(const struct chardev_ops *dev);
  */
 int cat_cmdZZ(const CatRequest &req, CatAnswer &answer);
 
+/**
+ * Register the debug commands reporting what the RTX receives: ZZRS, ZZRM,
+ * ZZRD and ZZRP.
+ */
+void cat_debugRtxInit();
+
 #endif // CAT_DEBUG_H

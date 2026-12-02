@@ -131,6 +131,11 @@ int cat_init(const struct chardev_ops *dev)
 
     parser.reset();
     device = dev;
+
+#ifdef CONFIG_CAT_DEBUG
+    cat_debugRtxInit();
+#endif
+
     return 0;
 }
 

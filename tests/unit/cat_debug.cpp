@@ -190,11 +190,21 @@ TEST_CASE("CAT debug commands are listed and dispatched", "[cat][debug]")
 
     SECTION("Registered once each, a taken name ignored")
     {
-        // Test cases run in any order, and so register in any order
+        // Test cases run in any order, and so register in any order; CAT
+        // registers its own commands as well
         Text list = cat("ZZ;");
-        bool known = (strcmp(list.data(), "ZZT2T1;") == 0)
-                  || (strcmp(list.data(), "ZZT1T2;") == 0);
-        REQUIRE(known);
+        const char *names = list.data();
+        const size_t len = strlen(names);
+        REQUIRE(strncmp(names, "ZZ", 2) == 0);
+        REQUIRE(names[len - 1] == ';');
+        size_t t1 = 0;
+        size_t t2 = 0;
+        for (size_t i = 2; (i + 2) < len; i += 2) {
+            t1 += (strncmp(&names[i], "T1", 2) == 0) ? 1 : 0;
+            t2 += (strncmp(&names[i], "T2", 2) == 0) ? 1 : 0;
+        }
+        REQUIRE(t1 == 1);
+        REQUIRE(t2 == 1);
     }
 
     SECTION("Unknown or incomplete commands answer an error")
