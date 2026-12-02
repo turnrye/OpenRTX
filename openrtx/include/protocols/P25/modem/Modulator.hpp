@@ -12,7 +12,7 @@
 #endif
 
 #include "core/audio_stream.h"
-#include "protocols/P25/modem/PwmCompensator.hpp"
+#include "protocols/modem/PwmCompensator.hpp"
 #include "protocols/P25/modem/Constants.hpp"
 #include "core/audio_path.h"
 #include <cstdint>
@@ -187,7 +187,7 @@ private:
     void *sinkContext = nullptr;
 
 #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
-    PwmCompensator pwmComp;
+    Modem::PwmCompensator pwmComp;
 #endif
 };
 

@@ -12,7 +12,7 @@
 #endif
 
 #include "core/audio_stream.h"
-#include "protocols/M17/PwmCompensator.hpp"
+#include "protocols/modem/PwmCompensator.hpp"
 #include "protocols/M17/Constants.hpp"
 #include "core/audio_path.h"
 #include <cstdint>
@@ -111,7 +111,7 @@ private:
     bool                         invPhase;        ///< Invert signal phase
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
-    PwmCompensator pwmComp;
+    Modem::PwmCompensator pwmComp;
     #endif
 };
 
