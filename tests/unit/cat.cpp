@@ -402,6 +402,54 @@ TEST_CASE("CAT M17 settings", "[cat][commands]")
     REQUIRE(answers("ZN16;", "?;"));
 }
 
+TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
+{
+    setUp();
+
+    SECTION("ZM selects DMR and P25")
+    {
+        REQUIRE(answers("ZM03;ZM;", "ZM03;"));
+        REQUIRE(state.channel.mode == OPMODE_DMR);
+        REQUIRE(answers("ZM04;ZM;", "ZM04;"));
+        REQUIRE(state.channel.mode == OPMODE_P25);
+        REQUIRE(answers("ZM05;", "?;"));
+    }
+
+    SECTION("ZE carries the DMR settings in one record")
+    {
+        REQUIRE(
+            answers("ZE031061230000009101110;ZE;", "ZE031061230000009101110;"));
+        REQUIRE(state.settings.dmr_id == 3106123);
+        REQUIRE(state.settings.dmr_talkgroup == 91);
+        REQUIRE(state.settings.dmr_colorcode == 1);
+        REQUIRE(state.settings.dmr_timeslot == 0);
+        REQUIRE(state.settings.dmr_private_call == 1);
+        REQUIRE(state.settings.dmr_rx_promisc == 0);
+
+        // Colour code 16, timeslot 3, a flag of 2, a short record
+        REQUIRE(answers("ZE031061230000009116110;", "?;"));
+        REQUIRE(answers("ZE031061230000009101310;", "?;"));
+        REQUIRE(answers("ZE031061230000009101120;", "?;"));
+        REQUIRE(answers("ZE0310612300000091011;", "?;"));
+        REQUIRE(answers("ZE167772160000009101110;", "?;"));
+    }
+
+    SECTION("ZF carries the P25 settings in one record")
+    {
+        REQUIRE(
+            answers("ZF0310612300000001F7E1;ZF;", "ZF0310612300000001F7E1;"));
+        REQUIRE(state.settings.p25_srcId == 3106123);
+        REQUIRE(state.settings.p25_dstId == 1);
+        REQUIRE(state.settings.p25_nac == 0xF7E);
+        REQUIRE(state.settings.p25_dst_check == 1);
+
+        // A lower-case or non-hex NAC, a flag of 2
+        REQUIRE(answers("ZF0310612300000001f7e1;", "?;"));
+        REQUIRE(answers("ZF0310612300000001G7E1;", "?;"));
+        REQUIRE(answers("ZF0310612300000001F7E2;", "?;"));
+    }
+}
+
 TEST_CASE("CAT holds the PTT for at most two minutes", "[cat][commands]")
 {
     static constexpr long long TX_TIMEOUT_MS = 120000;

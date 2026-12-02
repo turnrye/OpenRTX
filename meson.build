@@ -194,6 +194,7 @@ cat_src = ['openrtx/src/core/cat/cat.cpp',
            'openrtx/src/core/cat/CatParser.cpp',
            'openrtx/src/core/cat/levels.cpp',
            'openrtx/src/core/cat/m17.cpp',
+           'openrtx/src/core/cat/digital.cpp',
            'openrtx/src/core/cat/system.cpp',
            'openrtx/src/core/cat/vfo.cpp']
 

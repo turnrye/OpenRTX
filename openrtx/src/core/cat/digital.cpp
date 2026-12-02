@@ -1,0 +1,174 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
+ * CAT commands of the DMR and P25 settings, OpenRTX extensions: one
+ * fixed-width record each, read with the bare command and set with the
+ * whole record.
+ */
+
+#include "core/cat/cat.h"
+#include "core/cat/commands.hpp"
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+
+// Digits of a DMR or P25 ID, 24 bits wide
+static constexpr size_t ID_DIGITS = 8;
+
+// Largest DMR or P25 ID
+static constexpr uint32_t ID_MAX = 0xFFFFFF;
+
+// Largest DMR colour code
+static constexpr uint32_t COLOR_CODE_MAX = 15;
+
+// Largest P25 network access code
+static constexpr uint32_t NAC_MAX = 0xFFF;
+
+// Hexadecimal digits of a P25 network access code
+static constexpr size_t NAC_DIGITS = 3;
+
+// ZE record: ID, talkgroup, colour code (2), timeslot, private, all calls
+static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 3;
+
+// ZF record: source ID, destination ID, NAC, destination check
+static constexpr size_t ZF_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
+
+/**
+ * Read a field of digits from a record.
+ *
+ * @param text: first character of the field.
+ * @param len: field length.
+ * @param max: largest value accepted.
+ * @param value: value read.
+ * @return true if the field holds a number no larger than max.
+ */
+static bool readField(const char *text, const size_t len, const uint32_t max,
+                      uint32_t &value)
+{
+    return cat_parseNumber(text, len, value) && (value <= max);
+}
+
+/**
+ * Read a flag, '0' or '1', from a record.
+ *
+ * @param c: flag character.
+ * @param flag: flag read.
+ * @return true if the character is '0' or '1'.
+ */
+static bool readFlag(const char c, bool &flag)
+{
+    if ((c != '0') && (c != '1'))
+        return false;
+
+    flag = (c == '1');
+    return true;
+}
+
+/**
+ * Read a hexadecimal field, upper case, from a record.
+ *
+ * @param text: first character of the field.
+ * @param len: field length.
+ * @param value: value read.
+ * @return true if every character is a hexadecimal digit.
+ */
+static bool readHex(const char *text, const size_t len, uint32_t &value)
+{
+    value = 0;
+    for (size_t i = 0; i < len; i++) {
+        const char c = text[i];
+        uint32_t digit;
+        if ((c >= '0') && (c <= '9'))
+            digit = c - '0';
+        else if ((c >= 'A') && (c <= 'F'))
+            digit = c - 'A' + 10;
+        else
+            return false;
+
+        value = (value << 4) | digit;
+    }
+
+    return true;
+}
+
+int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len == 0) {
+        settings_t st =
+            cat_lockState([](const state_t &s) { return s.settings; });
+
+        answer.append("ZE", 2);
+        answer.appendNumber(st.dmr_id, ID_DIGITS);
+        answer.appendNumber(st.dmr_talkgroup, ID_DIGITS);
+        answer.appendNumber(st.dmr_colorcode, 2);
+        answer.appendNumber(st.dmr_timeslot + 1, 1);
+        answer.appendNumber(st.dmr_private_call, 1);
+        answer.appendNumber(st.dmr_rx_promisc, 1);
+        return 0;
+    }
+
+    if (req.len != ZE_LENGTH)
+        return -EINVAL;
+
+    const char *f = req.args;
+    uint32_t id, talkgroup, colorCode, timeslot;
+    bool privateCall, allCalls;
+    bool valid = readField(f, ID_DIGITS, ID_MAX, id)
+              && readField(f + ID_DIGITS, ID_DIGITS, ID_MAX, talkgroup)
+              && readField(f + (2 * ID_DIGITS), 2, COLOR_CODE_MAX, colorCode)
+              && readField(f + ZE_LENGTH - 3, 1, 2, timeslot) && (timeslot >= 1)
+              && readFlag(f[ZE_LENGTH - 2], privateCall)
+              && readFlag(f[ZE_LENGTH - 1], allCalls);
+    if (valid == false)
+        return -EINVAL;
+
+    cat_editSettings([=](settings_t &st) {
+        st.dmr_id = id;
+        st.dmr_talkgroup = talkgroup;
+        st.dmr_colorcode = colorCode;
+        st.dmr_timeslot = timeslot - 1;
+        st.dmr_private_call = privateCall;
+        st.dmr_rx_promisc = allCalls;
+    });
+    return 0;
+}
+
+int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len == 0) {
+        settings_t st =
+            cat_lockState([](const state_t &s) { return s.settings; });
+
+        answer.append("ZF", 2);
+        answer.appendNumber(st.p25_srcId, ID_DIGITS);
+        answer.appendNumber(st.p25_dstId, ID_DIGITS);
+        answer.appendNumber(st.p25_nac, NAC_DIGITS, 16);
+        answer.appendNumber(st.p25_dst_check, 1);
+        return 0;
+    }
+
+    if (req.len != ZF_LENGTH)
+        return -EINVAL;
+
+    const char *f = req.args;
+    uint32_t src, dst, nac;
+    bool dstCheck;
+    bool valid = readField(f, ID_DIGITS, ID_MAX, src)
+              && readField(f + ID_DIGITS, ID_DIGITS, ID_MAX, dst)
+              && readHex(f + (2 * ID_DIGITS), NAC_DIGITS, nac)
+              && (nac <= NAC_MAX) && readFlag(f[ZF_LENGTH - 1], dstCheck);
+    if (valid == false)
+        return -EINVAL;
+
+    cat_editSettings([=](settings_t &st) {
+        st.p25_srcId = src;
+        st.p25_dstId = dst;
+        st.p25_nac = nac;
+        st.p25_dst_check = dstCheck;
+    });
+    return 0;
+}

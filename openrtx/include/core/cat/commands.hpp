@@ -184,7 +184,7 @@ int cat_cmdOS(const CatRequest &req, CatAnswer &answer);
 int cat_cmdSH(const CatRequest &req, CatAnswer &answer);
 
 /**
- * ZM: mode in OpenRTX's table, 00 FM, 01 FM narrow, 02 M17.
+ * ZM: mode in OpenRTX's table, 00 FM, 01 FM narrow, 02 M17, 03 DMR, 04 P25.
  */
 int cat_cmdZM(const CatRequest &req, CatAnswer &answer);
 
@@ -227,6 +227,18 @@ int cat_cmdZD(const CatRequest &req, CatAnswer &answer);
  * ZN: M17 channel access number.
  */
 int cat_cmdZN(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZE: DMR settings, one record: radio ID and talkgroup (8 digits each),
+ * colour code (2), timeslot (1 or 2), private call and all calls (0 or 1).
+ */
+int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZF: P25 settings, one record: source and destination IDs (8 digits each),
+ * NAC (3 hexadecimal digits) and the destination check (0 or 1).
+ */
+int cat_cmdZF(const CatRequest &req, CatAnswer &answer);
 
 /**
  * AI: auto information, always off.
