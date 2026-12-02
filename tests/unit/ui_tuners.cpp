@@ -10,6 +10,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <cstring>
 #include <pthread.h>
 
 extern "C" {
@@ -139,4 +140,84 @@ TEST_CASE("PTT is blocked on a placeholder", "[ui][tuners]")
 
     REQUIRE(pressKeys(TunerView::TUNER_SELECT_KEY));
     REQUIRE_FALSE(state.pttDisable);
+}
+
+/**
+ * Put a DMR call being received in the rtx status, as the DMR mode does, from
+ * station 2357322 to talkgroup 9.
+ *
+ * @param alias: talker alias of the station, UTF-8.
+ * @param gps: whether the station sent its position, Memphis.
+ */
+static void dmrCall(const char *alias, bool gps)
+{
+    static rtxStatus_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.opMode = OPMODE_NONE;
+    cfg.dmrLcValid = 1;
+    cfg.dmrRxGroupCall = 1;
+    cfg.dmrRxSrcId = 2357322;
+    cfg.dmrRxDstId = 9;
+    strncpy(cfg.dmrRxAlias, alias, sizeof(cfg.dmrRxAlias) - 1);
+    cfg.dmrRxGpsValid = gps ? 1 : 0;
+    cfg.dmrRxLatitude = 35149502;
+    cfg.dmrRxLongitude = -90048999;
+
+    rtx_configure(&cfg);
+    rtx_task();
+}
+
+/**
+ * Describe the live tuner on a DMR channel.
+ *
+ * @return its state.
+ */
+static TunerState describeDmr()
+{
+    state_t s = state;
+    s.channel.mode = OPMODE_DMR;
+    TunerState t;
+    TunerView::describe(0, s, RX, true, t);
+    return t;
+}
+
+TEST_CASE("A DMR call shows its station's talker alias", "[ui][tuners]")
+{
+    startUi();
+
+    SECTION("No alias: the source ID")
+    {
+        dmrCall("", false);
+        REQUIRE(strcmp(describeDmr().name, "2357322>TG9") == 0);
+    }
+
+    SECTION("An alias in place of the source ID")
+    {
+        dmrCall("AB1CDE Ryan", false);
+        REQUIRE(strcmp(describeDmr().name, "AB1CDE Ryan>TG9") == 0);
+    }
+
+    SECTION("A long alias is cut between characters, short of the destination")
+    {
+        /* 33 ASCII bytes, then two-byte characters across the cut. */
+        dmrCall("AB1CDE Ryan Turner, Memphis TN 3\xC3\xBC\xC3\xBC\xC3\xBC",
+                false);
+        TunerState t = describeDmr();
+        REQUIRE(strcmp(t.name, "AB1CDE Ryan Turner, Memphis TN 3\xC3\xBC>TG9")
+                == 0);
+    }
+}
+
+TEST_CASE("A DMR call shows its station's locator", "[ui][tuners]")
+{
+    startUi();
+
+    dmrCall("", false);
+    TunerState t = describeDmr();
+    REQUIRE(strcmp(t.detailTag, STR(timeslotShort).str()) == 0);
+
+    dmrCall("", true);
+    t = describeDmr();
+    REQUIRE(strcmp(t.detailTag, STR(locator).str()) == 0);
+    REQUIRE(strcmp(t.detail, "EM45XD") == 0);
 }

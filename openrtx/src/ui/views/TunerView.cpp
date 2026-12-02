@@ -271,8 +271,24 @@ static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
 }
 
 /**
+ * Get the talker alias of the DMR call being received.
+ *
+ * @param rs: rtx status.
+ * @return the alias, complete or its known beginning, empty for none.
+ */
+static const char *dmrAlias(const rtxStatus_t *rs)
+{
+#ifdef CONFIG_DMR
+    return rs->dmrRxAlias;
+#else
+    (void)rs;
+    return "";
+#endif
+}
+
+/**
  * Compose the addresses of the DMR or P25 call being received, "source>TG
- * destination".
+ * destination". A DMR station that sent its talker alias goes by it.
  *
  * @param mode: OPMODE_DMR or OPMODE_P25.
  * @param out: output buffer.
@@ -282,6 +298,7 @@ static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
 static bool callLabel(uint8_t mode, char *out, uint16_t sz)
 {
     const rtxStatus_t *rs = rtx_getStatus();
+    const char *alias = "";
     uint32_t src;
     uint32_t dst;
     bool group = true;
@@ -292,6 +309,7 @@ static bool callLabel(uint8_t mode, char *out, uint16_t sz)
         src = rs->dmrRxSrcId;
         dst = rs->dmrRxDstId;
         group = (rs->dmrRxGroupCall != 0u);
+        alias = dmrAlias(rs);
     } else if (mode == OPMODE_P25) {
         if (!rs->lsfOk || (rs->P25_SrcId == 0u))
             return false;
@@ -301,10 +319,50 @@ static bool callLabel(uint8_t mode, char *out, uint16_t sz)
         return false;
     }
 
-    sniprintf(out, sz, "%lu>%s%lu", static_cast<unsigned long>(src),
-              group ? STR(talkgroupShort).str() : "",
+    char to[16];
+    sniprintf(to, sizeof(to), ">%s%lu", group ? STR(talkgroupShort).str() : "",
               static_cast<unsigned long>(dst));
+
+    if (alias[0] == '\0') {
+        sniprintf(out, sz, "%lu%s", static_cast<unsigned long>(src), to);
+        return true;
+    }
+
+    /* The alias is cut short, between two characters, to leave room for the
+     * destination. */
+    const size_t room = sz - 1 - strlen(to);
+    size_t n = strnlen(alias, room);
+    if (n == room) {
+        while ((n > 0) && ((static_cast<uint8_t>(alias[n]) & 0xC0u) == 0x80u))
+            n--;
+    }
+
+    sniprintf(out, sz, "%.*s%s", static_cast<int>(n), alias, to);
     return true;
+}
+
+/**
+ * Compose the Maidenhead locator of the DMR call being received, if its
+ * station sent its position.
+ *
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if there is no call or no position.
+ */
+static bool callLocator(char *out, uint16_t sz)
+{
+#ifdef CONFIG_DMR
+    const rtxStatus_t *rs = rtx_getStatus();
+    if ((rs->dmrLcValid == 0u) || (rs->dmrRxGpsValid == 0u))
+        return false;
+
+    formatLocator(rs->dmrRxLatitude, rs->dmrRxLongitude, out, sz);
+    return true;
+#else
+    (void)out;
+    (void)sz;
+    return false;
+#endif
 }
 
 bool TunerView::selectedLive()
@@ -401,8 +459,15 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
                   (ch.name[0] != '\0') ? ch.name : "---");
     }
 
-    if (!txing)
-        callLabel(ch.mode, t.name, sizeof(t.name));
+    if (txing)
+        return;
+
+    callLabel(ch.mode, t.name, sizeof(t.name));
+
+    /* The locator of the station talking, if it sent its position, in place
+     * of the timeslot and colour code. */
+    if ((ch.mode == OPMODE_DMR) && callLocator(t.detail, sizeof(t.detail)))
+        t.detailTag = STR(locator).str();
 }
 
 void TunerView::syncFromState(const state_t &s)
