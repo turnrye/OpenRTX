@@ -10,7 +10,10 @@
 #include "interfaces/dmr.h"
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
+#include "core/gps.h"
+#include "core/state.h"
 #include "core/tones.h"
+#include "protocols/DMR/LcRotation.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/Receiver.h"
 #include "protocols/DMR/TalkerAlias.h"
@@ -478,20 +481,94 @@ void OpMode_DMR::permitState(rtxStatus_t *const status)
 }
 
 /*
- * The link control sent in the superframes of a transmission. Set up on the
- * rtx thread before the key-up, read on the baseband's thread while the call
+ * The link controls sent in the superframes of a transmission: the call's,
+ * taking turns with the station's talker alias and position. Set up on the
+ * rtx thread before the key-up, used on the baseband's thread while the call
  * is transmitted.
  */
 static uint8_t txLc[DMR_LC_LENGTH];
+static struct dmrLcRotation txRotation;
+
+/*
+ * Error of a position fix per unit of horizontal dilution of precision, in
+ * metres: a typical figure for a consumer GPS receiver, as the receivers
+ * report no error estimate of their own.
+ */
+static constexpr uint32_t GPS_ERROR_PER_HDOP = 5;
 
 static void superframeLc(uint8_t *lc)
 {
-    memcpy(lc, txLc, DMR_BURST_LC_LENGTH);
+    memcpy(lc, dmrLcRotation_next(&txRotation), DMR_BURST_LC_LENGTH);
 }
 
 static const struct dmr_tx_ops TX_OPS = {
     superframeLc,
 };
+
+/**
+ * Add the station's talker alias to the transmission's link controls, in the
+ * format that carries it in the fewest bits.
+ *
+ * @param text: the alias, UTF-8; nothing is sent for an empty one.
+ */
+static void addTalkerAlias(const char *text)
+{
+    if (text[0] == '\0')
+        return;
+
+    struct dmrTalkerAlias alias;
+    dmrTalkerAlias_setText(&alias, text, dmrTalkerAlias_formatFor(text));
+
+    for (uint8_t i = 0; i < dmrTalkerAlias_lcCount(&alias); i++) {
+        uint8_t lc[DMR_LC_LENGTH];
+        dmrTalkerAlias_buildLc(&alias, i, lc);
+        dmrLcRotation_add(&txRotation, lc);
+    }
+}
+
+/**
+ * Add the station's position to the transmission's link controls, when the
+ * GPS is on and has a fix. The fix is read without the state lock, which the
+ * rtx thread must not take, as the M17 mode reads it.
+ */
+static void addPosition()
+{
+    const gps_t *fix = &state.gps_data;
+
+    if ((state.settings.gps_enabled == false) || (fix->fix_type < FIX_TYPE_2D))
+        return;
+
+    struct dmrGpsInfo gps;
+    gps.latitude = fix->latitude;
+    gps.longitude = fix->longitude;
+    gps.error = DMR_POS_ERROR_UNKNOWN;
+
+    // The dilution of precision is reported in hundredths
+    if (fix->hdop != 0)
+        gps.error = dmr_positionError((fix->hdop * GPS_ERROR_PER_HDOP) / 100);
+
+    uint8_t lc[DMR_LC_LENGTH];
+    dmr_buildGpsInfoLc(lc, &gps);
+    dmrLcRotation_add(&txRotation, lc);
+}
+
+/**
+ * Set up the link controls of a transmission: the call's, and taking turns
+ * with it the callsign as talker alias and the position.
+ *
+ * @param status: rtx status the callsign comes from.
+ */
+static void buildTxRotation(const rtxStatus_t *status)
+{
+    // The callsign fills its field when it is as long as the field
+    char callsign[sizeof(status->source_address) + 1];
+    memcpy(callsign, status->source_address, sizeof(status->source_address));
+    callsign[sizeof(status->source_address)] = '\0';
+
+    dmrLcRotation_reset(&txRotation, txLc);
+    addTalkerAlias(callsign);
+    addPosition();
+}
 
 void OpMode_DMR::keyUp(rtxStatus_t *const status)
 {
@@ -508,6 +585,7 @@ void OpMode_DMR::keyUp(rtxStatus_t *const status)
     radio_enableTx();
     dmr_buildVoiceLc(txLc, status->dmrPrivateCall == 0, status->dmrTalkgroup,
                      status->dmrId);
+    buildTxRotation(status);
     dmr_startTx(txLc, &TX_OPS);
 }
 

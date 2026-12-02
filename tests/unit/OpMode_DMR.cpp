@@ -23,6 +23,8 @@
 #include "interfaces/dmr.h"
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
+#include "core/gps.h"
+#include "core/state.h"
 #include "core/tones.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/TalkerAlias.h"
@@ -54,6 +56,8 @@ static bool startGroup;
 static uint32_t startDst;
 static uint32_t startSrc;
 static uint8_t wakeupCsbk[DMR_CSBK_LENGTH]; // The last wake-up sent
+
+state_t state; // The GPS fix and its setting, as the mode reads them
 
 extern "C" {
 
@@ -262,6 +266,7 @@ static void resetFakes()
     toneAsked = NULL;
     rxOps = NULL;
     txOps = NULL;
+    memset(&state, 0, sizeof(state));
     playing = capturing = speakerBusy = false;
     playbackAsks = playbackStops = 0;
     pushed.clear();
@@ -1151,4 +1156,140 @@ TEST_CASE("DMR opmode takes a talker alias only during a call", "[dmr][opmode]")
     run(mode, s, 1);
     REQUIRE(s.dmrRxAlias[0] == '\0');
     REQUIRE(s.dmrRxGpsValid == 0);
+}
+
+/*
+ * Key a call up from a station with a callsign, and get the link controls of
+ * its first superframes.
+ */
+static std::vector<std::vector<uint8_t>> keyCall(const char *callsign,
+                                                 int count = 8)
+{
+    OpMode_DMR mode;
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 443700000);
+    memcpy(s.source_address, callsign,
+           std::min(strlen(callsign), sizeof(s.source_address)));
+    run(mode, s);
+
+    ptt = true;
+    run(mode, s);
+    REQUIRE(txOps != NULL);
+    return superframes(count);
+}
+
+/* The opcodes of link controls. */
+static std::vector<uint8_t>
+opcodesOf(const std::vector<std::vector<uint8_t>> &lcs)
+{
+    std::vector<uint8_t> out;
+    for (const auto &lc : lcs)
+        out.push_back(dmr_lcOpcode(lc.data()));
+    return out;
+}
+
+/* The talker alias a receiver collects from link controls. */
+static std::string aliasOf(const std::vector<std::vector<uint8_t>> &lcs)
+{
+    struct dmrTalkerAlias ta;
+    dmrTalkerAlias_reset(&ta);
+    for (const auto &lc : lcs) {
+        struct dmrTalkerAliasLc pdu;
+        if (dmr_parseTalkerAliasLc(lc.data(), &pdu) == 0)
+            dmrTalkerAlias_add(&ta, &pdu);
+    }
+
+    char text[DMR_TA_TEXT_SIZE];
+    REQUIRE(dmrTalkerAlias_getText(&ta, text, sizeof(text)) == 0);
+    return std::string(text);
+}
+
+TEST_CASE("DMR opmode sends the callsign as talker alias", "[dmr][opmode]")
+{
+    uint8_t call[DMR_LC_LENGTH];
+    dmr_buildVoiceLc(call, true, 9, 3101003);
+
+    SECTION("A callsign whole in the header")
+    {
+        resetFakes();
+        auto lcs = keyCall("AB1CDE");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 4, 0, 4, 0, 4, 0, 4 }));
+        for (size_t i = 0; i < lcs.size(); i += 2)
+            REQUIRE(memcmp(lcs[i].data(), call, DMR_BURST_LC_LENGTH) == 0);
+        REQUIRE(aliasOf(lcs) == "AB1CDE");
+    }
+
+    SECTION("A callsign as long as its field")
+    {
+        resetFakes();
+        auto lcs = keyCall("AB1CDE/P12");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 4, 0, 5, 0, 4, 0, 5 }));
+        REQUIRE(aliasOf(lcs) == "AB1CDE/P12");
+    }
+
+    SECTION("No callsign, no alias")
+    {
+        resetFakes();
+        auto lcs = keyCall("");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 0, 0, 0, 0, 0, 0, 0 }));
+    }
+}
+
+TEST_CASE("DMR opmode sends the position of a fix", "[dmr][opmode]")
+{
+    resetFakes();
+    state.settings.gps_enabled = true;
+    state.gps_data.fix_type = FIX_TYPE_3D;
+    state.gps_data.latitude = 35149502;
+    state.gps_data.longitude = -90048999;
+    state.gps_data.hdop = 120;
+
+    SECTION("With the alias, in turns")
+    {
+        auto lcs = keyCall("AB1CDE");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 4, 0, 8, 0, 4, 0, 8 }));
+
+        struct dmrGpsInfo gps;
+        REQUIRE(dmr_parseGpsInfoLc(lcs[3].data(), &gps) == 0);
+        REQUIRE(gps.latitude == 35149502);
+        REQUIRE(gps.longitude == -90048999);
+        REQUIRE(gps.error == DMR_POS_ERROR_20M); // HDOP 1.2, about 6 m
+    }
+
+    SECTION("A 2D fix will do")
+    {
+        state.gps_data.fix_type = FIX_TYPE_2D;
+        auto lcs = keyCall("");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 8, 0, 8, 0, 8, 0, 8 }));
+    }
+
+    SECTION("No dilution of precision reported, the error is unknown")
+    {
+        state.gps_data.hdop = 0;
+        auto lcs = keyCall("");
+        struct dmrGpsInfo gps;
+        REQUIRE(dmr_parseGpsInfoLc(lcs[1].data(), &gps) == 0);
+        REQUIRE(gps.error == DMR_POS_ERROR_UNKNOWN);
+    }
+
+    SECTION("Not without a fix")
+    {
+        state.gps_data.fix_type = FIX_TYPE_NOT_AVAIL;
+        auto lcs = keyCall("AB1CDE");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 4, 0, 4, 0, 4, 0, 4 }));
+    }
+
+    SECTION("Not with the GPS off")
+    {
+        state.settings.gps_enabled = false;
+        auto lcs = keyCall("AB1CDE");
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 4, 0, 4, 0, 4, 0, 4 }));
+    }
 }
