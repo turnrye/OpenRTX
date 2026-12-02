@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-01 16:51-0600\n"
+"POT-Creation-Date: 2026-12-01 19:57-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -748,26 +748,6 @@ msgstr ""
 #. i18n: receive calls to any talkgroup, not only ours
 #: openrtx/include/ui/EnglishStrings.h
 msgid "All Calls"
-msgstr ""
-
-#. i18n: P25 transmit preamble pattern
-#: openrtx/include/ui/EnglishStrings.h
-msgid "Preamble"
-msgstr ""
-
-#. i18n: P25 transmit baseband level
-#: openrtx/include/ui/EnglishStrings.h
-msgid "TX Level"
-msgstr ""
-
-#. i18n: invert the received P25 baseband
-#: openrtx/include/ui/EnglishStrings.h
-msgid "RX Invert"
-msgstr ""
-
-#. i18n: invert the transmitted P25 baseband
-#: openrtx/include/ui/EnglishStrings.h
-msgid "TX Invert"
 msgstr ""
 
 #. i18n: play only P25 calls to our talkgroup or ID

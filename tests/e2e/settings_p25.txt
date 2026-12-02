@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # variants: default smallscreen
 
-# Menu > Settings > P25: the NAC typed in hex, then the rows below it.
+# Menu > Settings > P25: the NAC typed in hex, then the destination check.
 wait_stable 5000 3
 key ENTER
 wait_stable
@@ -26,7 +26,9 @@ screenshot_sync p25_nac_edit.bmp
 key ENTER
 wait_stable
 screenshot_sync p25_nac.bmp
-key DOWN DOWN DOWN DOWN DOWN
+key DOWN
 wait_stable
-screenshot_sync p25_settings_scrolled.bmp
+key ENTER
+wait_stable
+screenshot_sync p25_tg_check.bmp
 quit

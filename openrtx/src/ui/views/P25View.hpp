@@ -20,8 +20,8 @@ namespace ortxui
 {
 
 /**
- * Settings > P25: the radio's ID, the talkgroup it calls, the NAC, the TX
- * preamble and level, the baseband inversions and the destination check.
+ * Settings > P25: the radio's ID, the talkgroup it calls, the NAC and the
+ * destination check.
  */
 class P25View : public IdSettingsView
 {
@@ -36,16 +36,10 @@ public:
     void build() override;
 
 private:
-    /** IDs and the NAC are Custom, the flags Checkboxes, the rest Steppers. */
+    /** IDs and the NAC are Custom, the destination check a Checkbox. */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render the preamble or the TX level. */
-    void formatValue(uint8_t row, char *out, size_t cap) override;
-
-    /** Step the preamble or the TX level. */
-    void onAdjust(uint8_t row, int8_t dir) override;
-
-    /** Apply an inversion or the destination check. */
+    /** Apply the destination check. */
     void onToggle(uint8_t row, bool on) override;
 
     /** Describe the radio ID, the talkgroup or the NAC. */
@@ -59,10 +53,6 @@ private:
         RowId,        ///< Radio ID
         RowTalkgroup, ///< Destination talkgroup
         RowNac,       ///< Network access code
-        RowPreamble,  ///< TX preamble
-        RowTxLevel,   ///< TX baseband level
-        RowRxInvert,  ///< Invert the RX baseband
-        RowTxInvert,  ///< Invert the TX baseband
         RowDstCheck,  ///< Play only calls to us
         RowCount,     ///< Number of rows
     };
