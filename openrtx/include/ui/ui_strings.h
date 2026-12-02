@@ -195,6 +195,7 @@ typedef struct
     const char* tgRxCheck;
     const char* allShort;
     const char* ownShort;
+    const char* txTimeout;
 }
 stringsTable_t;
 

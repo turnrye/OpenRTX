@@ -243,5 +243,7 @@ const stringsTable_t englishStrings =
     .allShort          = N_("All"),
     // i18n: macro tile: only DMR calls to us play; keep it short
     .ownShort          = N_("Own"),
+    // i18n: the longest a transmission lasts before the radio ends it
+    .txTimeout         = N_("TX Timeout"),
 };
 #endif  // ENGLISHSTRINGS_H

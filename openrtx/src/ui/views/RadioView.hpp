@@ -30,8 +30,11 @@ namespace ortxui
  *  - Direction: '+' or '-', flipped by UP/DOWN.
  *  - Step: the tuning step, cycled through freq_steps.
  *
- * Offset and Direction change tx_frequency, so they request an rtx sync; Step
- * only changes the VFO increment.
+ *  - TX Timeout: the longest a transmission lasts, in every mode, OFF or in
+ *    steps of TX_TIMEOUT_STEP_S seconds. A setting, not part of the channel.
+ *
+ * Offset and Direction change tx_frequency, and TX Timeout the rtx module's
+ * timeout, so they request an rtx sync; Step only changes the VFO increment.
  */
 class RadioView : public SettingsListView
 {
@@ -46,13 +49,13 @@ public:
     void build() override;
 
 private:
-    /** Offset is a Custom row, Direction and Step are Steppers. */
+    /** Offset is a Custom row, the others are Steppers. */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render Direction or Step. */
+    /** Render Direction, Step or TX Timeout. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
 
-    /** Flip Direction or cycle Step. */
+    /** Flip Direction, cycle Step or step TX Timeout. */
     void onAdjust(uint8_t row, int8_t dir) override;
 
     /** Pre-fill the offset entry. */
@@ -64,7 +67,7 @@ private:
     /** Render the offset, or the entry while it is open. */
     void refreshCustom(uint8_t row, bool speak) override;
 
-    /** Speak Step with its unit, the other rows as the base does. */
+    /** Speak Step and TX Timeout with their unit, the others as the base. */
     void announceValue(uint8_t row, const UiText &value,
                        vpQueueFlags flags) override;
 
@@ -107,6 +110,7 @@ private:
         RowOffset,    ///< TX/RX split
         RowDirection, ///< Sign of the split
         RowStep,      ///< VFO tuning step
+        RowTimeout,   ///< Transmit timeout
         RowCount,     ///< Number of rows
     };
 

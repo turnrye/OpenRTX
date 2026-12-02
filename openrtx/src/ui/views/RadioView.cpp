@@ -135,11 +135,39 @@ static uint32_t splitOf(const channel_t &ch)
                (ch.rx_frequency - ch.tx_frequency);
 }
 
+/**
+ * Get the transmit timeout.
+ *
+ * @return the timeout, in seconds.
+ */
+static uint16_t timeoutSeconds()
+{
+    return state.settings.tx_timeout * TX_TIMEOUT_STEP_S;
+}
+
+/**
+ * Speak the transmit timeout: its name at the descriptive level, then the
+ * seconds.
+ *
+ * @param flags: voice prompt queue flags.
+ */
+static void announceTimeout(vpQueueFlags flags)
+{
+    if (state.settings.vpLevel < vpLow)
+        return;
+
+    char num[8];
+    sniprintf(num, sizeof(num), "%u", timeoutSeconds());
+    vp_announceSettingsValue(&currentLanguage->txTimeout, num, PROMPT_SECONDS,
+                             flags);
+}
+
 void RadioView::build()
 {
     items[RowOffset].label = STR(offset);
     items[RowDirection].label = STR(direction);
     items[RowStep].label = STR(step);
+    items[RowTimeout].label = STR(txTimeout);
     buildList(STR(radio), items.data(), RowCount);
 }
 
@@ -151,9 +179,14 @@ RadioView::RowKind RadioView::rowKind(uint8_t row) const
 void RadioView::formatValue(uint8_t row, char *out, size_t cap)
 {
     const channel_t &ch = state.channel;
+    const uint8_t timeout = state.settings.tx_timeout;
     if (row == RowDirection)
         sniprintf(out, cap, "%c",
                   (ch.tx_frequency >= ch.rx_frequency) ? '+' : '-');
+    else if ((row == RowTimeout) && (timeout == TX_TIMEOUT_OFF))
+        sniprintf(out, cap, "%s", STR(off).str());
+    else if (row == RowTimeout)
+        sniprintf(out, cap, "%u s", timeoutSeconds());
     else
         formatFreq(freq_steps[state.step_index], out, cap);
 }
@@ -227,6 +260,12 @@ void RadioView::onAdjust(uint8_t row, int8_t dir)
             ch.tx_frequency = static_cast<freq_t>(mirrored);
             requestSyncRtx();
         }
+    } else if (row == RowTimeout) {
+        const int t = static_cast<int>(state.settings.tx_timeout) + dir;
+        if ((t >= TX_TIMEOUT_OFF) && (t <= TX_TIMEOUT_MAX)) {
+            state.settings.tx_timeout = static_cast<uint8_t>(t);
+            requestSyncRtx();
+        }
     } else {
         /* The tuning step only changes the VFO increment: no rtx sync. */
         const int n = static_cast<int>(n_freq_steps);
@@ -291,6 +330,9 @@ void RadioView::announceValue(uint8_t row, const UiText &value,
     if (row == RowStep)
         announceFreq(&currentLanguage->step, freq_steps[state.step_index],
                      flags);
+    else if ((row == RowTimeout)
+             && (state.settings.tx_timeout != TX_TIMEOUT_OFF))
+        announceTimeout(flags);
     else
         SettingsListView::announceValue(row, value, flags);
 }
