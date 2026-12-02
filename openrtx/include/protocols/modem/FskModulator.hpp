@@ -241,7 +241,7 @@ private:
         output.send();
     }
 
-    Fir<TAPS> pulse;                           ///< Pulse shaping filter.
+    Fir<float, TAPS> pulse;                    ///< Pulse shaping filter.
     BasebandOutput output;                     ///< Baseband on its way out.
     std::array<int8_t, CHUNK_SYMBOLS> symbols; ///< Symbols queued.
     uint32_t sampleRate;                       ///< Baseband sample rate, Hz.

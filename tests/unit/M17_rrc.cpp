@@ -18,7 +18,7 @@ TEST_CASE("RRC filter produces non-zero impulse response", "[m17][rrc]")
     impulse[0] = SHRT_MAX;
 
     // Apply RRC on impulse signal
-    Fir<std::tuple_size<decltype(M17::rrc_taps_48k)>::value> rrc_48k(
+    Fir<float, std::tuple_size<decltype(M17::rrc_taps_48k)>::value> rrc_48k(
         M17::rrc_taps_48k);
     int16_t filtered_impulse[IMPULSE_SIZE] = { 0 };
     bool hasNonZero = false;
