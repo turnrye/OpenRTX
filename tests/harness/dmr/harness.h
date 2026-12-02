@@ -98,6 +98,10 @@ void raiseFlags(uint8_t flags);
 /** Link control the chip hands over on the data page, 12 bytes. */
 void setLinkControl(const std::vector<uint8_t> &lc);
 
+/** Content of a data burst the chip hands over on the data page, up to 24
+ * bytes. */
+void setDataPage(const std::vector<uint8_t> &data);
+
 /** Voice payload the chip hands over, 27 bytes. */
 void setPayload(const std::vector<uint8_t> &payload);
 

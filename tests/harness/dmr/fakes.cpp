@@ -209,6 +209,13 @@ void harness::setLinkControl(const std::vector<uint8_t> &lc)
         regs[2][i] = lc[i];
 }
 
+void harness::setDataPage(const std::vector<uint8_t> &data)
+{
+    std::lock_guard<std::mutex> lk(chipMutex);
+    for (size_t i = 0; i < data.size() && i < 24; i++)
+        regs[2][i] = data[i];
+}
+
 void harness::setPayload(const std::vector<uint8_t> &payload)
 {
     std::lock_guard<std::mutex> lk(chipMutex);

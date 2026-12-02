@@ -833,6 +833,38 @@ TEST_CASE("DMR hands a burst up before the receiver locks, with its content",
     REQUIRE_FALSE(poll().valid);
 }
 
+TEST_CASE("DMR hands data bursts up with their whole content",
+          "[dmr][harness][data]")
+{
+    Driver d;
+    Bytes page(24);
+    for (size_t i = 0; i < page.size(); i++)
+        page[i] = 0x40 + i;
+    setDataPage(page);
+
+    // Data type, octets: a header keeps its CRC for the layer above to check
+    const std::vector<std::pair<uint8_t, size_t>> types = {
+        { DMR_DATA_HEADER, 12 },
+        { DMR_DATA_RATE_HALF, 12 },
+        { DMR_DATA_RATE_3_4, 18 },
+        { DMR_DATA_RATE_1, 24 },
+    };
+
+    for (const auto &t : types) {
+        // The first one of a packet comes before the receiver locks
+        burst((t.first << 4) | 0x02, CC);
+        struct dmrBurst b = burstsTaken().back();
+        REQUIRE(b.kind == DMR_BURST_DATA);
+        REQUIRE(b.dataType == t.first);
+        REQUIRE(b.crcOk);
+        REQUIRE(b.length == t.second);
+        REQUIRE(Bytes(b.data, b.data + b.length)
+                == Bytes(page.begin(), page.begin() + t.second));
+    }
+
+    REQUIRE_FALSE(burstsTaken().front().locked);
+}
+
 TEST_CASE("DMR hands up an embedded link control of any kind", "[dmr][harness]")
 {
     Driver d;

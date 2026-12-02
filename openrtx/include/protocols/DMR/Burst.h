@@ -94,9 +94,9 @@ enum dmrSyncSource {
 #define DMR_BURST_LC_LENGTH 9
 
 /**
- * Longest content a burst carries: the 144 bits of a rate 3/4 data block.
+ * Longest content a burst carries: the 192 bits of a rate 1 data block.
  */
-#define DMR_BURST_DATA_LENGTH 18
+#define DMR_BURST_DATA_LENGTH 24
 
 /**
  * Voice frames in the payload of a voice burst: the 216-bit vocoder socket of

@@ -388,10 +388,13 @@ static void readLinkControl(struct dmrBurst *burst)
 }
 
 /**
- * Octets of content the chip hands over for a data or control burst, the
- * checksum left out, as seen on the bench (OpenRTX DMR bench session,
- * 2026-12-02). The rate 3/4 block came decoded but its length was not
- * checked: the 18 octets are ETSI's. The other data types are not read.
+ * Octets of content the chip hands over for a data or control burst, as seen
+ * on the bench (OpenRTX DMR bench session, 2026-12-02): a CSBK without its
+ * checksum, as the layer above takes it, and a data header with it, 10 octets
+ * and the 2 of its CRC, as the layer above checks it again to tell a header
+ * from noise. The rate 3/4 block came decoded but its length was not checked:
+ * the 18 octets are ETSI's, as are the 24 of a rate 1 block, which was not
+ * seen at all. The other data types are not read.
  *
  * @param dataType: data type of the burst.
  * @return octets to read, 0 for none.
@@ -400,12 +403,14 @@ static uint8_t dataLength(const enum dmrDataType dataType)
 {
     switch (dataType) {
         case DMR_DATA_CSBK:
-        case DMR_DATA_HEADER:
             return 10;
+        case DMR_DATA_HEADER:
         case DMR_DATA_RATE_HALF:
             return 12;
         case DMR_DATA_RATE_3_4:
             return 18;
+        case DMR_DATA_RATE_1:
+            return 24;
         default:
             return 0;
     }
