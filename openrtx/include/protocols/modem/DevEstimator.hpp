@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef P25_MODEM_DEV_ESTIMATOR_H
-#define P25_MODEM_DEV_ESTIMATOR_H
+#ifndef MODEM_DEV_ESTIMATOR_H
+#define MODEM_DEV_ESTIMATOR_H
 
 #include <cstdint>
 
-namespace P25
+namespace Modem
 {
 
 /**
@@ -135,6 +135,6 @@ private:
     int32_t negCnt;
 };
 
-} /* P25 */
+} /* Modem */
 
 #endif

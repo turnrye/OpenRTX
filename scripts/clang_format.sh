@@ -69,7 +69,6 @@ openrtx/include/protocols/M17/DSP.hpp
 openrtx/include/protocols/M17/Datatypes.hpp
 openrtx/include/protocols/M17/Decorrelator.hpp
 openrtx/include/protocols/M17/Demodulator.hpp
-openrtx/include/protocols/M17/DevEstimator.hpp
 openrtx/include/protocols/M17/FrameEncoder.hpp
 openrtx/include/protocols/M17/Golay.hpp
 openrtx/include/protocols/M17/Interleaver.hpp

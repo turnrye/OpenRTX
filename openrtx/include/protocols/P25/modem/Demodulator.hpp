@@ -22,7 +22,7 @@
 #include "protocols/P25/modem/Constants.hpp"
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/Synchronizer.hpp"
-#include "protocols/P25/modem/DevEstimator.hpp"
+#include "protocols/modem/DevEstimator.hpp"
 
 namespace P25
 {
@@ -294,7 +294,7 @@ private:
         std::array<int8_t, SYNCWORD_SYMBOLS>(FS_SYNC_WORD)
     };
     Iir<3> sampleFilter{ sfNum, sfDen };
-    DevEstimator devEstimator;
+    Modem::DevEstimator devEstimator;
 };
 
 } /* P25 */

@@ -24,7 +24,7 @@
 #include "protocols/M17/Constants.hpp"
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/Synchronizer.hpp"
-#include "protocols/M17/DevEstimator.hpp"
+#include "protocols/modem/DevEstimator.hpp"
 #include "protocols/M17/ClockRecovery.hpp"
 
 namespace M17
@@ -244,7 +244,7 @@ private:
     Modem::Correlator   < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > correlator;
     Modem::Synchronizer < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > lsfSync   {{ +3, +3, +3, +3, -3, -3, +3, -3 }};
     Iir          < 3 >                                        sampleFilter{sfNum, sfDen};
-    DevEstimator                                              devEstimator;
+    Modem::DevEstimator                                              devEstimator;
     ClockRecovery< SAMPLES_PER_SYMBOL >                       clockRec;
 };
 
