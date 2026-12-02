@@ -11,6 +11,7 @@
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
 #include "core/tones.h"
+#include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/Receiver.h"
 #include "protocols/DMR/VoiceFrame.h"
 #include "rtx/OpMode_DMR.hpp"
@@ -371,7 +372,10 @@ void OpMode_DMR::keyUp(rtxStatus_t *const status)
 
     radio_disableRtx();
     radio_enableTx();
-    dmr_startTx(status->dmrPrivateCall == 0, status->dmrTalkgroup);
+    uint8_t lc[DMR_LC_LENGTH];
+    dmr_buildVoiceLc(lc, status->dmrPrivateCall == 0, status->dmrTalkgroup,
+                     status->dmrId);
+    dmr_startTx(lc);
 }
 
 /*
@@ -381,7 +385,7 @@ void OpMode_DMR::keyUp(rtxStatus_t *const status)
 static const uint8_t WAKEUP_ATTEMPTS = 4;
 static const long long WAKEUP_INTERVAL = 600;
 
-void OpMode_DMR::sendWakeup()
+void OpMode_DMR::sendWakeup(const rtxStatus_t *const status)
 {
     wakeupCount += 1;
     wakeupTick = getTick();
@@ -393,7 +397,9 @@ void OpMode_DMR::sendWakeup()
     platform_ledOn(RED);
     radio_disableRtx();
     radio_enableTx();
-    dmr_startWakeup();
+    uint8_t csbk[DMR_CSBK_LENGTH];
+    dmr_buildWakeupCsbk(csbk, status->dmrId);
+    dmr_startWakeup(csbk);
 }
 
 void OpMode_DMR::wakeupState(rtxStatus_t *const status)
@@ -436,7 +442,7 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
             return;
         }
 
-        sendWakeup();
+        sendWakeup(status);
     }
 
     sleepFor(0u, 10u);
@@ -475,7 +481,7 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
             case DMR_TX_WAKEUP:
                 waking = true;
                 wakeupCount = 0;
-                sendWakeup();
+                sendWakeup(status);
                 return;
 
             default:

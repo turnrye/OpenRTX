@@ -77,7 +77,7 @@ private:
     /**
      * Send the repeater a wake-up, with the radio transmitting.
      */
-    void sendWakeup();
+    void sendWakeup(const rtxStatus_t *const status);
 
     /**
      * Play the talk permit tone ahead of the key-up, or key up at once if the

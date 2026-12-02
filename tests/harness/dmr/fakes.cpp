@@ -23,6 +23,7 @@
 #include "drivers/baseband/dmrIrq.h"
 #include "drivers/baseband/dmrPayload.h"
 #include "core/dmr_audio.h"
+#include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/Receiver.h"
 #include "protocols/DMR/VoiceFrame.h"
 #include <pthread.h>
@@ -706,7 +707,9 @@ void harness::keyUp(bool group, uint32_t dst, uint32_t src)
 {
     harnessConfig.ownId = src;
     dmr_configure(&harnessConfig);
-    dmr_startTx(group, dst);
+    uint8_t lc[DMR_LC_LENGTH];
+    dmr_buildVoiceLc(lc, group, dst, src);
+    dmr_startTx(lc);
     waitIdle();
 }
 
@@ -724,7 +727,9 @@ void harness::startWakeup(uint32_t src)
 {
     harnessConfig.ownId = src;
     dmr_configure(&harnessConfig);
-    dmr_startWakeup();
+    uint8_t csbk[DMR_CSBK_LENGTH];
+    dmr_buildWakeupCsbk(csbk, src);
+    dmr_startWakeup(csbk);
     waitIdle();
 }
 

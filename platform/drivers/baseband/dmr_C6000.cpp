@@ -1328,12 +1328,12 @@ enum dmrTxReadiness dmr_txReadiness()
     return rpt.aligned ? DMR_TX_READY : DMR_TX_WAKEUP;
 }
 
-void dmr_startWakeup()
+void dmr_startWakeup(const uint8_t *csbk)
 {
     if (repeaterMode() == false)
         return;
 
-    dmr_buildWakeupCsbk(txCsbk, config.ownId);
+    memcpy(txCsbk, csbk, DMR_CSBK_LENGTH);
 
     /*
      * The wake-up ends on its own after its burst, but counts as unkeyed from
@@ -1352,16 +1352,16 @@ bool dmr_txActive()
     return txRunning;
 }
 
-void dmr_startTx(const bool groupCall, const uint32_t dstId)
+void dmr_startTx(const uint8_t *lc)
 {
-    const uint32_t srcId = config.ownId;
-
     /*
      * The key-up itself is left to the DMR thread, which runs the whole
-     * transmission, so that it never interleaves with reception.
+     * transmission, so that it never interleaves with reception. The chip
+     * fills in the parity after the link control.
      */
-    dmr_buildVoiceLc(txLc, groupCall, dstId, srcId);
-    txSrcId = srcId;
+    memset(txLc, 0, sizeof(txLc));
+    memcpy(txLc, lc, DMR_BURST_LC_LENGTH);
+    txSrcId = config.ownId;
     txStopRequested = false;
     txRunning = true;
 
@@ -1374,9 +1374,11 @@ void dmr_startTx(const bool groupCall, const uint32_t dstId)
     txKeyupRequested = true;
     dmrIrq_wakeWaiter();
 
+    struct dmrVoiceCall call;
+    dmr_parseVoiceLc(txLc, &call);
     dmrDebug_log(DMR_DBG_INFO, "tx: keying, to %s %lu from %lu",
-                 groupCall ? "TG" : "ID", (unsigned long)dstId,
-                 (unsigned long)srcId);
+                 call.groupCall ? "TG" : "ID", (unsigned long)call.dstId,
+                 (unsigned long)call.srcId);
 }
 
 void dmr_stopTx()

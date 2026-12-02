@@ -50,6 +50,8 @@ static struct dmrConfig lastConfig;    // Last init or configure
 static int inits, configures;
 static bool startGroup;
 static uint32_t startDst;
+static uint32_t startSrc;
+static uint8_t wakeupCsbk[DMR_CSBK_LENGTH]; // The last wake-up sent
 
 extern "C" {
 
@@ -130,11 +132,14 @@ void dmr_task()
 {
 }
 
-void dmr_startTx(const bool groupCall, const uint32_t dstId)
+void dmr_startTx(const uint8_t *lc)
 {
+    struct dmrVoiceCall call;
     calls.push_back("startTx");
-    startGroup = groupCall;
-    startDst = dstId;
+    dmr_parseVoiceLc(lc, &call);
+    startGroup = call.groupCall;
+    startDst = call.dstId;
+    startSrc = call.srcId;
     baseband_tx = true;
 }
 
@@ -182,9 +187,10 @@ void tones_stop(void)
     tonePlaying = false;
 }
 
-void dmr_startWakeup()
+void dmr_startWakeup(const uint8_t *csbk)
 {
     calls.push_back("wakeup");
+    memcpy(wakeupCsbk, csbk, DMR_CSBK_LENGTH);
     baseband_tx = wakeupHeld;
 }
 
@@ -260,6 +266,8 @@ static void resetFakes()
     inits = configures = 0;
     startGroup = false;
     startDst = 0;
+    startSrc = 0;
+    memset(wakeupCsbk, 0, sizeof(wakeupCsbk));
 }
 
 static rtxStatus_t channel(freq_t rx, freq_t tx)
@@ -408,6 +416,7 @@ TEST_CASE("DMR opmode keys group and private calls", "[dmr][opmode]")
         run(mode, s);
         REQUIRE(startGroup == (priv == 0));
         REQUIRE(startDst == (priv ? 9990u : 91u));
+        REQUIRE(startSrc == 3101003);
     }
 }
 
@@ -702,6 +711,11 @@ TEST_CASE("DMR opmode wakes the repeater up before keying up",
     REQUIRE(calls
             == std::vector<std::string>(
                 { "disableRtx", "disableRtx", "enableTx", "wakeup" }));
+
+    // Built by the mode, from the radio's own ID
+    uint8_t expected[DMR_CSBK_LENGTH];
+    dmr_buildWakeupCsbk(expected, 3101003);
+    REQUIRE(memcmp(wakeupCsbk, expected, DMR_CSBK_LENGTH) == 0);
 
     // Then the radio listens for the repeater
     baseband_tx = false;

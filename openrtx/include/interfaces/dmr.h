@@ -124,13 +124,14 @@ void dmr_configure(const struct dmrConfig *config);
 void dmr_task();
 
 /**
- * Key a group or private call from the radio's own DMR ID. The transmission
- * runs until dmr_stopTx is called; this only sets it up.
+ * Key a call. The transmission runs until dmr_stopTx is called; this only
+ * sets it up.
  *
- * @param groupCall: true for a group call, false for a private one.
- * @param dstId: destination address, a talkgroup for a group call.
+ * @param lc: the call's full link control, sent in its headers, its
+ * superframes and its terminator: DMR_BURST_LC_LENGTH octets, to which the
+ * baseband adds the error correction.
  */
-void dmr_startTx(const bool groupCall, const uint32_t dstId);
+void dmr_startTx(const uint8_t *lc);
 
 /**
  * Ask the current transmission to end. The terminator is sent at the next
@@ -172,8 +173,11 @@ enum dmrTxReadiness dmr_txReadiness();
  * channel.
  *
  * dmr_txActive returns true until the burst has been sent.
+ *
+ * @param csbk: the wake-up control block, as dmr_buildWakeupCsbk() builds
+ * it, DMR_CSBK_LENGTH octets.
  */
-void dmr_startWakeup();
+void dmr_startWakeup(const uint8_t *csbk);
 
 /**
  * Check whether a transmission is still in progress.

@@ -43,10 +43,9 @@ void dmr_task()
 {
 }
 
-void dmr_startTx(const bool groupCall, const uint32_t dstId)
+void dmr_startTx(const uint8_t *lc)
 {
-    (void)groupCall;
-    (void)dstId;
+    (void)lc;
 
     dmrDebug_log(DMR_DBG_INFO, "dmr: emulated transmitter has no baseband");
 }
@@ -64,8 +63,9 @@ enum dmrTxReadiness dmr_txReadiness()
     return DMR_TX_READY;
 }
 
-void dmr_startWakeup()
+void dmr_startWakeup(const uint8_t *csbk)
 {
+    (void)csbk;
 }
 
 bool dmr_txActive()
