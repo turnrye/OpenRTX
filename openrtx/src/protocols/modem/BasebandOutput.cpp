@@ -6,6 +6,8 @@
 
 #include "protocols/modem/BasebandOutput.hpp"
 
+#include <cstring>
+
 using namespace Modem;
 
 BasebandOutput::BasebandOutput() :
@@ -53,6 +55,12 @@ bool BasebandOutput::start(const uint32_t sampleRate)
     outPath = audioPath_request(SOURCE_MCU, SINK_RTX, PRIO_TX);
     if (outPath < 0)
         return false;
+
+    /*
+     * The stream plays its active half as soon as it starts, and that half
+     * still holds the end of the last transmission, its terminator in it.
+     */
+    memset(buffer.get(), 0x00, 2 * chunkSamples * sizeof(stream_sample_t));
 
     outStream = audioStream_start(outPath, buffer.get(), 2 * chunkSamples,
                                   sampleRate, STREAM_OUTPUT | BUF_CIRC_DOUBLE);
