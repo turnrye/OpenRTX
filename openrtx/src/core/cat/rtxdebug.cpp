@@ -14,12 +14,21 @@
  *   destination IDs;
  * - ZZRP: P25 call valid, source and destination IDs.
  *
+ * And one that replaces the P25 modem tuning, to find a target's values on
+ * the bench:
+ *
+ * - ZZPT: TX preamble, TX level, TX inversion, RX inversion; with the four
+ *   values, sets them.
+ *
  * Numbers are hexadecimal, as in every debug answer; the RSSI is a 16-bit
  * two's complement value in dBm.
  */
 
 #include "core/cat/debug.hpp"
 #include "rtx/rtx.h"
+#ifdef CONFIG_P25
+#include "rtx/OpMode_P25.hpp"
+#endif
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -207,12 +216,72 @@ static int catDebugP25(const CatRequest &req, CatAnswer &answer)
     return 0;
 }
 
-static std::array<CatDebugCommand, 4> rtxCommands = { {
+#ifdef CONFIG_P25
+// Lowest and highest TX level of the P25 tuning
+static constexpr uint32_t TX_LEVEL_MIN = 1;
+static constexpr uint32_t TX_LEVEL_MAX = 255;
+
+/**
+ * ZZPT: the P25 modem tuning, preamble, TX level, TX inversion and RX
+ * inversion; with those four values, replaces it.
+ *
+ * @param req: request, without parameters or with the four values.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Tuning(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_P25::Tuning tuning;
+
+    if (req.len == 0) {
+        int ret = cat_debugOnRtx([&tuning]() {
+            tuning = OpMode_P25::tuning();
+            return 0;
+        });
+        if (ret < 0)
+            return ret;
+
+        answer.append("ZZPT ", 5);
+        answer.appendNumber(tuning.preamble, 1, 16);
+        answer.append(' ');
+        answer.appendNumber(tuning.txLevel, 2, 16);
+        appendFlag(answer, tuning.txInvert);
+        appendFlag(answer, tuning.rxInvert);
+        return 0;
+    }
+
+    std::array<uint32_t, 4> values;
+    if (cat_debugParseHex(req, values.data(), values.size())
+        != static_cast<int>(values.size()))
+        return -EINVAL;
+
+    bool valid = (values[0] < OpMode_P25::PREAMBLE_NUM)
+              && (values[1] >= TX_LEVEL_MIN) && (values[1] <= TX_LEVEL_MAX)
+              && (values[2] <= 1) && (values[3] <= 1);
+    if (valid == false)
+        return -EINVAL;
+
+    tuning.preamble = static_cast<uint8_t>(values[0]);
+    tuning.txLevel = static_cast<uint8_t>(values[1]);
+    tuning.txInvert = (values[2] == 1);
+    tuning.rxInvert = (values[3] == 1);
+
+    return cat_debugOnRtx([&tuning]() {
+        OpMode_P25::setTuning(tuning);
+        return 0;
+    });
+}
+#endif
+
+static CatDebugCommand rtxCommands[] = {
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
     { { 'R', 'D' }, catDebugDmr, nullptr },
     { { 'R', 'P' }, catDebugP25, nullptr },
-} };
+#ifdef CONFIG_P25
+    { { 'P', 'T' }, catDebugP25Tuning, nullptr },
+#endif
+};
 
 void cat_debugRtxInit()
 {
