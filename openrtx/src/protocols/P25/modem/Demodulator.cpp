@@ -232,8 +232,15 @@ void Demodulator::quantize(const float sample)
     uint8_t msbConf;
     uint8_t lsbConf;
     softDibit(sample, msbConf, lsbConf);
-    // PDU dibits beyond the fixed soft buffer have no consumer (the
-    // packet decode is hard-decision); only the NID region matters.
+    if (pduActive) {
+        // Reliability per captured dibit, feeding the soft Viterbi: the
+        // packet blocks are the reason this vector exists, the 4-state
+        // trellis has too little free distance for hard slicing alone.
+        if (2 * (frameIndex + 1) > demodPduSoft.size())
+            demodPduSoft.resize(2 * (frameIndex + 1), 0);
+        demodPduSoft[2 * frameIndex] = msbConf;
+        demodPduSoft[2 * frameIndex + 1] = lsbConf;
+    }
     if ((2 * frameIndex + 1) < static_cast<int>(demodSoft->size())) {
         (*demodSoft)[2 * frameIndex] = msbConf;
         (*demodSoft)[2 * frameIndex + 1] = lsbConf;
@@ -496,10 +503,12 @@ void Demodulator::lockedState()
      */
     if (pduPending && (frameIndex == PDU_HEADER_END_SYMBOLS)) {
         uint8_t coded[PDU_CODED_BYTES];
+        uint8_t softHdr[4 * PDU_CODED_BYTES];
         pduCollectBlock(demodPdu.data(), 0, coded);
+        pduCollectSoft(demodPduSoft.data(), 0, softHdr);
 
         uint8_t info[PDU_INFO_BYTES];
-        trellisUnwrap(coded, info);
+        trellisUnwrapSoft(coded, softHdr, info);
 
         PduHeader hdr;
         if (!PduHeader::decode(info, hdr) || hdr.confirmed() ||
@@ -535,6 +544,7 @@ void Demodulator::lockedState()
 
         if (pduActive) {
             std::swap(readyPdu, demodPdu);
+            std::swap(readyPduSoft, demodPduSoft);
             readyIsPdu = true;
             pduActive = false;
         } else {

@@ -108,6 +108,16 @@ public:
     }
 
     /**
+     * @return Per-symbol slicing reliabilities (msb, lsb per slot, see
+     *         softDibit) of the delivered packet unit. Valid exactly while
+     *         getRawUnit() refers to a PDU.
+     */
+    const uint8_t *getRawPduSoft() const
+    {
+        return readyIsPdu ? readyPduSoft.data() : nullptr;
+    }
+
+    /**
      * @return data unit ID of the last decoded data unit.
      */
     uint8_t getDuid()
@@ -302,6 +312,8 @@ private:
      * with the same slot indexing as demodFrame.
      */
     std::vector<uint8_t> demodPdu; ///< PDU being demodulated
+    std::vector<uint8_t> demodPduSoft; ///< Reliabilities, 2 octets per slot
+    std::vector<uint8_t> readyPduSoft; ///< ... delivered with the unit
     std::vector<uint8_t> readyPdu; ///< Fully demodulated PDU
     bool pduActive = false;        ///< The unit being received is a PDU
     bool pduPending = false;       ///< PDU header block not decoded yet

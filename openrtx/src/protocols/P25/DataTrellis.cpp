@@ -161,6 +161,71 @@ inline void slotWrite(uint8_t *unit, unsigned slot, uint8_t value)
 
 } // namespace
 
+void P25::trellisUnwrapSoft(const uint8_t *coded, const uint8_t *softBits,
+                            uint8_t *info)
+{
+    memset(info, 0, PDU_INFO_BYTES);
+
+    // Deinterleave dibit pairs and carry each pair's four bit reliabilities
+    // along, in pair order.
+    uint8_t pairs[PDU_CODED_BYTES][2];
+    uint8_t conf[PDU_CODED_BYTES][4];
+    unsigned q = 0;
+    for (unsigned r = 0; r < 4; r++) {
+        for (unsigned p = r; p < PDU_CODED_BYTES; p += 4) {
+            pairs[p][0] = (coded[q] >> 2) & 0x03U;
+            pairs[p][1] = coded[q] & 0x03U;
+            for (unsigned i = 0; i < 4; i++)
+                conf[p][i] = softBits[4 * q + i];
+            q += 1;
+        }
+    }
+
+    // Soft Viterbi: a bit's cost is its reliability when it matches the
+    // branch and its unreliability when it does not, so a decision made on
+    // a marginal sample contributes little either way.
+    uint16_t pm[4] = {0, 0xF000U, 0xF000U, 0xF000U};
+    uint8_t prev[PDU_CODED_BYTES][4];
+    for (unsigned k = 0; k < PDU_CODED_BYTES; k++) {
+        const unsigned rx = (pairs[k][0] << 2) | pairs[k][1];
+        uint16_t npm[4];
+        for (unsigned d = 0; d < 4; d++) {
+            unsigned best = 0;
+            uint16_t bestCost = 0xFFFFU;
+            for (unsigned s = 0; s < 4; s++) {
+                const unsigned bm =
+                    TRELLIS12[s][d][0] == pairs[k][0]
+                        ? (255U - conf[k][0]) + (255U - conf[k][1])
+                        : conf[k][0] + conf[k][1];
+                const unsigned bm2 =
+                    TRELLIS12[s][d][1] == pairs[k][1]
+                        ? (255U - conf[k][2]) + (255U - conf[k][3])
+                        : conf[k][2] + conf[k][3];
+                const uint16_t cost = pm[s] + static_cast<uint16_t>(bm + bm2);
+                (void)rx;
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    best = s;
+                }
+            }
+            npm[d] = bestCost;
+            prev[k][d] = static_cast<uint8_t>(best);
+        }
+        for (unsigned d = 0; d < 4; d++)
+            pm[d] = npm[d];
+    }
+
+    unsigned state = 0;
+    for (unsigned k = PDU_CODED_BYTES; k-- > 0;) {
+        const unsigned in = state;
+        state = prev[k][in];
+        if (k >= 48)
+            continue; // the flush input is not information
+        info[k >> 2] &= static_cast<uint8_t>(~(0x03U << (6 - 2 * (k & 3))));
+        info[k >> 2] |= static_cast<uint8_t>(in << (6 - 2 * (k & 3)));
+    }
+}
+
 void P25::pduSpreadBlock(uint8_t *unit, size_t blockIndex,
                          const uint8_t *coded)
 {
@@ -170,6 +235,17 @@ void P25::pduSpreadBlock(uint8_t *unit, size_t blockIndex,
         const uint8_t v = static_cast<uint8_t>(
             (j & 1U) == 0U ? (coded[j >> 1] >> 2) : (coded[j >> 1] & 0x03U));
         slotWrite(unit, slotOfDibit(k), v);
+    }
+}
+
+void P25::pduCollectSoft(const uint8_t *soft, size_t blockIndex, uint8_t *out)
+{
+    for (unsigned j = 0; j < PDU_CODED_DIBITS; j++) {
+        const unsigned k =
+            static_cast<unsigned>(56 + PDU_CODED_DIBITS * blockIndex + j);
+        const unsigned slot = slotOfDibit(k);
+        out[4 * (j >> 1) + ((j & 1U) == 0U ? 0U : 2U)] = soft[2 * slot];
+        out[4 * (j >> 1) + ((j & 1U) == 0U ? 1U : 3U)] = soft[2 * slot + 1];
     }
 }
 

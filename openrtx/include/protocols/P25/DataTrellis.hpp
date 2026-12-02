@@ -81,6 +81,31 @@ void pduSpreadBlock(uint8_t *unit, size_t blockIndex, const uint8_t *coded);
 void pduCollectBlock(const uint8_t *unit, size_t blockIndex, uint8_t *coded);
 
 /**
+ * Soft Viterbi decode of one interleaved, trellised block.
+ *
+ * @param coded:     the 49 octets as pduCollectBlock() returns them.
+ * @param softBits:  one reliability octet per received bit, in the order of
+ *                   the packed %coded bits (bit i of octet j is softBits
+ *                   [4 * j + i]): 0 sits on the slicing boundary, 255 is a
+ *                   fully committed decision, Demodulator::softDibit()
+ *                   conventions.
+ * @param info:      output, PDU_INFO_BYTES octets.
+ */
+void trellisUnwrapSoft(const uint8_t *coded, const uint8_t *softBits,
+                       uint8_t *info);
+
+/**
+ * Gather the reliabilities belonging to one block's dibit slots, using the
+ * same channel-slot walk as pduCollectBlock().
+ *
+ * @param soft:      per-symbol reliabilities, two octets (msb, lsb) per
+ *                   symbol slot, as the Demodulator captures them.
+ * @param blockIndex: block number in the unit.
+ * @param out:       4 * PDU_CODED_BYTES = 196 octets.
+ */
+void pduCollectSoft(const uint8_t *soft, size_t blockIndex, uint8_t *out);
+
+/**
  * Encode one packet data block: rate 1/2 trellis, flush dibit, interleaver.
  *
  * @param info: 12 information octets.
