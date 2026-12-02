@@ -92,6 +92,7 @@ target_sources(app
     openrtx/src/core/state.c
     openrtx/src/core/threads.c
     openrtx/src/core/battery.c
+    openrtx/src/core/volume.c
     openrtx/src/core/graphics.c
     openrtx/src/core/input.c
     openrtx/src/core/utils.c
