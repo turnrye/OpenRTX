@@ -72,6 +72,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/DataHeader.c',
                'openrtx/src/protocols/DMR/DataPacket.c',
                'openrtx/src/protocols/DMR/IpDatagram.c',
+               'openrtx/src/protocols/DMR/TextMessage.c',
                'openrtx/src/protocols/modem/BasebandInput.cpp',
                'openrtx/src/protocols/modem/BasebandOutput.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
@@ -1589,6 +1590,10 @@ dmr_ip_datagram_test = executable('dmr_ip_datagram_test',
                                   sources : unit_test_src + ['tests/unit/DMR_ipDatagram.cpp'],
                                   kwargs  : unit_test_opts)
 
+dmr_text_message_test = executable('dmr_text_message_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_textMessage.cpp'],
+                                   kwargs  : unit_test_opts)
+
 cs7000_pa_ramp_test = executable('cs7000_pa_ramp_test',
                                  sources : unit_test_src + ['tests/unit/CS7000_paRamp.cpp',
                                            'platform/drivers/baseband/paRampShape_CS7000.cpp'],
@@ -1890,6 +1895,7 @@ test('DMR Talker Alias Test', dmr_ta_test)
 test('DMR Data Header Test', dmr_data_header_test)
 test('DMR Data Packet Test', dmr_data_packet_test)
 test('DMR IP Datagram Test', dmr_ip_datagram_test)
+test('DMR Text Message Test', dmr_text_message_test)
 test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
