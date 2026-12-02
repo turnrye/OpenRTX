@@ -68,6 +68,11 @@ void dmr_startWakeup(const uint8_t *csbk)
     (void)csbk;
 }
 
+void dmr_sendCsbk(const uint8_t *csbk)
+{
+    (void)csbk;
+}
+
 bool dmr_txActive()
 {
     return false;

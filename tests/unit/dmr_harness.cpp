@@ -672,6 +672,17 @@ TEST_CASE("DMR keying up ends the call being received", "[dmr][harness]")
     REQUIRE(logCount("call: ended, transmitting") == 1);
 }
 
+TEST_CASE("DMR sending a CSBK ends the call being received", "[dmr][harness]")
+{
+    Driver d;
+    startCall();
+    REQUIRE(poll().valid);
+
+    sendCsbk({ 0xA6, 0x00, 0xFE, 0x21, 0x2F, 0x51, 0x4B, 0x12, 0xD6, 0x87 });
+    REQUIRE_FALSE(poll().valid);
+    REQUIRE(logCount("call: ended, transmitting") == 1);
+}
+
 TEST_CASE("DMR moving to another channel ends the call being received",
           "[dmr][harness]")
 {

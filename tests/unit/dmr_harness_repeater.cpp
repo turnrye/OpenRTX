@@ -603,3 +603,88 @@ TEST_CASE("DMR wake-up on a direct channel sends nothing", "[dmr][harness][tx]")
     REQUIRE_FALSE(txActive());
     REQUIRE(writes().empty());
 }
+
+/* A NACK_Rsp, Feature Not Supported, as the rtx layer sends it. */
+static const Bytes NACK_RSP = { 0xA6, 0x00, 0xFE, 0x21, 0x2F,
+                                0x51, 0x4B, 0x12, 0xD6, 0x87 };
+
+TEST_CASE("DMR CSBK on a direct channel goes out on the chip's own timing",
+          "[dmr][harness][tx]")
+{
+    Driver d;
+    clearWrites();
+
+    // Transmission on the chip's own timing, from the next slot
+    sendCsbk(NACK_RSP);
+    REQUIRE(txActive());
+    std::vector<RegWrite> start = configWrites(writes(), { 0x40, 0x41 });
+    REQUIRE(start == std::vector<RegWrite>({ { 0x41, 0x00 }, { 0x40, 0xA3 } }));
+
+    // The first slot carries the block, the next is left empty
+    clearWrites();
+    timeslot();
+    REQUIRE(slotActions() == std::vector<uint8_t>({ 0x80 }));
+    REQUIRE(dataWritten(writes()) == NACK_RSP);
+    REQUIRE(writes(CONFIG, 0x50).back().value == 0x30);
+    clearWrites();
+    timeslot();
+    REQUIRE(slotActions() == std::vector<uint8_t>({ 0x00 }));
+    REQUIRE(txActive());
+
+    // The one after ends it, and the receiver comes back searching
+    timeslot();
+    REQUIRE_FALSE(txActive());
+    REQUIRE(logged("tx: csbk sent") == 1);
+    clearWrites();
+    timeslot();
+    REQUIRE(rearmedIn(writes()));
+}
+
+TEST_CASE("DMR repeater CSBK goes out on its timeslot, on the downlink's "
+          "timing",
+          "[dmr][harness][repeater][tx]")
+{
+    Repeater r;
+    align(); // Our timeslot comes next
+    clearWrites();
+
+    // The timing and the slot actions are left as they are until the slot
+    sendCsbk(NACK_RSP);
+    REQUIRE(txActive());
+    REQUIRE(writes(CONFIG, 0x40).empty());
+    REQUIRE(writes(CONFIG, 0x41).empty());
+
+    // Our slot: the downlink's timing, and the block
+    TxSlot t = txSlot();
+    REQUIRE(t.timing == std::vector<uint8_t>({ 0xC3 }));
+    REQUIRE(t.actions == std::vector<uint8_t>({ 0x80 }));
+    REQUIRE(t.bursts == std::vector<uint8_t>({ 0x30 }));
+
+    // The other timeslot, then ours again: reception goes on there
+    REQUIRE(txSlot().actions == std::vector<uint8_t>({ 0x00 }));
+    REQUIRE(txActive());
+    t = txSlot();
+    REQUIRE(t.actions == std::vector<uint8_t>({ 0x40 }));
+    REQUIRE(t.bursts.empty());
+    REQUIRE_FALSE(txActive());
+    REQUIRE(logged("tx: csbk sent") == 1);
+
+    // Back to receive still aligned
+    clearWrites();
+    idleSlots(4, 1);
+    REQUIRE_FALSE(rearmedIn(writes()));
+    REQUIRE(writes(CONFIG, 0x40).empty());
+    REQUIRE(txReadiness() == DMR_TX_READY);
+}
+
+TEST_CASE("DMR repeater CSBK without the downlink's timing sends nothing",
+          "[dmr][harness][repeater][tx]")
+{
+    Repeater r;
+    idleSlots(5, 1);
+    clearWrites();
+
+    sendCsbk(NACK_RSP);
+    REQUIRE_FALSE(txActive());
+    REQUIRE(writes().empty());
+}

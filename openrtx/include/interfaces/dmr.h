@@ -180,6 +180,22 @@ enum dmrTxReadiness dmr_txReadiness();
 void dmr_startWakeup(const uint8_t *csbk);
 
 /**
+ * Send a single control signalling block, CSBK, then go back to reception. In
+ * direct mode it goes out in the next slot of the baseband's own slot timing,
+ * as a key-up does; through a repeater, in the next slot of the channel's
+ * timeslot on the timing of the downlink, which the receiver has to be
+ * aligned to: dmr_txReadiness() returns DMR_TX_READY. Without it nothing is
+ * sent. A call being followed is dropped. The radio has to be transmitting
+ * meanwhile.
+ *
+ * dmr_txActive returns true until the burst has been sent.
+ *
+ * @param csbk: the control block, DMR_CSBK_LENGTH octets, to which the
+ * baseband adds the CRC.
+ */
+void dmr_sendCsbk(const uint8_t *csbk);
+
+/**
  * Check whether a transmission is still in progress.
  *
  * @return true until the terminator has been sent and the chip handed back to

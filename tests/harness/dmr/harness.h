@@ -146,6 +146,9 @@ bool txActive();
 /** Send the repeater wake-up, as the rtx layer does, from a station's ID. */
 void startWakeup(uint32_t src);
 
+/** Send a CSBK, as the rtx layer does, DMR_CSBK_LENGTH octets. */
+void sendCsbk(const std::vector<uint8_t> &csbk);
+
 /** The rtx layer's periodic transmit housekeeping call. */
 void txTask();
 

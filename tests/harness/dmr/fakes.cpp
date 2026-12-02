@@ -733,6 +733,12 @@ void harness::startWakeup(uint32_t src)
     waitIdle();
 }
 
+void harness::sendCsbk(const std::vector<uint8_t> &csbk)
+{
+    dmr_sendCsbk(csbk.data());
+    waitIdle();
+}
+
 bool harness::txActive()
 {
     return dmr_txActive();

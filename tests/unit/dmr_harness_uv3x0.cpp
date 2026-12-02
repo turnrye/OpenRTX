@@ -183,6 +183,27 @@ TEST_CASE("MD-UV3x0 DMR transmits in mode 0x6C and sets direct mode up after",
     REQUIRE(armedIn(ws));
 }
 
+TEST_CASE("MD-UV3x0 DMR sends a CSBK in mode 0x6C", "[dmr][harness][uv3x0]")
+{
+    Driver d;
+    clearWrites();
+    sendCsbk({ 0xA6, 0x00, 0xFE, 0x21, 0x2F, 0x51, 0x4B, 0x12, 0xD6, 0x87 });
+    REQUIRE(txActive());
+    REQUIRE(containsSequence(configWrites(writes(), { 0x10, 0x40 }),
+                             { { 0x10, 0x6C }, { 0x40, 0xA3 } }));
+
+    // Block, empty slot, end; then direct mode is set up again
+    for (int n = 0; n < 3; n++) {
+        setTime(30 * (n + 1));
+        timeslot();
+    }
+    REQUIRE_FALSE(txActive());
+    clearWrites();
+    timeslot();
+    REQUIRE(containsSequence(configWrites(writes(), { 0x10, 0x81, 0x85, 0xA1 }),
+                             TYT_MODE));
+}
+
 TEST_CASE("MD-UV3x0 DMR does not transmit through a repeater",
           "[dmr][harness][uv3x0]")
 {
@@ -192,6 +213,10 @@ TEST_CASE("MD-UV3x0 DMR does not transmit through a repeater",
 
     clearWrites();
     startWakeup(3101003);
+    REQUIRE_FALSE(txActive());
+    REQUIRE(writes().empty());
+
+    sendCsbk({ 0xA6, 0x00, 0xFE, 0x21, 0x2F, 0x51, 0x4B, 0x12, 0xD6, 0x87 });
     REQUIRE_FALSE(txActive());
     REQUIRE(writes().empty());
 }

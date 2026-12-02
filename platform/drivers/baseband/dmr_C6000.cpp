@@ -883,9 +883,26 @@ static bool rptTimingPending;          // Downlink timing owed at the next slot
 static volatile bool wakeupRequested;  // Repeater wake-up handed to the thread
 static bool wakeupRunning;             // The wake-up burst is being sent
 static uint8_t wakeupSlots;            // Slots of the wake-up gone by
+static volatile bool csbkRequested;    // A CSBK handed to the thread
+static bool csbkRunning;               // The CSBK is being sent
+static uint8_t csbkSlots;              // Slots of the CSBK gone by
 
-/* The control block of the repeater wake-up. */
+/* The control block of the repeater wake-up, or of a CSBK sent. */
 static uint8_t txCsbk[DMR_CSBK_LENGTH];
+
+/**
+ * Stop following the call being received, for a transmission: the layer
+ * above is told the call ended.
+ */
+static void dropCall()
+{
+    if (following == false)
+        return;
+
+    following = false;
+    lastPayloadValid = false;
+    rxOps->ended(DMR_END_TRANSMITTING);
+}
 
 /**
  * Key up, as the stock firmware does: clear voice, transmission with the
@@ -910,11 +927,7 @@ static void keyUp()
         return;
     }
 
-    if (following) {
-        following = false;
-        lastPayloadValid = false;
-        rxOps->ended(DMR_END_TRANSMITTING);
-    }
+    dropCall();
 
     dmrTx_start(&txSeq, TX_HEADERS);
     txSequence = 0;
@@ -953,6 +966,7 @@ static void endTransmission(const char *reason)
     C6000.setDmrSlotAction(C6000_DmrSlotAction::NEXT);
 
     wakeupRunning = false;
+    csbkRunning = false;
     txRunning = false;
     rxRestoreNeeded = true;
 
@@ -1052,30 +1066,142 @@ static void startWakeup()
 }
 
 /**
- * Set up the next slot of the repeater wake-up: the control block, then the
- * slot after it left empty, then the end, after which the receiver comes back
- * as after any transmission.
+ * Send the control block in the slot coming next.
  */
-static void wakeupSlot()
+static void transmitCsbk()
 {
-    switch (wakeupSlots++) {
+    C6000.setDmrSlotAction(C6000_DmrSlotAction::TRANSMIT);
+    C6000.writeDmrCsbk(txCsbk);
+    C6000.setDmrBurstType(C6000_DmrBurstType::CSBK);
+}
+
+/**
+ * Set up the next slot of a single control block sent on the chip's own slot
+ * timing: the block, then the slot after it left empty, then the end.
+ *
+ * @param slot: slots of the transmission gone by.
+ * @return true once it is over.
+ */
+static bool singleCsbkSlot(const uint8_t slot)
+{
+    switch (slot) {
         case 0:
-            C6000.setDmrSlotAction(C6000_DmrSlotAction::TRANSMIT);
-            C6000.writeDmrCsbk(txCsbk);
-            C6000.setDmrBurstType(C6000_DmrBurstType::CSBK);
-            break;
+            transmitCsbk();
+            return false;
 
         case 1:
             C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
-            break;
+            return false;
 
         default:
-            wakeupRunning = false;
-            txRunning = false;
-            rxRestoreNeeded = true;
-            dmrDebug_log(DMR_DBG_INFO, "tx: wake-up sent");
-            break;
+            return true;
     }
+}
+
+/**
+ * Set up the next slot of the repeater wake-up, after which the receiver
+ * comes back as after any transmission.
+ */
+static void wakeupSlot()
+{
+    if (singleCsbkSlot(wakeupSlots++) == false)
+        return;
+
+    wakeupRunning = false;
+    txRunning = false;
+    rxRestoreNeeded = true;
+    dmrDebug_log(DMR_DBG_INFO, "tx: wake-up sent");
+}
+
+/**
+ * Start sending a CSBK. In direct mode it goes out on the chip's own slot
+ * timing, as a key-up does. Through a repeater it follows the downlink's
+ * timing, as a transmission through it does, and keeps the alignment.
+ */
+static void startCsbk()
+{
+    csbkRequested = false;
+    rxRestoreNeeded = false;
+
+    /* The downlink can be lost between the rtx layer's check and here. */
+    if (repeaterMode() && (rpt.aligned == false)) {
+        txRunning = false;
+        dmrDebug_log(DMR_DBG_INFO, "tx: csbk refused, repeater timing lost");
+        return;
+    }
+
+    dropCall();
+    C6000.dmrTransmitMode();
+    csbkSlots = 0;
+    csbkRunning = true;
+
+    if (repeaterMode()) {
+        rptTimingPending = true;
+        dmrDebug_log(DMR_DBG_INFO, "tx: csbk, repeater timeslot %u",
+                     config.timeslot);
+        return;
+    }
+
+    C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
+    C6000.setDmrTiming(C6000_DmrTiming::TRANSMIT);
+    rxLocked = false;
+    rxMisses = 0;
+
+    dmrDebug_log(DMR_DBG_INFO, "tx: csbk, timing %02X", C6000.getDmrTiming());
+}
+
+/**
+ * End the CSBK: the receiver comes back as after any transmission.
+ */
+static void endCsbk()
+{
+    csbkRunning = false;
+    txRunning = false;
+    rxRestoreNeeded = true;
+    dmrDebug_log(DMR_DBG_INFO, "tx: csbk sent");
+}
+
+/**
+ * Set up the next slot of a CSBK through a repeater: the chip's slot timing
+ * switched to the downlink's at the first slot, as for a transmission, then
+ * the block on our timeslot's next slot, and the end on the one after, where
+ * reception goes on.
+ */
+static void csbkRepeaterSlot()
+{
+    uint32_t slots = takeDownlinkSlots();
+
+    if (rptTimingPending) {
+        rptTimingPending = false;
+        C6000.setDmrTiming(C6000_DmrTiming::PASSIVE);
+    }
+
+    if (dmrRpt_advance(&rpt, slots) != DMR_RPT_TAKE) {
+        C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
+        return;
+    }
+
+    if (csbkSlots++ == 0) {
+        transmitCsbk();
+        return;
+    }
+
+    C6000.setDmrSlotAction(C6000_DmrSlotAction::NEXT);
+    endCsbk();
+}
+
+/**
+ * Set up the next slot of a CSBK.
+ */
+static void csbkSlot()
+{
+    if (repeaterMode()) {
+        csbkRepeaterSlot();
+        return;
+    }
+
+    if (singleCsbkSlot(csbkSlots++))
+        endCsbk();
 }
 
 /**
@@ -1086,6 +1212,11 @@ static void txSlot()
 {
     if (wakeupRunning) {
         wakeupSlot();
+        return;
+    }
+
+    if (csbkRunning) {
+        csbkSlot();
         return;
     }
 
@@ -1188,6 +1319,12 @@ static void *rxThreadFunc(void *arg)
 
         if (wakeupRequested) {
             startWakeup();
+            slotDue = -1;
+            continue;
+        }
+
+        if (csbkRequested) {
+            startCsbk();
             slotDue = -1;
             continue;
         }
@@ -1347,6 +1484,22 @@ void dmr_startWakeup(const uint8_t *csbk)
     dmrIrq_wakeWaiter();
 }
 
+void dmr_sendCsbk(const uint8_t *csbk)
+{
+    if (dmr_txReadiness() != DMR_TX_READY)
+        return;
+
+    memcpy(txCsbk, csbk, DMR_CSBK_LENGTH);
+
+    /* As the wake-up, it counts as unkeyed from the start. */
+    txStopRequested = true;
+    txStopTick = getTick();
+    txRunning = true;
+
+    csbkRequested = true;
+    dmrIrq_wakeWaiter();
+}
+
 bool dmr_txActive()
 {
     return txRunning;
@@ -1487,6 +1640,8 @@ void dmr_init(const struct dmrConfig *cfg, const struct dmr_rx_ops *ops)
     rxRestoreNeeded = false;
     wakeupRequested = false;
     wakeupRunning = false;
+    csbkRequested = false;
+    csbkRunning = false;
 
     configuredCc = config.colorCode & 0x0F;
     reportedTs = 0;
@@ -1558,6 +1713,8 @@ void dmr_terminate()
     rxRestoreNeeded = false;
     wakeupRequested = false;
     wakeupRunning = false;
+    csbkRequested = false;
+    csbkRunning = false;
 
     C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
     dmrPayload_terminate();
