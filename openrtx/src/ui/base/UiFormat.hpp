@@ -56,6 +56,16 @@ void stepTone(fmInfo_t &fm, int8_t dir);
 void formatTone(uint8_t index, char *out, size_t n);
 
 /**
+ * Format the 6-character Maidenhead locator of a position.
+ *
+ * @param lat: latitude, in millionths of a degree.
+ * @param lon: longitude, in millionths of a degree.
+ * @param out: output buffer.
+ * @param outSize: size of the output buffer.
+ */
+void formatLocator(int32_t lat, int32_t lon, char *out, size_t outSize);
+
+/**
  * Format a TX power, e.g. "2.5W" or "500mW".
  *
  * @param mw: power in mW.
