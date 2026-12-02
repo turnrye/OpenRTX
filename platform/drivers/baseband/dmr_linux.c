@@ -8,6 +8,7 @@
 #include "hwconfig.h"
 #include "interfaces/dmr.h"
 #include "interfaces/dmr_codec.h"
+#include <errno.h>
 #include <string.h>
 
 #if defined(CONFIG_DMR)
@@ -72,6 +73,18 @@ void dmr_startWakeup(const uint8_t *csbk)
 void dmr_sendCsbk(const uint8_t *csbk)
 {
     (void)csbk;
+}
+
+int dmr_sendData(const struct dmrDataBurst *bursts, const size_t count)
+{
+    (void)bursts;
+
+    if (count == 0)
+        return -EINVAL;
+
+    dmrDebug_log(DMR_DBG_INFO, "dmr: emulated transmitter drops %u bursts",
+                 (unsigned)count);
+    return 0;
 }
 
 bool dmr_txActive()

@@ -19,6 +19,7 @@
 #include "protocols/DMR/VoiceSequence.h"
 #include "protocols/DMR/RepeaterSlot.h"
 #include "core/threads.h"
+#include <errno.h>
 #include <pthread.h>
 #include <string.h>
 
@@ -893,6 +894,12 @@ static uint8_t wakeupSlots;            // Slots of the wake-up gone by
 static volatile bool csbkRequested;    // A CSBK handed to the thread
 static bool csbkRunning;               // The CSBK is being sent
 static uint8_t csbkSlots;              // Slots of the CSBK gone by
+static volatile bool dataRequested;    // Data bursts handed to the thread
+static bool dataRunning;               // The data bursts are being sent
+static bool dataGap;                   // The slot coming is left empty
+static size_t dataSent;                // Data bursts set up so far
+static size_t dataCount;               // Data bursts to send
+static const struct dmrDataBurst *dataBursts; // The caller's bursts
 
 /* The control block of the repeater wake-up, or of a CSBK sent. */
 static uint8_t txCsbk[DMR_CSBK_LENGTH];
@@ -974,6 +981,7 @@ static void endTransmission(const char *reason)
 
     wakeupRunning = false;
     csbkRunning = false;
+    dataRunning = false;
     txRunning = false;
     rxRestoreNeeded = true;
 
@@ -1059,12 +1067,13 @@ static void transmitBurst(const struct dmrTxBurst burst)
 }
 
 /**
- * Set up the next slot of a transmission through a repeater, as the stock
- * firmware does: the chip's slot timing switched to the downlink's at the
- * first slot, then a burst on each of our timeslot's slots and nothing on the
- * other's, following the receiver's alternation of the two.
+ * Follow the downlink's slots while transmitting through a repeater: switch the
+ * chip's slot timing to the downlink's at the first slot, as the stock
+ * firmware does, and leave the other timeslot's slots empty.
+ *
+ * @return true if the slot coming is our timeslot's, to send in.
  */
-static void txRepeaterSlot()
+static bool takeRepeaterTxSlot()
 {
     uint32_t slots = takeDownlinkSlots();
 
@@ -1075,10 +1084,22 @@ static void txRepeaterSlot()
 
     if (dmrRpt_advance(&rpt, slots) != DMR_RPT_TAKE) {
         C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
-        return;
+        return false;
     }
 
-    transmitBurst(dmrTx_nextBurst(&txSeq, txStopRequested));
+    return true;
+}
+
+/**
+ * Set up the next slot of a transmission through a repeater, as the stock
+ * firmware does: the chip's slot timing switched to the downlink's at the
+ * first slot, then a burst on each of our timeslot's slots and nothing on the
+ * other's, following the receiver's alternation of the two.
+ */
+static void txRepeaterSlot()
+{
+    if (takeRepeaterTxSlot())
+        transmitBurst(dmrTx_nextBurst(&txSeq, txStopRequested));
 }
 
 /**
@@ -1208,17 +1229,8 @@ static void endCsbk()
  */
 static void csbkRepeaterSlot()
 {
-    uint32_t slots = takeDownlinkSlots();
-
-    if (rptTimingPending) {
-        rptTimingPending = false;
-        C6000.setDmrTiming(C6000_DmrTiming::PASSIVE);
-    }
-
-    if (dmrRpt_advance(&rpt, slots) != DMR_RPT_TAKE) {
-        C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
+    if (takeRepeaterTxSlot() == false)
         return;
-    }
 
     if (csbkSlots++ == 0) {
         transmitCsbk();
@@ -1244,6 +1256,157 @@ static void csbkSlot()
 }
 
 /**
+ * Octets of the content of a data or control burst handed to the chip, by its
+ * data type, as the TX RAM table of the HR_C6000 manual (table 5.2) lays it
+ * out.
+ *
+ * @param dataType: data type of the burst.
+ * @return octets, 0 for a data type that is not sent.
+ */
+static size_t dataBurstLength(const uint8_t dataType)
+{
+    switch (dataType) {
+        case DMR_DATA_CSBK:
+        case DMR_DATA_HEADER:
+        case DMR_DATA_RATE_HALF:
+            return 12;
+        case DMR_DATA_RATE_3_4:
+            return 18;
+        default:
+            return 0;
+    }
+}
+
+/**
+ * Burst type the chip builds for a data type, one dataBurstLength() knows.
+ *
+ * @param dataType: data type of the burst.
+ * @return the burst type.
+ */
+static C6000_DmrBurstType dataBurstType(const uint8_t dataType)
+{
+    switch (dataType) {
+        case DMR_DATA_CSBK:
+            return C6000_DmrBurstType::CSBK;
+        case DMR_DATA_HEADER:
+            return C6000_DmrBurstType::DATA_HEADER;
+        case DMR_DATA_RATE_HALF:
+            return C6000_DmrBurstType::RATE_HALF;
+        default:
+            return C6000_DmrBurstType::RATE_3_4;
+    }
+}
+
+/**
+ * Start sending the data bursts, as the data transmission example of the
+ * HR_C6000 manual (5.4.5) and the bench recon (OpenRTX DMR data TX recon,
+ * 2026-12-02) do: clear voice, the own ID set, and in direct mode the chip's
+ * own slot timing from the next slot. Through a repeater the downlink's
+ * timing is taken at the first slot, as for a CSBK.
+ */
+static void startData()
+{
+    dataRequested = false;
+    rxRestoreNeeded = false;
+
+    /* The downlink can be lost between the rtx layer's check and here. */
+    if (repeaterMode() && (rpt.aligned == false)) {
+        txRunning = false;
+        dmrDebug_log(DMR_DBG_INFO, "tx: data refused, repeater timing lost");
+        return;
+    }
+
+    dropCall();
+    C6000.setDmrPrivacy(false);
+    C6000.setDmrOwnId(config.ownId);
+    C6000.dmrTransmitMode();
+    dataSent = 0;
+    dataGap = false;
+    dataRunning = true;
+
+    if (repeaterMode()) {
+        rptTimingPending = true;
+        dmrDebug_log(DMR_DBG_INFO, "tx: data, %u bursts, repeater timeslot %u",
+                     (unsigned)dataCount, config.timeslot);
+        return;
+    }
+
+    C6000.setDmrTiming(C6000_DmrTiming::TRANSMIT);
+    C6000.setDmrSlotAction(C6000_DmrSlotAction::NEXT);
+    rxLocked = false;
+    rxMisses = 0;
+
+    dmrDebug_log(DMR_DBG_INFO, "tx: data, %u bursts, timing %02X",
+                 (unsigned)dataCount, C6000.getDmrTiming());
+}
+
+/**
+ * Send the next data burst in the slot coming.
+ */
+static void transmitData()
+{
+    const struct dmrDataBurst *burst = &dataBursts[dataSent];
+    dataSent += 1;
+
+    C6000.setDmrSlotAction(C6000_DmrSlotAction::TRANSMIT);
+    C6000.writeDmrData(burst->octets, dataBurstLength(burst->dataType));
+    C6000.setDmrBurstType(dataBurstType(burst->dataType));
+}
+
+/**
+ * End the data bursts: the receiver comes back as after any transmission.
+ */
+static void endData()
+{
+    dataRunning = false;
+    txRunning = false;
+    rxRestoreNeeded = true;
+    dmrDebug_log(DMR_DBG_INFO, "tx: data sent, %u bursts", (unsigned)dataSent);
+}
+
+/**
+ * Set up the next slot of the data bursts. Each slot counts as a sign of life
+ * of the slot clock: the run lasts as long as it has bursts, and only ends on
+ * the stop timeout if the slots stop coming. In direct mode the slot after
+ * each burst is left empty, as the chip loses bursts sent in consecutive slots
+ * (run R6 of the recon), and the one after the last burst ends the run.
+ * Through a repeater a burst goes out in each of our timeslot's slots, and the
+ * one after the last carries on reception, as after a CSBK.
+ */
+static void dataSlot()
+{
+    txStopTick = getTick();
+
+    if (repeaterMode()) {
+        if (takeRepeaterTxSlot() == false)
+            return;
+
+        if (dataSent < dataCount) {
+            transmitData();
+            return;
+        }
+
+        C6000.setDmrSlotAction(C6000_DmrSlotAction::NEXT);
+        endData();
+        return;
+    }
+
+    if (dataGap) {
+        dataGap = false;
+        C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
+        return;
+    }
+
+    if (dataSent >= dataCount) {
+        endData();
+        return;
+    }
+
+    transmitData();
+    dataGap = true;
+}
+
+/**
  * Set up the next slot of the transmission, straight after the slot boundary:
  * in direct mode every other slot carries a burst.
  */
@@ -1251,6 +1414,11 @@ static void txSlot()
 {
     if (wakeupRunning) {
         wakeupSlot();
+        return;
+    }
+
+    if (dataRunning) {
+        dataSlot();
         return;
     }
 
@@ -1364,6 +1532,12 @@ static void *rxThreadFunc(void *arg)
 
         if (csbkRequested) {
             startCsbk();
+            slotDue = -1;
+            continue;
+        }
+
+        if (dataRequested) {
+            startData();
             slotDue = -1;
             continue;
         }
@@ -1539,6 +1713,35 @@ void dmr_sendCsbk(const uint8_t *csbk)
     dmrIrq_wakeWaiter();
 }
 
+int dmr_sendData(const struct dmrDataBurst *bursts, const size_t count)
+{
+    if (count == 0)
+        return -EINVAL;
+
+    for (size_t i = 0; i < count; i++) {
+        if (dataBurstLength(bursts[i].dataType) == 0)
+            return -ENOTSUP;
+    }
+
+    if (dmr_txReadiness() != DMR_TX_READY)
+        return -EAGAIN;
+
+    dataBursts = bursts;
+    dataCount = count;
+
+    /*
+     * As the wake-up, it counts as unkeyed from the start, so that it ends if
+     * the slot clock stops; each slot it sends in moves the stop timeout on.
+     */
+    txStopRequested = true;
+    txStopTick = getTick();
+    txRunning = true;
+
+    dataRequested = true;
+    dmrIrq_wakeWaiter();
+    return 0;
+}
+
 bool dmr_txActive()
 {
     return txRunning;
@@ -1682,6 +1885,8 @@ void dmr_init(const struct dmrConfig *cfg, const struct dmr_rx_ops *ops)
     wakeupRunning = false;
     csbkRequested = false;
     csbkRunning = false;
+    dataRequested = false;
+    dataRunning = false;
 
     configuredCc = config.colorCode & 0x0F;
     reportedTs = 0;
@@ -1755,6 +1960,8 @@ void dmr_terminate()
     wakeupRunning = false;
     csbkRequested = false;
     csbkRunning = false;
+    dataRequested = false;
+    dataRunning = false;
 
     C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
     dmrPayload_terminate();

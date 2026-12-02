@@ -10,6 +10,7 @@
 #include "protocols/DMR/Burst.h"
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -212,6 +213,32 @@ void dmr_startWakeup(const uint8_t *csbk);
  * baseband adds the CRC.
  */
 void dmr_sendCsbk(const uint8_t *csbk);
+
+/**
+ * Send a run of data and control bursts, such as the Pre_CSBK preambles, the
+ * header and the blocks of a data packet, then go back to reception. The
+ * bursts go out one in each of the radio's slots: in direct mode on the
+ * baseband's own slot timing, every other slot, as a key-up does; through a
+ * repeater on the channel's timeslot of the downlink's timing, which the
+ * receiver has to be aligned to: dmr_txReadiness() returns DMR_TX_READY.
+ * A call being followed is dropped. The radio has to be transmitting
+ * meanwhile.
+ *
+ * The content of a burst is 12 octets for a CSBK, whose last 2 the baseband
+ * fills with the CRC, a data header, whose CRC it fills too, and a rate 1/2
+ * block; 18 for a rate 3/4 block. The message CRC of the last block is the
+ * caller's.
+ *
+ * dmr_txActive returns true until the last burst has been sent. The bursts
+ * are read as they go out, so they must stay unchanged until then.
+ *
+ * @param bursts: the bursts, in order.
+ * @param count: number of bursts, at least one.
+ * @return 0 when the bursts are being sent, -EAGAIN without the timing a
+ * repeater needs, -EINVAL for no bursts, -ENOTSUP for a data type the
+ * baseband does not send.
+ */
+int dmr_sendData(const struct dmrDataBurst *bursts, const size_t count);
 
 /**
  * Check whether a transmission is still in progress.

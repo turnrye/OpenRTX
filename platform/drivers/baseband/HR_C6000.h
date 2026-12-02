@@ -63,14 +63,22 @@ enum class C6000_DmrSlotAction : uint8_t
 /**
  * Burst the chip builds in a transmit slot, written to configuration register
  * 0x50. A voice burst carries its frame number, 0 to 5 for A to F, in the high
- * nibble.
+ * nibble; a data burst its data type in bits 7 to 4, LocalDataType in the
+ * register table of the HR_C6000 manual ("DLL 0x50") and its table 5.5. The
+ * chip encodes a data header and a rate 1/2 block and adds the header's CRC,
+ * but not the message CRC, which the host puts in the last block (OpenRTX DMR
+ * data TX recon, 2026-12-02). The rate 3/4 value is the manual's, not yet
+ * seen on air.
  */
 enum class C6000_DmrBurstType : uint8_t
 {
     VOICE        = 0x08,    ///< Voice frame, the frame number added.
     VOICE_HEADER = 0x10,    ///< Voice link control header.
     TERMINATOR   = 0x20,    ///< Terminator with link control.
-    CSBK         = 0x30     ///< Control signalling block.
+    CSBK         = 0x30,    ///< Control signalling block.
+    DATA_HEADER  = 0x60,    ///< Data header.
+    RATE_HALF    = 0x70,    ///< Rate 1/2 data block.
+    RATE_3_4     = 0x80,    ///< Rate 3/4 data block.
 };
 
 /**
@@ -159,6 +167,12 @@ static constexpr size_t C6000_LC_LENGTH = 12;
  * block without its CRC, which the chip adds.
  */
 static constexpr size_t C6000_CSBK_LENGTH = 10;
+
+/**
+ * Most octets of a data burst handed to the chip to transmit: a rate 3/4
+ * block.
+ */
+static constexpr size_t C6000_DATA_LENGTH = 18;
 
 class HR_C6000 : public HR_Cx000 < C6000_SpiOpModes >
 {
@@ -399,6 +413,18 @@ public:
      * @param csbk: control signalling block, C6000_CSBK_LENGTH bytes long.
      */
     void writeDmrCsbk(const uint8_t *csbk);
+
+    /**
+     * Hand the chip the content of a data or control burst to transmit, at
+     * the start of the transmit data page: 12 octets for a CSBK, a data
+     * header or a rate 1/2 block, 18 for a rate 3/4 block, as the TX RAM
+     * table of the HR_C6000 manual (table 5.2) lays them out. The chip adds
+     * the error correction, and the CRC of a CSBK or a data header.
+     *
+     * @param data: content of the burst.
+     * @param length: octets, at most C6000_DATA_LENGTH.
+     */
+    void writeDmrData(const uint8_t *data, const size_t length);
 
     /**
      * Acknowledge the interrupt sources which have been served, leaving the

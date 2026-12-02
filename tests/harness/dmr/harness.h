@@ -160,6 +160,13 @@ void startWakeup(uint32_t src);
 /** Send a CSBK, as the rtx layer does, DMR_CSBK_LENGTH octets. */
 void sendCsbk(const std::vector<uint8_t> &csbk);
 
+/**
+ * Send data bursts, as the rtx layer does: each a data type and its content.
+ * The harness keeps them until the next call. Returns what dmr_sendData()
+ * returned.
+ */
+int sendData(const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &b);
+
 /** The rtx layer's periodic transmit housekeeping call. */
 void txTask();
 

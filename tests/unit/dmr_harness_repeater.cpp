@@ -15,6 +15,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <cerrno>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -685,6 +686,169 @@ TEST_CASE("DMR repeater CSBK without the downlink's timing sends nothing",
     clearWrites();
 
     sendCsbk(NACK_RSP);
+    REQUIRE_FALSE(txActive());
+    REQUIRE(writes().empty());
+}
+
+/* ------------------------------------------------------------- data bursts */
+
+/* A Pre_CSBK, a data header and a rate 1/2 block, as the rtx layer sends. */
+static const Bytes PRE_CSBK = { 0xBD, 0x00, 0xC0, 0x02, 0x00, 0x00,
+                                0x5B, 0x12, 0xD6, 0x87, 0x00, 0x00 };
+static const Bytes DATA_HEADER = { 0x82, 0x44, 0x00, 0x00, 0x5B, 0x12,
+                                   0xD6, 0x87, 0x82, 0x00, 0x75, 0xFE };
+static const Bytes HALF_BLOCK = { 0x4F, 0x70, 0x65, 0x6E, 0x52, 0x54,
+                                  0x58, 0x20, 0x64, 0x61, 0x74, 0x61 };
+
+static Bytes threeQuarterBlock()
+{
+    Bytes b(18);
+    for (size_t i = 0; i < b.size(); i++)
+        b[i] = 0xA0 + i;
+    return b;
+}
+
+TEST_CASE("DMR data bursts go out every other slot on the chip's own timing",
+          "[dmr][harness][tx][data]")
+{
+    Driver d;
+    clearWrites();
+
+    const Bytes block34 = threeQuarterBlock();
+    REQUIRE(sendData({ { DMR_DATA_CSBK, PRE_CSBK },
+                       { DMR_DATA_HEADER, DATA_HEADER },
+                       { DMR_DATA_RATE_HALF, HALF_BLOCK },
+                       { DMR_DATA_RATE_3_4, block34 } })
+            == 0);
+    REQUIRE(txActive());
+    REQUIRE(configWrites(writes(), { 0x40 })
+            == std::vector<RegWrite>({ { 0x40, 0xA3 } }));
+    REQUIRE(slotActions().back() == 0x40);
+
+    const std::vector<std::pair<uint8_t, Bytes>> sent = {
+        { 0x30, PRE_CSBK },
+        { 0x60, DATA_HEADER },
+        { 0x70, HALF_BLOCK },
+        { 0x80, block34 },
+    };
+
+    // Each burst in a slot of its own, the slot after it left empty
+    for (const auto &b : sent) {
+        clearWrites();
+        timeslot();
+        REQUIRE(slotActions() == std::vector<uint8_t>({ 0x80 }));
+        REQUIRE(writes(CONFIG, 0x50).back().value == b.first);
+        REQUIRE(dataWritten(writes()) == b.second);
+
+        REQUIRE(txSlot().actions == std::vector<uint8_t>({ 0x00 }));
+        REQUIRE(txActive());
+    }
+
+    // The slot after the last one's gap ends the run, and reception comes back
+    txSlot();
+    REQUIRE_FALSE(txActive());
+    REQUIRE(logged("tx: data sent, 4 bursts") == 1);
+    clearWrites();
+    timeslot();
+    REQUIRE(rearmedIn(writes()));
+}
+
+TEST_CASE("DMR data bursts outlast the stop timeout while the slots come",
+          "[dmr][harness][tx][data]")
+{
+    Driver d;
+
+    std::vector<std::pair<uint8_t, Bytes>> bursts;
+    bursts.push_back({ DMR_DATA_HEADER, DATA_HEADER });
+    for (int i = 0; i < 40; i++)
+        bursts.push_back({ DMR_DATA_RATE_HALF, HALF_BLOCK });
+    REQUIRE(sendData(bursts) == 0);
+
+    // 41 bursts and their gaps take 2.5 s, past the 1.5 s of the stop timeout
+    for (int n = 0; (n < 90) && txActive(); n++) {
+        advance(30);
+        txTask();
+        timeslot();
+    }
+
+    REQUIRE_FALSE(txActive());
+    REQUIRE(logged("tx: data sent, 41 bursts") == 1);
+    REQUIRE(logged("timed out") == 0);
+}
+
+TEST_CASE("DMR data bursts end on their own if the slot clock stops",
+          "[dmr][harness][tx][data]")
+{
+    Driver d;
+    REQUIRE(sendData({ { DMR_DATA_HEADER, DATA_HEADER },
+                       { DMR_DATA_RATE_HALF, HALF_BLOCK } })
+            == 0);
+    timeslot();
+    REQUIRE(txActive());
+
+    advance(1600);
+    txTask(); // The rtx layer's periodic call wakes the thread
+    waitIdle();
+    REQUIRE_FALSE(txActive());
+    REQUIRE(logged("tx: ended, timed out after unkey") == 1);
+}
+
+TEST_CASE("DMR data bursts of an unknown type or none are refused",
+          "[dmr][harness][tx][data]")
+{
+    Driver d;
+    clearWrites();
+
+    REQUIRE(sendData({ { DMR_DATA_IDLE, HALF_BLOCK } }) == -ENOTSUP);
+    REQUIRE(sendData({}) == -EINVAL);
+    REQUIRE_FALSE(txActive());
+    REQUIRE(writes().empty());
+}
+
+TEST_CASE("DMR repeater data bursts go out on its timeslot, on the downlink's "
+          "timing",
+          "[dmr][harness][repeater][tx][data]")
+{
+    Repeater r;
+    align(); // Our timeslot comes next
+    clearWrites();
+
+    REQUIRE(sendData({ { DMR_DATA_HEADER, DATA_HEADER },
+                       { DMR_DATA_RATE_HALF, HALF_BLOCK },
+                       { DMR_DATA_RATE_HALF, HALF_BLOCK } })
+            == 0);
+    REQUIRE(txActive());
+    REQUIRE(writes(CONFIG, 0x40).empty());
+
+    // Our slots carry the bursts, the downlink's timing taken at the first
+    TxSlot t = txSlot();
+    REQUIRE(t.timing == std::vector<uint8_t>({ 0xC3 }));
+    REQUIRE(t.actions == std::vector<uint8_t>({ 0x80 }));
+    REQUIRE(t.bursts == std::vector<uint8_t>({ 0x60 }));
+    for (int i = 0; i < 2; i++) {
+        REQUIRE(txSlot().actions == std::vector<uint8_t>({ 0x00 }));
+        t = txSlot();
+        REQUIRE(t.actions == std::vector<uint8_t>({ 0x80 }));
+        REQUIRE(t.bursts == std::vector<uint8_t>({ 0x70 }));
+    }
+
+    // Our next slot carries on reception
+    REQUIRE(txSlot().actions == std::vector<uint8_t>({ 0x00 }));
+    t = txSlot();
+    REQUIRE(t.actions == std::vector<uint8_t>({ 0x40 }));
+    REQUIRE_FALSE(txActive());
+    REQUIRE(logged("tx: data sent, 3 bursts") == 1);
+    REQUIRE(txReadiness() == DMR_TX_READY);
+}
+
+TEST_CASE("DMR repeater data bursts without the downlink's timing send nothing",
+          "[dmr][harness][repeater][tx][data]")
+{
+    Repeater r;
+    idleSlots(5, 1);
+    clearWrites();
+
+    REQUIRE(sendData({ { DMR_DATA_HEADER, DATA_HEADER } }) == -EAGAIN);
     REQUIRE_FALSE(txActive());
     REQUIRE(writes().empty());
 }

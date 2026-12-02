@@ -12,6 +12,7 @@
  */
 
 #include <map>
+#include <algorithm>
 #include <vector>
 #include "harness.h"
 #include "hwconfig.h"
@@ -784,6 +785,22 @@ void harness::sendCsbk(const std::vector<uint8_t> &csbk)
 {
     dmr_sendCsbk(csbk.data());
     waitIdle();
+}
+
+static std::vector<struct dmrDataBurst> dataBursts; // Kept while sent
+
+int harness::sendData(
+    const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &b)
+{
+    dataBursts.assign(b.size(), dmrDataBurst{});
+    for (size_t i = 0; i < b.size(); i++) {
+        dataBursts[i].dataType = b[i].first;
+        std::copy(b[i].second.begin(), b[i].second.end(), dataBursts[i].octets);
+    }
+
+    int ret = dmr_sendData(dataBursts.data(), dataBursts.size());
+    waitIdle();
+    return ret;
 }
 
 bool harness::txActive()

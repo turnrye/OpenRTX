@@ -128,6 +128,21 @@ struct dmrBurst {
 };
 
 /**
+ * Longest content of a data or control burst to transmit: a rate 3/4 block.
+ */
+#define DMR_DATA_BURST_LENGTH 18
+
+/**
+ * A data or control burst to transmit, as the layers above build it for the
+ * baseband: what it carries, error correction and checksum left to the
+ * baseband, but for the message CRC of a packet's last block.
+ */
+struct dmrDataBurst {
+    uint8_t octets[DMR_DATA_BURST_LENGTH]; ///< Content, by data type.
+    uint8_t dataType;                      ///< An enum dmrDataType.
+};
+
+/**
  * What the layer above asks of the baseband once it has taken a burst.
  */
 enum dmrRxAction {
