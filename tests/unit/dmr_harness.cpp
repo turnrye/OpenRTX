@@ -647,3 +647,91 @@ TEST_CASE("DMR promiscuous takes the calls to other talkgroups",
     REQUIRE(poll().valid);
     REQUIRE(poll().dstId == 91);
 }
+
+/* How many of the driver's log lines carry a text. */
+static int logCount(const std::string &text)
+{
+    int n = 0;
+    for (const std::string &line : logLines())
+        if (line.find(text) != std::string::npos)
+            n++;
+    return n;
+}
+
+/* Burst status bit: the chip's check on the burst failed. */
+static const uint8_t CHECK_FAILED = 0x04;
+
+TEST_CASE("DMR keying up ends the call being received", "[dmr][harness]")
+{
+    Driver d;
+    startCall();
+    REQUIRE(poll().valid);
+
+    keyUp(true, 9, 3101003);
+    REQUIRE_FALSE(poll().valid);
+    REQUIRE(logCount("call: ended, transmitting") == 1);
+}
+
+TEST_CASE("DMR moving to another channel ends the call being received",
+          "[dmr][harness]")
+{
+    Driver d;
+    startCall();
+    REQUIRE(poll().valid);
+
+    configure(false, 2, CC);
+    REQUIRE_FALSE(poll().valid);
+    REQUIRE(logCount("call: ended, channel changed") == 1);
+}
+
+TEST_CASE("DMR link control of anything but a voice call is left out",
+          "[dmr][harness]")
+{
+    Driver d;
+    Bytes alias = groupLc(9, 3101003);
+    alias[0] = 0x04; // Talker alias header
+
+    lockOnHeader();
+    setLinkControl(alias);
+    burst(HEADER, CC);
+    REQUIRE_FALSE(poll().valid);
+    REQUIRE(logCount("lc: ignored, FLCO 04") == 1);
+
+    // In a call, it neither replaces the call nor ends it
+    setLinkControl(groupLc(9, 2357322));
+    burst(HEADER, CC);
+    REQUIRE(poll().valid);
+
+    setLinkControl(alias);
+    setReg(CONFIG, 0x51, FRAME_B);
+    raiseFlags(FLAG_LC);
+    system();
+    burst(TERMINATOR, CC);
+
+    RxState rx = poll();
+    REQUIRE(rx.valid);
+    REQUIRE(rx.srcId == 2357322);
+}
+
+TEST_CASE("DMR bursts that failed the chip's check are left out",
+          "[dmr][harness]")
+{
+    Driver d;
+    startCall();
+
+    setPayload(voicePayload());
+    burst(FRAME_B | CHECK_FAILED, CC);
+    REQUIRE(audioFramesPushed() == 0);
+
+    burst(TERMINATOR | CHECK_FAILED, CC);
+    REQUIRE(poll().valid);
+
+    burst(TERMINATOR, CC);
+    REQUIRE_FALSE(poll().valid);
+
+    // Nor does a failed header start a call
+    lockOnHeader();
+    setLinkControl(groupLc(91, 2357322));
+    burst(HEADER | CHECK_FAILED, CC);
+    REQUIRE_FALSE(poll().valid);
+}

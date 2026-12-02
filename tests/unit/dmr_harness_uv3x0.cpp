@@ -15,6 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <string>
 #include <vector>
 #include "scenario.h"
 
@@ -193,4 +194,22 @@ TEST_CASE("MD-UV3x0 DMR does not transmit through a repeater",
     startWakeup(3101003);
     REQUIRE_FALSE(txActive());
     REQUIRE(writes().empty());
+}
+
+TEST_CASE("MD-UV3x0 DMR call ends once its colour code is gone",
+          "[dmr][harness][uv3x0]")
+{
+    Driver d;
+    startCall();
+    REQUIRE(poll().valid);
+
+    for (int n = 0; n < 8; n++)
+        slot(7);
+    REQUIRE_FALSE(poll().valid);
+
+    int ended = 0;
+    for (const std::string &line : logLines())
+        if (line.find("call: ended, carrier lost") != std::string::npos)
+            ended++;
+    REQUIRE(ended == 1);
 }
