@@ -38,6 +38,15 @@ extern "C" {
  * return is dropped.
  */
 
+/**
+ * The forms of a text message, as a text is sent and as one was received.
+ */
+enum dmrTextFormat {
+    DMR_TEXT_ETSI = 0,    ///< ETSI text over UDP port 5016.
+    DMR_TEXT_TMS = 1,     ///< Motorola TMS over UDP port 4007.
+    DMR_TEXT_DEFINED = 2, ///< Defined short data.
+};
+
 /** UTF-16 code units a TMS or ETSI text may hold here, 255 octets of text. */
 #define DMR_TEXT_MAX_UNITS 127
 
