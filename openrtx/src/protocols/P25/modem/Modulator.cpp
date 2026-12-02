@@ -159,10 +159,6 @@ void Modulator::sendChunk()
         return;
     if (audioPath_getStatus(outPath) != PATH_OPEN)
         return;
-
-    // Transmission is ongoing, syncronise with stream end before proceeding
-    outputStream_sync(outStream, true);
-    idleBuffer = outputStream_getIdleBuffer(outStream);
 #endif
 
     memset(idleBuffer, 0x00, CHUNK_SAMPLES * sizeof(stream_sample_t));
@@ -190,4 +186,16 @@ void Modulator::sendChunk()
 
     if (sampleSink)
         sampleSink(idleBuffer, CHUNK_SAMPLES, sinkContext);
+
+#ifndef PLATFORM_LINUX
+    /*
+     * Hand the chunk over, then wait for it to start playing, as the M17
+     * modulator does: the stream driver takes the idle half of the buffer
+     * when it is told of new data, and a stream being stopped ends with the
+     * half it is playing. Waiting first left the last chunk of a
+     * transmission, the terminator in it, filled but never played.
+     */
+    outputStream_sync(outStream, true);
+    idleBuffer = outputStream_getIdleBuffer(outStream);
+#endif
 }
