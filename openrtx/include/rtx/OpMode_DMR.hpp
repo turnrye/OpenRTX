@@ -60,9 +60,9 @@ private:
     void rxState(rtxStatus_t *const status);
 
     /**
-     * Transmit handling: key the call and the microphone, hold it while the
-     * PTT is down, and let the terminator play out before returning to
-     * reception on release.
+     * Transmit handling: play the talk permit tone, key the call and the
+     * microphone, hold it while the PTT is down, and let the terminator play
+     * out before returning to reception on release.
      */
     void txState(rtxStatus_t *const status);
 
@@ -80,7 +80,19 @@ private:
     void sendWakeup();
 
     /**
-     * Key the call up, with the talk permit tone, and the microphone after it.
+     * Play the talk permit tone ahead of the key-up, or key up at once if the
+     * tone cannot play.
+     */
+    void permitTx(rtxStatus_t *const status);
+
+    /**
+     * Permit tone handling: key up once the tone is over, unless the PTT was
+     * released or the repeater lost meanwhile.
+     */
+    void permitState(rtxStatus_t *const status);
+
+    /**
+     * Key the call up, with the microphone.
      */
     void keyUp(rtxStatus_t *const status);
 
@@ -111,7 +123,7 @@ private:
     bool wakeupSending = false; ///< The wake-up is being sent.
     uint8_t wakeupCount = 0;    ///< Wake-ups sent for this key-up.
     long long wakeupTick = 0;   ///< When the last wake-up was sent.
-    bool micPending = false;    ///< Microphone owed once the tone has played.
+    bool permitPending = false; ///< The permit tone plays, key-up owed.
     bool rejectTone = false;    ///< The talk reject tone plays.
 };
 

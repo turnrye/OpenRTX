@@ -26,7 +26,7 @@ void OpMode_DMR::enable()
     txRefused = false;
     waking = false;
     wakeupSending = false;
-    micPending = false;
+    permitPending = false;
     rejectTone = false;
 }
 
@@ -44,7 +44,7 @@ void OpMode_DMR::disable()
     dmrAudio_stopRx();
     dmrAudio_stopTx();
     tones_stop();
-    micPending = false;
+    permitPending = false;
     rejectTone = false;
 
     platform_ledOff(GREEN);
@@ -224,8 +224,8 @@ void OpMode_DMR::refuseTx(rtxStatus_t *const status, const char *reason)
 }
 
 /*
- * The Motorola talk permit tone, played as the call keys up as the sign to
- * start talking: G6, C6 and G6 of 35 ms, then E6 of 52 ms.
+ * The Motorola talk permit tone, the sign to start talking: G6, C6 and G6 of
+ * 35 ms, then E6 of 52 ms.
  */
 static const char *const TALK_PERMIT_TONE = "permit:d=32,o=6,b=214:g,c,g,e.";
 
@@ -235,22 +235,58 @@ void OpMode_DMR::startMic()
         dmrDebug_log(DMR_DBG_INFO, "audio: microphone encode started");
 }
 
+void OpMode_DMR::permitTx(rtxStatus_t *const status)
+{
+    /*
+     * The beeper is not heard while the radio transmits, so the tone plays
+     * ahead of the key-up. Without the tone the call keys up at once.
+     */
+    permitPending = tones_playRtttl(TALK_PERMIT_TONE);
+    if (permitPending == false)
+        keyUp(status);
+}
+
+void OpMode_DMR::permitState(rtxStatus_t *const status)
+{
+    /* Keeps the interrupt watchdog fed, as dmr_task() is not called. */
+    dmr_txTask();
+
+    if (platform_getPttStatus() == false) {
+        tones_stop();
+        permitPending = false;
+        startRx = true;
+        status->opStatus = OFF;
+        return;
+    }
+
+    if (tones_playing()) {
+        sleepFor(0u, 10u);
+        return;
+    }
+
+    permitPending = false;
+
+    /* A repeater's downlink can be lost while the tone plays. */
+    if (dmr_txReadiness() != DMR_TX_READY) {
+        refuseTx(status, "the repeater went away");
+        return;
+    }
+
+    keyUp(status);
+}
+
 void OpMode_DMR::keyUp(rtxStatus_t *const status)
 {
     platform_ledOff(GREEN);
     platform_ledOn(RED);
 
     /*
-     * Capture and encode the microphone once the talk permit tone has played,
-     * so that the tone does not go out with the voice; the baseband sends the
-     * silence frame until then. Without the tone, the capture starts before
-     * the key-up, so that the first voice frames are ready when the headers
-     * are over.
+     * The microphone is captured from before the key-up, so that the first
+     * voice frames are ready when the headers are over.
      */
-    micPending = tones_playRtttl(TALK_PERMIT_TONE);
-    if (micPending == false)
-        startMic();
+    startMic();
 
+    radio_disableRtx();
     radio_enableTx();
     dmr_startTx(status->dmrPrivateCall == 0, status->dmrTalkgroup);
 }
@@ -302,11 +338,11 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
         return;
     }
 
+    /* The receiver stays on its downlink while the permit tone plays. */
     if (dmr_txReadiness() == DMR_TX_READY) {
         waking = false;
         dmrDebug_log(DMR_DBG_INFO, "tx: the repeater answered");
-        radio_disableRtx();
-        keyUp(status);
+        permitTx(status);
         return;
     }
 
@@ -344,7 +380,13 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
          */
         switch (dmr_txReadiness()) {
             case DMR_TX_READY:
-                keyUp(status);
+                /*
+                 * The receiver is on while the permit tone plays, as after a
+                 * wake-up: a repeater's downlink stays followed.
+                 */
+                permitTx(status);
+                if (permitPending)
+                    radio_enableRx();
                 break;
 
             case DMR_TX_WAKEUP:
@@ -364,9 +406,9 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
         return;
     }
 
-    if (micPending && (tones_playing() == false)) {
-        micPending = false;
-        startMic();
+    if (permitPending) {
+        permitState(status);
+        return;
     }
 
     /*
@@ -385,8 +427,6 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
      */
     if (dmr_txActive() == false) {
         dmrAudio_stopTx();
-        tones_stop();
-        micPending = false;
         platform_ledOff(RED);
         startRx = true;
         status->opStatus = OFF;

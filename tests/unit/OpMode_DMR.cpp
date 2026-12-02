@@ -361,8 +361,9 @@ TEST_CASE("DMR opmode switches the radio off on every handover",
     REQUIRE(s.opStatus == RX);
 
     const std::vector<std::string> expected = {
-        "disableRtx", "enableRx", "disableRtx", "tone",       "micOn",
-        "enableTx",   "startTx",  "micOff",     "disableRtx", "enableRx"
+        "disableRtx", "enableRx",   "disableRtx", "tone",
+        "micOn",      "disableRtx", "enableTx",   "startTx",
+        "micOff",     "disableRtx", "enableRx"
     };
     REQUIRE(calls == expected);
 }
@@ -527,9 +528,10 @@ TEST_CASE("DMR opmode runs the microphone for its transmission only",
     // The call is no longer played; the microphone starts before the key-up
     ptt = true;
     run(mode, s);
-    const std::vector<std::string> keyed = {
-        "playOff", "disableRtx", "tone", "micOn", "enableTx", "startTx"
-    };
+    const std::vector<std::string> keyed = { "playOff",    "disableRtx",
+                                             "tone",       "micOn",
+                                             "disableRtx", "enableTx",
+                                             "startTx" };
     REQUIRE(calls == keyed);
 
     // The microphone runs until the baseband is done with the terminator
@@ -607,7 +609,7 @@ TEST_CASE("DMR opmode wakes the repeater up before keying up",
     run(mode, s, 1);
     REQUIRE(calls
             == std::vector<std::string>(
-                { "disableRtx", "tone", "micOn", "enableTx", "startTx" }));
+                { "tone", "micOn", "disableRtx", "enableTx", "startTx" }));
     REQUIRE(s.opStatus == TX);
     REQUIRE(refusals == 0);
 }
@@ -690,7 +692,7 @@ TEST_CASE("DMR opmode waits for the wake-up to go out before letting go",
     REQUIRE(s.opStatus == RX);
 }
 
-TEST_CASE("DMR opmode plays the talk permit tone, then starts the microphone",
+TEST_CASE("DMR opmode plays the talk permit tone ahead of the key-up",
           "[dmr][opmode][tone]")
 {
     resetFakes();
@@ -699,25 +701,27 @@ TEST_CASE("DMR opmode plays the talk permit tone, then starts the microphone",
     rtxStatus_t s = channel(443700000, 443700000);
     run(mode, s);
 
-    // The tone plays as the call keys up; the microphone waits for it
+    // The tone plays with the receiver on, nothing keyed yet
     toneFree = true;
     ptt = true;
     calls.clear();
     run(mode, s, 3);
     REQUIRE(calls
-            == std::vector<std::string>(
-                { "disableRtx", "tone", "enableTx", "startTx" }));
+            == std::vector<std::string>({ "disableRtx", "tone", "enableRx" }));
     REQUIRE(std::string(toneAsked) == "permit:d=32,o=6,b=214:g,c,g,e.");
+    REQUIRE(s.opStatus == TX);
     REQUIRE_FALSE(capturing);
 
-    // Then the microphone, once
+    // Then the microphone and the key-up, once
     tonePlaying = false;
+    calls.clear();
     run(mode, s, 3);
-    REQUIRE(count("micOn") == 1);
-    REQUIRE(capturing);
+    REQUIRE(calls
+            == std::vector<std::string>(
+                { "micOn", "disableRtx", "enableTx", "startTx" }));
 }
 
-TEST_CASE("DMR opmode stops the talk permit tone with a short transmission",
+TEST_CASE("DMR opmode keys nothing if the PTT is released under the permit tone",
           "[dmr][opmode][tone]")
 {
     resetFakes();
@@ -731,13 +735,13 @@ TEST_CASE("DMR opmode stops the talk permit tone with a short transmission",
     run(mode, s, 3);
     REQUIRE(tonePlaying);
 
-    // Released and over before the tone is: no microphone, no tone left
+    // Released before the tone is over: no tone left, no transmission
     ptt = false;
-    baseband_tx = false;
     run(mode, s, 3);
     REQUIRE(s.opStatus == RX);
     REQUIRE_FALSE(tonePlaying);
     REQUIRE(count("micOn") == 0);
+    REQUIRE(count("startTx") == 0);
 }
 
 TEST_CASE("DMR opmode plays the talk permit tone once the repeater answers",
@@ -749,18 +753,46 @@ TEST_CASE("DMR opmode plays the talk permit tone once the repeater answers",
     rtxStatus_t s = channel(443700000, 448700000);
     run(mode, s);
 
-    // Not while waking the repeater up
+    // Not while waking the repeater up and listening for it
     readiness = DMR_TX_WAKEUP;
     toneFree = true;
     ptt = true;
-    run(mode, s, 3);
+    run(mode, s, 5);
     REQUIRE(count("tone") == 0);
 
-    // At the voice key-up
+    // Once it answers, with the receiver left on its downlink
     readiness = DMR_TX_READY;
+    calls.clear();
     run(mode, s, 2);
-    REQUIRE(count("tone") == 1);
+    REQUIRE(calls == std::vector<std::string>({ "tone" }));
+
+    // And the voice key-up after the tone
+    tonePlaying = false;
+    run(mode, s, 2);
     REQUIRE(count("startTx") == 1);
+}
+
+TEST_CASE("DMR opmode refuses the key-up if the repeater is lost under the tone",
+          "[dmr][opmode][tone][repeater]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 448700000);
+    run(mode, s);
+
+    toneFree = true;
+    ptt = true;
+    run(mode, s, 3);
+    REQUIRE(count("tone") == 1);
+
+    // The downlink goes while the tone plays: the reject tone, no key-up
+    readiness = DMR_TX_WAKEUP;
+    tonePlaying = false;
+    run(mode, s, 2);
+    REQUIRE(refusals == 1);
+    REQUIRE(count("reject") == 1);
+    REQUIRE(count("startTx") == 0);
 }
 
 TEST_CASE("DMR opmode plays the talk reject tone while the PTT stays down",
