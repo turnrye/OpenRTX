@@ -238,8 +238,15 @@ void Demodulator::quantize(const float sample)
         // trellis has too little free distance for hard slicing alone.
         if (2 * (frameIndex + 1) > demodPduSoft.size())
             demodPduSoft.resize(2 * (frameIndex + 1), 0);
-        demodPduSoft[2 * frameIndex] = msbConf;
-        demodPduSoft[2 * frameIndex + 1] = lsbConf;
+        // softDibit confidences are LLR magnitudes: 0 means NO information,
+        // not "certainly wrong". The Viterbi costs expect a probability with
+        // neutrality at 127, so fold the margin onto [128, 255]: flipping a
+        // boundary sample then costs the same as keeping it, and a confident
+        // bit costs everything to flip.
+        demodPduSoft[2 * frameIndex] =
+            static_cast<uint8_t>((msbConf + 255U + 1U) >> 1);
+        demodPduSoft[2 * frameIndex + 1] =
+            static_cast<uint8_t>((lsbConf + 255U + 1U) >> 1);
     }
     if ((2 * frameIndex + 1) < static_cast<int>(demodSoft->size())) {
         (*demodSoft)[2 * frameIndex] = msbConf;

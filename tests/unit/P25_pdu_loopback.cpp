@@ -272,7 +272,7 @@ TEST_CASE("P25 PDU loopback tolerance under AWGN",
     REQUIRE(amp > 0);
 
     std::mt19937 rng(20261201);
-    for (double snrdb : {25.0, 20.0, 15.0, 12.0})
+    for (double snrdb : {25.0, 20.0, 15.0, 12.0, 10.0, 8.0})
     {
         const double sigma = amp * std::pow(10.0, -snrdb / 20.0) / 1.732;
         std::normal_distribution<double> n(0.0, sigma);

@@ -86,9 +86,10 @@ void pduCollectBlock(const uint8_t *unit, size_t blockIndex, uint8_t *coded);
  * @param coded:     the 49 octets as pduCollectBlock() returns them.
  * @param softBits:  one reliability octet per received bit, in the order of
  *                   the packed %coded bits (bit i of octet j is softBits
- *                   [4 * j + i]): 0 sits on the slicing boundary, 255 is a
- *                   fully committed decision, Demodulator::softDibit()
- *                   conventions.
+ *                   [4 * j + i]): 128 sits on the slicing boundary (no
+ *                   information), 255 a fully committed decision; the
+ *                   Demodulator folds softDibit() LLR magnitudes onto that
+ *                   range before storing.
  * @param info:      output, PDU_INFO_BYTES octets.
  */
 void trellisUnwrapSoft(const uint8_t *coded, const uint8_t *softBits,
