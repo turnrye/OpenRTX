@@ -181,28 +181,29 @@ void P25::trellisUnwrapSoft(const uint8_t *coded, const uint8_t *softBits,
         }
     }
 
-    // Soft Viterbi: a bit's cost is its reliability when it matches the
-    // branch and its unreliability when it does not, so a decision made on
-    // a marginal sample contributes little either way.
+    // Soft Viterbi: each of the four bits of the emitted dibit pair pays
+    // its own reliability when the branch agrees with the slice and its
+    // unreliability when it does not, so a disagreement on a marginal
+    // sample costs little while a confident bit is expensive to flip.
     uint16_t pm[4] = {0, 0xF000U, 0xF000U, 0xF000U};
     uint8_t prev[PDU_CODED_BYTES][4];
     for (unsigned k = 0; k < PDU_CODED_BYTES; k++) {
-        const unsigned rx = (pairs[k][0] << 2) | pairs[k][1];
+        const unsigned obs[4] = {(pairs[k][0] >> 1) & 1U, pairs[k][0] & 1U,
+                                 (pairs[k][1] >> 1) & 1U, pairs[k][1] & 1U};
         uint16_t npm[4];
         for (unsigned d = 0; d < 4; d++) {
             unsigned best = 0;
             uint16_t bestCost = 0xFFFFU;
             for (unsigned s = 0; s < 4; s++) {
-                const unsigned bm =
-                    TRELLIS12[s][d][0] == pairs[k][0]
-                        ? (255U - conf[k][0]) + (255U - conf[k][1])
-                        : conf[k][0] + conf[k][1];
-                const unsigned bm2 =
-                    TRELLIS12[s][d][1] == pairs[k][1]
-                        ? (255U - conf[k][2]) + (255U - conf[k][3])
-                        : conf[k][2] + conf[k][3];
-                const uint16_t cost = pm[s] + static_cast<uint16_t>(bm + bm2);
-                (void)rx;
+                const unsigned exp2[4] = {
+                    (TRELLIS12[s][d][0] >> 1) & 1U, TRELLIS12[s][d][0] & 1U,
+                    (TRELLIS12[s][d][1] >> 1) & 1U, TRELLIS12[s][d][1] & 1U};
+                unsigned bm = 0;
+                for (unsigned i = 0; i < 4; i++)
+                    bm += (exp2[i] == obs[i])
+                              ? (255U - conf[k][i])
+                              : conf[k][i];
+                const uint16_t cost = pm[s] + static_cast<uint16_t>(bm);
                 if (cost < bestCost) {
                     bestCost = cost;
                     best = s;
