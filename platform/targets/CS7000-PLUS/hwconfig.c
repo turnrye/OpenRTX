@@ -15,6 +15,8 @@
 #include "drivers/baseband/SKY72310.h"
 #include "drivers/baseband/AK2365A.h"
 #include "core/gps.h"
+#include "interfaces/vcom.h"
+#include "interfaces/chardev.h"
 
 /**
  * SPI bitbang function for SN74HC595 gpio extender.
@@ -109,4 +111,11 @@ const struct gpsDevice gps =
     .enable = gpsStm32_enable,
     .disable = gpsStm32_disable,
     .getSentence = gpsStm32_getNmeaSentence
+};
+
+/* CAT runs on the USB virtual COM port, which the platform starts at boot */
+const struct chardev_ops cat_chardev = {
+    .init  = NULL,
+    .read  = vcom_readBlock,
+    .write = vcom_writeBlock,
 };
