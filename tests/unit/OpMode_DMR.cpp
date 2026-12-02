@@ -34,6 +34,7 @@
 
 static std::vector<std::string> calls; // Radio, baseband and audio calls
 static bool ptt;                       // PTT pressed
+static bool timedOut;                  // The rtx transmit timeout ran out
 static bool baseband_tx;               // dmr_txActive
 static enum dmrTxReadiness readiness;  // dmr_txReadiness
 static bool wakeupHeld;                // The wake-up burst stays in progress
@@ -63,10 +64,16 @@ bool platform_getPttStatus()
     return ptt;
 }
 
-// No remote controller here: the PTT is the line alone
+// No remote controller here: the PTT is the line alone, withdrawn by the
+// transmit timeout until it is released
 bool rtx_pttActive()
 {
-    return ptt;
+    return ptt && (timedOut == false);
+}
+
+bool rtx_txTimedOut()
+{
+    return ptt && timedOut;
 }
 
 void platform_ledOn(led_t led)
@@ -154,8 +161,11 @@ void dmr_startTx(const uint8_t *lc)
     baseband_tx = true;
 }
 
+static int stopRequests; // dmr_stopTx calls
+
 void dmr_stopTx()
 {
+    stopRequests++;
 }
 
 void dmr_txTask()
@@ -289,6 +299,8 @@ static void resetFakes()
     memset(wakeupCsbk, 0, sizeof(wakeupCsbk));
     sentCsbk.clear();
     csbkHeld = false;
+    stopRequests = 0;
+    timedOut = false;
 }
 
 static rtxStatus_t channel(freq_t rx, freq_t tx)
@@ -1397,4 +1409,73 @@ TEST_CASE("DMR opmode never answers where it may not transmit",
     }
 
     REQUIRE_FALSE(sentAnswer());
+}
+
+/* ------------------------------------------------------------ the timeout */
+
+TEST_CASE("DMR opmode ends a transmission at the transmit timeout",
+          "[dmr][opmode][tx]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    ptt = true;
+    run(mode, s);
+    REQUIRE(s.opStatus == TX);
+    REQUIRE(baseband_tx);
+
+    // Held: still going
+    runFor(mode, s, 1000);
+    REQUIRE(stopRequests == 0);
+
+    // The rtx timeout withdraws the PTT: asked to end
+    toneFree = true;
+    timedOut = true;
+    run(mode, s);
+    REQUIRE(stopRequests >= 1);
+    REQUIRE(s.opStatus == TX);
+
+    // The terminator goes out; the PTT still held keys nothing up and the
+    // reject tone plays until the release
+    baseband_tx = false;
+    runFor(mode, s, 2000);
+    REQUIRE(s.opStatus == RX);
+    REQUIRE(refusals == 1);
+    REQUIRE(loggedLines("tx: refused, transmit timeout") == 1);
+    REQUIRE(std::count(calls.begin(), calls.end(), "startTx") == 1);
+    REQUIRE(std::count(calls.begin(), calls.end(), "reject") == 1);
+    REQUIRE(std::count(calls.begin(), calls.end(), "toneOff") == 0);
+
+    // Released: the tone stops; pressed again: a new transmission
+    ptt = false;
+    timedOut = false;
+    run(mode, s);
+    REQUIRE(std::count(calls.begin(), calls.end(), "toneOff") == 1);
+    toneFree = false;
+    ptt = true;
+    run(mode, s);
+    REQUIRE(std::count(calls.begin(), calls.end(), "startTx") == 2);
+}
+
+TEST_CASE("DMR opmode transmit timeout ends without a refusal if released",
+          "[dmr][opmode][tx]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    ptt = true;
+    run(mode, s);
+    timedOut = true;
+    run(mode, s);
+    REQUIRE(stopRequests >= 1);
+
+    // Released before the terminator is out: the timeout is over too
+    ptt = false;
+    timedOut = false;
+    baseband_tx = false;
+    run(mode, s);
+    REQUIRE(s.opStatus == RX);
+    REQUIRE(refusals == 0);
 }

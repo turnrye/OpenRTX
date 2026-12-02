@@ -63,7 +63,8 @@ private:
     /**
      * Transmit handling: play the talk permit tone, key the call and the
      * microphone, hold it while the PTT is down, and let the terminator play
-     * out before returning to reception on release.
+     * out before returning to reception on release or at the transmit
+     * timeout.
      */
     void txState(rtxStatus_t *const status);
 

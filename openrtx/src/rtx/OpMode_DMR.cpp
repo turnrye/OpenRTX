@@ -468,6 +468,10 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
 bool OpMode_DMR::pttAsksTx(const rtxStatus_t *const status)
 {
     if (rtx_pttActive() == false) {
+        // The PTT the transmit timeout withdrew is still held down
+        if (rtx_txTimedOut())
+            return false;
+
         txRefused = false;
         if (rejectTone) {
             tones_stop();
@@ -795,6 +799,11 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
      */
     dmr_txTask();
 
+    /*
+     * A release, or the transmit timeout (T_TO, ETSI TS 102 361-2 clause 6.1,
+     * page 55) withdrawing the PTT: the call ends at the end of its
+     * superframe, with its terminator.
+     */
     if (rtx_pttActive() == false)
         dmr_stopTx();
 
@@ -806,6 +815,13 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
     if (dmr_txActive() == false) {
         dmrAudio_stopTx();
         platform_ledOff(RED);
+
+        /* Timed out: no new transmission until the PTT is pressed again. */
+        if (rtx_txTimedOut()) {
+            refuseTx(status, "transmit timeout");
+            return;
+        }
+
         startRx = true;
         status->opStatus = OFF;
         return;
