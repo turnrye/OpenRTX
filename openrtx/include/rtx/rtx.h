@@ -45,6 +45,7 @@ typedef struct {
 
     uint32_t txPower;       /**< TX power, in mW               */
     uint8_t sqlLevel;       /**< Squelch opening level         */
+    uint16_t txTimeout;     /**< Transmit timeout, in s, 0=off */
 
     uint16_t rxToneEn : 1;  /**< RX CTC/DCS tone enable        */
     uint16_t rxTone   : 15; /**< RX CTC/DCS tone               */
@@ -222,11 +223,19 @@ int rtx_addPacketRx(struct pktDesc *packet);
 int rtx_addPacketTx(struct pktDesc *packet);
 
 /**
- * Get the PTT: the radio's own, or one a remote controller holds. This
- * function can be called from any thread.
+ * Get the PTT: the radio's own, or one a remote controller holds, unless the
+ * transmit timeout withdrew it. This function can be called from any thread.
  * @return true if the radio is asked to transmit.
  */
 bool rtx_pttActive();
+
+/**
+ * Get whether the transmit timeout withdrew the PTT: from the moment a
+ * transmission runs into it until the PTT is released. This function can be
+ * called from any thread.
+ * @return true while the PTT is withdrawn.
+ */
+bool rtx_txTimedOut();
 
 /**
  * Hold the PTT on behalf of a remote controller, such as CAT, until a time

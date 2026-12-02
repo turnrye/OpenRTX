@@ -110,6 +110,8 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.txFrequency = state.channel.tx_frequency;
             rtx_cfg.txPower     = state.channel.power;
             rtx_cfg.sqlLevel    = state.settings.sqlLevel;
+            rtx_cfg.txTimeout   = state.settings.tx_timeout
+                                * TX_TIMEOUT_STEP_S;
             rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
             rtx_cfg.rxTone      = ctcss_tone[state.channel.fm.rxTone];
             rtx_cfg.txToneEn    = state.channel.fm.txToneEn;

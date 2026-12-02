@@ -59,6 +59,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/rtttl.c',
                'openrtx/src/core/tones.c',
                'openrtx/src/rtx/rtx.cpp',
+               'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
                'openrtx/src/rtx/OpMode_DMR.cpp',
@@ -1450,6 +1451,10 @@ cat_test = executable('cat_test',
                       sources : unit_test_src + ['tests/unit/cat.cpp'],
                       kwargs  : unit_test_opts)
 
+tx_timeout_test = executable('tx_timeout_test',
+                             sources : unit_test_src + ['tests/unit/TxTimeout.cpp'],
+                             kwargs  : unit_test_opts)
+
 cat_debug_opts = unit_test_opts + {'c_args'  : linux_c_args + '-DCONFIG_CAT_DEBUG',
                                    'cpp_args': linux_cpp_args + '-DCONFIG_CAT_DEBUG'}
 cat_debug_test = executable('cat_debug_test',
@@ -1870,6 +1875,7 @@ test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
 test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
 test('P25 o25 Framing Unit Test', p25_o25_framing_test)
 test('CAT Test',              cat_test)
+test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)
 test('Codeplug Test',         cps_test)
 ## test('Linux InputStream Test', linux_inputStream_test)

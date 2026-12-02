@@ -121,6 +121,7 @@ target_sources(app
     openrtx/src/core/rtttl.c
     openrtx/src/core/tones.c
     openrtx/src/rtx/rtx.cpp
+    openrtx/src/rtx/TxTimeout.cpp
     openrtx/src/rtx/OpMode_FM.cpp
     openrtx/src/rtx/OpMode_M17.cpp
     openrtx/src/protocols/modem/BasebandInput.cpp

@@ -11,6 +11,7 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
 #include "rtx/OpMode_DMR.hpp"
+#include "rtx/TxTimeout.hpp"
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
@@ -44,6 +45,11 @@ static OpMode *currMode = &noMode;
 static std::atomic<bool> pttHeld(false);      // PTT held by a remote controller
 static std::atomic<uint32_t> pttHeldUntil(0); // End of the hold, from getTick()
 
+static TxTimeout txTimeout;                   // Transmit timeout of every mode
+static std::atomic<bool> txTimedOut(false);   // The timeout withdrew the PTT
+
+static bool pttHoldRunning();
+
 void rtx_init(pthread_mutex_t *m)
 {
     // Initialise mutex for configuration access
@@ -61,6 +67,7 @@ void rtx_init(pthread_mutex_t *m)
     rtxStatus.txFrequency = 430000000;
     rtxStatus.txPower = 0.0f;
     rtxStatus.sqlLevel = 1;
+    rtxStatus.txTimeout = 0;
     rtxStatus.rxToneEn = 0;
     rtxStatus.rxTone = 0;
     rtxStatus.txToneEn = 0;
@@ -111,6 +118,25 @@ void rtx_configure(const rtxStatus_t *cfg)
 const rtxStatus_t *rtx_getStatus()
 {
     return &rtxStatus;
+}
+
+/**
+ * Time the transmission against the transmit timeout. Once it runs into it
+ * the PTT is withdrawn, so the operating mode ends the transmission as on a
+ * release, and a remote controller's hold is dropped.
+ */
+static void updateTxTimeout()
+{
+    static constexpr uint32_t MS_PER_S = 1000;
+
+    bool ptt = pttHoldRunning() || platform_getPttStatus();
+    bool transmitting = (rtxStatus.opStatus == TX);
+    uint32_t limit = rtxStatus.txTimeout * MS_PER_S;
+
+    if (txTimeout.update(getTick(), ptt, transmitting, limit))
+        pttHeld = false;
+
+    txTimedOut = txTimeout.expired();
 }
 
 void rtx_task()
@@ -224,6 +250,8 @@ void rtx_task()
         reinitFilter = true;
     }
 
+    updateTxTimeout();
+
     /*
      * Forward the periodic update step to the currently active opMode handler.
      * Call is placed after RSSI update to allow handler's code have a fresh
@@ -265,10 +293,18 @@ static bool pttHoldRunning()
 
 bool rtx_pttActive()
 {
+    if (txTimedOut)
+        return false;
+
     if (pttHoldRunning())
         return true;
 
     return platform_getPttStatus();
+}
+
+bool rtx_txTimedOut()
+{
+    return txTimedOut;
 }
 
 int rtx_holdPtt(const long long until)
