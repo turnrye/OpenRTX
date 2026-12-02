@@ -21,6 +21,7 @@
 
 #include "core/cat/cat.h"
 #include "core/cat/debug.hpp"
+#include "rtx/rtx.h"
 
 /**
  * Loopback of the link: what the host sends and what the radio answers.
@@ -296,5 +297,69 @@ TEST_CASE("CAT debug lines go out with the answers", "[cat][debug]")
 
         strcat(expected.data(), "ZZ!00003;");
         REQUIRE(answers("", expected.data()));
+    }
+}
+
+/**
+ * Put the talker alias and position of a DMR call in the RTX status, as the
+ * DMR mode does.
+ *
+ * @param alias: talker alias, UTF-8.
+ * @param done: whether the alias is complete.
+ */
+static void dmrTalker(const char *alias, bool done)
+{
+    static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER;
+    static rtxStatus_t cfg;
+
+    rtx_init(&rtxMutex);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.opMode = OPMODE_NONE;
+    strncpy(cfg.dmrRxAlias, alias, sizeof(cfg.dmrRxAlias) - 1);
+    cfg.dmrRxAliasDone = done ? 1 : 0;
+    cfg.dmrRxGpsValid = 1;
+    cfg.dmrRxLatitude = 35149502;
+    cfg.dmrRxLongitude = -90048999;
+    cfg.dmrRxPosError = DMR_POS_ERROR_20M;
+    rtx_configure(&cfg);
+    rtx_task();
+}
+
+TEST_CASE("CAT debug reports the DMR talker alias and position", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    RtxThread rtx;
+
+    SECTION("The alias in hexadecimal chunks of 16 bytes")
+    {
+        dmrTalker("AB1CDE Ryan Turner, Memphis TN!", true);
+        REQUIRE(
+            answers("ZZRA0;", "ZZRA0 1 1F 414231434445205279616E205475726E;"));
+        REQUIRE(
+            answers("ZZRA1;", "ZZRA1 1 1F 65722C204D656D7068697320544E21;"));
+        REQUIRE(answers("ZZRA2;", "ZZRA2 1 1F -;"));
+        REQUIRE(answers("ZZRA3;", "ZZRA3 1 1F -;"));
+    }
+
+    SECTION("A partial alias, holding a ';'")
+    {
+        dmrTalker("\xC3\xBC;", false);
+        REQUIRE(answers("ZZRA0;", "ZZRA0 0 03 C3BC3B;"));
+    }
+
+    SECTION("No chunk past the longest alias, and one at a time")
+    {
+        dmrTalker("", false);
+        REQUIRE(answers("ZZRA0;", "ZZRA0 0 00 -;"));
+        REQUIRE(answers("ZZRA4;", "?;"));
+        REQUIRE(answers("ZZRA;", "?;"));
+        REQUIRE(answers("ZZRA0 1;", "?;"));
+    }
+
+    SECTION("The position, as 32-bit two's complement millionths of a degree")
+    {
+        dmrTalker("", false);
+        REQUIRE(answers("ZZRG;", "ZZRG 1 021856BE FAA1F619 1;"));
+        REQUIRE(answers("ZZRG0;", "?;"));
     }
 }

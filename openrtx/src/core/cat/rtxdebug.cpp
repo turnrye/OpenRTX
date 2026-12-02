@@ -12,6 +12,8 @@
  * - ZZRM: M17 link setup frame valid, source and destination;
  * - ZZRD: DMR link control valid, colour code, group call, source and
  *   destination IDs;
+ * - ZZRA<n>: chunk n of the DMR talker alias, below;
+ * - ZZRG: DMR position valid, latitude, longitude, position error;
  * - ZZRP: P25 call valid, source and destination IDs.
  *
  * And one that replaces the P25 modem tuning, to find a target's values on
@@ -22,6 +24,13 @@
  *
  * Numbers are hexadecimal, as in every debug answer; the RSSI is a 16-bit
  * two's complement value in dBm.
+ *
+ * The DMR talker alias goes out as hexadecimal UTF-8, as it may hold a ';',
+ * 16 bytes a chunk: ZZRA<n> <complete> <length> <bytes>, with n the chunk,
+ * complete 1 once the whole alias came, length its size in bytes and '-' for
+ * a chunk past its end. The DMR position is ZZRG <valid> <latitude>
+ * <longitude> <error>: the coordinates in millionths of a degree, as 32-bit
+ * two's complement values, and the error an enum dmrPositionError.
  */
 
 #include "core/cat/debug.hpp"
@@ -29,6 +38,7 @@
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -190,6 +200,90 @@ static int catDebugDmr(const CatRequest &req, CatAnswer &answer)
     return 0;
 }
 
+#ifdef CONFIG_DMR
+// Bytes of the talker alias in each ZZRA chunk
+static constexpr size_t ALIAS_CHUNK = 16;
+
+// ZZRA chunks covering the longest talker alias
+static constexpr uint32_t ALIAS_CHUNKS =
+    (DMR_TA_TEXT_SIZE - 1 + ALIAS_CHUNK - 1) / ALIAS_CHUNK;
+
+// Hexadecimal digits of a coordinate, a 32-bit two's complement value
+static constexpr size_t COORD_DIGITS = 8;
+
+/**
+ * ZZRA: a chunk of the DMR talker alias, as hexadecimal UTF-8, whether the
+ * alias is complete and its length.
+ *
+ * @param req: request, with the chunk number.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDmrAlias(const CatRequest &req, CatAnswer &answer)
+{
+    uint32_t chunk;
+    if ((cat_debugParseHex(req, &chunk, 1) != 1) || (chunk >= ALIAS_CHUNKS))
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    const char *alias = snap.status.dmrRxAlias;
+    size_t len = strnlen(alias, sizeof(snap.status.dmrRxAlias) - 1);
+    size_t start = chunk * ALIAS_CHUNK;
+
+    answer.append("ZZRA", 4);
+    answer.appendNumber(chunk, 1, 16);
+    appendFlag(answer, snap.status.dmrRxAliasDone);
+    answer.append(' ');
+    answer.appendNumber(len, 2, 16);
+    answer.append(' ');
+
+    if (start >= len) {
+        answer.append('-');
+        return 0;
+    }
+
+    size_t end = std::min(start + ALIAS_CHUNK, len);
+    for (size_t i = start; i < end; i++)
+        answer.appendNumber(static_cast<uint8_t>(alias[i]), 2, 16);
+
+    return 0;
+}
+
+/**
+ * ZZRG: DMR position valid, latitude, longitude and position error.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDmrGps(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRG", 4);
+    appendFlag(answer, snap.status.dmrRxGpsValid);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrRxLatitude),
+                        COORD_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrRxLongitude),
+                        COORD_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrRxPosError, 1, 16);
+    return 0;
+}
+#endif
+
 /**
  * ZZRP: P25 call valid, source and destination.
  *
@@ -277,6 +371,10 @@ static CatDebugCommand rtxCommands[] = {
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
     { { 'R', 'D' }, catDebugDmr, nullptr },
+#ifdef CONFIG_DMR
+    { { 'R', 'A' }, catDebugDmrAlias, nullptr },
+    { { 'R', 'G' }, catDebugDmrGps, nullptr },
+#endif
     { { 'R', 'P' }, catDebugP25, nullptr },
 #ifdef CONFIG_P25
     { { 'P', 'T' }, catDebugP25Tuning, nullptr },
