@@ -64,6 +64,8 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/rtx/OpMode_DMR.cpp',
                'openrtx/src/protocols/DMR/LinkControl.c',
                'openrtx/src/protocols/DMR/Csbk.c',
+               'openrtx/src/protocols/DMR/CsbkControl.c',
+               'openrtx/src/protocols/DMR/ChannelAccess.c',
                'openrtx/src/protocols/DMR/TalkerAlias.c',
                'openrtx/src/protocols/DMR/VoiceFrame.c',
                'openrtx/src/protocols/DMR/CallControl.c',
@@ -1575,6 +1577,14 @@ dmr_csbk_test = executable('dmr_csbk_test',
                            sources : unit_test_src + ['tests/unit/DMR_csbk.cpp'],
                            kwargs  : unit_test_opts)
 
+dmr_csbk_control_test = executable('dmr_csbk_control_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_csbkControl.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_channel_access_test = executable('dmr_channel_access_test',
+                                     sources : unit_test_src + ['tests/unit/DMR_channelAccess.cpp'],
+                                     kwargs  : unit_test_opts)
+
 dmr_ta_test = executable('dmr_ta_test',
                          sources : unit_test_src + ['tests/unit/DMR_talkerAlias.cpp'],
                          kwargs  : unit_test_opts)
@@ -1881,6 +1891,8 @@ test('DSP DC Block Test',    dsp_dcblock_test)
 test('DMR Link Control Test', dmr_lc_test)
 test('DMR Talker Alias Test', dmr_ta_test)
 test('DMR CSBK Test', dmr_csbk_test)
+test('DMR CSBK Control Test', dmr_csbk_control_test)
+test('DMR Channel Access Test', dmr_channel_access_test)
 test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
