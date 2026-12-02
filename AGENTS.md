@@ -28,6 +28,7 @@ openrtx/           Core firmware (hardware-agnostic)
 └── src/
     ├── core/       State, graphics, audio, voice prompts, battery
     ├── protocols/  Protocol implementations (M17, etc.) — structured per OSI layers 1-3
+    │   └── modem/  Layer 1 shared by the modes: modulator, baseband I/O, sync search
     ├── rtx/        Operational adapters integrating protocols with audio, PTT, squelch
     └── ui/         UI toolkit, shared by every target
         ├── app/        Navigation and the entry points of ui.h
@@ -255,6 +256,7 @@ something a reviewer asked for; they are the house style by example.
 ### Reuse Before Reimplementation
 
 - Before writing a filter, use `openrtx/include/core/fir.hpp` or `iir.hpp`, or extend one with a fixed-point variant. Before writing a correlator, look at `protocols/modem/Correlator.hpp`. One implementation covering two cases is worth more than two tuned ones (#396).
+- Before writing a modulator or the receive blocks of a mode, use `openrtx/include/protocols/modem/`: `FskModulator` (a template on the chunk, the samples per symbol and the pulse filter; M17 and P25 are instances of it), `BasebandOutput` and `BasebandInput` for the streams, `Correlator`, `Synchronizer` and `DevEstimator` for a receiver. A mode adds its filter, its framing and its sync pattern, not a copy.
 - Use `ARRAY_SIZE` from `core/utils.h` instead of a magic number or a runtime size variable — it is a compile-time constant and optimizes better (#335, #429).
 - No magic numbers. A macro or a `constexpr` (#335, #396).
 - Check whether the platform already provides the behaviour before guarding it: `free(NULL)` is a no-op, `memcpy` of size 0 does nothing, a NULL dereference already faults loudly on both Linux and STM32. Defensive checks in internal helpers cost code space and hide bugs; the UI is expected to pass sane values (#376, #390). Trust callers inside the firmware; validate once at the boundary where data enters from outside it — off the air, from NVM, from a host. When a check is genuinely needed, put it once in the callee, the way `free(NULL)` behaves, rather than at every call site (#509).
