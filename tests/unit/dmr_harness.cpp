@@ -735,3 +735,49 @@ TEST_CASE("DMR bursts that failed the chip's check are left out",
     burst(HEADER | CHECK_FAILED, CC);
     REQUIRE_FALSE(poll().valid);
 }
+
+TEST_CASE("DMR hands a burst up before the receiver locks, with its content",
+          "[dmr][harness]")
+{
+    Driver d;
+
+    // A CSBK sent once, the chip not yet locked: data type 3, its ten octets
+    // on the data page ahead of the checksum
+    const Bytes csbk = { 0xB8, 0x00, 0x00, 0x00, 0xFF, 0xFF,
+                         0xFF, 0x2F, 0x51, 0x4B, 0x12, 0x34 };
+    setLinkControl(csbk);
+    burst(0x32, CC);
+
+    std::vector<struct dmrBurst> bs = burstsTaken();
+    REQUIRE(bs.size() == 1);
+    REQUIRE(bs[0].kind == DMR_BURST_DATA);
+    REQUIRE(bs[0].dataType == DMR_DATA_CSBK);
+    REQUIRE(bs[0].crcOk);
+    REQUIRE_FALSE(bs[0].locked);
+    REQUIRE(bs[0].length == 10);
+    REQUIRE(Bytes(bs[0].data, bs[0].data + 10)
+            == Bytes(csbk.begin(), csbk.begin() + 10));
+    REQUIRE_FALSE(poll().valid);
+}
+
+TEST_CASE("DMR hands up an embedded link control of any kind", "[dmr][harness]")
+{
+    Driver d;
+    startCall();
+
+    // A talker alias header, FLCO 4, in the embedded signalling
+    const Bytes alias = { 0x04, 0x00, 0xA6, 0x4B, 0x30, 0x52,
+                          0x45, 0x54, 0x20, 0x00, 0x00, 0x00 };
+    setLinkControl(alias);
+    setReg(CONFIG, 0x51, FRAME_B);
+    raiseFlags(FLAG_LC);
+    system();
+
+    struct dmrBurst b = burstsTaken().back();
+    REQUIRE(b.kind == DMR_BURST_EMBEDDED_LC);
+    REQUIRE(b.locked);
+    REQUIRE(b.length == DMR_BURST_LC_LENGTH);
+    REQUIRE(Bytes(b.data, b.data + DMR_BURST_LC_LENGTH)
+            == Bytes(alias.begin(), alias.begin() + DMR_BURST_LC_LENGTH));
+    REQUIRE(poll().valid);
+}

@@ -13,9 +13,9 @@
 #include "core/dmr_audio.h"
 #include "interfaces/dmr_codec.h"
 #include "dmrPayload.h"
+#include "protocols/DMR/Burst.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/VoiceFrame.h"
-#include "protocols/DMR/CallControl.h"
 #include "protocols/DMR/VoiceSequence.h"
 #include "protocols/DMR/RepeaterSlot.h"
 #include "core/threads.h"
@@ -38,17 +38,9 @@
 /* Interval between two interrupt activity reports, in milliseconds */
 #define IRQ_REPORT_INTERVAL 1000
 
-/*
- * How long the receive state is held after the last good burst before the
- * call is considered over, in milliseconds. Voice bursts on the received
- * slot are 60ms apart, so this rides out a few corrupted bursts without
- * keeping the call on screen after the carrier is gone.
- */
-#define RX_HOLD_TIMEOUT 500
-
-static struct dmrRxState rxState;
-static struct dmrConfig config; // Channel and radio configuration
-static uint8_t configuredCc;    // Colour code of the configuration
+static const struct dmr_rx_ops *rxOps; // The layer taking the bursts
+static struct dmrConfig config;        // Channel and radio configuration
+static uint8_t configuredCc;           // Colour code of the configuration
 static uint32_t reportedTs;
 static uint32_t reportedSys;
 static uint32_t reportedTx;
@@ -238,14 +230,13 @@ static void reportIrqActivity()
 #define RX_THREAD_STKSIZE 4096
 
 static pthread_t rxThread;
-static pthread_mutex_t rxMutex = PTHREAD_MUTEX_INITIALIZER; // Guards rxState
 static volatile bool rxThreadRun;
-static bool rxLocked;           // Receiver locked to a transmission
-static uint8_t rxMisses;        // Bad or empty slots in a row
-static uint8_t callSyncMisses;  // Call slots in a row without a voice sync
-static struct dmrRxCall rxCall; // The call being received
-static struct dmrRptSlot rpt;   // A repeater's downlink, in repeater mode
-static bool rptBlocksSwapped;   // Our timeslot is in the other payload block
+static bool rxLocked;          // Receiver locked to a transmission
+static uint8_t rxMisses;       // Bad or empty slots in a row
+static uint8_t callSyncMisses; // Call slots in a row without a voice sync
+static bool following;         // Following a call the layer above took
+static struct dmrRptSlot rpt;  // A repeater's downlink, in repeater mode
+static bool rptBlocksSwapped;  // Our timeslot is in the other payload block
 static volatile bool channelChanged; // Chip set up owed for a new channel
 
 /**
@@ -272,7 +263,7 @@ static uint32_t lastSlotCount; // Timeslot interrupts at the last slot read
  */
 static bool repeaterSilent()
 {
-    return repeaterMode() && rpt.aligned && (rxCall.active == false)
+    return repeaterMode() && rpt.aligned && (following == false)
         && ((getTick() - lastSlotTick) > RPT_SILENCE_TIMEOUT);
 }
 
@@ -293,21 +284,6 @@ static uint32_t takeDownlinkSlots()
 }
 
 /**
- * Hand the state of the call being received to the rtx thread.
- */
-static void publishCall()
-{
-    pthread_mutex_lock(&rxMutex);
-    rxState.dstId = rxCall.call.dstId;
-    rxState.srcId = rxCall.call.srcId;
-    rxState.colorCode = rxCall.colorCode;
-    rxState.groupCall = rxCall.call.groupCall;
-    rxState.encrypted = rxCall.call.encrypted;
-    rxState.valid = rxCall.active;
-    pthread_mutex_unlock(&rxMutex);
-}
-
-/**
  * Restart the receiver's search for a transmission, as the stock firmware does
  * whenever it loses the lock or a call ends: stop reception, reset the slot
  * state machine, ask for the next slot and start reception again.
@@ -321,13 +297,13 @@ static void armReceiver()
 }
 
 /**
- * End the call in progress, in the order the stock firmware does at a
+ * End the call being followed, in the order the stock firmware does at a
  * terminator: stop the chip's vocoder decode, restart the search for a
- * transmission, then clear the decode buffer.
+ * transmission, then clear the decode buffer. The layer above is told last.
  *
- * @param reason: what ended the call, for the log.
+ * @param reason: what ended the call.
  */
-static void endCall(const char *reason)
+static void endCall(const enum dmrCallEnd reason)
 {
     if (RX_VOCODER_CONTROL)
         C6000.setDmrVocoder(C6000_DmrVocoder::OFF);
@@ -344,24 +320,21 @@ static void endCall(const char *reason)
         C6000.clearDmrBuffers(C6000_DmrBuffers::DECODE);
     }
 
-    rxCall.active = false;
-    publishCall();
+    following = false;
     lastPayloadValid = false;
 
-    dmrDebug_log(DMR_DBG_INFO, "call: ended, %s", reason);
+    rxOps->ended(reason);
 }
 
 /**
- * Lose a repeater's downlink, as the stock firmware's repeater reset does: end
- * any call, restart the receiver and search for the downlink's alignment again.
+ * Lose a repeater's downlink, as the stock firmware's repeater reset does:
+ * restart the receiver and search for the downlink's alignment again. A call
+ * being followed has to be ended first.
  *
  * @param reason: what lost it, for the log.
  */
 static void restartRepeater(const char *reason)
 {
-    if (rxCall.active)
-        endCall(reason);
-
     armReceiver();
     dmrRpt_reset(&rpt, config.timeslot, configuredCc);
     dmrDebug_log(DMR_DBG_INFO, "repeater: downlink lost, %s", reason);
@@ -394,78 +367,88 @@ static void readRepeaterPayload(uint8_t *payload, const uint8_t status)
 }
 
 /**
- * Read the link control the chip has just decoded and check it is a voice
- * call. The chip has already checked it, so it is trusted as it comes.
+ * Read the link control the chip has just decoded into a burst. The chip has
+ * already checked it, so it is trusted as it comes. Of the C6000_LC_LENGTH
+ * bytes the chip hands over, the parity at the end stays here. It goes on the
+ * tap for the bursts of a transmission the receiver locked to.
  *
- * @param lc: destination buffer, C6000_LC_LENGTH bytes long.
- * @return true for the link control of a group or private voice call.
+ * @param burst: the burst the link control came with.
  */
-static bool readVoiceLc(uint8_t *lc)
+static void readLinkControl(struct dmrBurst *burst)
 {
+    uint8_t lc[C6000_LC_LENGTH];
     C6000.readDmrLinkControl(lc);
-    dmrDebug_record(DMR_DBG_LC, "LC", lc, C6000_LC_LENGTH);
+    if (burst->locked && burst->crcOk)
+        dmrDebug_record(DMR_DBG_LC, "LC", lc, C6000_LC_LENGTH);
 
-    struct dmrVoiceCall call;
-    if (dmr_parseVoiceLc(lc, &call) == false) {
-        dmrDebug_log(DMR_DBG_LC, "lc: ignored, FLCO %02X", dmr_lcOpcode(lc));
-        return false;
-    }
-
-    return true;
+    memcpy(burst->data, lc, DMR_BURST_LC_LENGTH);
+    burst->length = DMR_BURST_LC_LENGTH;
 }
 
 /**
- * Take the link control of a voice LC header or of a superframe's embedded
- * signalling: start the call it describes, or keep the one in progress.
+ * Octets of content the chip hands over for a data or control burst, the
+ * checksum left out, as seen on the bench (OpenRTX DMR bench session,
+ * 2026-12-02). The rate 3/4 block came decoded but its length was not
+ * checked: the 18 octets are ETSI's. The other data types are not read.
  *
- * @param cc: colour code the link control was received with.
+ * @param dataType: data type of the burst.
+ * @return octets to read, 0 for none.
  */
-static void takeCallLc(const uint8_t cc)
+static uint8_t dataLength(const enum dmrDataType dataType)
 {
-    uint8_t lc[C6000_LC_LENGTH];
-    if (readVoiceLc(lc) == false)
+    switch (dataType) {
+        case DMR_DATA_CSBK:
+        case DMR_DATA_HEADER:
+            return 10;
+        case DMR_DATA_RATE_HALF:
+            return 12;
+        case DMR_DATA_RATE_3_4:
+            return 18;
+        default:
+            return 0;
+    }
+}
+
+/**
+ * Read what the chip decoded of a data or control burst into it: the link
+ * control of a voice header or a terminator, the block of the others.
+ *
+ * @param burst: the burst.
+ */
+static void readContent(struct dmrBurst *burst)
+{
+    if ((burst->dataType == DMR_DATA_VOICE_HEADER)
+        || (burst->dataType == DMR_DATA_TERMINATOR)) {
+        readLinkControl(burst);
+        return;
+    }
+
+    uint8_t length = dataLength(burst->dataType);
+    if (length == 0)
         return;
 
-    struct dmrRxFilter filter = { config.rxPromiscuous, config.ownId,
-                                  config.talkgroup };
-    if (dmrCall_takeLc(&rxCall, lc, cc, &filter, getTick()) != DMR_CALL_STARTED)
-        return;
+    C6000.readDmrData(burst->data, length);
+    burst->length = length;
+}
 
+/**
+ * Get the voice decode ready for a new call the layer above took: clear the
+ * chip's decode buffer as the stock firmware does when it accepts one.
+ */
+static void followCall()
+{
+    following = true;
     callSyncMisses = 0;
 
-    /*
-     * A new call: clear the chip's decode buffer as the stock firmware does
-     * when it accepts one.
-     */
     if (RX_VOCODER_CONTROL)
         C6000.clearDmrBuffers(C6000_DmrBuffers::DECODE);
 
-    publishCall();
     lastPayloadValid = false;
-
-    const struct dmrVoiceCall *call = &rxCall.call;
-    dmrDebug_log(DMR_DBG_INFO, "call: from %lu to %s %lu, color code %u%s",
-                 (unsigned long)call->srcId, call->groupCall ? "TG" : "ID",
-                 (unsigned long)call->dstId, cc,
-                 call->encrypted ? ", encrypted" : "");
 }
 
 /**
- * Take a terminator: end the call in progress if the terminator is its own.
- */
-static void takeTerminator()
-{
-    uint8_t lc[C6000_LC_LENGTH];
-    if ((readVoiceLc(lc) == false) || (rxCall.active == false))
-        return;
-
-    if (dmrCall_takeTerminator(&rxCall, lc) == DMR_CALL_ENDED)
-        endCall("terminator");
-}
-
-/**
- * Take the payload of a voice burst of the call in progress and queue its
- * three AMBE frames for playback.
+ * Read the payload of a voice burst of the call being followed and hand its
+ * three AMBE frames to the layer above for playback.
  *
  * @param status: burst status the payload was received with, for the tap.
  */
@@ -497,67 +480,138 @@ static void takeVoicePayload(const uint8_t status)
     if (repeated)
         return;
 
-    /*
-     * Every frame goes to playback, as the stock firmwares do: the vocoder's
-     * FEC corrects what it can and conceals the rest. A frame left out would
-     * leave a 20 ms gap in the audio instead.
-     */
-    for (int f = 0; f < 3; f++)
-        dmrAudio_pushFrame(&payload[f * DMR_CODEC_FRAME_BYTES]);
+    rxOps->voice(payload);
 }
 
 /**
- * Handle a received and parsed burst. Every burst carrying a colour code has
- * to come with the configured one: the chip decodes both slots in direct mode,
- * and the idle one reads a random colour code.
+ * Hand a burst to the layer above and do what it asks.
  *
+ * @param burst: the burst.
  * @param status: burst status, register 0x51, read at the event.
- * @param cc: received colour code, register 0x52, read at the event.
  */
-static void handleBurstEvent(const uint8_t status, const uint8_t cc)
+static void deliverBurst(const struct dmrBurst *burst, const uint8_t status)
 {
-    dmrDebug_log(DMR_DBG_LC, "burst: status %02X cc %u", status, cc);
+    switch (rxOps->burst(burst)) {
+        case DMR_RX_FOLLOW:
+            followCall();
+            break;
 
-    enum dmrBurstKind kind;
-    switch (status & C6000_DMR_SYNC_MASK) {
+        case DMR_RX_END:
+            endCall(DMR_END_TERMINATOR);
+            break;
+
+        case DMR_RX_PLAY:
+            takeVoicePayload(status);
+            break;
+
+        case DMR_RX_NONE:
+            break;
+    }
+}
+
+/**
+ * Tell who sent a burst's sync, from the sync source register 0x5F. Only the
+ * repeater's sync is told apart so far.
+ *
+ * @param source: sync source, register 0x5F.
+ * @return the sync source, DMR_SYNC_UNKNOWN unless a repeater's.
+ */
+static enum dmrSyncSource burstSync(const uint8_t source)
+{
+    if ((source & C6000_DMR_SOURCE_MASK) == C6000_DMR_SOURCE_BS)
+        return DMR_SYNC_BS;
+
+    return DMR_SYNC_UNKNOWN;
+}
+
+/**
+ * Handle a received and parsed burst: hand it to the layer above with what
+ * the chip decoded of it, whether or not the receiver has locked to a
+ * transmission. Every burst carrying a colour code has to come with the
+ * configured one: the chip decodes both slots in direct mode, and the idle
+ * one reads a random colour code. A burst that failed the chip's check goes
+ * up as it is.
+ *
+ * @param status: the chip's status registers, read at the event.
+ * @param cc: received colour code, register 0x52, read at the event.
+ * @param locked: the receiver is locked to a transmission.
+ */
+static void handleBurstEvent(const struct C6000_DmrStatus *status,
+                             const uint8_t cc, const bool locked)
+{
+    const uint8_t rxStatus = status->rxStatus;
+    if (locked)
+        dmrDebug_log(DMR_DBG_LC, "burst: status %02X cc %u", rxStatus, cc);
+
+    struct dmrBurst burst;
+    memset(&burst, 0, sizeof(burst));
+
+    switch (rxStatus & C6000_DMR_CLASS_MASK) {
         case C6000_DMR_CLASS_DATA:
-            kind = DMR_BURST_DATA;
+            burst.kind = DMR_BURST_DATA;
+            burst.dataType = (enum dmrDataType)(rxStatus >> 4);
             break;
         case C6000_DMR_CLASS_VOICE:
-            kind = DMR_BURST_VOICE;
+            burst.kind = DMR_BURST_VOICE;
             break;
         case C6000_DMR_CLASS_VOICE_SYNC:
-            kind = DMR_BURST_VOICE_SYNC;
+            burst.kind = DMR_BURST_VOICE_SYNC;
             break;
         default:
             return;
     }
 
-    bool ccChecked = dmr_burstHasColorCode(kind)
-                  && ((kind == DMR_BURST_DATA) || VOICE_NEEDS_COLOR_CODE);
-    if (ccChecked && (cc != configuredCc))
+    /* On the MD-UV3x0 the colour code of a voice burst is not believed. */
+    bool ccRead = dmr_burstHasColorCode(burst.kind)
+               && ((burst.kind == DMR_BURST_DATA) || VOICE_NEEDS_COLOR_CODE);
+
+    burst.colorCode = ccRead ? cc : DMR_CC_UNKNOWN;
+    burst.sync = burstSync(status->syncStatus);
+    burst.slot = DMR_SLOT_UNKNOWN;
+    burst.crcOk = (rxStatus & C6000_DMR_CHECK_FAILED) == 0;
+    burst.locked = locked;
+
+    if (burst.crcOk && ccRead && (cc != configuredCc))
         return;
 
-    if (kind == DMR_BURST_DATA) {
-        if ((status >> 4) == C6000_DMR_DATA_VOICE_HEADER)
-            takeCallLc(cc);
-        else if ((status >> 4) == C6000_DMR_DATA_TERMINATOR)
-            takeTerminator();
-        return;
-    }
+    if (burst.kind == DMR_BURST_DATA)
+        readContent(&burst);
 
-    if (dmrCall_takeVoice(&rxCall, getTick()) == false)
-        return;
+    deliverBurst(&burst, rxStatus);
+}
 
-    /* Encrypted voice is not played, as in OpenGD77. */
-    if (rxCall.call.encrypted == false)
-        takeVoicePayload(status);
+/**
+ * Handle a completed embedded link control, whatever it carries: hand it to
+ * the layer above with the colour code read with it. It is taken as checked,
+ * as it always has been: the check bit in the burst status belongs to the
+ * burst.
+ *
+ * @param status: the chip's status registers, read at the event.
+ * @param cc: received colour code, register 0x52, read at the event.
+ * @param locked: the receiver is locked to a transmission.
+ */
+static void handleEmbeddedLc(const struct C6000_DmrStatus *status,
+                             const uint8_t cc, const bool locked)
+{
+    struct dmrBurst burst;
+    memset(&burst, 0, sizeof(burst));
+
+    burst.kind = DMR_BURST_EMBEDDED_LC;
+    burst.colorCode = cc;
+    burst.sync = DMR_SYNC_UNKNOWN;
+    burst.slot = DMR_SLOT_UNKNOWN;
+    burst.crcOk = true;
+    burst.locked = locked;
+    readLinkControl(&burst);
+
+    deliverBurst(&burst, status->rxStatus);
 }
 
 /**
  * Handle a system interrupt: read the flags and the burst they describe, then
- * handle and acknowledge the flags one at a time. Until the receiver has locked
- * to a transmission the bursts are noise and are only acknowledged.
+ * handle and acknowledge the flags one at a time. The bursts go up whether or
+ * not the receiver has locked to a transmission, marked: before it has, they
+ * are mostly noise, but the first burst of a transmission comes then too.
  */
 static void handleSystemEvent()
 {
@@ -574,12 +628,12 @@ static void handleSystemEvent()
             continue;
 
         /* Checked per flag, as handling a terminator ends the call. */
-        bool active = rxLocked || rxCall.active;
+        bool locked = rxLocked || following;
 
-        if (active && (flag == C6000_DMR_FLAG_BURST))
-            handleBurstEvent(status.rxStatus, cc);
-        else if (active && (flag == C6000_DMR_FLAG_EMBEDDED_LC))
-            takeCallLc(cc);
+        if (flag == C6000_DMR_FLAG_BURST)
+            handleBurstEvent(&status, cc, locked);
+        else if (flag == C6000_DMR_FLAG_EMBEDDED_LC)
+            handleEmbeddedLc(&status, cc, locked);
 
         C6000.clearDmrInterrupts(flag);
     }
@@ -607,8 +661,8 @@ static void handleSlot()
         if (rxMisses >= SLOT_MISS_LIMIT) {
             dmrDebug_log(DMR_DBG_LC, "slot: no colour code %u, re-armed",
                          configuredCc);
-            if (rxCall.active)
-                endCall("carrier lost");
+            if (following)
+                endCall(DMR_END_CARRIER_LOST);
             else
                 armReceiver();
 
@@ -638,12 +692,13 @@ static void handleRepeaterSlot()
     uint8_t syncSource = C6000.readCfgRegister(0x5F);
     uint32_t slots = takeDownlinkSlots();
 
-    if (rxCall.active) {
+    if (following) {
         if ((status & C6000_DMR_SYNC_MASK) == C6000_DMR_CLASS_VOICE_SYNC) {
             callSyncMisses = 0;
         } else {
             callSyncMisses += 1;
             if (callSyncMisses >= CALL_SYNC_MISS_LIMIT) {
+                endCall(DMR_END_NO_VOICE_SYNC);
                 restartRepeater("no voice sync");
                 return;
             }
@@ -659,7 +714,8 @@ static void handleRepeaterSlot()
     }
 
     struct dmrRptSample sample;
-    sample.repeater = (syncSource & 0x03) == 1;
+    sample.repeater = (syncSource & C6000_DMR_SOURCE_MASK)
+                   == C6000_DMR_SOURCE_BS;
     sample.checkFailed = (status & C6000_DMR_CHECK_FAILED) != 0;
     sample.colorCode = (cach >> 4) & 0x0F;
     sample.tc = (cach >> 2) & 1;
@@ -753,13 +809,13 @@ static void handleSlot()
      * During a call only the frame A sync counts: the call is lost after two
      * superframes without one, however the other slots read.
      */
-    if (rxCall.active) {
+    if (following) {
         if (sync == C6000_DMR_CLASS_VOICE_SYNC) {
             callSyncMisses = 0;
         } else {
             callSyncMisses += 1;
             if (callSyncMisses >= CALL_SYNC_MISS_LIMIT) {
-                endCall("no voice sync");
+                endCall(DMR_END_NO_VOICE_SYNC);
                 return;
             }
         }
@@ -854,11 +910,10 @@ static void keyUp()
         return;
     }
 
-    if (rxCall.active) {
-        rxCall.active = false;
-        publishCall();
+    if (following) {
+        following = false;
         lastPayloadValid = false;
-        dmrDebug_log(DMR_DBG_INFO, "call: ended, transmitting");
+        rxOps->ended(DMR_END_TRANSMITTING);
     }
 
     dmrTx_start(&txSeq, TX_HEADERS);
@@ -1139,8 +1194,8 @@ static void *rxThreadFunc(void *arg)
 
         if (channelChanged) {
             channelChanged = false;
-            if (rxCall.active)
-                endCall("channel changed");
+            if (following)
+                endCall(DMR_END_CHANNEL_CHANGED);
 
             setupChannel();
             C6000.setDmrColorCode(configuredCc);
@@ -1185,7 +1240,7 @@ static void *rxThreadFunc(void *arg)
          * away, without the delay it waits before then.
          */
         if ((events & DMR_IRQ_EVENT_TIMESLOT) != 0)
-            slotDue = getTick() + (rxCall.active ? 0 : SLOT_READ_DELAY);
+            slotDue = getTick() + (following ? 0 : SLOT_READ_DELAY);
 
         if ((slotDue >= 0) && (getTick() >= slotDue)) {
             handleSlot();
@@ -1196,11 +1251,10 @@ static void *rxThreadFunc(void *arg)
          * A call whose bursts stopped without a terminator and without the
          * lock being dropped, which the slot handler normally catches first.
          */
-        if (dmrCall_expired(&rxCall, getTick(), RX_HOLD_TIMEOUT)) {
+        if (following && rxOps->expired(getTick())) {
+            endCall(DMR_END_TIMEOUT);
             if (repeaterMode())
                 restartRepeater("timeout");
-            else
-                endCall("timeout");
         }
 
         if (repeaterSilent())
@@ -1418,11 +1472,12 @@ static void setupChannel()
     rptBlocksSwapped = false;
 }
 
-void dmr_init(const struct dmrConfig *cfg)
+void dmr_init(const struct dmrConfig *cfg, const struct dmr_rx_ops *ops)
 {
     config = *cfg;
+    rxOps = ops;
 
-    memset(&rxState, 0, sizeof(rxState));
+    following = false;
     lastPayloadValid = false;
 
     txRunning = false;
@@ -1457,7 +1512,6 @@ void dmr_init(const struct dmrConfig *cfg)
     C6000.setDmrTiming(C6000_DmrTiming::RX_IDLE);
 
     armReceiver();
-    dmrCall_reset(&rxCall);
 
     checkInitRegisters();
     dmrIrq_init();
@@ -1505,7 +1559,6 @@ void dmr_terminate()
 
     C6000.setDmrSlotAction(C6000_DmrSlotAction::IDLE);
     dmrPayload_terminate();
-    memset(&rxState, 0, sizeof(rxState));
 
 #if defined(CONFIG_DMR_DEBUG)
     dmrDebug_setCommand('c', NULL, NULL);
@@ -1541,12 +1594,12 @@ void dmr_configure(const struct dmrConfig *cfg)
     dmrDebug_log(DMR_DBG_INFO, "dmr: color code set to %u", configuredCc);
 }
 
-void dmr_task(struct dmrRxState *rx)
+void dmr_task()
 {
     /*
-     * Reception runs on its own thread: this hands its state out, keeps the
-     * diagnostics going and wakes the thread for the work it would otherwise
-     * only notice on its next event, as the slot clock may have stopped:
+     * Reception runs on its own thread: this keeps the diagnostics going and
+     * wakes the thread for the work it would otherwise only notice on its next
+     * event, as the slot clock may have stopped:
      * bringing the receiver back after a transmission, or ending a call whose
      * bursts are gone.
      */
@@ -1557,15 +1610,11 @@ void dmr_task(struct dmrRxState *rx)
     if (gpio_readPin(DMR_TX_INT) == 0)
         seenLinesLow |= 0x04;
 
-    if (rxRestoreNeeded || dmrCall_expired(&rxCall, getTick(), RX_HOLD_TIMEOUT)
+    if (rxRestoreNeeded || (following && rxOps->expired(getTick()))
         || repeaterSilent())
         dmrIrq_wakeWaiter();
 
     reportIrqActivity();
-
-    pthread_mutex_lock(&rxMutex);
-    *rx = rxState;
-    pthread_mutex_unlock(&rxMutex);
 }
 
 #endif /* CONFIG_DMR */

@@ -20,8 +20,10 @@
 
 static uint8_t configuredCc;
 
-void dmr_init(const struct dmrConfig *config)
+void dmr_init(const struct dmrConfig *config, const struct dmr_rx_ops *ops)
 {
+    (void)ops;
+
     configuredCc = config->colorCode & 0x0F;
     dmrDebug_log(DMR_DBG_INFO, "dmr: emulated receiver, color code %u",
                  configuredCc);
@@ -37,9 +39,8 @@ void dmr_configure(const struct dmrConfig *config)
     configuredCc = config->colorCode & 0x0F;
 }
 
-void dmr_task(struct dmrRxState *rx)
+void dmr_task()
 {
-    memset(rx, 0, sizeof(struct dmrRxState));
 }
 
 void dmr_startTx(const bool groupCall, const uint32_t dstId)

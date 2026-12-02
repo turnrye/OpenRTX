@@ -1627,6 +1627,7 @@ dmr_harness_src = ['tests/unit/dmr_harness.cpp',
                    'openrtx/src/protocols/DMR/LinkControl.c',
                    'openrtx/src/protocols/DMR/VoiceFrame.c',
                    'openrtx/src/protocols/DMR/CallControl.c',
+                   'openrtx/src/protocols/DMR/Receiver.c',
                    'openrtx/src/protocols/DMR/RepeaterSlot.c',
                    'openrtx/src/protocols/DMR/VoiceSequence.c']
 
@@ -1650,6 +1651,7 @@ dmr_harness_uv3x0_src = ['tests/unit/dmr_harness_uv3x0.cpp',
                          'openrtx/src/protocols/DMR/LinkControl.c',
                          'openrtx/src/protocols/DMR/VoiceFrame.c',
                          'openrtx/src/protocols/DMR/CallControl.c',
+                         'openrtx/src/protocols/DMR/Receiver.c',
                          'openrtx/src/protocols/DMR/RepeaterSlot.c',
                          'openrtx/src/protocols/DMR/VoiceSequence.c']
 
@@ -1666,7 +1668,10 @@ dmr_harness_uv3x0_test = executable('dmr_harness_uv3x0_test',
 
 opmode_dmr_test = executable('opmode_dmr_test',
                              sources : ['tests/unit/OpMode_DMR.cpp',
-                                        'openrtx/src/rtx/OpMode_DMR.cpp'],
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c'],
                              c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG'],
                              cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG'],
                              include_directories: ['openrtx/include',

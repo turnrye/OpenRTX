@@ -116,12 +116,20 @@ static constexpr uint8_t C6000_DMR_FLAG_ORDER[]     =
  * only for a burst that passed. A data burst has its data type in bits 7..4.
  */
 static constexpr uint8_t C6000_DMR_SYNC_MASK       = 0x07;
+static constexpr uint8_t C6000_DMR_CLASS_MASK      = 0x03;  ///< Class alone.
 static constexpr uint8_t C6000_DMR_CLASS_VOICE     = 0x00;  ///< Frames B to F.
 static constexpr uint8_t C6000_DMR_CLASS_VOICE_SYNC = 0x01; ///< Frame A.
 static constexpr uint8_t C6000_DMR_CLASS_DATA      = 0x02;  ///< Data or control.
 static constexpr uint8_t C6000_DMR_CHECK_FAILED    = 0x04;  ///< The check failed.
 static constexpr uint8_t C6000_DMR_DATA_VOICE_HEADER = 0x01;
 static constexpr uint8_t C6000_DMR_DATA_TERMINATOR = 0x02;
+
+/**
+ * Sync source, register 0x5F: bits 1..0 read 1 for a repeater's sync, as the
+ * Connect Systems firmware tells it apart.
+ */
+static constexpr uint8_t C6000_DMR_SOURCE_MASK = 0x03;
+static constexpr uint8_t C6000_DMR_SOURCE_BS   = 0x01;
 
 /**
  * Status of the DMR receiver, sampled from the chip in one go so that the
@@ -414,6 +422,18 @@ public:
      * @param lc: destination buffer, C6000_LC_LENGTH bytes long.
      */
     void readDmrLinkControl(uint8_t *lc);
+
+    /**
+     * Read the content of the last decoded data or control burst from the
+     * start of the data page, where the link control also lands: the chip
+     * has done the error correction, and checked the checksum, which follows
+     * the content. Seen on the bench for CSBKs, data headers and rate 1/2 and
+     * 3/4 data blocks (OpenRTX DMR bench session, 2026-12-02).
+     *
+     * @param data: destination buffer.
+     * @param length: octets to read.
+     */
+    void readDmrData(uint8_t *data, const size_t length);
 
     /**
      * Read the voice payload of the last received DMR burst from the data

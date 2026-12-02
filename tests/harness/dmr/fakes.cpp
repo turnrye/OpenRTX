@@ -6,10 +6,13 @@
 
 /*
  * Fakes behind the DMR driver harness: the chip on its bus, the interrupt
- * lines, the payload bus, the audio, the debug log and time.
+ * lines, the payload bus, the audio, the debug log and time; and the layer
+ * above the driver, which takes its bursts with the DMR receiver as the
+ * operating mode does.
  */
 
 #include <map>
+#include <vector>
 #include "harness.h"
 #include "hwconfig.h"
 #include "peripherals/spi.h"
@@ -20,6 +23,8 @@
 #include "drivers/baseband/dmrIrq.h"
 #include "drivers/baseband/dmrPayload.h"
 #include "core/dmr_audio.h"
+#include "protocols/DMR/Receiver.h"
+#include "protocols/DMR/VoiceFrame.h"
 #include <pthread.h>
 #include <cstdarg>
 #include <cstdio>
@@ -504,6 +509,54 @@ std::vector<std::string> harness::logLines()
     return lines;
 }
 
+/* ---------------------------------------------------------------- receiver */
+
+/*
+ * The layer above the driver, as the operating mode runs it: the receiver on
+ * the driver's thread, its call read by the scenario.
+ */
+static std::mutex rxMutex;
+static struct dmrReceiver receiver;
+static std::vector<struct dmrBurst> taken; // Every burst handed up
+
+static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
+{
+    std::lock_guard<std::mutex> lk(rxMutex);
+    taken.push_back(*burst);
+    return dmrRx_takeBurst(&receiver, burst, getTick());
+}
+
+std::vector<struct dmrBurst> harness::burstsTaken()
+{
+    std::lock_guard<std::mutex> lk(rxMutex);
+    return taken;
+}
+
+static void playVoice(const uint8_t *payload)
+{
+    for (size_t f = 0; f < DMR_BURST_VOICE_FRAMES; f++)
+        dmrAudio_pushFrame(&payload[f * DMR_VOICE_FRAME_LENGTH]);
+}
+
+static void callEnded(const enum dmrCallEnd reason)
+{
+    std::lock_guard<std::mutex> lk(rxMutex);
+    dmrRx_endCall(&receiver, reason);
+}
+
+static bool callExpired(const long long now)
+{
+    std::lock_guard<std::mutex> lk(rxMutex);
+    return dmrRx_expired(&receiver, now);
+}
+
+static const struct dmr_rx_ops RX_OPS = {
+    takeBurst,
+    playVoice,
+    callEnded,
+    callExpired,
+};
+
 /* ---------------------------------------------------------------- control */
 
 /*
@@ -564,27 +617,35 @@ void harness::reset()
 }
 
 static struct dmrConfig harnessConfig;
+static struct dmrRxFilter harnessFilter;
+
+/* Start the receiver taking every call, then the driver. */
+static void startDriver()
+{
+    harnessFilter = {};
+    harnessFilter.promiscuous = true;
+    dmrRx_reset(&receiver, &harnessFilter);
+    taken.clear();
+    dmr_init(&harnessConfig, &RX_OPS);
+    waitIdle();
+}
 
 void harness::start(uint8_t colorCode)
 {
     harnessConfig = {};
-    harnessConfig.rxPromiscuous = true;
     harnessConfig.access = DMR_ACCESS_DIRECT;
     harnessConfig.colorCode = colorCode;
     harnessConfig.timeslot = 1;
-    dmr_init(&harnessConfig);
-    waitIdle();
+    startDriver();
 }
 
 void harness::startRepeater(uint8_t colorCode, uint8_t timeslot)
 {
     harnessConfig = {};
-    harnessConfig.rxPromiscuous = true;
     harnessConfig.access = DMR_ACCESS_REPEATER;
     harnessConfig.colorCode = colorCode;
     harnessConfig.timeslot = timeslot;
-    dmr_init(&harnessConfig);
-    waitIdle();
+    startDriver();
 }
 
 void harness::configure(bool repeater, uint8_t timeslot, uint8_t colorCode)
@@ -598,9 +659,15 @@ void harness::configure(bool repeater, uint8_t timeslot, uint8_t colorCode)
 
 void harness::listen(bool promiscuous, uint32_t ownId, uint32_t talkgroup)
 {
-    harnessConfig.rxPromiscuous = promiscuous;
+    harnessFilter.promiscuous = promiscuous;
+    harnessFilter.ownId = ownId;
+    harnessFilter.talkgroup = talkgroup;
+    {
+        std::lock_guard<std::mutex> lk(rxMutex);
+        dmrRx_setFilter(&receiver, &harnessFilter);
+    }
+
     harnessConfig.ownId = ownId;
-    harnessConfig.talkgroup = talkgroup;
     dmr_configure(&harnessConfig);
     waitIdle();
 }
@@ -627,10 +694,12 @@ void harness::setTime(long long ms)
 
 RxState harness::poll()
 {
-    struct dmrRxState rx;
-    dmr_task(&rx);
-    return { rx.srcId,     rx.dstId,     rx.colorCode,
-             rx.groupCall, rx.encrypted, rx.valid };
+    dmr_task();
+
+    std::lock_guard<std::mutex> lk(rxMutex);
+    const struct dmrRxCall &rx = receiver.call;
+    return { rx.call.srcId,     rx.call.dstId,     rx.colorCode,
+             rx.call.groupCall, rx.call.encrypted, rx.active };
 }
 
 void harness::keyUp(bool group, uint32_t dst, uint32_t src)

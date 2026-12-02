@@ -24,6 +24,8 @@
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
 #include "core/tones.h"
+#include "protocols/DMR/LinkControl.h"
+#include "protocols/DMR/VoiceFrame.h"
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/rtx.h"
 
@@ -38,11 +40,12 @@ static long long clockMs;              // getTick, moved on by sleepFor
 static bool toneFree;                  // A tone can play on the speaker
 static bool tonePlaying;               // tones_playing
 static const char *toneAsked;          // The last tone asked for
-static struct dmrRxState basebandRx;   // What dmr_task hands out
+static const struct dmr_rx_ops *rxOps; // What the mode takes bursts with
 static bool playing, capturing;        // Playback and microphone running
 static bool speakerBusy;               // Playback cannot start
 static int playbackAsks;               // dmrAudio_startRx calls
 static int playbackStops;              // dmrAudio_stopRx calls
+static std::vector<uint8_t> pushed;    // Voice frames queued for playback
 static struct dmrConfig lastConfig;    // Last init or configure
 static int inits, configures;
 static bool startGroup;
@@ -105,9 +108,10 @@ void dmrDebug_log(const enum dmrDebugChannel channel, const char *fmt, ...)
         refusals++;
 }
 
-void dmr_init(const struct dmrConfig *config)
+void dmr_init(const struct dmrConfig *config, const struct dmr_rx_ops *ops)
 {
     lastConfig = *config;
+    rxOps = ops;
     inits++;
 }
 
@@ -122,9 +126,8 @@ void dmr_terminate()
     calls.push_back("terminate");
 }
 
-void dmr_task(struct dmrRxState *rx)
+void dmr_task()
 {
-    *rx = basebandRx;
 }
 
 void dmr_startTx(const bool groupCall, const uint32_t dstId)
@@ -228,6 +231,11 @@ void dmrAudio_stopTx(void)
     capturing = false;
 }
 
+void dmrAudio_pushFrame(const uint8_t *frame)
+{
+    pushed.insert(pushed.end(), frame, frame + DMR_VOICE_FRAME_LENGTH);
+}
+
 } // extern "C"
 
 /* ---------------------------------------------------------------- scenarios */
@@ -243,9 +251,10 @@ static void resetFakes()
     toneFree = false;
     tonePlaying = false;
     toneAsked = NULL;
-    memset(&basebandRx, 0, sizeof(basebandRx));
+    rxOps = NULL;
     playing = capturing = speakerBusy = false;
     playbackAsks = playbackStops = 0;
+    pushed.clear();
     refusals = 0;
     memset(&lastConfig, 0, sizeof(lastConfig));
     inits = configures = 0;
@@ -276,6 +285,36 @@ static void run(OpMode_DMR &mode, rtxStatus_t &s, int steps = 4)
         mode.update(&s, false);
 }
 
+/*
+ * A call comes in, as the baseband hands its voice header to the mode: a
+ * group call to a talkgroup, encrypted or not. Returns what the mode asked
+ * of the baseband.
+ */
+static enum dmrRxAction callIn(bool encrypted = false, uint32_t dst = 9)
+{
+    uint8_t lc[DMR_LC_LENGTH];
+    dmr_buildVoiceLc(lc, true, dst, 2357322);
+    if (encrypted)
+        lc[2] |= 0x40;
+
+    struct dmrBurst b;
+    memset(&b, 0, sizeof(b));
+    b.kind = DMR_BURST_DATA;
+    b.dataType = DMR_DATA_VOICE_HEADER;
+    b.colorCode = 1;
+    b.crcOk = true;
+    b.locked = true;
+    b.length = DMR_BURST_LC_LENGTH;
+    memcpy(b.data, lc, DMR_BURST_LC_LENGTH);
+    return rxOps->burst(&b);
+}
+
+/* The call is over, as the baseband reports it. */
+static void callOver()
+{
+    rxOps->ended(DMR_END_TERMINATOR);
+}
+
 TEST_CASE("DMR opmode configures the baseband from the rtx status",
           "[dmr][opmode]")
 {
@@ -291,8 +330,6 @@ TEST_CASE("DMR opmode configures the baseband from the rtx status",
     REQUIRE(lastConfig.colorCode == 1);
     REQUIRE(lastConfig.timeslot == 2);
     REQUIRE(lastConfig.ownId == 3101003);
-    REQUIRE(lastConfig.talkgroup == 9);
-    REQUIRE(lastConfig.rxPromiscuous);
 
     // Only a new configuration reaches the running baseband
     mode.update(&s, false);
@@ -302,6 +339,33 @@ TEST_CASE("DMR opmode configures the baseband from the rtx status",
     REQUIRE(configures == 1);
     REQUIRE(lastConfig.colorCode == 3);
     REQUIRE(inits == 1);
+}
+
+TEST_CASE("DMR opmode takes the calls the rtx status asks for", "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 443700000);
+    s.dmrRxPromisc = 0;
+    run(mode, s);
+
+    // Group calls to the radio's talkgroup only
+    REQUIRE(callIn(false, 91) == DMR_RX_NONE);
+    REQUIRE(callIn(false, 9) == DMR_RX_FOLLOW);
+    callOver();
+
+    // A new talkgroup applies from the next call on
+    s.dmrTalkgroup = 91;
+    mode.update(&s, true);
+    REQUIRE(callIn(false, 9) == DMR_RX_NONE);
+    REQUIRE(callIn(false, 91) == DMR_RX_FOLLOW);
+    callOver();
+
+    // Promiscuous: every call
+    s.dmrRxPromisc = 1;
+    mode.update(&s, true);
+    REQUIRE(callIn(false, 1234) == DMR_RX_FOLLOW);
 }
 
 TEST_CASE("DMR opmode takes a split of more than 10kHz as a repeater",
@@ -457,22 +521,54 @@ TEST_CASE("DMR opmode plays the call being received, unless it is encrypted",
     calls.clear();
 
     // A call comes in and is played until it is over
-    basebandRx.valid = true;
-    basebandRx.srcId = 3101003;
+    REQUIRE(callIn() == DMR_RX_FOLLOW);
     run(mode, s);
     REQUIRE(calls == std::vector<std::string>({ "playOn" }));
     REQUIRE(s.dmrLcValid == 1);
-    basebandRx.valid = false;
+    REQUIRE(s.dmrRxSrcId == 2357322);
+    callOver();
     run(mode, s);
     REQUIRE(calls == std::vector<std::string>({ "playOn", "playOff" }));
 
     // An encrypted one is shown but not played
     calls.clear();
-    basebandRx.valid = true;
-    basebandRx.encrypted = true;
+    callIn(true);
     run(mode, s);
     REQUIRE(s.dmrLcValid == 1);
     REQUIRE(calls.empty());
+}
+
+TEST_CASE("DMR opmode queues the voice of the call for playback",
+          "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 443700000);
+    run(mode, s);
+
+    struct dmrBurst voice;
+    memset(&voice, 0, sizeof(voice));
+    voice.kind = DMR_BURST_VOICE;
+    voice.crcOk = true;
+    voice.locked = true;
+
+    // No call: the voice is left alone
+    REQUIRE(rxOps->burst(&voice) == DMR_RX_NONE);
+
+    // The call's voice: the baseband hands its payload over, frame by frame
+    callIn();
+    REQUIRE(rxOps->burst(&voice) == DMR_RX_PLAY);
+
+    uint8_t payload[DMR_BURST_VOICE_FRAMES * DMR_VOICE_FRAME_LENGTH];
+    for (size_t i = 0; i < sizeof(payload); i++)
+        payload[i] = (uint8_t)i;
+    rxOps->voice(payload);
+    REQUIRE(pushed == std::vector<uint8_t>(payload, payload + sizeof(payload)));
+
+    // Until the call goes silent
+    REQUIRE_FALSE(rxOps->expired(clockMs + 500));
+    REQUIRE(rxOps->expired(clockMs + 501));
 }
 
 TEST_CASE("DMR opmode asks for playback until the speaker is free",
@@ -485,7 +581,7 @@ TEST_CASE("DMR opmode asks for playback until the speaker is free",
     run(mode, s);
 
     speakerBusy = true; // A voice prompt holds the speaker
-    basebandRx.valid = true;
+    callIn();
     run(mode, s, 3);
     REQUIRE(playbackAsks == 3);
     REQUIRE_FALSE(playing);
@@ -501,7 +597,8 @@ TEST_CASE("DMR opmode stops a playback that ended on its own", "[dmr][opmode]")
     OpMode_DMR mode;
     mode.enable();
     rtxStatus_t s = channel(443700000, 443700000);
-    basebandRx.valid = true;
+    mode.update(&s, false);
+    callIn();
     run(mode, s);
     REQUIRE(playing);
 
@@ -515,7 +612,7 @@ TEST_CASE("DMR opmode stops a playback that ended on its own", "[dmr][opmode]")
 
     // The call ends: what that playback left behind is released
     playbackStops = 0;
-    basebandRx.valid = false;
+    callOver();
     run(mode, s, 1);
     REQUIRE(playbackStops == 1);
 }
@@ -527,7 +624,8 @@ TEST_CASE("DMR opmode runs the microphone for its transmission only",
     OpMode_DMR mode;
     mode.enable();
     rtxStatus_t s = channel(443700000, 443700000);
-    basebandRx.valid = true; // A call is being played when the PTT goes down
+    mode.update(&s, false);
+    callIn(); // A call is being played when the PTT goes down
     run(mode, s);
     REQUIRE(playing);
     calls.clear();
@@ -546,7 +644,7 @@ TEST_CASE("DMR opmode runs the microphone for its transmission only",
     run(mode, s, 1);
     REQUIRE(capturing);
     baseband_tx = false;
-    basebandRx.valid = false;
+    rxOps->ended(DMR_END_TRANSMITTING);
     run(mode, s);
     REQUIRE_FALSE(capturing);
     REQUIRE(s.opStatus == RX);
@@ -559,7 +657,8 @@ TEST_CASE("DMR opmode stops the audio after the baseband when disabled",
     OpMode_DMR mode;
     mode.enable();
     rtxStatus_t s = channel(443700000, 443700000);
-    basebandRx.valid = true;
+    mode.update(&s, false);
+    callIn();
     run(mode, s);
     calls.clear();
     mode.disable();

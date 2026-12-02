@@ -11,8 +11,67 @@
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
 #include "core/tones.h"
+#include "protocols/DMR/Receiver.h"
+#include "protocols/DMR/VoiceFrame.h"
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/rtx.h"
+#include <pthread.h>
+
+/*
+ * The receiver runs on the baseband's thread, which hands it each burst as it
+ * comes in, whatever it carries: CSBKs, data blocks and embedded link
+ * controls of any kind reach the mode here. The rtx thread reads the call the
+ * receiver follows from a copy.
+ */
+static struct dmrReceiver receiver;
+static struct dmrRxCall heard; // The receiver's call, for the rtx thread
+static pthread_mutex_t rxMutex = PTHREAD_MUTEX_INITIALIZER;
+
+static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
+{
+    pthread_mutex_lock(&rxMutex);
+    enum dmrRxAction action = dmrRx_takeBurst(&receiver, burst, getTick());
+    heard = receiver.call;
+    pthread_mutex_unlock(&rxMutex);
+
+    return action;
+}
+
+/*
+ * Every frame goes to playback, as the stock firmwares do: the vocoder's FEC
+ * corrects what it can and conceals the rest. A frame left out would leave a
+ * 20 ms gap in the audio instead.
+ */
+static void playVoice(const uint8_t *payload)
+{
+    for (size_t f = 0; f < DMR_BURST_VOICE_FRAMES; f++)
+        dmrAudio_pushFrame(&payload[f * DMR_VOICE_FRAME_LENGTH]);
+}
+
+static void callEnded(const enum dmrCallEnd reason)
+{
+    pthread_mutex_lock(&rxMutex);
+    dmrRx_endCall(&receiver, reason);
+    heard = receiver.call;
+    pthread_mutex_unlock(&rxMutex);
+}
+
+static bool callExpired(const long long now)
+{
+    pthread_mutex_lock(&rxMutex);
+    bool expired = dmrRx_expired(&receiver, now);
+    pthread_mutex_unlock(&rxMutex);
+
+    return expired;
+}
+
+/* In the order of struct dmr_rx_ops: burst, voice, ended, expired. */
+static const struct dmr_rx_ops RX_OPS = {
+    takeBurst,
+    playVoice,
+    callEnded,
+    callExpired,
+};
 
 void OpMode_DMR::enable()
 {
@@ -76,20 +135,40 @@ static void buildConfig(const rtxStatus_t *status, struct dmrConfig *config)
     config->colorCode = status->dmrColorCode;
     config->timeslot = status->dmrTimeslot + 1;
     config->ownId = status->dmrId;
-    config->talkgroup = status->dmrTalkgroup;
-    config->rxPromiscuous = status->dmrRxPromisc;
+}
+
+/**
+ * Build the receiver's choice of calls from the rtx status: every call when
+ * promiscuous, else the group calls to the talkgroup and the private calls to
+ * the radio's own ID.
+ *
+ * @param status: rtx status the radio settings come from.
+ * @param filter: destination filter.
+ */
+static void buildFilter(const rtxStatus_t *status, struct dmrRxFilter *filter)
+{
+    filter->promiscuous = status->dmrRxPromisc;
+    filter->ownId = status->dmrId;
+    filter->talkgroup = status->dmrTalkgroup;
 }
 
 void OpMode_DMR::update(rtxStatus_t *const status, const bool newCfg)
 {
     struct dmrConfig config;
+    struct dmrRxFilter filter;
     buildConfig(status, &config);
+    buildFilter(status, &filter);
 
     if (enabled == false) {
-        dmr_init(&config);
+        dmrRx_reset(&receiver, &filter);
+        heard = receiver.call;
+        dmr_init(&config, &RX_OPS);
         enabled = true;
         startRx = true;
     } else if (newCfg) {
+        pthread_mutex_lock(&rxMutex);
+        dmrRx_setFilter(&receiver, &filter);
+        pthread_mutex_unlock(&rxMutex);
         dmr_configure(&config);
     }
 
@@ -142,16 +221,19 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
         startRx = false;
     }
 
-    struct dmrRxState rx;
-    dmr_task(&rx);
+    dmr_task();
 
-    status->dmrRxSrcId = rx.srcId;
-    status->dmrRxDstId = rx.dstId;
+    pthread_mutex_lock(&rxMutex);
+    struct dmrRxCall rx = heard;
+    pthread_mutex_unlock(&rxMutex);
+
+    status->dmrRxSrcId = rx.call.srcId;
+    status->dmrRxDstId = rx.call.dstId;
     status->dmrRxColorCode = rx.colorCode;
-    status->dmrRxGroupCall = (rx.groupCall) ? 1 : 0;
-    status->dmrLcValid = (rx.valid) ? 1 : 0;
+    status->dmrRxGroupCall = (rx.call.groupCall) ? 1 : 0;
+    status->dmrLcValid = (rx.active) ? 1 : 0;
 
-    if (rx.valid)
+    if (rx.active)
         platform_ledOn(GREEN);
     else
         platform_ledOff(GREEN);
@@ -163,7 +245,7 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
      * during the call, which ends playback until the speaker is free again.
      * Stopping also releases what a playback that ended on its own left.
      */
-    bool play = rx.valid && (rx.encrypted == false);
+    bool play = rx.active && (rx.call.encrypted == false);
     if (play && (dmrAudio_running() == false)) {
         if (dmrAudio_startRx())
             dmrDebug_log(DMR_DBG_INFO, "audio: voice playback started");

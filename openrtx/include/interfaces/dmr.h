@@ -7,6 +7,7 @@
 #ifndef INTERFACES_DMR_H
 #define INTERFACES_DMR_H
 
+#include "protocols/DMR/Burst.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -17,25 +18,62 @@ extern "C" {
 /**
  * The DMR baseband: what the rtx layer's DMR operating mode drives. Each radio
  * with DMR provides it, receiving and transmitting direct mode voice calls
- * through its baseband chip; the DMR protocol layer decides about the calls.
+ * through its baseband chip.
  *
- * The voice frames go through the DMR voice pipeline (core/dmr_audio.h): the
- * baseband queues those it receives for playback and takes those it sends from
- * the microphone, as each burst comes. Starting and stopping the playback and
- * the microphone is left to the operating mode.
+ * Reception ends at the burst: the baseband hands every burst it recognises
+ * to the layer above, with what it decoded of it, including those that come
+ * before it locks to a transmission. The layer above follows the calls and
+ * tells the baseband what each burst means for it. The baseband enforces the
+ * colour code it is configured with, so bursts with another colour code are
+ * not handed over.
+ *
+ * Transmission takes its voice frames from the DMR voice pipeline
+ * (core/dmr_audio.h) as each burst goes out. Starting and stopping the
+ * playback and the microphone is left to the operating mode.
  */
 
 /**
- * Information carried by the link control of the last accepted burst, which is
- * what the user interface shows as "last heard".
+ * What the layer above does with the received bursts. The baseband calls
+ * these from its own thread, as it takes each burst in, and acts on the answer
+ * straight away: what it does with the slots that follow depends on whether a
+ * call is being followed.
  */
-struct dmrRxState {
-    uint32_t srcId;    ///< DMR ID of the station being received.
-    uint32_t dstId;    ///< Talkgroup or destination the call is sent to.
-    uint8_t colorCode; ///< Color code the burst was received with.
-    bool groupCall;    ///< True for a group call, false for a private one.
-    bool encrypted;    ///< The call's voice is encrypted.
-    bool valid;        ///< True once the link control has been confirmed.
+struct dmr_rx_ops {
+    /**
+     * Take a received burst.
+     *
+     * @param burst: the burst.
+     * @return what the baseband is to do: DMR_RX_FOLLOW to get the voice
+     * decode ready for a new call, DMR_RX_END to stop following the call,
+     * DMR_RX_PLAY to hand the burst's voice payload over through voice().
+     */
+    enum dmrRxAction (*burst)(const struct dmrBurst *burst);
+
+    /**
+     * Take the voice payload of a burst burst() asked to play.
+     *
+     * @param payload: the burst's DMR_BURST_VOICE_FRAMES voice frames.
+     */
+    void (*voice)(const uint8_t *payload);
+
+    /**
+     * The call being followed ended, and the baseband stopped following it:
+     * on its terminator, after burst() answered DMR_RX_END, or for a reason
+     * of the baseband's own.
+     *
+     * @param reason: why it ended.
+     */
+    void (*ended)(const enum dmrCallEnd reason);
+
+    /**
+     * Tell whether the call being followed has had no burst for too long.
+     * The baseband then ends it. Also called from the thread calling
+     * dmr_task().
+     *
+     * @param now: current time, ms.
+     * @return true if the call is over.
+     */
+    bool (*expired)(const long long now);
 };
 
 /**
@@ -56,16 +94,15 @@ struct dmrConfig {
     uint8_t colorCode;     ///< Color code to accept and to send, 0 to 15.
     uint8_t timeslot;      ///< Timeslot of the channel, 1 or 2.
     uint32_t ownId;        ///< The radio's own DMR ID, sent as the source.
-    uint32_t talkgroup;    ///< Talkgroup whose group calls are received.
-    bool rxPromiscuous;    ///< Accept calls to any destination.
 };
 
 /**
  * Bring the baseband up for DMR reception and start handling its interrupts.
  *
  * @param config: channel and radio configuration.
+ * @param ops: what to do with the received bursts.
  */
-void dmr_init(const struct dmrConfig *config);
+void dmr_init(const struct dmrConfig *config, const struct dmr_rx_ops *ops);
 
 /**
  * Stop the DMR reception.
@@ -80,12 +117,11 @@ void dmr_terminate();
 void dmr_configure(const struct dmrConfig *config);
 
 /**
- * Periodic update step, has to be called from a thread as it accesses the
- * baseband over SPI.
- *
- * @param rx: destination for the current receive state.
+ * Periodic update step while receiving, has to be called from a thread. It
+ * keeps the diagnostics going, and wakes the baseband's thread for what it
+ * would otherwise only notice on its next event.
  */
-void dmr_task(struct dmrRxState *rx);
+void dmr_task();
 
 /**
  * Key a group or private call from the radio's own DMR ID. The transmission

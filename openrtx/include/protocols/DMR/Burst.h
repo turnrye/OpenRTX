@@ -99,6 +99,12 @@ enum dmrSyncSource {
 #define DMR_BURST_DATA_LENGTH 18
 
 /**
+ * Voice frames in the payload of a voice burst: the 216-bit vocoder socket of
+ * ETSI TS 102 361-1 holds three 72-bit frames.
+ */
+#define DMR_BURST_VOICE_FRAMES 3
+
+/**
  * A received burst. Every burst the baseband recognises is handed over: those
  * that came before it locked to a transmission and those that failed its
  * check too, flagged. The layers above decide what to ignore.

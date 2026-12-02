@@ -120,6 +120,9 @@ std::vector<uint8_t> lastFramePushed();
 /** Payloads written to the payload bus, 27 bytes each. */
 std::vector<std::vector<uint8_t>> payloadsWritten();
 
+/** The bursts the driver handed to the layer above, in order. */
+std::vector<struct dmrBurst> burstsTaken();
+
 /** The driver's log lines. */
 std::vector<std::string> logLines();
 
