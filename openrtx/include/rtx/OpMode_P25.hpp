@@ -23,9 +23,54 @@ class OpMode_P25 : public OpMode
 {
 public:
     /**
+     * TX preambles: short (120 ms) and long (212.5 ms) variants of three
+     * patterns. EFJ is the unmodulated carrier an EF Johnson radio sends,
+     * Kenwood the fielded +3,+3,-3,-3 square wave and TIA the alternating
+     * +-3 preamble.
+     */
+    enum Preamble : uint8_t {
+        PREAMBLE_EFJ_SHORT = 0,
+        PREAMBLE_EFJ_LONG,
+        PREAMBLE_KENWOOD_SHORT,
+        PREAMBLE_KENWOOD_LONG,
+        PREAMBLE_TIA_SHORT,
+        PREAMBLE_TIA_LONG,
+        PREAMBLE_NUM,
+    };
+
+    /**
+     * Modem tuning: what a radio's baseband path needs for its signal on
+     * the air to be standard. A target sets it in its hwconfig.h with
+     * CONFIG_P25_TX_PREAMBLE, CONFIG_P25_TX_LEVEL, CONFIG_P25_TX_INVERT and
+     * CONFIG_P25_RX_INVERT.
+     */
+    struct Tuning {
+        uint8_t preamble; ///< TX preamble, a Preamble.
+        uint8_t txLevel;  ///< TX baseband level, in steps.
+        bool txInvert;    ///< Invert the TX baseband.
+        bool rxInvert;    ///< Invert the RX baseband.
+    };
+
+    /**
      * Constructor.
      */
     OpMode_P25();
+
+    /**
+     * Get the modem tuning in use.
+     *
+     * @return the tuning.
+     */
+    static const Tuning &tuning();
+
+    /**
+     * Replace the modem tuning, from the next reception and transmission
+     * on: for bench work finding a target's values. Call it on the RTX
+     * thread.
+     *
+     * @param tuning: new tuning.
+     */
+    static void setTuning(const Tuning &tuning);
 
     /**
      * Destructor.
@@ -140,7 +185,7 @@ private:
     void sendVoiceUnit(const bool ldu2);
 
     /*
-     * Transmit level: the TX level setting is kept in the same units as the
+     * Transmit level: the TX level of the tuning is kept in the same units as the
      * previous P25 implementation, where level 180 produced a 17300 counts
      * outer symbol level (0.93x spec deviation on the CS7000P LINE_IN /
      * HR_C6000 path).

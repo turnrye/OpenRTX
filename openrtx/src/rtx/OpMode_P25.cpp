@@ -24,6 +24,31 @@ extern mod17Calib_t mod17CalData;
 
 using namespace P25;
 
+// A target's modem tuning comes from its hwconfig.h. Without one, the values
+// the CS7000 path was brought up with: 166 steps is +-1800 Hz there.
+#ifndef CONFIG_P25_TX_PREAMBLE
+#define CONFIG_P25_TX_PREAMBLE OpMode_P25::PREAMBLE_KENWOOD_SHORT
+#endif
+
+#ifndef CONFIG_P25_TX_LEVEL
+#define CONFIG_P25_TX_LEVEL 166
+#endif
+
+#ifndef CONFIG_P25_TX_INVERT
+#define CONFIG_P25_TX_INVERT false
+#endif
+
+#ifndef CONFIG_P25_RX_INVERT
+#define CONFIG_P25_RX_INVERT true
+#endif
+
+static OpMode_P25::Tuning modemTuning = {
+    CONFIG_P25_TX_PREAMBLE,
+    CONFIG_P25_TX_LEVEL,
+    CONFIG_P25_TX_INVERT,
+    CONFIG_P25_RX_INVERT,
+};
+
 namespace
 {
 
@@ -87,6 +112,16 @@ OpMode_P25::~OpMode_P25()
     disable();
 }
 
+const OpMode_P25::Tuning &OpMode_P25::tuning()
+{
+    return modemTuning;
+}
+
+void OpMode_P25::setTuning(const Tuning &tuning)
+{
+    modemTuning = tuning;
+}
+
 void OpMode_P25::enable()
 {
     AudioCodec::init();
@@ -128,8 +163,8 @@ void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
     invertTxPhase = (mod17CalData.bb_tx_invert == 1) ? false : true;
     invertRxPhase = (mod17CalData.bb_rx_invert == 1) ? false : true;
 #else
-    invertTxPhase = status->p25TxInvert;
-    invertRxPhase = status->p25RxInvert;
+    invertTxPhase = modemTuning.txInvert;
+    invertRxPhase = modemTuning.rxInvert;
 #endif
 
     // Main FSM logic
@@ -424,7 +459,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         lsd.setLSD2(0x00);
 
         modulator.invertPhase(invertTxPhase);
-        modulator.setLevel(status->p25TxLevel * LEVEL_COUNTS_PER_STEP);
+        modulator.setLevel(modemTuning.txLevel * LEVEL_COUNTS_PER_STEP);
         if (modulator.start() == false) {
             // Baseband output not available: do not key a dead carrier.
             AudioCodec::stop(txAudioPath);
@@ -435,29 +470,25 @@ void OpMode_P25::txState(rtxStatus_t *const status)
             return;
         }
 
-        // Preamble pattern, from the settings: a bring-up/interoperability
-        // aid. Out-of-range values (stale settings blobs) fall back to the
-        // default option.
-        uint8_t preamble = status->p25Preamble;
-        if (preamble >= P25_PREAMBLE_NUM)
-            preamble = P25_PREAMBLE_KENWOOD_SHORT;
-        switch (preamble) {
-            case P25_PREAMBLE_EFJ_SHORT:
+        // Preamble pattern, from the tuning
+        switch (modemTuning.preamble) {
+            case PREAMBLE_EFJ_SHORT:
                 modulator.sendPreamble(Modulator::PREAMBLE_EFJ, 1, 144 * 4);
                 break;
-            case P25_PREAMBLE_EFJ_LONG:
+            case PREAMBLE_EFJ_LONG:
                 modulator.sendPreamble(Modulator::PREAMBLE_EFJ, 1, 255 * 4);
                 break;
-            case P25_PREAMBLE_KENWOOD_SHORT:
+            case PREAMBLE_KENWOOD_SHORT:
+            default:
                 modulator.sendPreamble(Modulator::PREAMBLE_KENWOOD, 4, 144 * 4);
                 break;
-            case P25_PREAMBLE_KENWOOD_LONG:
+            case PREAMBLE_KENWOOD_LONG:
                 modulator.sendPreamble(Modulator::PREAMBLE_KENWOOD, 4, 255 * 4);
                 break;
-            case P25_PREAMBLE_TIA_SHORT:
+            case PREAMBLE_TIA_SHORT:
                 modulator.sendPreamble(Modulator::PREAMBLE_TIA, 2, 144 * 4);
                 break;
-            case P25_PREAMBLE_TIA_LONG:
+            case PREAMBLE_TIA_LONG:
                 modulator.sendPreamble(Modulator::PREAMBLE_TIA, 2, 255 * 4);
                 break;
         }
