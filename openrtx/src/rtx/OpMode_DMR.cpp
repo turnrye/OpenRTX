@@ -12,6 +12,7 @@
 #include "core/dmr_debug.h"
 #include "core/tones.h"
 #include "rtx/OpMode_DMR.hpp"
+#include "rtx/rtx.h"
 
 void OpMode_DMR::enable()
 {
@@ -194,7 +195,7 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
  */
 bool OpMode_DMR::pttAsksTx(const rtxStatus_t *const status)
 {
-    if (platform_getPttStatus() == false) {
+    if (rtx_pttActive() == false) {
         txRefused = false;
         if (rejectTone) {
             tones_stop();
@@ -251,7 +252,7 @@ void OpMode_DMR::permitState(rtxStatus_t *const status)
     /* Keeps the interrupt watchdog fed, as dmr_task() is not called. */
     dmr_txTask();
 
-    if (platform_getPttStatus() == false) {
+    if (rtx_pttActive() == false) {
         tones_stop();
         permitPending = false;
         startRx = true;
@@ -331,7 +332,7 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
         radio_enableRx();
     }
 
-    if (platform_getPttStatus() == false) {
+    if (rtx_pttActive() == false) {
         waking = false;
         startRx = true;
         status->opStatus = OFF;
@@ -417,7 +418,7 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
      */
     dmr_txTask();
 
-    if (platform_getPttStatus() == false)
+    if (rtx_pttActive() == false)
         dmr_stopTx();
 
     /*

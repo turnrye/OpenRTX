@@ -25,6 +25,7 @@
 #include "core/dmr_debug.h"
 #include "core/tones.h"
 #include "rtx/OpMode_DMR.hpp"
+#include "rtx/rtx.h"
 
 /* ---------------------------------------------------------------- the fakes */
 
@@ -50,6 +51,12 @@ static uint32_t startDst;
 extern "C" {
 
 bool platform_getPttStatus()
+{
+    return ptt;
+}
+
+// No remote controller here: the PTT is the line alone
+bool rtx_pttActive()
 {
     return ptt;
 }

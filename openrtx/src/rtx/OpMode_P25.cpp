@@ -215,7 +215,7 @@ void OpMode_P25::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (platform_getPttStatus() && (status->txDisable == 0)) {
+    if (rtx_pttActive() && (status->txDisable == 0)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -268,7 +268,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         status->lsfOk = false;
     }
 
-    if (platform_getPttStatus()) {
+    if (rtx_pttActive()) {
         demodulator.stopBasebandSampling();
         stopRxAudio();
         locked = false;
@@ -507,7 +507,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
     sendVoiceUnit(ldu2Next);
     ldu2Next = !ldu2Next;
 
-    if (platform_getPttStatus() == false) {
+    if (rtx_pttActive() == false) {
         // Complete the LDU pair, then terminate the call
         if (ldu2Next) {
             sendVoiceUnit(true);
