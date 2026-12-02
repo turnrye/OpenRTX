@@ -42,6 +42,7 @@ static bool toneFree;                  // A tone can play on the speaker
 static bool tonePlaying;               // tones_playing
 static const char *toneAsked;          // The last tone asked for
 static const struct dmr_rx_ops *rxOps; // What the mode takes bursts with
+static const struct dmr_tx_ops *txOps; // What the mode sends with
 static bool playing, capturing;        // Playback and microphone running
 static bool speakerBusy;               // Playback cannot start
 static int playbackAsks;               // dmrAudio_startRx calls
@@ -133,8 +134,9 @@ void dmr_task()
 {
 }
 
-void dmr_startTx(const uint8_t *lc)
+void dmr_startTx(const uint8_t *lc, const struct dmr_tx_ops *ops)
 {
+    txOps = ops;
     struct dmrVoiceCall call;
     calls.push_back("startTx");
     dmr_parseVoiceLc(lc, &call);
@@ -259,6 +261,7 @@ static void resetFakes()
     tonePlaying = false;
     toneAsked = NULL;
     rxOps = NULL;
+    txOps = NULL;
     playing = capturing = speakerBusy = false;
     playbackAsks = playbackStops = 0;
     pushed.clear();
@@ -420,6 +423,36 @@ TEST_CASE("DMR opmode keys group and private calls", "[dmr][opmode]")
         REQUIRE(startDst == (priv ? 9990u : 91u));
         REQUIRE(startSrc == 3101003);
     }
+}
+
+/* The link controls the mode gives for the next superframes. */
+static std::vector<std::vector<uint8_t>> superframes(int count)
+{
+    std::vector<std::vector<uint8_t>> lcs;
+    for (int i = 0; i < count; i++) {
+        std::vector<uint8_t> lc(DMR_LC_LENGTH, 0);
+        txOps->superframe(lc.data());
+        lcs.push_back(lc);
+    }
+    return lcs;
+}
+
+TEST_CASE("DMR opmode sends the call in the superframes", "[dmr][opmode]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 443700000);
+    run(mode, s);
+
+    ptt = true;
+    run(mode, s);
+    REQUIRE(txOps != NULL);
+
+    uint8_t call[DMR_LC_LENGTH];
+    dmr_buildVoiceLc(call, true, 9, 3101003);
+    for (const auto &lc : superframes(4))
+        REQUIRE(memcmp(lc.data(), call, DMR_BURST_LC_LENGTH) == 0);
 }
 
 TEST_CASE("DMR opmode switches the radio off on every handover",

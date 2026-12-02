@@ -18,6 +18,7 @@
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/rtx.h"
 #include <pthread.h>
+#include <string.h>
 
 /*
  * The receiver runs on the baseband's thread, which hands it each burst as it
@@ -476,6 +477,22 @@ void OpMode_DMR::permitState(rtxStatus_t *const status)
     keyUp(status);
 }
 
+/*
+ * The link control sent in the superframes of a transmission. Set up on the
+ * rtx thread before the key-up, read on the baseband's thread while the call
+ * is transmitted.
+ */
+static uint8_t txLc[DMR_LC_LENGTH];
+
+static void superframeLc(uint8_t *lc)
+{
+    memcpy(lc, txLc, DMR_BURST_LC_LENGTH);
+}
+
+static const struct dmr_tx_ops TX_OPS = {
+    superframeLc,
+};
+
 void OpMode_DMR::keyUp(rtxStatus_t *const status)
 {
     platform_ledOff(GREEN);
@@ -489,10 +506,9 @@ void OpMode_DMR::keyUp(rtxStatus_t *const status)
 
     radio_disableRtx();
     radio_enableTx();
-    uint8_t lc[DMR_LC_LENGTH];
-    dmr_buildVoiceLc(lc, status->dmrPrivateCall == 0, status->dmrTalkgroup,
+    dmr_buildVoiceLc(txLc, status->dmrPrivateCall == 0, status->dmrTalkgroup,
                      status->dmrId);
-    dmr_startTx(lc);
+    dmr_startTx(txLc, &TX_OPS);
 }
 
 /*

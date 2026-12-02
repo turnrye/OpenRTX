@@ -140,6 +140,13 @@ RxState poll();
 /** Key up and unkey, as the rtx layer does, and ask what a key-up needs. */
 void keyUp(bool group, uint32_t dst, uint32_t src);
 void unkey();
+/**
+ * Link controls the layer above gives for the superframes of the next
+ * transmissions, in turn, 12 bytes each; none for the call's own, as by
+ * default. And how many superframes asked for one.
+ */
+void superframeLcs(const std::vector<std::vector<uint8_t>> &lcs);
+int superframesAsked();
 enum dmrTxReadiness txReadiness();
 bool txActive();
 
