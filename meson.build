@@ -29,6 +29,7 @@ openrtx_def = {}
 openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/threads.c',
                'openrtx/src/core/battery.c',
+               'openrtx/src/core/volume.c',
                'openrtx/src/core/graphics.c',
                'openrtx/src/core/fonts/lv_font_bin.c',
                'openrtx/src/core/fontData.c',
@@ -1588,6 +1589,10 @@ settings_layout_test = executable('settings_layout_test',
                                   sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
                                   kwargs  : unit_test_opts)
 
+volume_test = executable('volume_test',
+                         sources : unit_test_src + ['tests/unit/volume.cpp'],
+                         kwargs  : unit_test_opts)
+
 mic_frame_test = executable('mic_frame_test',
                             sources : unit_test_src + ['tests/unit/mic_frame.cpp'],
                             kwargs  : unit_test_opts)
@@ -1871,3 +1876,4 @@ test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
+test('Volume Filter Test', volume_test)

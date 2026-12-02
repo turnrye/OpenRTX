@@ -11,6 +11,8 @@
 #include "core/event.h"
 #include "core/state.h"
 #include "core/battery.h"
+#include "core/volume.h"
+#include "rtx/rtx.h"
 #include "hwconfig.h"
 #include "interfaces/platform.h"
 #include "interfaces/nvmem.h"
@@ -19,6 +21,7 @@
 state_t state;
 pthread_mutex_t state_mutex;
 static long long int lastUpdate = 0;
+static struct volumeFilter volume;
 
 // Commonly used frequency steps, expressed in Hz
 const uint32_t freq_steps[] = { 1000,  5000,  6250,  10000, 12500,
@@ -58,7 +61,8 @@ void state_init()
     state.v_bat = platform_getVbat();
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = -127.0f;
-    state.volume = platform_getVolumeLevel();
+    volume_init(&volume, platform_getVolumeLevel());
+    state.volume = volume.level;
 
     state.channel_index = 0; // Set default channel index (it is 0-based)
     state.bank_enabled = false;
@@ -112,12 +116,15 @@ void state_task()
 #endif
 
     /*
-     * Update volume level, as a 50% average between previous value and a new
-     * read of the knob position. This gives a good reactivity while preventing
-     * the volume level to jitter when the knob is not being moved.
+     * Update the volume level from the knob, averaged and with hysteresis so
+     * that the level does not jitter when the knob is not being moved. The
+     * knob is not read while transmitting: on some radios the TX current
+     * draw and RF pickup shift the reading of a knob nobody is touching.
      */
-    uint16_t vol = platform_getVolumeLevel() + state.volume;
-    state.volume = vol / 2;
+    if (rtx_getStatus()->opStatus != TX) {
+        volume_update(&volume, platform_getVolumeLevel());
+        state.volume = volume.level;
+    }
 
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = rtx_getRssi();
