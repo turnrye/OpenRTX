@@ -203,7 +203,8 @@ TEST_CASE("DMR confirmed packet reassembly", "[dmr][data]")
                 == 0);
         REQUIRE_FALSE(dmrDataPacket_complete(&p));
 
-        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, &resp, flags) == 1);
+        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, false, &resp, flags)
+                == 1);
         REQUIRE(resp.format == DMR_DPF_RESPONSE);
         REQUIRE(resp.respClass == DMR_RESPONSE_SACK);
         REQUIRE(resp.respStatus == 5);
@@ -229,7 +230,8 @@ TEST_CASE("DMR confirmed packet reassembly", "[dmr][data]")
         REQUIRE(dmrDataPacket_addBlock(&p, DMR_RATE_1_2, CONFIRMED_1_2[0])
                 == 0);
         requirePayload(p, CONFIRMED_TEXT, length);
-        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, &resp, flags) == 0);
+        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, true, &resp, flags)
+                == 0);
         REQUIRE(resp.respClass == DMR_RESPONSE_ACK);
         REQUIRE(resp.respType == DMR_ACK_TYPE);
     }
@@ -261,9 +263,19 @@ TEST_CASE("DMR confirmed packet reassembly", "[dmr][data]")
         REQUIRE(dmrDataPacket_addBlock(&p, DMR_RATE_1_2, blocks) == 0);
         REQUIRE(dmrDataPacket_addBlock(&p, DMR_RATE_1_2, CONFIRMED_1_2[1])
                 == 0);
-        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, &resp, flags) == 0);
+        const uint8_t *payload;
+        size_t got;
+        bool crcOk = dmrDataPacket_finish(&p, &payload, &got) == 0;
+        REQUIRE_FALSE(crcOk);
+        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, crcOk, &resp, flags)
+                == 0);
         REQUIRE(resp.respClass == DMR_RESPONSE_NACK);
         REQUIRE(resp.respType == DMR_NACK_PACKET_CRC);
+
+        /* A message CRC of another kind, such as MNIS's, that passed. */
+        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, true, &resp, flags)
+                == 0);
+        REQUIRE(resp.respClass == DMR_RESPONSE_ACK);
     }
 }
 
@@ -420,7 +432,7 @@ TEST_CASE("DMR long confirmed packet is acknowledged", "[dmr][data]")
     SECTION("Missing blocks cannot be listed")
     {
         REQUIRE(dmrDataPacket_addBlock(&p, DMR_RATE_1_2, blocks) == 0);
-        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, &resp, flags)
+        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, false, &resp, flags)
                 == -E2BIG);
     }
 
@@ -430,9 +442,10 @@ TEST_CASE("DMR long confirmed packet is acknowledged", "[dmr][data]")
             REQUIRE(dmrDataPacket_addBlock(&p, DMR_RATE_1_2, &blocks[n * B12])
                     == 0);
 
-        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, &resp, flags) == 0);
-        REQUIRE(resp.respClass == DMR_RESPONSE_ACK);
         requirePayload(p, payload, sizeof(payload));
+        REQUIRE(dmrDataPacket_buildResponse(&p, UNIT_A, true, &resp, flags)
+                == 0);
+        REQUIRE(resp.respClass == DMR_RESPONSE_ACK);
     }
 }
 

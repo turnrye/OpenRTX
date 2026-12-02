@@ -329,12 +329,10 @@ static void fillFlags(const struct dmrDataPacket *packet, uint8_t *flags)
 }
 
 int dmrDataPacket_buildResponse(const struct dmrDataPacket *packet,
-                                const uint32_t ownId,
+                                const uint32_t ownId, const bool crcOk,
                                 struct dmrDataHeader *header, uint8_t *flags)
 {
     const struct dmrDataHeader *rx = &packet->header;
-    const uint8_t *payload;
-    size_t length;
 
     if ((packet->active == 0) || !dmrDataHeader_confirmedBlocks(rx))
         return -EPROTO;
@@ -358,7 +356,7 @@ int dmrDataPacket_buildResponse(const struct dmrDataPacket *packet,
         return 1;
     }
 
-    if (dmrDataPacket_finish(packet, &payload, &length) == 0) {
+    if (crcOk) {
         header->respClass = DMR_RESPONSE_ACK;
         header->respType = DMR_ACK_TYPE;
     } else {

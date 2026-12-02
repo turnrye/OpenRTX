@@ -163,9 +163,14 @@ int dmrDataPacket_finish(const struct dmrDataPacket *packet,
  * clause 5.4.2.2 (page 27): an acknowledgement when every block and the
  * message CRC check, a selective one listing the missing blocks, or a
  * negative one when the message CRC fails.
+ * The message CRC is the caller's to check, as the packet tells which one
+ * applies: dmrDataPacket_finish() for a standard packet, dmrMnis_finish() for
+ * one behind a Motorola MNIS header.
  *
  * @param packet: packet.
  * @param ownId: the answering station.
+ * @param crcOk: the message CRC of a complete packet passed; ignored while
+ * blocks are missing.
  * @param header: destination for the response header.
  * @param flags: destination for the retry flags of a selective response,
  * DMR_RETRY_FLAGS_LENGTH octets; the caller builds the C_RDATA block from
@@ -176,7 +181,7 @@ int dmrDataPacket_finish(const struct dmrDataPacket *packet,
  * list.
  */
 int dmrDataPacket_buildResponse(const struct dmrDataPacket *packet,
-                                const uint32_t ownId,
+                                const uint32_t ownId, const bool crcOk,
                                 struct dmrDataHeader *header, uint8_t *flags);
 
 /**
