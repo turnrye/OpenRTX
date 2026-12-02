@@ -60,34 +60,13 @@ typedef struct
             dmr_rx_promisc  : 1,  // Accept any talkgroup on RX
             dmr_private_call: 1,  // Transmit private calls, not group calls
             _dmr_reserved   : 1;
-    uint8_t  p25_preamble;        // P25 TX preamble, a p25_preamble_t
-    uint8_t  p25_tx_level;        // P25 TX baseband level
     uint32_t p25_srcId;           // P25 source ID
     uint32_t p25_dstId;           // P25 destination ID or talkgroup
     uint16_t p25_nac;             // P25 network access code, 12 bits
-    uint8_t  p25_rx_invert  : 1,  // P25 RX signal inversion
-             p25_tx_invert  : 1,  // P25 TX signal inversion
-             p25_dst_check  : 1,  // Check the P25 destination ID on RX
-             _p25_reserved  : 5;
+    uint8_t  p25_dst_check  : 1,  // Check the P25 destination ID on RX
+             _p25_reserved  : 7;
 }
 __attribute__((packed)) settings_t;
-
-/*
- * P25 TX preambles, a bring-up aid: short (120 ms) and long (212.5 ms)
- * variants of three patterns. EFJ is the unmodulated carrier an EF Johnson
- * radio sends, Kenwood the fielded +3,+3,-3,-3 square wave and TIA the
- * alternating +-3 preamble.
- */
-enum p25_preamble_t
-{
-    P25_PREAMBLE_EFJ_SHORT = 0,
-    P25_PREAMBLE_EFJ_LONG,
-    P25_PREAMBLE_KENWOOD_SHORT,
-    P25_PREAMBLE_KENWOOD_LONG,
-    P25_PREAMBLE_TIA_SHORT,
-    P25_PREAMBLE_TIA_LONG,
-    P25_PREAMBLE_NUM
-};
 
 
 static const settings_t default_settings =
@@ -123,13 +102,9 @@ static const settings_t default_settings =
     1,                            // Accept any talkgroup on RX
     0,                            // DMR group calls
     0,                            // not used
-    P25_PREAMBLE_KENWOOD_SHORT,   // P25 preamble, +3,+3,-3,-3 x 144
-    166,                          // P25 TX level, +-1800 Hz on the CS7000P
     0,                            // P25 source ID unset
     0,                            // P25 destination ID unset
     0x293,                        // P25 NAC, the default $293
-    1,                            // P25 RX inverted
-    0,                            // P25 TX not inverted
     0,                            // P25 destination check off
     0,                            // not used
 };

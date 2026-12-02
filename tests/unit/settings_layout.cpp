@@ -27,7 +27,7 @@ static_assert(offsetof(settings_t, dmr_id)
 static_assert(offsetof(settings_t, dmr_talkgroup)
                   == offsetof(settings_t, dmr_id) + sizeof(uint32_t),
               "the DMR destination follows the DMR ID");
-static_assert(offsetof(settings_t, p25_preamble)
+static_assert(offsetof(settings_t, p25_srcId)
                   == offsetof(settings_t, dmr_talkgroup) + sizeof(uint32_t) + 1,
               "the DMR bit fields take a single byte before the P25 settings");
 
@@ -37,7 +37,7 @@ static uint8_t dmrFlags(const settings_t &s)
     uint8_t b;
     memcpy(&b,
            reinterpret_cast<const uint8_t *>(&s)
-               + offsetof(settings_t, p25_preamble) - 1,
+               + offsetof(settings_t, p25_srcId) - 1,
            1);
     return b;
 }

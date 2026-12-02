@@ -87,12 +87,8 @@ typedef struct {
     uint32_t p25SrcId;       /**< P25 own ID                     */
     uint32_t p25DstId;       /**< P25 destination ID (talkgroup) */
     uint16_t p25Nac;         /**< P25 network access code        */
-    uint8_t p25TxLevel;      /**< P25 TX baseband level          */
-    uint8_t p25Preamble;     /**< P25 TX preamble option         */
-    uint8_t p25TxInvert : 1; /**< P25 invert TX baseband      */
-    uint8_t p25RxInvert : 1; /**< P25 invert RX baseband      */
     uint8_t p25DstCheck : 1; /**< P25 play only calls to us   */
-    uint8_t             : 5;
+    uint8_t             : 7;
 } rtxStatus_t;
 
 /**
