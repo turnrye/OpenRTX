@@ -25,7 +25,6 @@
 //#include "Log.h"
 
 #include <cstdio>
-#include <cassert>
 #include <cstring>
 
 const unsigned char DUMMY_HEADER[] = {
@@ -65,15 +64,11 @@ CP25Data::~CP25Data()
 
 void CP25Data::encodeHeader(unsigned char *data)
 {
-    assert(data != NULL);
-
     CP25Utils::encode(DUMMY_HEADER, data, 114U, 780U);
 }
 
 bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
 {
-    assert(data != NULL);
-
     unsigned char rs[18U];
 
     unsigned char raw[5U];
@@ -127,8 +122,6 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
 
 bool CP25Data::decodeLDU2(const unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char rs[18U];
 
     unsigned char raw[5U];
@@ -152,8 +145,6 @@ bool CP25Data::decodeLDU2(const unsigned char *data)
 
 void CP25Data::encodeLDU1(unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char rs[18U];
     ::memset(rs, 0x00U, 18U);
 
@@ -206,8 +197,6 @@ void CP25Data::encodeLDU1(unsigned char *data)
 
 void CP25Data::encodeLDU2(unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char raw[5U];
     encodeLDUHamming(raw, DUMMY_LDU2 + 0U);
     CP25Utils::encode(raw, data, 410U, 452U);
@@ -230,15 +219,11 @@ void CP25Data::encodeLDU2(unsigned char *data)
 
 void CP25Data::setMI(const unsigned char *mi)
 {
-    assert(mi != NULL);
-
     ::memcpy(m_mi, mi, P25_MI_LENGTH_BYTES);
 }
 
 void CP25Data::getMI(unsigned char *mi) const
 {
-    assert(mi != NULL);
-
     ::memcpy(mi, m_mi, P25_MI_LENGTH_BYTES);
 }
 

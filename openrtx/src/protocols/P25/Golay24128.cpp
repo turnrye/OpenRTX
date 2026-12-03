@@ -9,7 +9,6 @@
 #include "protocols/M17/Golay.hpp"
 
 #include <cstdio>
-#include <cassert>
 
 #define X22 0x00400000    /* vector representation of X^{22} */
 #define X11 0x00000800    /* vector representation of X^{11} */
@@ -212,8 +211,6 @@ unsigned int CGolay24128::decode24128(unsigned int code)
 
 unsigned int CGolay24128::decode24128(unsigned char *bytes)
 {
-    assert(bytes != NULL);
-
     unsigned int code = bytes[0U];
     code <<= 8;
     code |= bytes[1U];

@@ -24,7 +24,6 @@
 #include "protocols/P25/Hamming.h"
 
 #include <cstdio>
-#include <cassert>
 
 const unsigned int IMBE_INTERLEAVE[] = {
     0,   7,   12,  19,  24,  31,  36,  43,  48,  55,  60,  67,  72,  79,  84,
@@ -57,8 +56,6 @@ CP25Audio::~CP25Audio()
 
 unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft)
 {
-    assert(data != NULL);
-
     unsigned int errs = 0U;
 
     unsigned char imbe[18U];
@@ -86,9 +83,6 @@ unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft)
 void CP25Audio::decode(const unsigned char *data, unsigned char *imbe,
                        unsigned int n)
 {
-    assert(data != NULL);
-    assert(imbe != NULL);
-
     unsigned char temp[18U];
 
     switch (n) {
@@ -196,9 +190,6 @@ void CP25Audio::decode(const unsigned char *data, unsigned char *imbe,
 void CP25Audio::encode(unsigned char *data, const unsigned char *imbe,
                        unsigned int n)
 {
-    assert(data != NULL);
-    assert(imbe != NULL);
-
     bool bTemp[144U];
     bool *bit = bTemp;
 

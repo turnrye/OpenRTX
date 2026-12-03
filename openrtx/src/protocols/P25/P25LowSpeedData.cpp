@@ -22,7 +22,6 @@
 #include "protocols/P25/P25Utils.h"
 
 #include <cstdio>
-#include <cassert>
 
 const unsigned char CCS_PARITY[] = {
     0x00U, 0x39U, 0x72U, 0x4BU, 0xE4U, 0xDDU, 0x96U, 0xAFU, 0xF1U, 0xC8U, 0x83U,
@@ -63,8 +62,6 @@ CP25LowSpeedData::~CP25LowSpeedData()
 
 void CP25LowSpeedData::process(unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char lsd[4U];
     CP25Utils::decode(data, lsd, 1546U, 1578U);
 
@@ -102,8 +99,6 @@ void CP25LowSpeedData::process(unsigned char *data)
 
 void CP25LowSpeedData::encode(unsigned char *data) const
 {
-    assert(data != NULL);
-
     unsigned char lsd[4U];
     lsd[0U] = m_lsd1;
     lsd[1U] = encode(m_lsd1);

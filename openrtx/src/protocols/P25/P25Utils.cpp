@@ -22,7 +22,6 @@
 #include "protocols/P25/P25Defines.h"
 
 #include <cstdio>
-#include <cassert>
 
 const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
                                          0x08U, 0x04U, 0x02U, 0x01U };
@@ -35,9 +34,6 @@ const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
 void CP25Utils::decode(const unsigned char *in, unsigned char *out,
                        unsigned int start, unsigned int stop)
 {
-    assert(in != NULL);
-    assert(out != NULL);
-
     // Move the SSx positions to the range needed
     unsigned int ss0Pos = P25_SS0_START;
     unsigned int ss1Pos = P25_SS1_START;
@@ -87,9 +83,6 @@ void CP25Utils::softSlice(const unsigned char *in, unsigned char *out,
 void CP25Utils::encode(const unsigned char *in, unsigned char *out,
                        unsigned int start, unsigned int stop)
 {
-    assert(in != NULL);
-    assert(out != NULL);
-
     // Move the SSx positions to the range needed
     unsigned int ss0Pos = P25_SS0_START;
     unsigned int ss1Pos = P25_SS1_START;
@@ -116,9 +109,6 @@ void CP25Utils::encode(const unsigned char *in, unsigned char *out,
 unsigned int CP25Utils::compare(const unsigned char *data1,
                                 const unsigned char *data2, unsigned int length)
 {
-    assert(data1 != NULL);
-    assert(data2 != NULL);
-
     unsigned int errs = 0U;
     for (unsigned int i = 0U; i < length; i++) {
         unsigned char v = data1[i] ^ data2[i];

@@ -26,7 +26,6 @@
 //#include "Log.h"
 
 #include <cstdio>
-#include <cassert>
 
 const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
                                          0x08U, 0x04U, 0x02U, 0x01U };
@@ -668,8 +667,6 @@ CAMBEFEC::~CAMBEFEC()
 
 unsigned int CAMBEFEC::regenerateDMR(unsigned char *bytes) const
 {
-    assert(bytes != NULL);
-
     unsigned int a1 = 0U, a2 = 0U, a3 = 0U;
     unsigned int b1 = 0U, b2 = 0U, b3 = 0U;
     unsigned int c1 = 0U, c2 = 0U, c3 = 0U;
@@ -758,8 +755,6 @@ unsigned int CAMBEFEC::regenerateDMR(unsigned char *bytes) const
 
 unsigned int CAMBEFEC::regenerateDStar(unsigned char *bytes) const
 {
-    assert(bytes != NULL);
-
     unsigned int a = 0U;
     unsigned int b = 0U;
     unsigned int c = 0U;
@@ -790,8 +785,6 @@ unsigned int CAMBEFEC::regenerateDStar(unsigned char *bytes) const
 
 unsigned int CAMBEFEC::regenerateYSFDN(unsigned char *bytes) const
 {
-    assert(bytes != NULL);
-
     unsigned int a = 0U;
     unsigned int b = 0U;
     unsigned int c = 0U;
@@ -930,8 +923,6 @@ static void imbeHamming(bool *bit, const uint8_t *soft, unsigned int base)
 unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
                                       const uint8_t *soft) const
 {
-    assert(bytes != NULL);
-
     bool orig[144U];
     bool temp[144U];
     bool erasure[144U];
