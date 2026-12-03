@@ -24,6 +24,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/**
+ * Interleaving of the 144-bit FEC-coded IMBE frame: entry i is the position
+ * on air of bit i of the coded frame. Shared with CP25Audio.
+ */
+extern const uint8_t IMBE_INTERLEAVE[144U];
+
 class CAMBEFEC
 {
 public:
