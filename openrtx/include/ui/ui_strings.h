@@ -198,6 +198,7 @@ typedef struct
     const char* txTimeout;
     const char* callAlertShort;
     const char* alarmShort;
+    const char* encryptedShort;
 }
 stringsTable_t;
 

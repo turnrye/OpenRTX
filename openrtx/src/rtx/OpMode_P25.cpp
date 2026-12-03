@@ -14,6 +14,7 @@
 #include "rtx/OpMode_P25.hpp"
 #include "rtx/rtx.h"
 #include "core/settings.h"
+#include "core/tones.h"
 #include "protocols/P25/modem/AudioCodec.hpp"
 #include "protocols/P25/modem/Nid.hpp"
 
@@ -78,14 +79,20 @@ bool lastGoodValid = false;
 size_t erasureStep = 0;
 
 /*
- * Status symbols, one dibit every 70 bits of a unit: a subscriber unit
- * sends them as "unknown, talk-around".
+ * Status symbols, one dibit every 70 bits of a unit, of a value a subscriber
+ * may send (TIA-102.BAAA-B 7.4, table 16, page 43).
  */
-void addStatusSymbols(uint8_t *data, const size_t bits)
+void addStatusSymbols(uint8_t *data, const size_t bits, const uint8_t symbol)
 {
     for (size_t pos = P25_SS0_START; pos < bits; pos += P25_SS_INCREMENT) {
-        data[pos >> 3] |= 0x80 >> (pos & 7);
-        data[(pos + 1) >> 3] &= ~(0x80 >> ((pos + 1) & 7));
+        for (size_t b = 0; b < 2; b++) {
+            const size_t bit = pos + b;
+            const uint8_t mask = 0x80 >> (bit & 7);
+            if ((symbol & (0x02 >> b)) != 0)
+                data[bit >> 3] |= mask;
+            else
+                data[bit >> 3] &= ~mask;
+        }
     }
 }
 
@@ -103,7 +110,8 @@ void addSyncAndNid(uint8_t *data, const uint8_t duid, const uint16_t nac)
 OpMode_P25::OpMode_P25() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
-    callForUs(false), txNac(0), rxAudioPath(-1), txAudioPath(-1)
+    callForUs(false), txRefused(false), rejectTone(false), txNac(0),
+    txStatusSymbol(STATUS_TALKAROUND), rxAudioPath(-1), txAudioPath(-1)
 {
 }
 
@@ -132,6 +140,7 @@ void OpMode_P25::enable()
     dataValid = false;
     startRx = true;
     startTx = false;
+    txRefused = false;
 }
 
 void OpMode_P25::disable()
@@ -140,6 +149,11 @@ void OpMode_P25::disable()
     startTx = false;
     locked = false;
     dataValid = false;
+
+    if (rejectTone) {
+        tones_stop();
+        rejectTone = false;
+    }
 
     stopRxAudio();
     AudioCodec::stop(txAudioPath);
@@ -215,7 +229,12 @@ void OpMode_P25::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (rtx_pttActive() && (status->txDisable == 0)) {
+    if (pttAsksTx(status)) {
+        if (refuseTx(status)) {
+            startRx = true;
+            return;
+        }
+
         startTx = true;
         status->opStatus = TX;
         return;
@@ -237,6 +256,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         dataValid = false;
         callForUs = false;
         rxData.reset();
+        reportEncryption(status);
     }
 
     bool newUnit = demodulator.update(invertRxPhase);
@@ -249,6 +269,8 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
 
         rxData.reset();
         callForUs = false;
+        reportEncryption(status);
+        status->p25RxEmergency = 0;
     }
 
     locked = lock;
@@ -268,7 +290,8 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         status->lsfOk = false;
     }
 
-    if (rtx_pttActive()) {
+    // Keep receiving while the PTT cannot key up
+    if (pttAsksTx(status)) {
         demodulator.stopBasebandSampling();
         stopRxAudio();
         locked = false;
@@ -276,6 +299,41 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         status->lsfOk = false;
         status->opStatus = OFF;
     }
+}
+
+bool OpMode_P25::pttAsksTx(const rtxStatus_t *const status)
+{
+    if (rtx_pttActive() == false) {
+        txRefused = false;
+        if (rejectTone) {
+            tones_stop();
+            rejectTone = false;
+        }
+
+        return false;
+    }
+
+    return (status->txDisable == 0) && (txRefused == false);
+}
+
+/*
+ * The talk reject tone: a steady 605 Hz, for as long as the PTT stays down
+ * after a refused key-up, a minute at most.
+ */
+static const struct rtttl_note TALK_REJECT_TONE[] = { { 605, 60000 } };
+
+bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
+{
+    const bool unitValid = (status->p25SrcId != 0)
+                        && (status->p25SrcId <= P25_UNIT_ID_MAX);
+    const bool groupValid = (status->p25DstId != 0)
+                         && (status->p25DstId <= P25_TALKGROUP_MAX);
+    if (unitValid && groupValid)
+        return false;
+
+    txRefused = true;
+    rejectTone = tones_playNotes(TALK_REJECT_TONE, 1);
+    return true;
 }
 
 void OpMode_P25::handleUnit(rtxStatus_t *const status)
@@ -288,10 +346,14 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
     if ((status->p25Nac != NAC_ANY) && (nac != status->p25Nac))
         return;
 
+    status->p25RxNac = nac;
+
     switch (duid) {
         case Nid::DUID_HDU:
             rxData.reset();
             callForUs = false;
+            rxData.decodeHeader(unit.data());
+            reportEncryption(status);
             break;
 
         case Nid::DUID_LDU1:
@@ -310,10 +372,14 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                                       demodulator.getFrameSoft().data())) {
                     status->P25_SrcId = rxData.getSrcId();
                     status->P25_DstId = rxData.getDstId();
+                    status->p25RxGroupCall =
+                        (rxData.getLCF() == P25_LCF_GROUP) ? 1 : 0;
+                    status->p25RxEmergency = rxData.getEmergency() ? 1 : 0;
                     callForUs = callAccepted(status);
                 }
             } else {
-                rxData.decodeLDU2(txUnit);
+                rxData.decodeLDU2(txUnit, demodulator.getFrameSoft().data());
+                reportEncryption(status);
             }
 
             dataValid = true;
@@ -321,7 +387,10 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
 
             // Audio only for calls addressed to us; a call entered on an
             // LDU2 stays muted until its LDU1 tells who it is for.
-            if (callForUs == false) {
+            // Encrypted voice is never played: it may not be decrypted on
+            // amateur radio, and decoded as clear it is loud noise. A call
+            // entered late stays muted until an LDU2 gives its ALGID.
+            if ((callForUs == false) || (rxData.isClear() == false)) {
                 stopRxAudio();
                 break;
             }
@@ -381,6 +450,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             status->lsfOk = false;
             rxData.reset();
             callForUs = false;
+            reportEncryption(status);
             break;
 
         default:
@@ -401,6 +471,12 @@ bool OpMode_P25::callAccepted(const rtxStatus_t *const status)
         return (dst == status->p25SrcId);
 
     return (dst == status->p25DstId) || (dst == TGID_ALL_CALL);
+}
+
+void OpMode_P25::reportEncryption(rtxStatus_t *const status)
+{
+    status->p25RxAlgId = rxData.getAlgId();
+    status->p25RxEncrypted = rxData.isEncrypted() ? 1 : 0;
 }
 
 void OpMode_P25::stopRxAudio()
@@ -435,7 +511,7 @@ void OpMode_P25::sendVoiceUnit(const bool ldu2)
     }
 
     lsd.encode(txUnit);
-    addStatusSymbols(txUnit, P25_LDU_FRAME_LENGTH_BITS);
+    addStatusSymbols(txUnit, P25_LDU_FRAME_LENGTH_BITS, txStatusSymbol);
     modulator.sendFrame(txUnit, P25_LDU_FRAME_LENGTH_BYTES);
 }
 
@@ -448,9 +524,23 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         AudioCodec::startEncode(txAudioPath);
         radio_enableTx();
 
+        // A subscriber never transmits the NACs $F7E and $F7F, reserved to
+        // receivers; with "receive any" it sends the default $293
+        // (TIA-102.BAAD-B 2.5, page 10).
+        txNac = status->p25Nac;
+        if ((txNac == NAC_ANY) || (txNac == NAC_REPEAT_ANY))
+            txNac = NAC_DEFAULT;
+
+        // Status symbols: "unknown, talk-around" on a simplex channel,
+        // "unknown, inbound" towards a repeater, which listens on another
+        // frequency (TIA-102.BAAA-B 7.4, table 16, page 43).
+        if (status->txFrequency == status->rxFrequency)
+            txStatusSymbol = STATUS_TALKAROUND;
+        else
+            txStatusSymbol = STATUS_INBOUND;
+
         // Group voice call: an individual call to a talkgroup ID is shown
         // as such by factory radios and their screening mutes the audio.
-        txNac = status->p25Nac;
         txData.reset();
         txData.setLCF(P25_LCF_GROUP);
         txData.setSrcId(status->p25SrcId);
@@ -497,7 +587,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         memset(txUnit, 0x00, sizeof(txUnit));
         addSyncAndNid(txUnit, Nid::DUID_HDU, txNac);
         txData.encodeHeader(txUnit);
-        addStatusSymbols(txUnit, P25_HDR_FRAME_LENGTH_BITS);
+        addStatusSymbols(txUnit, P25_HDR_FRAME_LENGTH_BITS, txStatusSymbol);
         modulator.sendFrame(txUnit, P25_HDR_FRAME_LENGTH_BYTES);
 
         ldu2Next = false;
@@ -516,7 +606,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
         memset(txUnit, 0x00, sizeof(txUnit));
         addSyncAndNid(txUnit, Nid::DUID_TDU, txNac);
-        addStatusSymbols(txUnit, P25_TERM_FRAME_LENGTH_BITS);
+        addStatusSymbols(txUnit, P25_TERM_FRAME_LENGTH_BITS, txStatusSymbol);
         modulator.sendFrame(txUnit, P25_TERM_FRAME_LENGTH_BYTES);
         modulator.stop();
 

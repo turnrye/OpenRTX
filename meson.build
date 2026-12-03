@@ -111,6 +111,7 @@ openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 # Link control, low speed data and FEC (Golay, Hamming, Reed-Solomon)
 p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/RS241213.cpp',
+               'openrtx/src/protocols/P25/ReedSolomon.cpp',
                'openrtx/src/protocols/P25/P25Utils.cpp',
                'openrtx/src/protocols/P25/P25LowSpeedData.cpp',
                'openrtx/src/protocols/P25/P25Data.cpp',
@@ -127,6 +128,8 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
                  'openrtx/src/protocols/P25/modem/Demodulator.cpp',
                  'openrtx/src/protocols/P25/modem/Vocoder.cpp',
                  'openrtx/src/protocols/P25/modem/Nid.cpp',
+                 'openrtx/src/protocols/P25/modem/Trellis.cpp',
+                 'openrtx/src/protocols/P25/modem/DataUnit.cpp',
                  'openrtx/src/protocols/P25/modem/AudioCodec.cpp']
 
 ##
@@ -1529,6 +1532,18 @@ p25_o25_framing_test = executable('p25_o25_framing_test',
                                   sources : unit_test_src + ['tests/unit/P25_o25_framing.cpp'],
                                   kwargs  : unit_test_opts)
 
+p25_trellis_test = executable('p25_trellis_test',
+                              sources : unit_test_src + ['tests/unit/P25_trellis.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_reed_solomon_test = executable('p25_reed_solomon_test',
+                                   sources : unit_test_src + ['tests/unit/P25_reed_solomon.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_data_test = executable('p25_data_test',
+                           sources : unit_test_src + ['tests/unit/P25_data.cpp'],
+                           kwargs  : unit_test_opts)
+
 p25_o25_replay = executable('p25_o25_replay',
                             sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
                             kwargs  : unit_test_opts + {'cpp_args' : linux_cpp_args + ['-DP25_SOFT_STATS']})
@@ -1960,6 +1975,9 @@ test('P25 o25 NID Unit Test', p25_o25_nid_test)
 test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
 test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
 test('P25 o25 Framing Unit Test', p25_o25_framing_test)
+test('P25 Reed-Solomon Unit Test', p25_reed_solomon_test)
+test('P25 Trellis Unit Test', p25_trellis_test)
+test('P25 Header and Link Data Unit Test', p25_data_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)

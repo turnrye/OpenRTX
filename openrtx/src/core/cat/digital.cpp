@@ -16,10 +16,10 @@
 #include <cstddef>
 #include <cstdint>
 
-// Digits of a DMR or P25 ID, 24 bits wide
+// Digits of a DMR or P25 ID or talkgroup
 static constexpr size_t ID_DIGITS = 8;
 
-// Largest DMR or P25 ID
+// Largest DMR ID
 static constexpr uint32_t ID_MAX = 0xFFFFFF;
 
 // Largest DMR colour code
@@ -157,9 +157,11 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
     const char *f = req.args;
     uint32_t src, dst, nac;
     bool dstCheck;
-    bool valid = readField(f, ID_DIGITS, ID_MAX, src)
-              && readField(f + ID_DIGITS, ID_DIGITS, ID_MAX, dst)
-              && readHex(f + (2 * ID_DIGITS), NAC_DIGITS, nac)
+    // A P25 talkgroup is 16 bits and never 0, a unit ID at most 9,999,999:
+    // refuse what the air interface cannot carry rather than truncate it.
+    bool valid = readField(f, ID_DIGITS, P25_UNIT_ID_MAX, src)
+              && readField(f + ID_DIGITS, ID_DIGITS, P25_TALKGROUP_MAX, dst)
+              && (dst != 0) && readHex(f + (2 * ID_DIGITS), NAC_DIGITS, nac)
               && (nac <= NAC_MAX) && readFlag(f[ZF_LENGTH - 1], dstCheck);
     if (valid == false)
         return -EINVAL;

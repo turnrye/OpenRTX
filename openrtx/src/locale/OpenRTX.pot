@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-02 17:51-0600\n"
+"POT-Creation-Date: 2026-12-02 21:50-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -768,4 +768,21 @@ msgstr ""
 #. i18n: the longest a transmission lasts before the radio ends it
 #: openrtx/include/ui/EnglishStrings.h
 msgid "TX Timeout"
+msgstr ""
+
+#. i18n: a DMR call alert came, ahead of its sender's ID; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Alert"
+msgstr ""
+
+#. i18n: a DMR emergency alarm came, ahead of its sender's ID; keep it
+#. short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ALARM"
+msgstr ""
+
+#. i18n: a P25 call is encrypted, shown before its algorithm ID; keep
+#. it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENC"
 msgstr ""

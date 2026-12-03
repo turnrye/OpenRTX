@@ -187,6 +187,14 @@ private:
     void unlock();
 
     /**
+     * Frame a TSDU or a PDU once its last block known so far is in: decode
+     * that block and extend the unit to the blocks that follow it.
+     *
+     * @return false if the block is damaged, the unit length unknown.
+     */
+    bool frameDataUnit();
+
+    /**
      * Refine the symbol timing from the frame sync correlations gathered
      * around the sampling instant of the last frame sync symbol.
      */
@@ -272,6 +280,7 @@ private:
     uint16_t frameSymbols; ///< Length of the unit being received, symbols
     uint8_t frameDuid;     ///< DUID of the unit being received
     uint16_t frameNac;     ///< NAC of the unit being received
+    uint8_t dataBlocks;    ///< Blocks of a data unit framed, 0 when done
     size_t readyBytes;     ///< Length of the delivered unit, bytes
     uint8_t readyDuid;     ///< DUID of the delivered unit
     uint16_t readyNac;     ///< NAC of the delivered unit

@@ -7,6 +7,7 @@
 #include "views/IdSettingsView.hpp"
 #include "base/Event.hpp"
 #include "base/UiFormat.hpp"
+#include "core/beeps.h"
 #include "core/state.h"
 #include "core/voicePrompts.h"
 #include "interfaces/delays.h"
@@ -89,7 +90,14 @@ bool IdSettingsView::onEditEvent(const Event &e)
         case TextInput::KeyResult::Committed: {
             IdField f;
             idField(editRow, f);
-            storeId(editRow, parseId(idBuf, f.base, f.max));
+            const uint32_t value = parseId(idBuf, f.base, UINT32_MAX);
+            if ((value < f.min) || (value > f.max)) {
+                /* Refuse a number out of range: keep editing it. */
+                vp_beep(BEEP_REFUSED, LONG_BEEP);
+                break;
+            }
+
+            storeId(editRow, value);
             endEdit();
             break;
         }

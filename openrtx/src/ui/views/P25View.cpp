@@ -48,14 +48,18 @@ void P25View::idField(uint8_t row, IdField &f) const
 
     if (row == RowNac) {
         f.value = st.p25_nac & NAC_MAX;
+        f.min = 0;
         f.max = NAC_MAX;
         f.base = 16;
         f.digits = 3;
         return;
     }
 
-    f.value = (row == RowId) ? st.p25_srcId : st.p25_dstId;
-    f.max = ID_MAX;
+    /* A unit ID of 0 is unset; a talkgroup is never 0. */
+    const bool unit = (row == RowId);
+    f.value = unit ? st.p25_srcId : st.p25_dstId;
+    f.min = unit ? 0 : 1;
+    f.max = unit ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
     f.base = 10;
     f.digits = 0;
 }

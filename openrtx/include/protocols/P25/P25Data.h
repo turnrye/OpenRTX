@@ -32,7 +32,24 @@ public:
     CP25Data();
     ~CP25Data();
 
+    /**
+     * Build the header word of an HDU from the call: MI, MFID, ALGID, KID and,
+     * for a group call, the destination as the TGID; a unit-to-unit call
+     * sends the null TGID.
+     *
+     * @param data: the HDU unit bits, the header word is written in place.
+     */
     void encodeHeader(unsigned char *data);
+
+    /**
+     * Decode and correct the header word of an HDU: MI, MFID, ALGID and KID,
+     * and the TGID as the destination, a group call for any TGID other than
+     * the null one.
+     *
+     * @param data: the HDU unit bits.
+     * @return true if the header word is valid or has been corrected.
+     */
+    bool decodeHeader(const unsigned char *data);
 
     /**
      * Extract and validate the link control from an LDU1.
@@ -45,8 +62,37 @@ public:
     bool decodeLDU1(const unsigned char *data, const uint8_t *soft = NULL);
     void encodeLDU1(unsigned char *data);
 
-    bool decodeLDU2(const unsigned char *data);
+    /**
+     * Extract and validate the encryption sync (MI, ALGID and KID) from an
+     * LDU2.
+     *
+     * @param data: the LDU2 unit bits.
+     * @param soft: optional per-bit reliabilities, as for decodeLDU1().
+     * @return true if the encryption sync is valid or has been corrected.
+     */
+    bool decodeLDU2(const unsigned char *data, const uint8_t *soft = NULL);
+
+    /**
+     * Write the encryption sync (MI, ALGID and KID) into an LDU2.
+     *
+     * @param data: the LDU2 unit bits.
+     */
     void encodeLDU2(unsigned char *data);
+
+    /**
+     * @return true if the encryption sync has been decoded, from an HDU or
+     * an LDU2, and its ALGID is another than the one of clear voice.
+     */
+    bool isEncrypted() const;
+
+    /**
+     * Tell whether the voice of the call can be played: the encryption sync
+     * has been decoded, from an HDU or an LDU2, and it is the one of clear
+     * voice.
+     *
+     * @return true if the voice is known to be clear.
+     */
+    bool isClear() const;
 
     void setMI(const unsigned char *mi);
     void getMI(unsigned char *mi) const;
@@ -81,9 +127,30 @@ private:
     unsigned int m_kId;
     unsigned char m_lcf;
     bool m_emergency;
+    bool m_essValid; ///< The MI, ALGID and KID were received
     unsigned int m_srcId;
     unsigned int m_dstId;
     CRS241213 m_rs241213;
+
+    /**
+     * Read the six groups of Hamming words that carry the link control or
+     * the encryption sync of an LDU.
+     *
+     * @param data: the LDU unit bits.
+     * @param soft: optional per-bit reliabilities.
+     * @param rs: the 24 hex bits of the Reed-Solomon codeword, 18 bytes.
+     */
+    void decodeLDUWords(const unsigned char *data, const uint8_t *soft,
+                        unsigned char *rs);
+
+    /**
+     * Write the six groups of Hamming words that carry the link control or
+     * the encryption sync of an LDU.
+     *
+     * @param rs: the 24 hex bits of the Reed-Solomon codeword, 18 bytes.
+     * @param data: the LDU unit bits.
+     */
+    void encodeLDUWords(const unsigned char *rs, unsigned char *data);
 
     void decodeLDUHamming(const unsigned char *raw, unsigned char *data,
                           const uint8_t *soft = NULL);
