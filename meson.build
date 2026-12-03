@@ -1544,6 +1544,10 @@ p25_data_test = executable('p25_data_test',
                            sources : unit_test_src + ['tests/unit/P25_data.cpp'],
                            kwargs  : unit_test_opts)
 
+p25_baab_test = executable('p25_baab_test',
+                           sources : unit_test_src + ['tests/unit/P25_baab.cpp'],
+                           kwargs  : unit_test_opts)
+
 p25_o25_replay = executable('p25_o25_replay',
                             sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
                             kwargs  : unit_test_opts + {'cpp_args' : linux_cpp_args + ['-DP25_SOFT_STATS']})
@@ -1978,6 +1982,7 @@ test('P25 o25 Framing Unit Test', p25_o25_framing_test)
 test('P25 Reed-Solomon Unit Test', p25_reed_solomon_test)
 test('P25 Trellis Unit Test', p25_trellis_test)
 test('P25 Header and Link Data Unit Test', p25_data_test)
+test('P25 BAAB-B Annex B Vector Test', p25_baab_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)
