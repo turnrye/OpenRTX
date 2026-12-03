@@ -70,8 +70,17 @@ void OpMode_M17::disable()
     startTx = false;
     platform_ledOff(GREEN);
     platform_ledOff(RED);
+
+    /*
+     * Stop the codec before its path goes: the voice prompts keep the codec
+     * initialised, so codec_terminate() leaves a running codec thread alone.
+     */
+    codec_stop(rxAudioPath);
+    codec_stop(txAudioPath);
     audioPath_release(rxAudioPath);
     audioPath_release(txAudioPath);
+    rxAudioPath = -1;
+    txAudioPath = -1;
     codec_terminate();
     radio_disableRtx();
     modulator.terminate();
