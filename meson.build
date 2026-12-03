@@ -168,6 +168,7 @@ ui_src = ['openrtx/src/ui/app/ui_shim.cpp',
           'openrtx/src/ui/views/VolumeHud.cpp',
           'openrtx/src/ui/views/LowBatteryScreen.cpp',
           'openrtx/src/ui/views/TextInputView.cpp',
+          'openrtx/src/ui/views/DstPicker.cpp',
           'openrtx/src/ui/views/PickerView.cpp',
           'openrtx/src/ui/widgets/PickerGrid.cpp',
           'openrtx/src/ui/views/MacroView.cpp',
@@ -1574,6 +1575,9 @@ ui_text_input_test = executable('ui_text_input_test',
 ui_suggestions_test = executable('ui_suggestions_test',
                                  sources : unit_test_src + ['tests/unit/ui_suggestions.cpp'],
                                  kwargs  : unit_test_opts)
+ui_dst_picker_test = executable('ui_dst_picker_test',
+                                sources : unit_test_src + ['tests/unit/ui_dst_picker.cpp'],
+                                kwargs  : unit_test_opts)
 ui_settings_test = executable('ui_settings_test',
                               sources : unit_test_src + ['tests/unit/ui_settings.cpp'],
                               kwargs  : unit_test_opts)
@@ -1974,6 +1978,7 @@ test('UI Key Repeat Test', ui_key_repeat_test)
 test('UI List Test', ui_list_test)
 test('UI Text Input Test', ui_text_input_test)
 test('UI Suggestions Test', ui_suggestions_test)
+test('UI Destination Picker Test', ui_dst_picker_test)
 test('UI Settings Test', ui_settings_test)
 test('UI Tuners Test', ui_tuners_test)
 test('M17 Packet Frame Test', m17_packet_test)
