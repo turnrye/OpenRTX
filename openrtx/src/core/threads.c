@@ -63,7 +63,7 @@ void *ui_threadFunc(void *arg)
     messages_registerSource(&m17_sms_src);
     #endif
 
-    #if defined(CONFIG_P25_TEXT)
+    #if defined(CONFIG_P25_SMS)
     messages_registerSource(&p25_sms_src);
     #endif
 

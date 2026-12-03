@@ -530,7 +530,7 @@ sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
 linux_inc  += openrtx_inc
-linux_def  += openrtx_def + {'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''}
+linux_def  += openrtx_def + {'CONFIG_P25': ''}
 linux_def  += cat_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
@@ -714,7 +714,7 @@ mod17_def = {'PLATFORM_MOD17': ''}
 
 mod17_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
 mod17_inc += openrtx_inc + stm32f405_inc
-mod17_def += openrtx_def + {'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''} + stm32f405_def
+mod17_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 
 ##
 ## Connect Systems CS70000
@@ -743,7 +743,7 @@ cs7000_src = ['platform/drivers/NVM/nvmem_CS7000.c',
              'platform/targets/CS7000/platform.c']
 
 cs7000_inc = ['platform/targets/CS7000']
-cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''}
+cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000_inc += openrtx_inc + stm32f405_inc
@@ -780,7 +780,7 @@ cs7000p_src = ['platform/drivers/NVM/nvmem_CS7000.c',
                'platform/drivers/baseband/dmr_codec.c']
 
 cs7000p_inc = ['platform/targets/CS7000-PLUS']
-cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': '', 'CONFIG_P25_TEXT': ''}
+cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc

@@ -44,9 +44,10 @@ extern const struct chardev_ops cat_chardev;
 }
 #endif
 
-/* Message inbox and M17 SMS. */
+/* Message inbox, M17 and P25 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
+#define CONFIG_P25_SMS
 
 /* The keypad keys come from the build: the variants model different radios */
 
