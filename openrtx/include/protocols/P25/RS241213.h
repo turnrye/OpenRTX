@@ -30,9 +30,6 @@ public:
     bool decode(unsigned char *data);
 
     void encode(unsigned char *data);
-
-private:
-    unsigned char gf6Mult(unsigned char a, unsigned char b) const;
 };
 
 #endif
