@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-01 19:57-0600\n"
+"POT-Creation-Date: 2026-12-02 19:55-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -763,4 +763,10 @@ msgstr ""
 #. i18n: macro tile: only DMR calls to us play; keep it short
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Own"
+msgstr ""
+
+#. i18n: a P25 call is encrypted, shown before its algorithm ID; keep
+#. it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENC"
 msgstr ""

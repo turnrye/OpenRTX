@@ -243,5 +243,8 @@ const stringsTable_t englishStrings =
     .allShort          = N_("All"),
     // i18n: macro tile: only DMR calls to us play; keep it short
     .ownShort          = N_("Own"),
+    // i18n: a P25 call is encrypted, shown before its algorithm ID; keep
+    // it short
+    .encryptedShort    = N_("ENC"),
 };
 #endif  // ENGLISHSTRINGS_H

@@ -380,9 +380,18 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
                   STR(colorCodeShort).str(),
                   static_cast<unsigned>(s.settings.dmr_colorcode));
     } else if (ch.mode == OPMODE_P25) {
-        t.detailTag = STR(NAC).str();
-        sniprintf(t.detail, sizeof(t.detail), "%03X",
-                  static_cast<unsigned>(s.settings.p25_nac & 0xFFFu));
+        /* An encrypted call being received, muted, shows its ALGID in place
+         * of the NAC. */
+        const rtxStatus_t *rs = rtx_getStatus();
+        if (!txing && rs->lsfOk && (rs->p25RxEncrypted != 0u)) {
+            t.detailTag = STR(encryptedShort).str();
+            sniprintf(t.detail, sizeof(t.detail), "%02X",
+                      static_cast<unsigned>(rs->p25RxAlgId));
+        } else {
+            t.detailTag = STR(NAC).str();
+            sniprintf(t.detail, sizeof(t.detail), "%03X",
+                      static_cast<unsigned>(s.settings.p25_nac & 0xFFFu));
+        }
     }
 
     /* The channel line: "VFO" or the memory index, and the channel name or
