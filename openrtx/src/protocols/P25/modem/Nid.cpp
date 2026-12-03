@@ -374,7 +374,7 @@ size_t Nid::frameBytes(const uint8_t duid)
             return 216;
         case DUID_TDULC:
             return 54;
-        default: // TSDU and PDU: variable length, not framed here
+        default: // TSDU and PDU: variable length, see DataUnit
             return 0;
     }
 }

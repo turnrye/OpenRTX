@@ -666,6 +666,20 @@ TEST_CASE("messages: broadcast address comes from the source", "[messages]")
     CHECK(std::string(messages_broadcastAddr(MODE_A)) == "EVERYONE");
     CHECK(messages_broadcastAddr(MODE_B) == nullptr);
     CHECK(messages_broadcastAddr(MODE_NONE) == nullptr);
+
+    /* A message is a broadcast with an empty recipient or its mode's
+     * broadcast address, and only its own mode's. */
+    struct message msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.mode = MODE_A;
+    CHECK(messages_isBroadcast(&msg));
+    strcpy(msg.recipient, "EVERYONE");
+    CHECK(messages_isBroadcast(&msg));
+    strcpy(msg.recipient, "SOMEONE");
+    CHECK_FALSE(messages_isBroadcast(&msg));
+    msg.mode = MODE_B;
+    strcpy(msg.recipient, "EVERYONE");
+    CHECK_FALSE(messages_isBroadcast(&msg));
 }
 
 TEST_CASE("messages: no receive without a source for the mode", "[messages]")

@@ -177,6 +177,37 @@ private:
     bool callAccepted(const rtxStatus_t *const status);
 
     /**
+     * Report the ALGID of the call being received in the RTX status, once
+     * its encryption sync is known.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void reportEncryption(rtxStatus_t *const status);
+
+    /**
+     * Check whether the PTT asks for a transmission: held, on a channel that
+     * allows it, and not refused since it was pressed.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @return true to key up.
+     */
+    bool pttAsksTx(const rtxStatus_t *const status);
+
+    /**
+     * Refuse a key-up for as long as the PTT is held, with the talk reject
+     * tone, if the call cannot be put on the air: a unit ID out of 1 to
+     * 9,999,999 or a talkgroup out of 1 to 65535 (TIA-102.BAAD-B 6.1.1.1,
+     * page 24).
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @return true if the key-up was refused.
+     */
+    bool refuseTx(const rtxStatus_t *const status);
+
+    /**
      * Build and send one voice unit (LDU1 or LDU2) from nine IMBE frames
      * taken from the codec.
      *
@@ -205,6 +236,18 @@ private:
     /// Receive any NAC when the NAC setting is this value.
     static constexpr uint16_t NAC_ANY = 0xF7E;
 
+    /// Repeat any NAC: a repeater's setting, never transmitted either.
+    static constexpr uint16_t NAC_REPEAT_ANY = 0xF7F;
+
+    /// The default NAC, transmitted in place of the two above.
+    static constexpr uint16_t NAC_DEFAULT = 0x293;
+
+    /// Status symbol of a subscriber on a simplex channel.
+    static constexpr uint8_t STATUS_TALKAROUND = 0x00;
+
+    /// Status symbol of a subscriber transmitting to a repeater.
+    static constexpr uint8_t STATUS_INBOUND = 0x02;
+
     /// Talkgroup addressed to every unit.
     static constexpr uint32_t TGID_ALL_CALL = 0xFFFF;
 
@@ -216,7 +259,10 @@ private:
     bool invertRxPhase;       ///< RX signal phase inversion setting.
     bool ldu2Next;            ///< Next voice unit to send is an LDU2.
     bool callForUs;           ///< The call being received passed the ID check.
+    bool txRefused;           ///< A key-up was refused, the PTT still held.
+    bool rejectTone;          ///< The talk reject tone plays.
     uint16_t txNac;           ///< NAC of the transmission in progress.
+    uint8_t txStatusSymbol;   ///< Status symbol of the transmission.
     pathId rxAudioPath;       ///< Audio path ID for RX.
     pathId txAudioPath;       ///< Audio path ID for TX.
 

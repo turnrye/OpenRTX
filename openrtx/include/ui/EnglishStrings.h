@@ -250,5 +250,8 @@ const stringsTable_t englishStrings =
     // i18n: a DMR emergency alarm came, ahead of its sender's ID; keep it
     // short
     .alarmShort        = N_("ALARM"),
+    // i18n: a P25 call is encrypted, shown before its algorithm ID; keep
+    // it short
+    .encryptedShort    = N_("ENC"),
 };
 #endif  // ENGLISHSTRINGS_H

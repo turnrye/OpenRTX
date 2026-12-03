@@ -22,26 +22,47 @@
 #include "protocols/P25/P25Defines.h"
 #include "protocols/P25/P25Utils.h"
 #include "protocols/P25/Hamming.h"
-//#include "Log.h"
+#include "protocols/P25/Golay24128.h"
+#include "protocols/P25/ReedSolomon.hpp"
 
 #include <cstdio>
 #include <cassert>
 #include <cstring>
 
-const unsigned char DUMMY_HEADER[] = {
-    0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
-    0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
-    0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x08U, 0xDCU, 0x60U, 0x00U,
-    0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x02U, 0x93U, 0xE7U, 0x73U, 0x77U, 0x57U,
-    0xD6U, 0xD3U, 0xCFU, 0x77U, 0xEEU, 0x82U, 0x93U, 0xE2U, 0x2FU, 0xF3U, 0xD5U,
-    0xF5U, 0xBEU, 0xBCU, 0x54U, 0x0DU, 0x9CU, 0x29U, 0x3EU, 0x46U, 0xE3U, 0x28U,
-    0xB0U, 0xB7U, 0x73U, 0x76U, 0x1EU, 0x26U, 0x0CU, 0x75U, 0x5BU, 0xF7U, 0x4DU,
-    0x5FU, 0x5AU, 0x37U, 0x18U
-};
+using namespace P25;
 
-const unsigned char DUMMY_LDU2[] = { 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
-                                     0x00U, 0x00U, 0x00U, 0x80U, 0x00U, 0x00U,
-                                     0xACU, 0xB8U, 0xA4U, 0x9BU, 0xDCU, 0x75U };
+// Header word, TIA-102.BAAA-B 4.2 (page 12): MI, MFID, ALGID, KID and TGID,
+// 120 bits in 20 hex bits, a (36,20,17) Reed-Solomon codeword whose 36 hex
+// bits are each a shortened (18,6,8) Golay codeword: 648 bits in all, between
+// the NID and the trailing nulls of the HDU.
+static constexpr size_t HDR_DATA_HEX = 20;
+static constexpr size_t HDR_CODE_HEX = 36;
+static constexpr size_t HDR_GOLAY_BITS = 18;
+static constexpr size_t HDR_BYTES = (HDR_CODE_HEX * HDR_GOLAY_BITS) / 8;
+static constexpr unsigned int HDR_START = 114U;
+static constexpr unsigned int HDR_STOP = 780U;
+
+// Encryption sync word, TIA-102.BAAA-B 4.4 (page 16): MI, ALGID and KID, 96
+// bits in 16 hex bits, a (24,16,9) Reed-Solomon codeword.
+static constexpr size_t ESS_DATA_HEX = 16;
+static constexpr size_t ESS_CODE_HEX = 24;
+
+// Link control word, TIA-102.BAAA-B 4.5 (page 16): 72 bits in 12 hex bits, a
+// (24,12,13) Reed-Solomon codeword.
+static constexpr size_t LC_CODE_BYTES = 18;
+
+// Placement of the six groups of four (10,6,3) Hamming words that carry the
+// link control in an LDU1 and the encryption sync in an LDU2: first and last
+// bit of each group in the unit, status symbols included, and the offset of
+// its 24 bits in the Reed-Solomon codeword.
+static const struct {
+    unsigned int start;
+    unsigned int stop;
+    unsigned int rsOff;
+} LDU_FIELDS[] = {
+    { 410U, 452U, 0U },  { 600U, 640U, 3U },    { 788U, 830U, 6U },
+    { 978U, 1020U, 9U }, { 1168U, 1208U, 12U }, { 1356U, 1398U, 15U },
+};
 
 const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
                                          0x08U, 0x04U, 0x02U, 0x01U };
@@ -52,8 +73,9 @@ const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
 #define READ_BIT(p, i) (p[(i) >> 3] & BIT_MASK_TABLE[(i) & 7])
 
 CP25Data::CP25Data() :
-    m_mi(NULL), m_mfId(0U), m_algId(0x80U), m_kId(0U), m_lcf(0x00U),
-    m_emergency(false), m_srcId(0U), m_dstId(0U), m_rs241213()
+    m_mi(NULL), m_mfId(0U), m_algId(P25_ALGO_UNENCRYPT), m_kId(0U),
+    m_lcf(0x00U), m_emergency(false), m_essValid(false), m_srcId(0U),
+    m_dstId(0U), m_rs241213()
 {
     m_mi = new unsigned char[P25_MI_LENGTH_BYTES];
 }
@@ -67,26 +89,83 @@ void CP25Data::encodeHeader(unsigned char *data)
 {
     assert(data != NULL);
 
-    CP25Utils::encode(DUMMY_HEADER, data, 114U, 780U);
+    // A unit-to-unit call has no talkgroup: its header carries the null
+    // TGID (TIA-102.BAAD-B 6.4.1.1, page 30).
+    const unsigned int tgId = (m_lcf == P25_LCF_GROUP) ? m_dstId : 0U;
+
+    uint8_t word[(HDR_DATA_HEX * 6) / 8];
+    ::memcpy(word, m_mi, P25_MI_LENGTH_BYTES);
+    word[9U] = m_mfId;
+    word[10U] = m_algId;
+    word[11U] = (m_kId >> 8) & 0xFFU;
+    word[12U] = (m_kId >> 0) & 0xFFU;
+    word[13U] = (tgId >> 8) & 0xFFU;
+    word[14U] = (tgId >> 0) & 0xFFU;
+
+    uint8_t hex[HDR_CODE_HEX];
+    ReedSolomon::toHexBits(word, hex, HDR_DATA_HEX);
+    ReedSolomon::encode(hex, HDR_CODE_HEX, HDR_DATA_HEX);
+
+    uint8_t raw[HDR_BYTES];
+    unsigned int n = 0U;
+    for (size_t i = 0; i < HDR_CODE_HEX; i++) {
+        // Golay(18,6,8): the (24,12,8) code with six leading zeros
+        const unsigned int code = CGolay24128::encode24128(hex[i]);
+        for (int b = HDR_GOLAY_BITS - 1; b >= 0; b--) {
+            WRITE_BIT(raw, n, (code >> b) & 1U);
+            n++;
+        }
+    }
+
+    CP25Utils::encode(raw, data, HDR_START, HDR_STOP);
 }
 
-bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
+bool CP25Data::decodeHeader(const unsigned char *data)
 {
     assert(data != NULL);
 
-    unsigned char rs[18U];
+    uint8_t raw[HDR_BYTES];
+    CP25Utils::decode(data, raw, HDR_START, HDR_STOP);
 
+    uint8_t hex[HDR_CODE_HEX];
+    unsigned int n = 0U;
+    for (size_t i = 0; i < HDR_CODE_HEX; i++) {
+        unsigned int code = 0U;
+        for (size_t b = 0; b < HDR_GOLAY_BITS; b++) {
+            code = (code << 1) | (READ_BIT(raw, n) ? 1U : 0U);
+            n++;
+        }
+        hex[i] = CGolay24128::decode24128(code) & 0x3FU;
+    }
+
+    if (ReedSolomon::decode(hex, HDR_CODE_HEX, HDR_DATA_HEX) == false)
+        return false;
+
+    uint8_t word[(HDR_DATA_HEX * 6) / 8];
+    ReedSolomon::fromHexBits(hex, word, HDR_DATA_HEX);
+
+    ::memcpy(m_mi, word, P25_MI_LENGTH_BYTES);
+    m_mfId = word[9U];
+    m_algId = word[10U];
+    m_kId = (word[11U] << 8) | word[12U];
+    m_essValid = true;
+
+    // The talkgroup of a group call; the null TGID marks a unit-to-unit
+    // call, whose destination only the link control tells.
+    const unsigned int tgId = (word[13U] << 8) | word[14U];
+    m_lcf = (tgId != 0U) ? P25_LCF_GROUP : P25_LCF_PRIVATE;
+    m_dstId = tgId;
+
+    return true;
+}
+
+void CP25Data::decodeLDUWords(const unsigned char *data, const uint8_t *soft,
+                              unsigned char *rs)
+{
     unsigned char raw[5U];
     uint8_t rawSoft[40U];
-    const struct {
-        unsigned int start;
-        unsigned int stop;
-        unsigned int rsOff;
-    } fields[] = { { 410U, 452U, 0U },    { 600U, 640U, 3U },
-                   { 788U, 830U, 6U },    { 978U, 1020U, 9U },
-                   { 1168U, 1208U, 12U }, { 1356U, 1398U, 15U } };
 
-    for (const auto &f : fields) {
+    for (const auto &f : LDU_FIELDS) {
         CP25Utils::decode(data, raw, f.start, f.stop);
         if (soft != NULL) {
             CP25Utils::softSlice(soft, rawSoft, f.start, f.stop);
@@ -95,6 +174,24 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
             decodeLDUHamming(raw, rs + f.rsOff, NULL);
         }
     }
+}
+
+void CP25Data::encodeLDUWords(const unsigned char *rs, unsigned char *data)
+{
+    unsigned char raw[5U];
+
+    for (const auto &f : LDU_FIELDS) {
+        encodeLDUHamming(raw, rs + f.rsOff);
+        CP25Utils::encode(raw, data, f.start, f.stop);
+    }
+}
+
+bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
+{
+    assert(data != NULL);
+
+    unsigned char rs[LC_CODE_BYTES];
+    decodeLDUWords(data, soft, rs);
 
     bool ret = m_rs241213.decode(rs);
     if (!ret)
@@ -103,6 +200,10 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
     // Any 24-bit unit ID is valid: hotspots and reflectors use short ones
     // such as 9998, and the RS code above already rejects a damaged LC.
     unsigned int srcId = (rs[6U] << 16) + (rs[7U] << 8) + rs[8U];
+
+    // Under another MFID the octets after it are the manufacturer's
+    if ((rs[1U] != P25_MFID_STANDARD) && (rs[1U] != P25_MFID_STANDARD_ALT))
+        return false;
 
     switch (rs[0U]) {
         case P25_LCF_GROUP:
@@ -125,27 +226,23 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
     return true;
 }
 
-bool CP25Data::decodeLDU2(const unsigned char *data)
+bool CP25Data::decodeLDU2(const unsigned char *data, const uint8_t *soft)
 {
     assert(data != NULL);
 
-    unsigned char rs[18U];
+    unsigned char rs[(ESS_CODE_HEX * 6) / 8];
+    decodeLDUWords(data, soft, rs);
 
-    unsigned char raw[5U];
-    CP25Utils::decode(data, raw, 410U, 452U);
-    decodeLDUHamming(raw, rs + 0U);
+    uint8_t hex[ESS_CODE_HEX];
+    ReedSolomon::toHexBits(rs, hex, ESS_CODE_HEX);
+    if (ReedSolomon::decode(hex, ESS_CODE_HEX, ESS_DATA_HEX) == false)
+        return false;
 
-    CP25Utils::decode(data, raw, 600U, 640U);
-    decodeLDUHamming(raw, rs + 3U);
-
-    CP25Utils::decode(data, raw, 788U, 830U);
-    decodeLDUHamming(raw, rs + 6U);
-
-    CP25Utils::decode(data, raw, 978U, 1020U);
-    decodeLDUHamming(raw, rs + 9U);
-
-    CP25Utils::decode(data, raw, 1168U, 1208U);
-    decodeLDUHamming(raw, rs + 12U);
+    ReedSolomon::fromHexBits(hex, rs, ESS_DATA_HEX);
+    ::memcpy(m_mi, rs, P25_MI_LENGTH_BYTES);
+    m_algId = rs[9U];
+    m_kId = (rs[10U] << 8) | rs[11U];
+    m_essValid = true;
 
     return true;
 }
@@ -154,8 +251,8 @@ void CP25Data::encodeLDU1(unsigned char *data)
 {
     assert(data != NULL);
 
-    unsigned char rs[18U];
-    ::memset(rs, 0x00U, 18U);
+    unsigned char rs[LC_CODE_BYTES];
+    ::memset(rs, 0x00U, LC_CODE_BYTES);
 
     rs[0U] = m_lcf;
     rs[1U] = m_mfId;
@@ -183,49 +280,25 @@ void CP25Data::encodeLDU1(unsigned char *data)
     }
 
     m_rs241213.encode(rs);
-
-    unsigned char raw[5U];
-    encodeLDUHamming(raw, rs + 0U);
-    CP25Utils::encode(raw, data, 410U, 452U);
-
-    encodeLDUHamming(raw, rs + 3U);
-    CP25Utils::encode(raw, data, 600U, 640U);
-
-    encodeLDUHamming(raw, rs + 6U);
-    CP25Utils::encode(raw, data, 788U, 830U);
-
-    encodeLDUHamming(raw, rs + 9U);
-    CP25Utils::encode(raw, data, 978U, 1020U);
-
-    encodeLDUHamming(raw, rs + 12U);
-    CP25Utils::encode(raw, data, 1168U, 1208U);
-
-    encodeLDUHamming(raw, rs + 15U);
-    CP25Utils::encode(raw, data, 1356U, 1398U);
+    encodeLDUWords(rs, data);
 }
 
 void CP25Data::encodeLDU2(unsigned char *data)
 {
     assert(data != NULL);
 
-    unsigned char raw[5U];
-    encodeLDUHamming(raw, DUMMY_LDU2 + 0U);
-    CP25Utils::encode(raw, data, 410U, 452U);
+    unsigned char rs[(ESS_CODE_HEX * 6) / 8];
+    ::memcpy(rs, m_mi, P25_MI_LENGTH_BYTES);
+    rs[9U] = m_algId;
+    rs[10U] = (m_kId >> 8) & 0xFFU;
+    rs[11U] = (m_kId >> 0) & 0xFFU;
 
-    encodeLDUHamming(raw, DUMMY_LDU2 + 3U);
-    CP25Utils::encode(raw, data, 600U, 640U);
+    uint8_t hex[ESS_CODE_HEX];
+    ReedSolomon::toHexBits(rs, hex, ESS_DATA_HEX);
+    ReedSolomon::encode(hex, ESS_CODE_HEX, ESS_DATA_HEX);
+    ReedSolomon::fromHexBits(hex, rs, ESS_CODE_HEX);
 
-    encodeLDUHamming(raw, DUMMY_LDU2 + 6U);
-    CP25Utils::encode(raw, data, 788U, 830U);
-
-    encodeLDUHamming(raw, DUMMY_LDU2 + 9U);
-    CP25Utils::encode(raw, data, 978U, 1020U);
-
-    encodeLDUHamming(raw, DUMMY_LDU2 + 12U);
-    CP25Utils::encode(raw, data, 1168U, 1208U);
-
-    encodeLDUHamming(raw, DUMMY_LDU2 + 15U);
-    CP25Utils::encode(raw, data, 1356U, 1398U);
+    encodeLDUWords(rs, data);
 }
 
 void CP25Data::setMI(const unsigned char *mi)
@@ -272,6 +345,16 @@ unsigned int CP25Data::getKId() const
     return m_kId;
 }
 
+bool CP25Data::isEncrypted() const
+{
+    return m_essValid && (m_algId != P25_ALGO_UNENCRYPT);
+}
+
+bool CP25Data::isClear() const
+{
+    return m_essValid && (m_algId == P25_ALGO_UNENCRYPT);
+}
+
 void CP25Data::setSrcId(unsigned int id)
 {
     m_srcId = id;
@@ -316,13 +399,14 @@ void CP25Data::reset()
 {
     ::memset(m_mi, 0x00U, P25_MI_LENGTH_BYTES);
 
-    m_algId = 0x80U;
+    m_algId = P25_ALGO_UNENCRYPT;
     m_kId = 0x0000U;
     m_lcf = P25_LCF_GROUP;
     m_mfId = 0x00U;
     m_srcId = 0U;
     m_dstId = 0U;
     m_emergency = false;
+    m_essValid = false;
 }
 
 void CP25Data::decodeLDUHamming(const unsigned char *data, unsigned char *raw,

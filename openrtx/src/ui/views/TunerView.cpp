@@ -20,6 +20,7 @@
 #endif
 #include "interfaces/keyboard.h"
 #include "interfaces/cps_io.h"
+#include "core/beeps.h"
 #include "core/voicePrompts.h"
 #include "core/voicePromptUtils.h"
 
@@ -325,6 +326,7 @@ static bool callLabel(uint8_t mode, char *out, uint16_t sz)
             return false;
         src = rs->P25_SrcId;
         dst = rs->P25_DstId;
+        group = (rs->p25RxGroupCall != 0u);
     } else {
         return false;
     }
@@ -481,9 +483,18 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
                   STR(colorCodeShort).str(),
                   static_cast<unsigned>(s.settings.dmr_colorcode));
     } else if (ch.mode == OPMODE_P25) {
-        t.detailTag = STR(NAC).str();
-        sniprintf(t.detail, sizeof(t.detail), "%03X",
-                  static_cast<unsigned>(s.settings.p25_nac & 0xFFFu));
+        /* An encrypted call being received, muted, shows its ALGID in place
+         * of the NAC. */
+        const rtxStatus_t *rs = rtx_getStatus();
+        if (!txing && rs->lsfOk && (rs->p25RxEncrypted != 0u)) {
+            t.detailTag = STR(encryptedShort).str();
+            sniprintf(t.detail, sizeof(t.detail), "%02X",
+                      static_cast<unsigned>(rs->p25RxAlgId));
+        } else {
+            t.detailTag = STR(NAC).str();
+            sniprintf(t.detail, sizeof(t.detail), "%03X",
+                      static_cast<unsigned>(s.settings.p25_nac & 0xFFFu));
+        }
     }
 
     /* The channel line: "VFO" or the memory index, and the channel name or
@@ -955,6 +966,16 @@ void TunerView::beginDstEdit()
     announceDstChar();
 }
 
+bool TunerView::dstInRange() const
+{
+    if (state.channel.mode != OPMODE_P25)
+        return true;
+
+    /* A P25 talkgroup is 16 bits and never 0. */
+    const uint32_t tg = parseId(entry->dst, 10, UINT32_MAX);
+    return (tg != 0) && (tg <= P25_TALKGROUP_MAX);
+}
+
 void TunerView::endDstEdit(bool commit)
 {
     if (commit) {
@@ -964,7 +985,7 @@ void TunerView::endDstEdit(bool commit)
                 st.dmr_talkgroup = parseId(entry->dst, 10, ID_MAX);
                 break;
             case OPMODE_P25:
-                st.p25_dstId = parseId(entry->dst, 10, ID_MAX);
+                st.p25_dstId = parseId(entry->dst, 10, P25_TALKGROUP_MAX);
                 break;
             default:
                 strncpy(st.m17_dest, entry->dst, sizeof(st.m17_dest) - 1);
@@ -983,6 +1004,12 @@ NavIntent TunerView::onDstEditEvent(const Event &e)
     /* An empty destination is stored as is, and shown as @ALL. */
     switch (entry->input.handleEvent(e, getTick())) {
         case TextInput::KeyResult::Committed:
+            if (dstInRange() == false) {
+                /* Refuse a talkgroup out of range: keep editing it. */
+                vp_beep(BEEP_REFUSED, LONG_BEEP);
+                break;
+            }
+
             endDstEdit(true);
             break;
 

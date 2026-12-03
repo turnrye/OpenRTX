@@ -125,8 +125,10 @@ void MessageDetailView::announce()
     if (msg == nullptr)
         return;
 
-    const char *other = (msg->direction == MSG_DIR_TX) ? msg->recipient :
-                                                         msg->sender;
+    const char *other = msg->sender;
+    if (msg->direction == MSG_DIR_TX)
+        other = messages_isBroadcast(msg) ? STR(broadcast).str() :
+                                            msg->recipient;
     vp_flush();
     vp_queueString(other, vpAnnounceCommonSymbols);
     vp_queuePrompt(PROMPT_SILENCE);
@@ -160,8 +162,8 @@ void MessageDetailView::scrollOrStep(size_t idx, int dir)
 void MessageDetailView::refresh(const struct message *msg, size_t idx,
                                 bool reply)
 {
-    const char *rcpt = (msg->recipient[0] != '\0') ? msg->recipient :
-                                                     STR(broadcast).str();
+    const char *rcpt = messages_isBroadcast(msg) ? STR(broadcast).str() :
+                                                   msg->recipient;
     sniprintf(headerBuf, sizeof(headerBuf), "%s > %s", msg->sender, rcpt);
     sniprintf(positionBuf, sizeof(positionBuf), "%u/%u",
               static_cast<unsigned>(idx + 1),

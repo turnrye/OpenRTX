@@ -9,6 +9,8 @@
 #include "protocols/P25/modem/Utils.hpp"
 #include "protocols/modem/Interpolation.hpp"
 #include "protocols/P25/modem/Nid.hpp"
+#include "protocols/P25/modem/DataUnit.hpp"
+#include "protocols/P25/modem/Trellis.hpp"
 #include "core/audio_stream.h"
 #include "hwconfig.h"
 #include <math.h>
@@ -158,13 +160,16 @@ void Demodulator::quantize(const float sample)
         symbol = -1;
     }
 
-    setSymbol(*demodFrame, frameIndex, symbol);
+    // A packet longer than a frame is followed to its end, not stored.
+    if (frameIndex < FRAME_SYMBOLS) {
+        setSymbol(*demodFrame, frameIndex, symbol);
 
-    uint8_t msbConf;
-    uint8_t lsbConf;
-    softDibit(sample, msbConf, lsbConf);
-    (*demodSoft)[2 * frameIndex] = msbConf;
-    (*demodSoft)[2 * frameIndex + 1] = lsbConf;
+        uint8_t msbConf;
+        uint8_t lsbConf;
+        softDibit(sample, msbConf, lsbConf);
+        (*demodSoft)[2 * frameIndex] = msbConf;
+        (*demodSoft)[2 * frameIndex + 1] = lsbConf;
+    }
 
     frameIndex += 1;
 }
@@ -207,6 +212,7 @@ void Demodulator::reset()
     frameSymbols = 0;
     frameDuid = 0;
     frameNac = 0;
+    dataBlocks = 0;
     readyBytes = 0;
     readyDuid = 0;
     readyNac = 0;
@@ -287,6 +293,7 @@ void Demodulator::unlock()
 {
     frameIndex = 0;
     frameSymbols = 0;
+    dataBlocks = 0;
     fsSync.reset();
     demodState = DemodState::UNLOCKED;
 }
@@ -347,7 +354,7 @@ void Demodulator::lockedState()
 
     /*
      * The NID is in: its DUID gives the length of this unit. A unit whose
-     * NID cannot be decoded (or whose type is not framed here) cannot be
+     * NID cannot be decoded (or whose DUID is reserved) cannot be
      * delimited, so the lock is dropped and the next frame sync is hunted
      * for afresh.
      */
@@ -371,21 +378,46 @@ void Demodulator::lockedState()
 
         uint16_t nac;
         uint8_t duid;
-        size_t bytes = 0;
-        if (Nid::decode(nid, nac, duid, rel))
-            bytes = Nid::frameBytes(duid);
+        size_t symbols = 0;
+        if (Nid::decode(nid, nac, duid, rel)) {
+            symbols = Nid::frameBytes(duid) * 4;
 
-        if (bytes == 0) {
+            // A data unit is framed one block at a time, from the first.
+            if ((duid == Nid::DUID_TSDU) || (duid == Nid::DUID_PDU)) {
+                dataBlocks = 1;
+                symbols = DataUnit::symbols(dataBlocks);
+            }
+        }
+
+        if (symbols == 0) {
             unlock();
             return;
         }
 
-        frameSymbols = bytes * 4;
+        frameSymbols = symbols;
         frameDuid = duid;
         frameNac = nac;
     }
 
     if ((frameSymbols != 0) && (frameIndex == frameSymbols)) {
+        if (dataBlocks != 0) {
+            if (frameDataUnit() == false) {
+                unlock();
+                return;
+            }
+
+            // More blocks to come
+            if (frameIndex != frameSymbols)
+                return;
+        }
+
+        // A packet too long to store is left out, the lock kept.
+        if (frameSymbols > FRAME_SYMBOLS) {
+            frameIndex = 0;
+            frameSymbols = 0;
+            return;
+        }
+
         std::swap(readyFrame, demodFrame);
         std::swap(readySoft, demodSoft);
         readyBytes = frameSymbols / 4;
@@ -395,6 +427,30 @@ void Demodulator::lockedState()
         frameSymbols = 0;
         newFrame = true;
     }
+}
+
+bool Demodulator::frameDataUnit()
+{
+    uint8_t block[Trellis::DATA_BYTES];
+    if (DataUnit::readBlock(demodFrame->data(), dataBlocks - 1, block) == false)
+        return false;
+
+    if (frameDuid == Nid::DUID_TSDU) {
+        if (DataUnit::lastBlock(block) || (dataBlocks == DataUnit::MAX_TSBK)) {
+            dataBlocks = 0;
+            return true;
+        }
+
+        dataBlocks += 1;
+        frameSymbols = DataUnit::symbols(dataBlocks);
+        return true;
+    }
+
+    // The header of a packet tells its length; its data blocks may be
+    // coded otherwise and are not decoded here.
+    frameSymbols = DataUnit::symbols(1 + DataUnit::blocksToFollow(block));
+    dataBlocks = 0;
+    return true;
 }
 
 void Demodulator::refineTiming()

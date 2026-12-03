@@ -498,6 +498,15 @@ const char *messages_broadcastAddr(uint8_t mode)
     return (src != NULL) ? src->broadcastAddr : NULL;
 }
 
+bool messages_isBroadcast(const struct message *msg)
+{
+    if (msg->recipient[0] == '\0')
+        return true;
+
+    const char *addr = messages_broadcastAddr(msg->mode);
+    return (addr != NULL) && (strcmp(msg->recipient, addr) == 0);
+}
+
 int messages_send(const struct message *msg)
 {
     if (msg == NULL)

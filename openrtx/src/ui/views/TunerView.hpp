@@ -259,6 +259,13 @@ private:
     void beginDstEdit();
 
     /**
+     * Check the destination being edited can be stored.
+     *
+     * @return false for a P25 talkgroup out of 1 to 65535.
+     */
+    bool dstInRange() const;
+
+    /**
      * Close the destination editor.
      *
      * @param commit: store the edited destination rather than drop it.

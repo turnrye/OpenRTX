@@ -295,6 +295,15 @@ bool messages_canCompose(uint8_t mode);
 const char *messages_broadcastAddr(uint8_t mode);
 
 /**
+ * Tell whether a message is addressed to everyone: its recipient is empty or
+ * is the broadcast address of its mode's protocol.
+ *
+ * @param msg: the message.
+ * @return true for a broadcast.
+ */
+bool messages_isBroadcast(const struct message *msg);
+
+/**
  * Send a message: store it as an outgoing entry and hand it to the protocol
  * source registered for its operating mode. The entry is created with
  * MSG_STATUS_SENDING and updated to MSG_STATUS_SENT or MSG_STATUS_FAILED once

@@ -19,7 +19,7 @@
 */
 
 #if !defined(RS241213_H)
-#define RS241213
+#define RS241213_H
 
 class CRS241213
 {
@@ -30,9 +30,6 @@ public:
     bool decode(unsigned char *data);
 
     void encode(unsigned char *data);
-
-private:
-    unsigned char gf6Mult(unsigned char a, unsigned char b) const;
 };
 
 #endif
