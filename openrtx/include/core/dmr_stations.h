@@ -20,8 +20,9 @@ extern "C" {
  * keyed by its DMR ID, written in decimal. The source of each call is noted
  * once, when the call starts; its talker alias becomes the station's text,
  * and the position of its GPS Info link control becomes the station's
- * position. Called once per UI loop with the status the RTX thread
- * publishes.
+ * position. A position reported in packet data, LRRP or LIP, marks its
+ * station heard with that position. Called once per UI loop with the status
+ * the RTX thread publishes.
  *
  * @param status: current RTX status.
  * @param now: current time, in seconds.

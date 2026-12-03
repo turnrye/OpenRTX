@@ -205,3 +205,92 @@ TEST_CASE("dmr_stations: nothing is heard outside DMR or without a call",
     silence();
     stations_terminate();
 }
+
+/**
+ * A position report from src in packet data, as the RTX status shows it
+ * outside a voice call.
+ */
+static rtxStatus_t reported(uint32_t src, int32_t lat, int32_t lon)
+{
+    rtxStatus_t status;
+
+    memset(&status, 0, sizeof(status));
+    status.opMode = OPMODE_DMR;
+    status.dmrDataPosValid = 1;
+    status.dmrDataSrcId = src;
+    status.dmrDataLatitude = lat;
+    status.dmrDataLongitude = lon;
+
+    return status;
+}
+
+TEST_CASE("dmr_stations: an LRRP or LIP report gives a position",
+          "[stations][dmr]")
+{
+    REQUIRE(stations_init() == 0);
+
+    // Taken once two updates read it the same
+    rtxStatus_t status = reported(3100001, 51507400, -127800);
+    dmrStations_update(&status, 10);
+    CHECK(stations_find("3100001") == nullptr);
+    dmrStations_update(&status, 11);
+
+    struct station *s = stations_find("3100001");
+    REQUIRE(s != nullptr);
+    CHECK(s->lastHeard == 11);
+    CHECK(s->carrier == STATION_CARRIER_DMR);
+    CHECK(s->valid == STATION_HAS_POSITION);
+    CHECK(s->latitude == 51507400);
+    CHECK(s->longitude == -127800);
+
+    // The same report is not taken again
+    dmrStations_update(&status, 20);
+    CHECK(s->lastHeard == 11);
+
+    // A new one is
+    status.dmrDataLatitude = 51507500;
+    dmrStations_update(&status, 30);
+    dmrStations_update(&status, 31);
+    CHECK(s->lastHeard == 31);
+    CHECK(s->latitude == 51507500);
+
+    stations_terminate();
+}
+
+TEST_CASE("dmr_stations: a report read half written is not taken",
+          "[stations][dmr]")
+{
+    REQUIRE(stations_init() == 0);
+
+    rtxStatus_t status = reported(3100002, 40712800, -74006000);
+    dmrStations_update(&status, 10);
+    dmrStations_update(&status, 10);
+    REQUIRE(stations_count() == 1);
+
+    // The next report's source is read before its coordinates are
+    status.dmrDataSrcId = 3100003;
+    dmrStations_update(&status, 20);
+    status.dmrDataLatitude = 35149502;
+    status.dmrDataLongitude = -90048999;
+    dmrStations_update(&status, 21);
+    CHECK(stations_find("3100003") == nullptr);
+
+    dmrStations_update(&status, 22);
+    const struct station *s = stations_find("3100003");
+    REQUIRE(s != nullptr);
+    CHECK(s->latitude == 35149502);
+    CHECK(s->longitude == -90048999);
+    CHECK(stations_find("3100002")->latitude == 40712800);
+
+    // No report, or none from a station, is nothing heard
+    status = reported(0, 1, 1);
+    dmrStations_update(&status, 30);
+    dmrStations_update(&status, 31);
+    status = reported(3100004, 2, 2);
+    status.dmrDataPosValid = 0;
+    dmrStations_update(&status, 32);
+    dmrStations_update(&status, 33);
+    CHECK(stations_count() == 2);
+
+    stations_terminate();
+}
