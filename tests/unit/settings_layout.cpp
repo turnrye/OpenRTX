@@ -61,10 +61,23 @@ TEST_CASE("Settings keep each DMR bit field in its place", "[settings]")
 
     s.dmr_private_call = 1;
     REQUIRE(dmrFlags(s) == 0x40);
+    s.dmr_private_call = 0;
+
+    s.dmr_alias_off = 1;
+    REQUIRE(dmrFlags(s) == 0x80);
 }
 
 TEST_CASE("Settings default to DMR group calls", "[settings]")
 {
     REQUIRE(default_settings.dmr_private_call == 0);
     REQUIRE(default_settings.dmr_talkgroup == 9);
+}
+
+/*
+ * The talker alias bit was spare and stored as 0, so it is set to leave the
+ * alias out: settings saved before it existed keep sending the alias.
+ */
+TEST_CASE("Settings default to sending the DMR talker alias", "[settings]")
+{
+    REQUIRE(default_settings.dmr_alias_off == 0);
 }
