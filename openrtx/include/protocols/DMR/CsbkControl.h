@@ -23,10 +23,12 @@ extern "C" {
  * to the transmission: every copy that passed the baseband's check is taken,
  * and the repeats are left out.
  *
- * The radio supports no CSBK service as a target. A service of the standard
- * feature set asked of it individually is answered with Feature Not
- * Supported, ETSI TS 102 361-2 clause 5.1.2 (page 28), the one service every
- * radio has to support (clause 4.3, page 17). A unit to unit voice request,
+ * The signalling services of CsbkService.h, the radio check, the call alert
+ * and the emergency alarm, and their answers, are handed on whoever they are
+ * for, under either feature set they come in. Any other service of the
+ * standard feature set asked of the radio individually is answered with
+ * Feature Not Supported, ETSI TS 102 361-2 clause 5.1.2 (page 28), the one
+ * service every radio has to support (clause 4.3, page 17). A unit to unit voice request,
  * the presence check of an individual call set up off air, is one such: the
  * radio receives individual calls set up by their voice header, but does not
  * take part in the off air call set up, and clause 5.2.2.1 (page 43) lets the
@@ -42,6 +44,7 @@ enum dmrCsbkRoute {
     DMR_CSBK_OTHER,       ///< Standard, asking nothing of this radio.
     DMR_CSBK_UNSUPPORTED, ///< A service asked of this radio, which it does
                           ///< not support: Feature Not Supported is owed.
+    DMR_CSBK_SERVICE,     ///< A signalling service PDU, for anyone.
 };
 
 /**

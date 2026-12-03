@@ -186,3 +186,38 @@ TEST_CASE("DMR CSBK RX builds the Feature Not Supported answer", "[dmr][csbk]")
     REQUIRE(answer[2] == 0xFE);
     REQUIRE(answer[3] == DMR_REASON_NOT_SUPPORTED);
 }
+
+TEST_CASE("DMR CSBK RX hands the signalling services on", "[dmr][csbk]")
+{
+    struct dmrCsbkRx rx;
+    long long now = 0;
+
+    auto route = [&](const Bytes &block) {
+        dmrCsbkRx_reset(&rx);
+        now += 1000;
+        return take(rx, block, now);
+    };
+
+    // A radio check of us, under Motorola's feature set: not a vendor's
+    const Bytes check = { 0xA4, 0x10, 0x00, 0x00, 0x2F,
+                          0x51, 0x4B, 0x12, 0xD6, 0x87 };
+    REQUIRE(route(check) == DMR_CSBK_SERVICE);
+
+    // A call alert to us, under the standard one: no longer refused
+    const Bytes alert = { 0x9F, 0x00, 0x00, 0x00, 0x12,
+                          0xD6, 0x87, 0x2F, 0x51, 0x4B };
+    REQUIRE(route(alert) == DMR_CSBK_SERVICE);
+
+    // An emergency alarm to a group, or a call alert to someone else
+    const Bytes alarm = { 0xA7, 0x10, 0x00, 0x00, 0x00,
+                          0x00, 0x09, 0x2F, 0x51, 0x4B };
+    REQUIRE(route(alarm) == DMR_CSBK_SERVICE);
+    Bytes otherAlert = alert;
+    otherAlert[6] = 0x88;
+    REQUIRE(route(otherAlert) == DMR_CSBK_SERVICE);
+
+    // Stun under Motorola's feature set is a vendor's, and left alone
+    Bytes stun = check;
+    stun[3] = 0x7F;
+    REQUIRE(route(stun) == DMR_CSBK_VENDOR);
+}
