@@ -36,16 +36,25 @@ public:
     void build() override;
 
 private:
-    /** IDs and the NAC are Custom, the destination check a Checkbox. */
+    /**
+     * The radio ID and the NAC are Custom, the talkgroup an Action, the
+     * destination check a Checkbox.
+     */
     RowKind rowKind(uint8_t row) const override;
+
+    /** Render the talkgroup. */
+    void formatValue(uint8_t row, char *out, size_t cap) override;
+
+    /** Open the destination picker on the talkgroup. */
+    NavIntent onActivate(uint8_t row) override;
 
     /** Apply the destination check. */
     void onToggle(uint8_t row, bool on) override;
 
-    /** Describe the radio ID, the talkgroup or the NAC. */
+    /** Describe the radio ID or the NAC. */
     void idField(uint8_t row, IdField &f) const override;
 
-    /** Store the radio ID, the talkgroup or the NAC. */
+    /** Store the radio ID or the NAC. */
     void storeId(uint8_t row, uint32_t value) override;
 
     /** Rows, top to bottom. */

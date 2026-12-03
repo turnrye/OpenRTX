@@ -46,6 +46,20 @@ static Event press(uint32_t keys)
 }
 
 /**
+ * Make a knob step event.
+ *
+ * @param step: +1 or -1.
+ * @return the event.
+ */
+static Event knob(int8_t step)
+{
+    Event e;
+    e.kind = EvKind::Encoder;
+    e.encoder = step;
+    return e;
+}
+
+/**
  * Get the value of a shown suggestion.
  *
  * @param s: suggestions.
@@ -203,6 +217,125 @@ TEST_CASE("Typed text keeps the destinations starting with it",
     s.filter("hir");
     REQUIRE(s.rowCount() == 1);
     REQUIRE(strcmp(valueAt(s, 0), "W1AW") == 0);
+    stations_terminate();
+}
+
+/**
+ * Open Settings > DMR over the tuner and the picker on its talkgroup.
+ *
+ * @param nav: navigator.
+ */
+static void openDmrPicker(Navigator &nav)
+{
+    nav.setRoot(ViewId::Tuner);
+    nav.openModal(ViewId::Dmr);
+    nav.dispatch(press(KEY_DOWN)); /* Talkgroup */
+    nav.dispatch(press(KEY_ENTER));
+    REQUIRE(nav.active()->id() == ViewId::TextInput);
+}
+
+TEST_CASE("The DMR talkgroup is typed as before", "[ui][dstpicker]")
+{
+    setup();
+    ViewSlot slot;
+    Navigator nav(slot, uiMemory);
+    uiMemory.lists.fill({ 0, 0 });
+    openDmrPicker(nav);
+
+    /* The field holds 9: 9 retypes it, 1 adds a digit. */
+    nav.dispatch(press(KEY_9));
+    nav.dispatch(press(KEY_1));
+    REQUIRE(nav.dispatch(press(KEY_ENTER)));
+    REQUIRE(nav.active()->id() == ViewId::Dmr);
+    REQUIRE(state.settings.dmr_talkgroup == 91);
+    REQUIRE(state.settings.dmr_private_call == 0);
+    stations_terminate();
+}
+
+TEST_CASE("Escape leaves the DMR talkgroup unchanged", "[ui][dstpicker]")
+{
+    setup();
+    ViewSlot slot;
+    Navigator nav(slot, uiMemory);
+    uiMemory.lists.fill({ 0, 0 });
+    openDmrPicker(nav);
+
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_3));
+    nav.dispatch(press(KEY_ESC));
+    REQUIRE(nav.active()->id() == ViewId::Dmr);
+    REQUIRE(state.settings.dmr_talkgroup == 9);
+    stations_terminate();
+}
+
+TEST_CASE("A destination scrolled to is the one picked", "[ui][dstpicker]")
+{
+    setup();
+    ViewSlot slot;
+    Navigator nav(slot, uiMemory);
+    uiMemory.lists.fill({ 0, 0 });
+    openDmrPicker(nav);
+
+    /* Rows: TG9, TG16777215, ID3100001. */
+    SECTION("DOWN selects the rows in turn, stopping at the last")
+    {
+        nav.dispatch(press(KEY_DOWN));
+        nav.dispatch(press(KEY_DOWN));
+        nav.dispatch(press(KEY_DOWN));
+        nav.dispatch(press(KEY_DOWN));
+        nav.dispatch(press(KEY_ENTER));
+        REQUIRE(state.settings.dmr_talkgroup == 3100001);
+        /* A station is called privately. */
+        REQUIRE(state.settings.dmr_private_call == 1);
+    }
+
+    SECTION("The knob moves the selection as DOWN and UP do")
+    {
+        state.settings.dmr_private_call = 1;
+        nav.dispatch(knob(+1));
+        nav.dispatch(knob(+1));
+        nav.dispatch(knob(+1));
+        nav.dispatch(knob(-1));
+        nav.dispatch(press(KEY_ENTER));
+        REQUIRE(state.settings.dmr_talkgroup == 16777215);
+        /* A talkgroup is called as a group. */
+        REQUIRE(state.settings.dmr_private_call == 0);
+    }
+
+    SECTION("UP above the first row selects the text typed again")
+    {
+        /* 3 retypes the 9: only the station starts with 3. */
+        nav.dispatch(press(KEY_3));
+        nav.dispatch(press(KEY_DOWN));
+        nav.dispatch(press(KEY_UP));
+        nav.dispatch(press(KEY_UP));
+        nav.dispatch(press(KEY_ENTER));
+        REQUIRE(state.settings.dmr_talkgroup == 3);
+        REQUIRE(state.settings.dmr_private_call == 0);
+    }
+    stations_terminate();
+}
+
+TEST_CASE("Typing after scrolling edits the text typed", "[ui][dstpicker]")
+{
+    setup();
+    ViewSlot slot;
+    Navigator nav(slot, uiMemory);
+    uiMemory.lists.fill({ 0, 0 });
+    openDmrPicker(nav);
+
+    /* The selection is dropped: the key edits the field, retyping its 9 as
+     * 3, and ENTER takes the text. */
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_3));
+    REQUIRE(uiMemory.edit.suggestSelected == -1);
+
+    /* Only the station starts with 3. */
+    REQUIRE(uiMemory.edit.suggest->rowCount() == 1);
+    nav.dispatch(press(KEY_ENTER));
+    REQUIRE(state.settings.dmr_talkgroup == 3);
+    REQUIRE(state.settings.dmr_private_call == 0);
     stations_terminate();
 }
 

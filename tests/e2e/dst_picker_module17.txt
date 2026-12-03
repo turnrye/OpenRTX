@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The destination picker on a keypad with arrows and no digits or knob: the
+# field keeps UP and DOWN, which change the character as in any field.
+wait_stable 5000 3
+# Menu > Settings > DMR > Talkgroup
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN ENTER
+wait_stable
+screenshot_sync dmr_tg_open.bmp
+# DOWN changes the 9 to 8, which nothing starts with.
+key DOWN
+wait_stable
+screenshot_sync dmr_tg_edit.bmp
+key ENTER
+wait_stable
+screenshot_sync dmr_tg_set.bmp
+quit
