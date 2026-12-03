@@ -27,8 +27,8 @@
 /* A DMR ID in decimal, 8 digits at most, a group's with the group mark. */
 static void formatAddress(char *out, const uint32_t id, const bool group)
 {
-    snprintf(out, MSG_ADDR_MAX_LEN, "%s%lu", group ? "#" : "",
-             (unsigned long)(id & DMR_ID_MAX));
+    sniprintf(out, MSG_ADDR_MAX_LEN, "%s%lu", group ? "#" : "",
+              (unsigned long)(id & DMR_ID_MAX));
 }
 
 /**
