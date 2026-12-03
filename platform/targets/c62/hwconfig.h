@@ -43,6 +43,15 @@ extern "C" {
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
+/*
+ * With DMR (-DC62_DMR=ON): DMR text messages in the inbox, and the station
+ * list of the stations heard.
+ */
+#ifdef CONFIG_DMR
+#define CONFIG_DMR_TEXT
+#define CONFIG_STATIONS
+#endif
+
 /* The PA can be switched off between the bursts of a TDMA transmission */
 #define CONFIG_RADIO_PA_KEYING
 
