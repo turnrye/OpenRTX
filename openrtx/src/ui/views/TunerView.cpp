@@ -297,6 +297,7 @@ static bool callLabel(uint8_t mode, char *out, uint16_t sz)
             return false;
         src = rs->P25_SrcId;
         dst = rs->P25_DstId;
+        group = (rs->p25RxGroupCall != 0u);
     } else {
         return false;
     }
