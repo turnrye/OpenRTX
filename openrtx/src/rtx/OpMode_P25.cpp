@@ -270,6 +270,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         rxData.reset();
         callForUs = false;
         reportEncryption(status);
+        status->p25RxEmergency = 0;
     }
 
     locked = lock;
@@ -345,6 +346,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
     if ((status->p25Nac != NAC_ANY) && (nac != status->p25Nac))
         return;
 
+    status->p25RxNac = nac;
+
     switch (duid) {
         case Nid::DUID_HDU:
             rxData.reset();
@@ -371,6 +374,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                     status->P25_DstId = rxData.getDstId();
                     status->p25RxGroupCall =
                         (rxData.getLCF() == P25_LCF_GROUP) ? 1 : 0;
+                    status->p25RxEmergency = rxData.getEmergency() ? 1 : 0;
                     callForUs = callAccepted(status);
                 }
             } else {
