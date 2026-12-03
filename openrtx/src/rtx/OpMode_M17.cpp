@@ -26,6 +26,14 @@
 extern mod17Calib_t mod17CalData;
 #endif
 
+/*
+ * Gain on the decoded voice of received M17 calls. Voice prompts play at unity
+ * gain, as they are recorded close to full scale.
+ */
+#ifndef CONFIG_CODEC_DECODE_GAIN
+#define CONFIG_CODEC_DECODE_GAIN 1
+#endif
+
 using namespace std;
 using namespace M17;
 
@@ -309,7 +317,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
                     // (re)start codec2 module if not already up
                     if (codec_running() == false)
-                        codec_startDecode(rxAudioPath);
+                        codec_startDecode(rxAudioPath,
+                                          CONFIG_CODEC_DECODE_GAIN);
 
                     StreamFrame sf = decoder.getStreamFrame();
                     codec_pushFrame(sf.data(), false);
