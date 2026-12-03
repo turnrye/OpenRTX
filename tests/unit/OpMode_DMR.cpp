@@ -14,6 +14,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <cerrno>
 #include <cstdarg>
 #include <cstring>
 #include <string>
@@ -1447,6 +1448,418 @@ TEST_CASE("DMR opmode never answers where it may not transmit",
     }
 
     REQUIRE_FALSE(sentAnswer());
+}
+
+/* ------------------------------------------------------------ the services */
+
+/*
+ * Signalling services between this radio, 3101003 (0x2F514B), and 1234567
+ * (0x12D687), in the layouts of DMR_csbk.cpp.
+ */
+static const std::vector<uint8_t> CHECK_OF_US = {
+    0xA4, 0x10, 0x00, 0x00, 0x12, 0xD6, 0x87, 0x2F, 0x51, 0x4B
+};
+static const std::vector<uint8_t> CHECK_ANSWER = {
+    0xA4, 0x10, 0x00, 0x80, 0x12, 0xD6, 0x87, 0x2F, 0x51, 0x4B
+};
+static const std::vector<uint8_t> ALERT_TO_US = {
+    0x9F, 0x00, 0x00, 0x00, 0x2F, 0x51, 0x4B, 0x12, 0xD6, 0x87
+};
+static const std::vector<uint8_t> ALERT_ACK = { 0xA0, 0x00, 0x00, 0x00, 0x12,
+                                                0xD6, 0x87, 0x2F, 0x51, 0x4B };
+static const std::vector<uint8_t> ALARM_TO_TG9 = {
+    0xA7, 0x10, 0x00, 0x00, 0x00, 0x00, 0x09, 0x12, 0xD6, 0x87
+};
+
+/* Our radio check of 1234567, and the answer to it. */
+static const std::vector<uint8_t> OUR_CHECK = { 0xA4, 0x10, 0x00, 0x00, 0x2F,
+                                                0x51, 0x4B, 0x12, 0xD6, 0x87 };
+static const std::vector<uint8_t> OUR_CHECK_ANSWER = { 0xA4, 0x10, 0x00, 0x80,
+                                                       0x2F, 0x51, 0x4B, 0x12,
+                                                       0xD6, 0x87 };
+
+/*
+ * The mode, stopped when a scenario ends: a request it leaves running lives
+ * in the mode's statics, and would go out in the next scenario.
+ */
+struct ServicedMode : public OpMode_DMR {
+    ~ServicedMode()
+    {
+        disable();
+    }
+};
+
+/* Receiving, with no request left over from another scenario. */
+static rtxStatus_t servicing(OpMode_DMR &mode)
+{
+    mode.disable();
+    calls.clear();
+    rtxStatus_t s = receiving(mode);
+    calls.clear();
+    return s;
+}
+
+/* Step the mode until a CSBK goes out, for at most a while. */
+static bool sendsWithin(OpMode_DMR &mode, rtxStatus_t &s, long long ms)
+{
+    long long end = clockMs + ms;
+    while ((sentAnswer() == false) && (clockMs < end)) {
+        long long before = clockMs;
+        mode.update(&s, false);
+        if (clockMs == before)
+            clockMs += 1;
+    }
+
+    return sentAnswer();
+}
+
+/* Let the CSBK out and the mode back to reception. */
+static void sendDone(OpMode_DMR &mode, rtxStatus_t &s)
+{
+    baseband_tx = false;
+    run(mode, s);
+    REQUIRE(s.opStatus == RX);
+    calls.clear();
+}
+
+TEST_CASE("DMR opmode answers a radio check of this radio",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+    uint8_t seq = s.dmrSvcRxSeq;
+
+    long long last = clockMs;
+    csbkIn(CHECK_OF_US);
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == CHECK_ANSWER);
+    REQUIRE(clockMs - last >= 180);
+    REQUIRE(clockMs - last <= 200);
+    REQUIRE(loggedLines("tx: csbk answer 24") == 1);
+
+    // Nothing for the user to see
+    sendDone(mode, s);
+    REQUIRE(s.dmrSvcRxSeq == seq);
+
+    // Of another radio: no answer
+    std::vector<uint8_t> other = CHECK_OF_US;
+    other[9] = 0x4C;
+    csbkIn(other);
+    REQUIRE_FALSE(sendsWithin(mode, s, 2000));
+}
+
+TEST_CASE("DMR opmode acknowledges a call alert and tells it",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+    uint8_t seq = s.dmrSvcRxSeq;
+
+    csbkIn(ALERT_TO_US);
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == ALERT_ACK);
+    sendDone(mode, s);
+
+    REQUIRE(s.dmrSvcRxSeq != seq);
+    REQUIRE(s.dmrSvcRxSeq != 0);
+    REQUIRE(s.dmrSvcRxKind == DMR_SERVICE_CALL_ALERT);
+    REQUIRE(s.dmrSvcRxSrcId == 1234567);
+    REQUIRE(s.dmrSvcRxDstId == 3101003);
+    seq = s.dmrSvcRxSeq;
+
+    // Its caller, not hearing the ack, tries again: acknowledged, told once
+    runFor(mode, s, 1300);
+    csbkIn(ALERT_TO_US);
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == ALERT_ACK);
+    sendDone(mode, s);
+    REQUIRE(s.dmrSvcRxSeq == seq);
+
+    // A new alert later on is told again
+    runFor(mode, s, 10000);
+    csbkIn(ALERT_TO_US);
+    run(mode, s, 1);
+    REQUIRE(s.dmrSvcRxSeq != seq);
+
+    // A new configuration overwrites the status: told again as it was
+    rtxStatus_t fresh = channel(443700000, 443700000);
+    fresh.opStatus = s.opStatus;
+    s = fresh;
+    mode.update(&s, true);
+    REQUIRE(s.dmrSvcRxKind == DMR_SERVICE_CALL_ALERT);
+    REQUIRE(s.dmrSvcRxSrcId == 1234567);
+}
+
+TEST_CASE("DMR opmode tells an emergency alarm it hears",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+    s.dmrRxPromisc = 0;
+    mode.update(&s, true);
+    uint8_t seq = s.dmrSvcRxSeq;
+
+    // To another talkgroup: not ours to hear
+    std::vector<uint8_t> other = ALARM_TO_TG9;
+    other[6] = 0x5B;
+    csbkIn(other);
+    run(mode, s, 1);
+    REQUIRE(s.dmrSvcRxSeq == seq);
+
+    csbkIn(ALARM_TO_TG9);
+    run(mode, s, 1);
+    REQUIRE(s.dmrSvcRxSeq != seq);
+    REQUIRE(s.dmrSvcRxKind == DMR_SERVICE_EMERGENCY_ALARM);
+    REQUIRE(s.dmrSvcRxSrcId == 1234567);
+    REQUIRE(s.dmrSvcRxDstId == 9);
+
+    // Repeated a second later: told once, and never answered
+    runFor(mode, s, 1000);
+    seq = s.dmrSvcRxSeq;
+    csbkIn(ALARM_TO_TG9);
+    REQUIRE_FALSE(sendsWithin(mode, s, 3000));
+    REQUIRE(s.dmrSvcRxSeq == seq);
+}
+
+TEST_CASE("DMR opmode sends a radio check until answered",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567) == 0);
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567)
+            == -EBUSY);
+
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == OUR_CHECK);
+    REQUIRE(s.dmrSvcTxKind == DMR_SERVICE_RADIO_CHECK);
+    REQUIRE(s.dmrSvcTxDstId == 1234567);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_RUNNING);
+    REQUIRE(calls
+            == std::vector<std::string>({ "disableRtx", "enableTx", "csbk" }));
+    sendDone(mode, s);
+
+    // Still busy while waiting for the answer, which comes
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567)
+            == -EBUSY);
+    runFor(mode, s, 400);
+    csbkIn(OUR_CHECK_ANSWER);
+    run(mode, s, 1);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_ANSWERED);
+
+    // Not sent again, and the next one may be asked for
+    runFor(mode, s, 3000);
+    REQUIRE_FALSE(sentAnswer());
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567) == 0);
+}
+
+TEST_CASE("DMR opmode tries a radio check three times",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567) == 0);
+
+    std::vector<long long> tries;
+    for (int i = 0; i < 4; i++) {
+        if (sendsWithin(mode, s, 3000) == false)
+            break;
+        tries.push_back(clockMs);
+        sendDone(mode, s);
+    }
+
+    REQUIRE(tries.size() == 3);
+    REQUIRE(tries[1] - tries[0] >= 1500);
+    REQUIRE(tries[2] - tries[1] >= 1500);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_NO_ANSWER);
+}
+
+TEST_CASE("DMR opmode sends a call alert and takes its acknowledgement",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567) == 0);
+    REQUIRE(sendsWithin(mode, s, 1000));
+    const std::vector<uint8_t> alert = { 0x9F, 0x10, 0x00, 0x00, 0x12,
+                                         0xD6, 0x87, 0x2F, 0x51, 0x4B };
+    REQUIRE(sentCsbk == alert);
+    sendDone(mode, s);
+
+    // The acknowledgement, under the standard feature set
+    const std::vector<uint8_t> ack = { 0xA0, 0x00, 0x00, 0x00, 0x2F,
+                                       0x51, 0x4B, 0x12, 0xD6, 0x87 };
+    csbkIn(ack);
+    run(mode, s, 1);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_ANSWERED);
+}
+
+TEST_CASE("DMR opmode sends an emergency alarm to its talkgroup",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_EMERGENCY_ALARM, 0) == 0);
+
+    std::vector<long long> tries;
+    for (int i = 0; i < 4; i++) {
+        if (sendsWithin(mode, s, 3000) == false)
+            break;
+        tries.push_back(clockMs);
+        const std::vector<uint8_t> alarm = { 0xA7, 0x10, 0x00, 0x00, 0x00,
+                                             0x00, 0x09, 0x2F, 0x51, 0x4B };
+        REQUIRE(sentCsbk == alarm);
+        sendDone(mode, s);
+    }
+
+    REQUIRE(tries.size() == 3);
+    REQUIRE(tries[1] - tries[0] >= 1000);
+    REQUIRE(s.dmrSvcTxKind == DMR_SERVICE_EMERGENCY_ALARM);
+    REQUIRE(s.dmrSvcTxDstId == 9);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_SENT);
+}
+
+TEST_CASE("DMR opmode refuses a service it cannot send",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    mode.disable();
+
+    // Not running
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567)
+            == -ENODEV);
+
+    rtxStatus_t s = servicing(mode);
+    (void)s;
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_NONE, 1234567) == -EINVAL);
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 0) == -EINVAL);
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 0x1000000)
+            == -EINVAL);
+}
+
+TEST_CASE("DMR opmode never sends a service where it may not transmit",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    SECTION("Transmission disabled")
+    {
+        s.txDisable = 1;
+        REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_EMERGENCY_ALARM, 0)
+                == 0);
+        REQUIRE_FALSE(sendsWithin(mode, s, 3000));
+        REQUIRE(loggedLines("service: not sent, transmit disabled") == 1);
+    }
+
+    SECTION("Over a call")
+    {
+        callIn();
+        REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567)
+                == 0);
+        REQUIRE_FALSE(sendsWithin(mode, s, 5000));
+        REQUIRE(loggedLines("service: not sent, channel busy") == 1);
+    }
+
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_NOT_SENT);
+}
+
+TEST_CASE("DMR opmode wakes the repeater up for a service request",
+          "[dmr][opmode][service][repeater]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    readiness = DMR_TX_WAKEUP;
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567) == 0);
+    long long asked = clockMs;
+    while ((count("wakeup") == 0) && (clockMs - asked < 1000))
+        run(mode, s, 1);
+    REQUIRE(count("wakeup") == 1);
+    REQUIRE(s.opStatus == TX);
+    REQUIRE_FALSE(sentAnswer());
+
+    // Listening for the repeater, nothing sent yet
+    runFor(mode, s, 300);
+    REQUIRE_FALSE(sentAnswer());
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_RUNNING);
+
+    // The repeater answers: the try goes out at once, the PTT never pressed
+    readiness = DMR_TX_READY;
+    run(mode, s, 1);
+    REQUIRE(sentAnswer());
+    REQUIRE(sentCsbk == OUR_CHECK);
+    REQUIRE(loggedLines("tx: the repeater answered") == 1);
+    REQUIRE(loggedLines("tx: service 24, try 1") == 1);
+    REQUIRE(count("tone") == 0);
+    REQUIRE(count("startTx") == 0);
+    sendDone(mode, s);
+
+    // And its answer is taken
+    csbkIn(OUR_CHECK_ANSWER);
+    run(mode, s, 1);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_ANSWERED);
+}
+
+TEST_CASE("DMR opmode ends a service request when the repeater sleeps on",
+          "[dmr][opmode][service][repeater]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    readiness = DMR_TX_WAKEUP;
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567) == 0);
+    runFor(mode, s, 4000);
+
+    // As many wake-ups as for a call, then no repeater, and nothing more
+    REQUIRE(count("wakeup") == 4);
+    REQUIRE_FALSE(sentAnswer());
+    REQUIRE(loggedLines("service: not sent, the repeater does not answer")
+            == 1);
+    REQUIRE(refusals == 0);
+    REQUIRE(s.opStatus == RX);
+    REQUIRE(s.dmrSvcTxKind == DMR_SERVICE_CALL_ALERT);
+    REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_NO_REPEATER);
+
+    runFor(mode, s, 4000);
+    REQUIRE(count("wakeup") == 4);
+
+    // The next request may go
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_CALL_ALERT, 1234567) == 0);
+}
+
+TEST_CASE("DMR opmode answers before sending its own request",
+          "[dmr][opmode][service]")
+{
+    resetFakes();
+    ServicedMode mode;
+    rtxStatus_t s = servicing(mode);
+
+    csbkIn(CHECK_OF_US);
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567) == 0);
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == CHECK_ANSWER);
+
+    // Then the request, once the answer is out
+    baseband_tx = false;
+    calls.clear();
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == OUR_CHECK);
 }
 
 /* ------------------------------------------------------------ the timeout */
