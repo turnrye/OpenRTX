@@ -1746,6 +1746,54 @@ tones_test = executable('tones_test',
                         dependencies: [threads_dep, catch2_dep],
                         link_args: linux_l_args)
 
+# The software DMR baseband's layers 1 and 2, for the radios without a DMR chip
+dmr_soft_src = ['openrtx/src/protocols/DMR/Bits.cpp',
+                'openrtx/src/protocols/DMR/Fec.cpp',
+                'openrtx/src/protocols/DMR/Trellis.cpp',
+                'openrtx/src/protocols/DMR/BurstFields.cpp',
+                'openrtx/src/protocols/DMR/BlockCoding.cpp',
+                'openrtx/src/protocols/DMR/BurstDecoder.cpp',
+                'openrtx/src/protocols/DMR/Demodulator.cpp',
+                'openrtx/src/protocols/DMR/Modulator.cpp']
+
+dmr_soft_test_opts = {'c_args'             : linux_c_args,
+                      'cpp_args'           : linux_cpp_args +
+      ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
+                      'include_directories': ['openrtx/include',
+                                              'platform/targets/linux'],
+                      'dependencies'       : [catch2_dep],
+                      'link_args'          : linux_l_args}
+
+dmr_soft_coding_test = executable('dmr_soft_coding_test',
+                                  sources : dmr_soft_src + ['tests/unit/DMR_softCoding.cpp',
+                                                            'openrtx/src/core/crc.c'],
+                                  kwargs  : dmr_soft_test_opts)
+
+dmr_soft_modem_test = executable('dmr_soft_modem_test',
+                                 sources : unit_test_src + dmr_soft_src + ['tests/unit/DMR_softModem.cpp'],
+                                 kwargs  : unit_test_opts)
+
+dmr_soft_seam_test = executable('dmr_soft_seam_test',
+                                sources : dmr_soft_src + ['tests/unit/DMR_softBaseband.cpp',
+                                          'platform/drivers/baseband/dmr_soft.cpp',
+                                          'openrtx/src/protocols/modem/BasebandInput.cpp',
+                                          'openrtx/src/protocols/modem/BasebandOutput.cpp',
+                                          'openrtx/src/protocols/DMR/LinkControl.c',
+                                          'openrtx/src/protocols/DMR/Csbk.c',
+                                          'openrtx/src/protocols/DMR/DataHeader.c',
+                                          'openrtx/src/protocols/DMR/DataPacket.c',
+                                          'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                          'openrtx/src/protocols/DMR/LcRotation.c',
+                                          'openrtx/src/core/crc.c'],
+                                # The baseband streams of a radio, faked: not
+                                # the emulator's, which has no transmitter
+                                c_args  : linux_c_args + ['-UPLATFORM_LINUX'],
+                                cpp_args: linux_cpp_args + ['-UPLATFORM_LINUX'],
+                                include_directories: ['tests/harness/dmr_soft',
+                                                      'openrtx/include'],
+                                dependencies: [threads_dep, catch2_dep],
+                                link_args: linux_l_args)
+
 dmr_harness_src = ['tests/unit/dmr_harness.cpp',
                    'tests/unit/dmr_harness_repeater.cpp',
                    'tests/harness/dmr/fakes.cpp',
@@ -2070,6 +2118,9 @@ test('DMR Receiver Test', dmr_receiver_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
+test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
+test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
 test('DMR Driver Harness', dmr_harness_test)
 test('DMR Driver Harness, MD-UV3x0', dmr_harness_uv3x0_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
