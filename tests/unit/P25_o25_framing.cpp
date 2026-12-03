@@ -317,8 +317,9 @@ TEST_CASE("o25 framing: TSDUs and PDUs inside a call keep the lock",
     }
 }
 
-TEST_CASE("o25 framing: a PDU longer than a frame is received whole, the lock kept",
-          "[p25][o25][framing]")
+TEST_CASE(
+    "o25 framing: a PDU longer than a frame is received whole, the lock kept",
+    "[p25][o25][framing]")
 {
     constexpr uint16_t NAC = 0x293;
     constexpr uint8_t PDU_HEADER = 0x15;

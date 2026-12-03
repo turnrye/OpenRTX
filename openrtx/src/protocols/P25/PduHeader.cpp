@@ -9,7 +9,6 @@
 
 #ifdef CONFIG_P25
 
-
 using namespace P25;
 
 bool PduHeader::decode(const uint8_t *block, PduHeader &hdr)
@@ -25,8 +24,8 @@ bool PduHeader::decode(const uint8_t *block, PduHeader &hdr)
     hdr.outbound = (block[0] & 0x20U) != 0;
     hdr.sap = block[1] & 0x3FU;
     hdr.mfid = block[2];
-    hdr.llid = (static_cast<uint32_t>(block[3]) << 16) |
-               (static_cast<uint32_t>(block[4]) << 8) | block[5];
+    hdr.llid = (static_cast<uint32_t>(block[3]) << 16)
+             | (static_cast<uint32_t>(block[4]) << 8) | block[5];
     hdr.fmf = (block[6] & 0x80U) != 0;
     hdr.btf = block[6] & 0x7FU;
     hdr.poc = block[7] & 0x1FU;
@@ -50,11 +49,10 @@ void PduHeader::encode(uint8_t *block) const
     block[5] = static_cast<uint8_t>(llid & 0xFFU);
     block[6] = static_cast<uint8_t>((fmf ? 0x80U : 0U) | (btf & 0x7FU));
     block[7] = poc & 0x1FU;
-    block[8] = confirmed()
-                   ? static_cast<uint8_t>(((syn & 0x01U) << 7) |
-                                          ((ns & 0x07U) << 4) |
-                                          (fsnf & 0x0FU))
-                   : 0U;
+    block[8] = confirmed() ? static_cast<uint8_t>(((syn & 0x01U) << 7)
+                                                  | ((ns & 0x07U) << 4)
+                                                  | (fsnf & 0x0FU)) :
+                             0U;
     block[9] = dho & 0x3FU;
 
     uint16_t crc = crcCcitt(block);
@@ -86,4 +84,3 @@ uint16_t PduHeader::crcCcitt(const uint8_t *octets)
 }
 
 #endif /* CONFIG_P25 */
-

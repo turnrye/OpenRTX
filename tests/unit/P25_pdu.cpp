@@ -43,15 +43,15 @@ static const uint8_t golden_pdu_second_header[] = {
 
 // trellis_1_2 + data_interleave of info octets 0x00..0x0b, MSB first
 static const uint8_t golden_trellis_interleaved[] = {
-    0x00, 0x02, 0x00, 0x02, 0x03, 0x02, 0x02, 0x01, 0x01, 0x01, 0x00, 0x02,
-    0x03, 0x02, 0x02, 0x01, 0x01, 0x01, 0x00, 0x02, 0x03, 0x02, 0x02, 0x01,
-    0x01, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02,
-    0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02,
-    0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x03, 0x00,
-    0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01,
-    0x00, 0x01, 0x00, 0x02, 0x03, 0x00, 0x00, 0x01, 0x03, 0x03, 0x03, 0x02,
-    0x00, 0x00, 0x03, 0x01, 0x00, 0x03, 0x02, 0x01, 0x01, 0x03, 0x02, 0x02,
-    0x01, 0x00,
+    0x00, 0x02, 0x00, 0x02, 0x03, 0x02, 0x02, 0x01, 0x01, 0x01, 0x00,
+    0x02, 0x03, 0x02, 0x02, 0x01, 0x01, 0x01, 0x00, 0x02, 0x03, 0x02,
+    0x02, 0x01, 0x01, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00,
+    0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02,
+    0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00,
+    0x02, 0x00, 0x02, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00,
+    0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x02, 0x03,
+    0x00, 0x00, 0x01, 0x03, 0x03, 0x03, 0x02, 0x00, 0x00, 0x03, 0x01,
+    0x00, 0x03, 0x02, 0x01, 0x01, 0x03, 0x02, 0x02, 0x01, 0x00,
 };
 
 TEST_CASE("P25 PduHeader: golden encode and decode", "[p25][packet]")
@@ -109,8 +109,7 @@ TEST_CASE("P25 PduHeader: golden encode and decode", "[p25][packet]")
     CHECK(PduHeader::crcCcitt(golden_pdu_header_ea) == 0x9519);
 }
 
-TEST_CASE("P25 trellis: golden vector and Viterbi correction",
-          "[p25][packet]")
+TEST_CASE("P25 trellis: golden vector and Viterbi correction", "[p25][packet]")
 {
     uint8_t info[12], coded[PDU_CODED_BYTES], decoded[12];
     for (unsigned i = 0; i < 12; i++)
@@ -151,10 +150,9 @@ TEST_CASE("P25 trellis: golden vector and Viterbi correction",
 TEST_CASE("P25 CRC-32 packet golden", "[p25][packet]")
 {
     const char *payload = "openrtx p25 text golden payload";
-    uint32_t crc = crc32Final(crc32Update(crc32Init(),
-                                          reinterpret_cast<const uint8_t *>(
-                                              payload),
-                                          strlen(payload)));
+    uint32_t crc = crc32Final(
+        crc32Update(crc32Init(), reinterpret_cast<const uint8_t *>(payload),
+                    strlen(payload)));
     CHECK(crc == 0xCFB7673Bu);
 }
 
@@ -208,17 +206,15 @@ DeframerResult runUnit(PacketDeframer &deframer, const uint8_t *unit,
 
 } // namespace
 
-TEST_CASE("P25 framer/deframer round trip over the raw unit",
-          "[p25][packet]")
+TEST_CASE("P25 framer/deframer round trip over the raw unit", "[p25][packet]")
 {
-    struct Case
-    {
+    struct Case {
         size_t len;
         uint8_t btf;
         uint8_t poc;
     };
     const Case cases[] = {
-        { 1, 1, 7 },  { 8, 1, 0 },  { 9, 2, 11 }, { 12, 2, 8 },
+        { 1, 1, 7 },  { 8, 1, 0 },    { 9, 2, 11 },    { 12, 2, 8 },
         { 13, 2, 7 }, { 120, 11, 2 }, { 825, 70, 10 },
     };
 
@@ -239,8 +235,8 @@ TEST_CASE("P25 framer/deframer round trip over the raw unit",
         uint8_t buffer[825];
         PacketDeframer deframer;
         REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
-        REQUIRE(runUnit(deframer, unit.data(), 2 + c.btf) ==
-                DeframerResult::COMPLETE);
+        REQUIRE(runUnit(deframer, unit.data(), 2 + c.btf)
+                == DeframerResult::COMPLETE);
         CHECK(deframer.length() == c.len);
         CHECK(deframer.sourceId() == 0x654321);
         CHECK(deframer.destId() == 0x123456);
@@ -261,8 +257,8 @@ TEST_CASE("P25 deframer: error paths", "[p25][packet]")
         uint8_t buffer[50];
         PacketDeframer deframer;
         REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
-        CHECK(runUnit(deframer, unit.data(), framer.totalBlocks()) ==
-              DeframerResult::ERR_OVERFLOW);
+        CHECK(runUnit(deframer, unit.data(), framer.totalBlocks())
+              == DeframerResult::ERR_OVERFLOW);
     }
 
     // Corrupted payload octet that survives the trellis: the packet CRC
@@ -316,8 +312,8 @@ TEST_CASE("P25 deframer: error paths", "[p25][packet]")
         uint8_t buffer[825];
         PacketDeframer deframer;
         REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
-        CHECK(deframer.pushBlock(golden_pdu_header_conf) ==
-              DeframerResult::ERR_INVALID_FRAME);
+        CHECK(deframer.pushBlock(golden_pdu_header_conf)
+              == DeframerResult::ERR_INVALID_FRAME);
     }
 }
 
@@ -331,7 +327,8 @@ TEST_CASE("P25 deframer: packet without a second header", "[p25][packet]")
 
     std::vector<uint8_t> data(region, 0);
     memcpy(data.data(), text.data(), text.size());
-    uint32_t crc = crc32Final(crc32Update(crc32Init(), data.data(), region - 4));
+    uint32_t crc =
+        crc32Final(crc32Update(crc32Init(), data.data(), region - 4));
     data[region - 4] = static_cast<uint8_t>(crc >> 24);
     data[region - 3] = static_cast<uint8_t>(crc >> 16);
     data[region - 2] = static_cast<uint8_t>(crc >> 8);
@@ -353,9 +350,9 @@ TEST_CASE("P25 deframer: packet without a second header", "[p25][packet]")
 
     DeframerResult res = DeframerResult::IN_PROGRESS;
     for (size_t b = 0; b < btf; b++) {
-        REQUIRE(deframer.pushBlock(&data[b * 12]) ==
-                (b + 1 == btf ? DeframerResult::COMPLETE
-                              : DeframerResult::IN_PROGRESS));
+        REQUIRE(deframer.pushBlock(&data[b * 12])
+                == (b + 1 == btf ? DeframerResult::COMPLETE :
+                                   DeframerResult::IN_PROGRESS));
     }
     CHECK(deframer.length() == text.size());
     CHECK(deframer.sourceId() == 0);

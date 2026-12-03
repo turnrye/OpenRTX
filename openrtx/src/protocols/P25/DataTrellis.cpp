@@ -10,7 +10,6 @@
 
 #ifdef CONFIG_P25
 
-
 using namespace P25;
 
 uint32_t P25::crc32Update(uint32_t state, const uint8_t *data, size_t len)
@@ -38,8 +37,8 @@ inline uint8_t slotValue(const uint8_t *unit, unsigned slot)
 {
     const unsigned bit = 2 * slot;
     return static_cast<uint8_t>(
-        (((unit[bit >> 3] >> (7 - (bit & 7))) & 1U) << 1) |
-        ((unit[(bit + 1) >> 3] >> (7 - ((bit + 1) & 7))) & 1U));
+        (((unit[bit >> 3] >> (7 - (bit & 7))) & 1U) << 1)
+        | ((unit[(bit + 1) >> 3] >> (7 - ((bit + 1) & 7))) & 1U));
 }
 
 inline void slotWrite(uint8_t *unit, unsigned slot, uint8_t value)
@@ -56,8 +55,7 @@ inline void slotWrite(uint8_t *unit, unsigned slot, uint8_t value)
 
 } // namespace
 
-void P25::pduSpreadBlock(uint8_t *unit, size_t blockIndex,
-                         const uint8_t *coded)
+void P25::pduSpreadBlock(uint8_t *unit, size_t blockIndex, const uint8_t *coded)
 {
     for (unsigned j = 0; j < PDU_CODED_DIBITS; j++) {
         const unsigned k =
@@ -93,4 +91,3 @@ void P25::pduCollectBlock(const uint8_t *unit, size_t blockIndex,
 }
 
 #endif /* CONFIG_P25 */
-

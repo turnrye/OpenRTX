@@ -18,7 +18,6 @@
 
 #ifdef CONFIG_P25
 
-
 /*
  * A P25 packet buffer carries the source and destination radio IDs as
  * decimal strings in front of the packet payload. On reception pktDesc::res
@@ -109,9 +108,8 @@ static int formatTx(const struct message *msg, struct pktDesc *pkt)
     size_t capacity = std::min<size_t>(pkt->size - P25_PKT_HEADER,
                                        P25_MAX_PACKET_DATA);
 
-    size_t len = P25::smsPacket_format(msg->body, msg->bodyLen,
-                                       packet->payload, capacity, srcId,
-                                       dstId);
+    size_t len = P25::smsPacket_format(msg->body, msg->bodyLen, packet->payload,
+                                       capacity, srcId, dstId);
     if (len == 0)
         return -EMSGSIZE;
 
@@ -135,4 +133,3 @@ const struct messageSrc p25_sms_src = {
 #pragma GCC diagnostic pop
 
 #endif /* CONFIG_P25 */
-

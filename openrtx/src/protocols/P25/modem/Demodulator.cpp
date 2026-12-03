@@ -62,8 +62,8 @@ inline uint8_t rawSlotBit(const uint8_t *bits, size_t bit)
 // encoding of Utils.hpp bit for bit (00 = +3 ... 11 = -3).
 inline uint8_t rawSlotValue(const uint8_t *bits, size_t slot)
 {
-    return static_cast<uint8_t>((rawSlotBit(bits, 2 * slot) << 1) |
-                                rawSlotBit(bits, 2 * slot + 1));
+    return static_cast<uint8_t>((rawSlotBit(bits, 2 * slot) << 1)
+                                | rawSlotBit(bits, 2 * slot + 1));
 }
 
 /*
@@ -498,8 +498,7 @@ void Demodulator::lockedState()
             pduPending = true;
             pduEnsure(demodPdu, NID_END_SYMBOLS);
             for (unsigned i = 0; i < NID_END_SYMBOLS; i++)
-                pduWriteSlot(demodPdu, i,
-                             rawSlotValue(demodFrame->data(), i));
+                pduWriteSlot(demodPdu, i, rawSlotValue(demodFrame->data(), i));
         } else {
             frameSymbols = symbols;
         }

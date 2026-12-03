@@ -10,14 +10,13 @@
 
 #ifdef CONFIG_P25
 
-
 using namespace P25;
 
 bool PacketFramer::init(const uint8_t *buffer, size_t len, uint32_t srcId,
                         uint32_t dstId, uint8_t dho)
 {
-    if ((buffer == nullptr) || (len == 0) || (len > P25_MAX_PACKET_DATA) ||
-        (dho > 63))
+    if ((buffer == nullptr) || (len == 0) || (len > P25_MAX_PACKET_DATA)
+        || (dho > 63))
         return false;
 
     // Data region: payload, pad to the next block boundary, packet CRC.
@@ -90,4 +89,3 @@ bool PacketFramer::nextBlock(uint8_t *out)
 }
 
 #endif /* CONFIG_P25 */
-

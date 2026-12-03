@@ -33,8 +33,7 @@ static struct pktDesc rxPacket(struct p25Packet &packet, const char *src,
     memset(&packet, 0, sizeof(packet));
     strncpy(packet.src, src, sizeof(packet.src));
     strncpy(packet.dst, dst, sizeof(packet.dst));
-    size_t len = P25::smsPacket_format(text.data(), text.size(),
-                                       packet.payload,
+    size_t len = P25::smsPacket_format(text.data(), text.size(), packet.payload,
                                        sizeof(packet.payload),
                                        strtoul(src, nullptr, 10),
                                        strtoul(dst, nullptr, 10));
@@ -92,8 +91,7 @@ TEST_CASE("p25_sms: a received SMS is filed in the inbox", "[p25][messages]")
     CHECK(msg->unread == 1);
 }
 
-TEST_CASE("p25_sms: packets that are not text are ignored",
-          "[p25][messages]")
+TEST_CASE("p25_sms: packets that are not text are ignored", "[p25][messages]")
 {
     setup();
 
@@ -112,8 +110,7 @@ TEST_CASE("p25_sms: packets that are not text are ignored",
     CHECK(messages_count() == 0);
 }
 
-TEST_CASE("p25_sms: an outgoing SMS is framed for the air",
-          "[p25][messages]")
+TEST_CASE("p25_sms: an outgoing SMS is framed for the air", "[p25][messages]")
 {
     setup();
 
@@ -173,8 +170,7 @@ TEST_CASE("p25_sms: format rejects what does not fit a packet",
     CHECK(p25_sms_src.formatTx(&msg, &desc) == -EINVAL);
 }
 
-TEST_CASE("p25_sms: a sent SMS loops back through the inbox",
-          "[p25][messages]")
+TEST_CASE("p25_sms: a sent SMS loops back through the inbox", "[p25][messages]")
 {
     setup();
 

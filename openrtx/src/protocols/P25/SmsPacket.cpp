@@ -10,7 +10,6 @@
 
 #ifdef CONFIG_P25
 
-
 using namespace P25;
 
 namespace
@@ -93,23 +92,23 @@ size_t P25::smsPacket_format(const char *msg, size_t msgLen, uint8_t *buffer,
                              size_t capacity, uint32_t srcId, uint32_t dstId)
 {
     const size_t fixed = SNDCP_BYTES + IP_BYTES + UDP_BYTES + TMS_HEAD_BYTES;
-    if ((msg == nullptr) || (buffer == nullptr) || (msgLen == 0) ||
-        (capacity < fixed))
+    if ((msg == nullptr) || (buffer == nullptr) || (msgLen == 0)
+        || (capacity < fixed))
         return 0;
     if (msgLen > (capacity - fixed) / 2)
         return 0;
 
     const size_t tmsBase = SNDCP_BYTES + IP_BYTES + UDP_BYTES;
-    const size_t units =
-        utf8ToUcs2(msg, msgLen, buffer + tmsBase + TMS_HEAD_BYTES,
-                   (capacity - tmsBase - TMS_HEAD_BYTES) / 2);
+    const size_t units = utf8ToUcs2(msg, msgLen,
+                                    buffer + tmsBase + TMS_HEAD_BYTES,
+                                    (capacity - tmsBase - TMS_HEAD_BYTES) / 2);
     if (units == 0)
         return 0;
 
     const uint16_t tmsLen =
         static_cast<uint16_t>(1 + 1 + 2 + 2 * units); // after length field
-    const uint16_t udpLen = static_cast<uint16_t>(UDP_BYTES + TMS_HEAD_BYTES +
-                                                  2 * units);
+    const uint16_t udpLen =
+        static_cast<uint16_t>(UDP_BYTES + TMS_HEAD_BYTES + 2 * units);
     const uint16_t ipLen = static_cast<uint16_t>(IP_BYTES + udpLen);
 
     // SNDCP (TIA-102.BAAM): NICTI and Td at zero — a best-effort field on
@@ -122,8 +121,8 @@ size_t P25::smsPacket_format(const char *msg, size_t msgLen, uint8_t *buffer,
     memset(ip, 0, IP_BYTES);
     ip[0] = 0x45;
     write16(ip + 2, ipLen);
-    ip[5] = 64; // TTL
-    ip[9] = 17; // UDP
+    ip[5] = 64;     // TTL
+    ip[9] = 17;     // UDP
     ip[12] = 0x0AU; // 10.<srcId24>, the embedded-ID convention
     ip[13] = static_cast<uint8_t>(srcId >> 16);
     ip[14] = static_cast<uint8_t>(srcId >> 8);
@@ -144,10 +143,10 @@ size_t P25::smsPacket_format(const char *msg, size_t msgLen, uint8_t *buffer,
     // TMS PDU: simple text, no address option, sequence 0, UCS-2 LE.
     uint8_t *tms = udp + UDP_BYTES;
     write16(tms, tmsLen);
-    tms[2] = 0x00;                    // first header: simple text, no more
-    tms[3] = 0x00;                    // address length: none
-    tms[4] = 0x80;                    // sequence low 5 bits + more byte flag
-    tms[5] = TMS_ENC_UCS2LE;          // second byte: sequence high + encoding
+    tms[2] = 0x00;           // first header: simple text, no more
+    tms[3] = 0x00;           // address length: none
+    tms[4] = 0x80;           // sequence low 5 bits + more byte flag
+    tms[5] = TMS_ENC_UCS2LE; // second byte: sequence high + encoding
 
     return tmsBase + TMS_HEAD_BYTES + 2 * units;
 }
@@ -155,8 +154,8 @@ size_t P25::smsPacket_format(const char *msg, size_t msgLen, uint8_t *buffer,
 size_t P25::smsPacket_getText(const uint8_t *payload, size_t len, char *out,
                               size_t outCap)
 {
-    if ((payload == nullptr) || (out == nullptr) || (outCap == 0) ||
-        (len < SNDCP_BYTES + IP_BYTES + UDP_BYTES + TMS_HEAD_BYTES))
+    if ((payload == nullptr) || (out == nullptr) || (outCap == 0)
+        || (len < SNDCP_BYTES + IP_BYTES + UDP_BYTES + TMS_HEAD_BYTES))
         return 0;
 
     // IPv4 (after the two SNDCP octets).
@@ -189,7 +188,7 @@ size_t P25::smsPacket_getText(const uint8_t *payload, size_t len, char *out,
             return 0;
         p += adl; // the length counts itself
     } else {
-        p += 1; // the zero length octet still occupies one octet
+        p += 1;   // the zero length octet still occupies one octet
     }
     // v1: no optional continuation headers are parsed (their has-more
     // marker is indistinguishable from the sequence field's encoding
@@ -234,4 +233,3 @@ size_t P25::smsPacket_getText(const uint8_t *payload, size_t len, char *out,
 }
 
 #endif /* CONFIG_P25 */
-

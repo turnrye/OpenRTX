@@ -336,24 +336,24 @@ private:
     pathId txAudioPath;       ///< Audio path ID for TX.
 
     P25::Modulator modulator; ///< C4FM modulator.
-    P25::Demodulator demodulator; ///< C4FM demodulator.
-    CP25Data rxData;              ///< Link control of the received call.
-    CP25Data txData;              ///< Link control of our call.
-    CP25Audio audio;              ///< IMBE frame placement and FEC.
-    CP25LowSpeedData lsd;         ///< Low speed data of our call.
-    uint8_t txUnit[216];          ///< Unit under construction.
+    P25::Demodulator demodulator;    ///< C4FM demodulator.
+    CP25Data rxData;                 ///< Link control of the received call.
+    CP25Data txData;                 ///< Link control of our call.
+    CP25Audio audio;                 ///< IMBE frame placement and FEC.
+    CP25LowSpeedData lsd;            ///< Low speed data of our call.
+    uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX
     P25::PacketDeframer pktDeframer; ///< Packet deframer for RX
-    uint32_t lastRxPktCrc = 0;  ///< CRC of the last stored packet unit
-    uint32_t lastRxPktSrc = 0;  ///< ... and its source, for duplicate copies
+    uint32_t lastRxPktCrc = 0;       ///< CRC of the last stored packet unit
+    uint32_t lastRxPktSrc = 0; ///< ... and its source, for duplicate copies
 
     NbRingBuffer<struct pktDesc *, 1>
         rxPktQueue;            ///< Pending RX descriptor (single-slot)
     struct pktDesc *currRxPkt; ///< Descriptor being filled
 
     std::atomic<struct pktDesc *>
-        currTxPkt;           ///< Pending TX descriptor (single-slot)
+        currTxPkt;                ///< Pending TX descriptor (single-slot)
     std::vector<uint8_t> pktUnit; ///< Raw bytes of the packet unit being sent
 };
 

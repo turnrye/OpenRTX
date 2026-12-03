@@ -69,10 +69,10 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         pad = hdr.poc;
         blocksLeft = hdr.btf;
         dst = hdr.llid;
-        state = (hdr.sap == PduHeader::SAP_EA) ? State::SECOND_HEADER
-                                               : State::DATA;
-        return blocksLeft ? DeframerResult::IN_PROGRESS
-                          : DeframerResult::ERR_INVALID_FRAME;
+        state = (hdr.sap == PduHeader::SAP_EA) ? State::SECOND_HEADER :
+                                                 State::DATA;
+        return blocksLeft ? DeframerResult::IN_PROGRESS :
+                            DeframerResult::ERR_INVALID_FRAME;
     }
 
     if (state == State::SECOND_HEADER) {
@@ -106,10 +106,9 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
     if (blocksLeft != 0)
         return DeframerResult::IN_PROGRESS;
 
-    const uint32_t expected = (static_cast<uint32_t>(tail[0]) << 24) |
-                              (static_cast<uint32_t>(tail[1]) << 16) |
-                              (static_cast<uint32_t>(tail[2]) << 8) |
-                              tail[3];
+    const uint32_t expected = (static_cast<uint32_t>(tail[0]) << 24)
+                            | (static_cast<uint32_t>(tail[1]) << 16)
+                            | (static_cast<uint32_t>(tail[2]) << 8) | tail[3];
     if (crc32Final(crcState) != expected) {
         written = 0;
         return DeframerResult::ERR_CRC;
@@ -119,4 +118,3 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
 }
 
 #endif /* CONFIG_P25 */
-

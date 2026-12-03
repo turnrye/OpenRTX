@@ -47,8 +47,8 @@ public:
      *                 header + SNDCP for the IP path).
      * @return true if init succeeded, false on invalid input.
      */
-    bool init(const uint8_t *buffer, size_t len, uint32_t srcId,
-              uint32_t dstId, uint8_t dho = 14);
+    bool init(const uint8_t *buffer, size_t len, uint32_t srcId, uint32_t dstId,
+              uint8_t dho = 14);
 
     /**
      * @return Number of blocks in the packet: header + second header +

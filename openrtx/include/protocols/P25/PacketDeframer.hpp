@@ -109,18 +109,18 @@ public:
 private:
     enum class State { HEADER, SECOND_HEADER, DATA };
 
-    uint8_t *buffer = nullptr; ///< Reassembly buffer
-    size_t capacity = 0;       ///< Buffer capacity
+    uint8_t *buffer = nullptr;       ///< Reassembly buffer
+    size_t capacity = 0;             ///< Buffer capacity
     State state = State::HEADER;
-    uint8_t blocksLeft = 0;    ///< Data blocks still expected
-    uint8_t pad = 0;           ///< Pad octets at the end of the data
-    size_t written = 0;        ///< Payload octets copied so far
-    size_t payloadLen = 0;     ///< Payload length, from the header
+    uint8_t blocksLeft = 0;          ///< Data blocks still expected
+    uint8_t pad = 0;                 ///< Pad octets at the end of the data
+    size_t written = 0;              ///< Payload octets copied so far
+    size_t payloadLen = 0;           ///< Payload length, from the header
     uint32_t crcState = crc32Init(); ///< Running packet CRC over data + pad
     uint32_t rxCrc = 0;              ///< CRC the completed packet matched
-    uint8_t tail[4] = { 0 };   ///< Last four octets of the data region
-    uint32_t src = 0;          ///< Source radio ID (enhanced addressing)
-    uint32_t dst = 0;          ///< Destination radio ID
+    uint8_t tail[4] = { 0 };         ///< Last four octets of the data region
+    uint32_t src = 0;                ///< Source radio ID (enhanced addressing)
+    uint32_t dst = 0;                ///< Destination radio ID
 
     void pushTail(const uint8_t *block, size_t len);
 };

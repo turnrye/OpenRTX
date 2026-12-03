@@ -140,7 +140,8 @@ OpMode_P25::OpMode_P25() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
     callForUs(false), txRefused(false), rejectTone(false), txNac(0),
-    txStatusSymbol(STATUS_TALKAROUND), rxAudioPath(-1), txAudioPath(-1), currRxPkt(nullptr)
+    txStatusSymbol(STATUS_TALKAROUND), rxAudioPath(-1), txAudioPath(-1),
+    currRxPkt(nullptr)
 {
 }
 
@@ -346,8 +347,8 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
     }
 
     // Keep receiving while the PTT cannot key up
-    if (pttAsksTx(status) ||
-        (currTxPkt.load(std::memory_order_acquire) != nullptr)) {
+    if (pttAsksTx(status)
+        || (currTxPkt.load(std::memory_order_acquire) != nullptr)) {
         demodulator.stopBasebandSampling();
         stopRxAudio();
         locked = false;
@@ -691,8 +692,8 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
 int OpMode_P25::addPacketRx(struct pktDesc *packet)
 {
-    if ((packet == nullptr) || (packet->buffer == NULL) ||
-        (packet->size <= P25_PKT_HEADER))
+    if ((packet == nullptr) || (packet->buffer == NULL)
+        || (packet->size <= P25_PKT_HEADER))
         return -EINVAL;
 
     int ret = rxPktQueue.tryPush(packet);
@@ -703,8 +704,8 @@ int OpMode_P25::addPacketRx(struct pktDesc *packet)
 
 int OpMode_P25::addPacketTx(struct pktDesc *packet)
 {
-    if ((packet == nullptr) || (packet->buffer == NULL) ||
-        (packet->size <= P25_PKT_HEADER))
+    if ((packet == nullptr) || (packet->buffer == NULL)
+        || (packet->size <= P25_PKT_HEADER))
         return -EINVAL;
 
     struct pktDesc *expected = nullptr;
@@ -752,9 +753,9 @@ void OpMode_P25::txPacketState(rtxStatus_t *const status)
     // the inbox holds).
     uint32_t srcId = 0;
     uint32_t dstId = 0;
-    if ((payloadLen == 0) || !parseId(packet->src, srcId) ||
-        !parseId(packet->dst, dstId) ||
-        !pktFramer.init(packet->payload, payloadLen, srcId, dstId)) {
+    if ((payloadLen == 0) || !parseId(packet->src, srcId)
+        || !parseId(packet->dst, dstId)
+        || !pktFramer.init(packet->payload, payloadLen, srcId, dstId)) {
         setPktError(pkt, -EINVAL);
         currTxPkt.store(nullptr, std::memory_order_release);
         startRx = true;
@@ -861,8 +862,8 @@ void OpMode_P25::handlePdu(rtxStatus_t *const status)
 
         auto result = pktDeframer.pushBlock(info);
         if (result == DeframerResult::COMPLETE) {
-            if ((pktDeframer.packetCrc() == lastRxPktCrc) &&
-                (pktDeframer.sourceId() == lastRxPktSrc)) {
+            if ((pktDeframer.packetCrc() == lastRxPktCrc)
+                && (pktDeframer.sourceId() == lastRxPktSrc)) {
                 // A later copy of a packet already stored from this burst:
                 // consume the descriptor silently.
                 setPktError(currRxPkt, -EALREADY);

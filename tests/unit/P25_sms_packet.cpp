@@ -15,8 +15,7 @@ TEST_CASE("P25 smsPacket: format/getText round trip", "[p25][sms]")
 {
     uint8_t buffer[825];
 
-    struct Case
-    {
+    struct Case {
         const char *text;
     } cases[] = {
         { "Hello" },
@@ -95,17 +94,16 @@ TEST_CASE("P25 smsPacket: rejects what it cannot carry", "[p25][sms]")
 
     // Beyond UCS-2 (4-byte UTF-8) is rejected.
     const char *emoji = "hi \xF0\x9F\x98\x80";
-    CHECK(smsPacket_format(emoji, strlen(emoji), buffer, sizeof(buffer), 1,
-                           2) == 0);
+    CHECK(smsPacket_format(emoji, strlen(emoji), buffer, sizeof(buffer), 1, 2)
+          == 0);
 
     // Malformed UTF-8 is rejected.
     const char *broken = "hi \xC3";
-    CHECK(smsPacket_format(broken, strlen(broken), buffer, sizeof(buffer), 1,
-                           2) == 0);
+    CHECK(smsPacket_format(broken, strlen(broken), buffer, sizeof(buffer), 1, 2)
+          == 0);
 }
 
-TEST_CASE("P25 smsPacket: permissive parse of received payloads",
-          "[p25][sms]")
+TEST_CASE("P25 smsPacket: permissive parse of received payloads", "[p25][sms]")
 {
     uint8_t buffer[825];
     size_t len = smsPacket_format("Hello", 5, buffer, sizeof(buffer), 1, 2);
