@@ -362,3 +362,33 @@ TEST_CASE("The tuner's # opens the picker on the mode's destination",
     REQUIRE(strcmp(state.settings.m17_dest, "N0CALL") == 0);
     stations_terminate();
 }
+
+TEST_CASE("A DMR talkgroup picked as a recipient is a group address",
+          "[ui][dstpicker]")
+{
+    setup();
+    state.channel.mode = OPMODE_DMR;
+    ViewSlot slot;
+    Navigator nav(slot, uiMemory);
+    uiMemory.lists.fill({ 0, 0 });
+    nav.setRoot(ViewId::Tuner);
+
+    REQUIRE(uiMemory.openDraft(nullptr, false));
+    REQUIRE(DstPicker::openRecipient());
+    nav.openModal(ViewId::TextInput);
+
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_ENTER));
+    REQUIRE(strcmp(uiMemory.draft->recipient, "#9") == 0);
+
+    REQUIRE(DstPicker::openRecipient());
+    nav.openModal(ViewId::TextInput);
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_DOWN));
+    nav.dispatch(press(KEY_ENTER));
+    REQUIRE(strcmp(uiMemory.draft->recipient, "3100001") == 0);
+
+    uiMemory.closeDraft();
+    stations_terminate();
+}
