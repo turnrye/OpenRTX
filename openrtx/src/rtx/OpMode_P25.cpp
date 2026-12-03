@@ -48,6 +48,14 @@ using namespace P25;
 #define CONFIG_P25_RX_INVERT true
 #endif
 
+// Packet data has one user, P25 SMS: a target without it does not pay the
+// flash for the packet paths, which drop out as dead code.
+#if defined(CONFIG_P25_SMS)
+static constexpr bool PACKET_DATA = true;
+#else
+static constexpr bool PACKET_DATA = false;
+#endif
+
 static OpMode_P25::Tuning modemTuning = {
     CONFIG_P25_TX_PREAMBLE,
     CONFIG_P25_TX_LEVEL,
@@ -229,7 +237,8 @@ void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
             break;
 
         case TX:
-            if (currTxPkt.load(std::memory_order_acquire) != nullptr)
+            if (PACKET_DATA
+                && (currTxPkt.load(std::memory_order_acquire) != nullptr))
                 txPacketState(status);
             else
                 txState(status);
@@ -511,7 +520,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             break;
 
         case Nid::DUID_PDU:
-            handlePdu(status);
+            if (PACKET_DATA)
+                handlePdu(status);
             break;
 
         default:
@@ -692,6 +702,9 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
 int OpMode_P25::addPacketRx(struct pktDesc *packet)
 {
+    if (!PACKET_DATA)
+        return -ENOTSUP;
+
     if ((packet == nullptr) || (packet->buffer == NULL)
         || (packet->size <= P25_PKT_HEADER))
         return -EINVAL;
@@ -704,6 +717,9 @@ int OpMode_P25::addPacketRx(struct pktDesc *packet)
 
 int OpMode_P25::addPacketTx(struct pktDesc *packet)
 {
+    if (!PACKET_DATA)
+        return -ENOTSUP;
+
     if ((packet == nullptr) || (packet->buffer == NULL)
         || (packet->size <= P25_PKT_HEADER))
         return -EINVAL;
