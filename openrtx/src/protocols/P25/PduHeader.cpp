@@ -62,6 +62,15 @@ void PduHeader::encode(uint8_t *block) const
     block[11] = static_cast<uint8_t>(crc & 0xFFU);
 }
 
+size_t PduHeader::unitBlocks() const
+{
+    // The second header of an unconfirmed packet with enhanced addressing
+    // is not counted in its BTF; a confirmed packet carries the source in
+    // its first data block (5.7).
+    const bool secondHeader = (confirmed() == false) && (sap == SAP_EA);
+    return 1 + static_cast<size_t>(btf) + (secondHeader ? 1 : 0);
+}
+
 uint16_t PduHeader::crcCcitt(const uint8_t *octets)
 {
     // Shift-register form of FM(x) = (x^16 M(x) mod G(x)) + IM(x): the

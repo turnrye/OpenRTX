@@ -47,6 +47,9 @@ static Unit makeUnit(uint32_t &rng, const uint16_t nac, const uint8_t duid)
     return u;
 }
 
+// SAP octet of the PDUs built here: packet data, no second header
+static constexpr uint8_t PDU_SAP = 0xC4;
+
 /*
  * A TSDU or a PDU: random bytes, the frame sync and NID, and trellis coded
  * blocks of random octets over them. The first octet of each block is given:
@@ -80,8 +83,10 @@ static Unit makeDataUnit(uint32_t &rng, const uint16_t nac, const uint8_t duid,
             b = static_cast<uint8_t>(rng >> 16);
         }
         block[0] = firstOctets[i];
-        if (duid == Nid::DUID_PDU)
+        if (duid == Nid::DUID_PDU) {
+            block[1] = PDU_SAP;
             block[6] = static_cast<uint8_t>(0x80 | btf);
+        }
         DataUnit::writeBlock(u.bytes.data(), i, block);
     }
 
@@ -331,6 +336,32 @@ TEST_CASE("o25 framing: a PDU longer than a frame is received whole, the lock ke
     std::vector<Unit> rx = receive(wire, 1, 4, unlocked);
     CHECK(unlocked == 0);
     checkUnits(rx, { ldu1, pdu, ldu2, tdu });
+}
+
+TEST_CASE("o25 framing: PDUs that are not stored are skipped, the lock kept",
+          "[p25][o25][framing]")
+{
+    constexpr uint16_t NAC = 0x293;
+    constexpr uint8_t CONFIRMED = 0x56;
+    constexpr uint8_t UNCONFIRMED = 0x15;
+    constexpr size_t OVERSIZE_BTF = 100;
+    uint32_t rng = 0x7A5B0004;
+
+    Unit ldu1 = makeUnit(rng, NAC, Nid::DUID_LDU1);
+    Unit conf = makeDataUnit(rng, NAC, Nid::DUID_PDU, { CONFIRMED }, 3);
+    Unit ldu2 = makeUnit(rng, NAC, Nid::DUID_LDU2);
+    Unit huge = makeDataUnit(rng, NAC, Nid::DUID_PDU, { UNCONFIRMED },
+                             OVERSIZE_BTF);
+    Unit tdu = makeUnit(rng, NAC, Nid::DUID_TDU);
+
+    const std::vector<int16_t> wire = transmit({ ldu1, conf, ldu2, huge, tdu });
+    for (size_t phase = 0; phase < 2; phase++) {
+        INFO("decimation phase " << phase);
+        size_t unlocked;
+        std::vector<Unit> rx = receive(wire, phase, 3, unlocked);
+        CHECK(unlocked == 0);
+        checkUnits(rx, { ldu1, ldu2, tdu });
+    }
 }
 
 TEST_CASE("o25 framing: a damaged TSBK drops the lock, the next unit is caught",

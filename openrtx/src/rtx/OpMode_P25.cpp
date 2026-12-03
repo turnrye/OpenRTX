@@ -850,8 +850,7 @@ void OpMode_P25::handlePdu(rtxStatus_t *const status)
         }
     }
 
-    const size_t blocks = static_cast<size_t>(hdr.btf) + 1 +
-                          ((hdr.sap == PduHeader::SAP_EA) ? 1U : 0U);
+    const size_t blocks = hdr.unitBlocks();
     struct p25Packet *packet =
         static_cast<struct p25Packet *>(currRxPkt->buffer);
 

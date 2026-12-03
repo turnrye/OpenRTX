@@ -300,6 +300,7 @@ void Demodulator::reset()
     readyNac = 0;
     pduActive = false;
     pduPending = false;
+    unitSkipped = false;
     readyIsPdu = false;
     sampleCount = 0;
     symbolBase = 0;
@@ -381,6 +382,7 @@ void Demodulator::unlock()
     dataBlocks = 0;
     pduActive = false;
     pduPending = false;
+    unitSkipped = false;
     fsSync.reset();
     demodState = DemodState::UNLOCKED;
 }
@@ -506,7 +508,9 @@ void Demodulator::lockedState()
     /*
      * PDU header block end: BTF says how long the unit is. A header that
      * does not decode leaves the unit undelimited, so the lock drops.
-     * Confirmed packets are not framed in this build.
+     * Confirmed packets, packets without data and packets too long for the
+     * receive buffer are followed to their end, the lock kept, and left
+     * out.
      */
     if (pduPending && (frameIndex == PDU_HEADER_END_SYMBOLS)) {
         uint8_t coded[PDU_CODED_BYTES];
@@ -518,16 +522,19 @@ void Demodulator::lockedState()
         Trellis::decode(coded, softHdr, info);
 
         PduHeader hdr;
-        if (!PduHeader::decode(info, hdr) || hdr.confirmed() ||
-            (hdr.btf == 0)) {
+        if (PduHeader::decode(info, hdr) == false) {
             unlock();
             return;
         }
 
-        const size_t blocks = static_cast<size_t>(hdr.btf) + 1 +
-                              ((hdr.sap == PduHeader::SAP_EA) ? 1U : 0U);
+        const size_t blocks = hdr.unitBlocks();
         frameSymbols = static_cast<uint16_t>(4 * pduUnitBytes(blocks));
         pduPending = false;
+
+        if (hdr.confirmed() || (hdr.btf == 0) || (blocks > PDU_MAX_BLOCKS)) {
+            pduActive = false;
+            unitSkipped = true;
+        }
     }
 
     if ((frameSymbols != 0) && (frameIndex == frameSymbols)) {
@@ -542,10 +549,13 @@ void Demodulator::lockedState()
                 return;
         }
 
-        // A trunking unit too long to store is left out, the lock kept.
-        if (!pduActive && (frameSymbols > FRAME_SYMBOLS)) {
+        // A unit too long to store is left out, the lock kept.
+        const bool tooLong = (pduActive == false)
+                          && (frameSymbols > FRAME_SYMBOLS);
+        if (unitSkipped || tooLong) {
             frameIndex = 0;
             frameSymbols = 0;
+            unitSkipped = false;
             return;
         }
 
@@ -574,21 +584,13 @@ bool Demodulator::frameDataUnit()
     if (DataUnit::readBlock(demodFrame->data(), dataBlocks - 1, block) == false)
         return false;
 
-    if (frameDuid == Nid::DUID_TSDU) {
-        if (DataUnit::lastBlock(block) || (dataBlocks == DataUnit::MAX_TSBK)) {
-            dataBlocks = 0;
-            return true;
-        }
-
-        dataBlocks += 1;
-        frameSymbols = DataUnit::symbols(dataBlocks);
+    if (DataUnit::lastBlock(block) || (dataBlocks == DataUnit::MAX_TSBK)) {
+        dataBlocks = 0;
         return true;
     }
 
-    // The header of a packet tells its length; its data blocks may be
-    // coded otherwise and are not decoded here.
-    frameSymbols = DataUnit::symbols(1 + DataUnit::blocksToFollow(block));
-    dataBlocks = 0;
+    dataBlocks += 1;
+    frameSymbols = DataUnit::symbols(dataBlocks);
     return true;
 }
 

@@ -190,8 +190,7 @@ bool softDeframeComplete(Demodulator &dem, size_t &blocksOut)
     if (!PduHeader::decode(info, hdr) || hdr.confirmed() || (hdr.btf == 0))
         return false;
 
-    const size_t blocks = static_cast<size_t>(hdr.btf) + 1 +
-                          ((hdr.sap == PduHeader::SAP_EA) ? 1U : 0U);
+    const size_t blocks = hdr.unitBlocks();
     blocksOut = blocks;
     uint8_t buffer[825];
     PacketDeframer deframer;

@@ -55,6 +55,12 @@ public:
     }
 
     /**
+     * @return the number of blocks in the unit this header opens, the
+     * header and the second header of enhanced addressing included.
+     */
+    size_t unitBlocks() const;
+
+    /**
      * Decode a header block: verifies the CRC and the format code.
      *
      * @param block: 12 octets of header block.

@@ -21,6 +21,7 @@
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
 #include "protocols/P25/modem/Constants.hpp"
+#include "protocols/P25/p25.h"
 #include "protocols/modem/BasebandInput.hpp"
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/Synchronizer.hpp"
@@ -210,8 +211,8 @@ private:
     void unlock();
 
     /**
-     * Frame a TSDU or a PDU once its last block known so far is in: decode
-     * that block and extend the unit to the blocks that follow it.
+     * Frame a TSDU once its last block known so far is in: decode that
+     * block and extend the unit to the block that follows it, if any.
      *
      * @return false if the block is damaged, the unit length unknown.
      */
@@ -254,6 +255,14 @@ private:
      * so the block is decodable when symbol 158 is in.
      */
     static constexpr size_t PDU_HEADER_END_SYMBOLS = 158;
+
+    /*
+     * The longest packet data unit stored: the header, the second header
+     * and the data blocks of the largest packet the receive buffer takes,
+     * its four octet packet CRC included (TIA-102.BAAA-B 5.6 and 5.7).
+     */
+    static constexpr size_t PDU_MAX_BLOCKS =
+        2 + ((P25_MAX_PACKET_DATA + 4 + 11) / 12);
 
     /**
      * Internal state of the demodulator.
@@ -317,6 +326,7 @@ private:
     std::vector<uint8_t> readyPdu; ///< Fully demodulated PDU
     bool pduActive = false;        ///< The unit being received is a PDU
     bool pduPending = false;       ///< PDU header block not decoded yet
+    bool unitSkipped = false;      ///< The unit is followed, not delivered
     bool readyIsPdu = false;       ///< The delivered unit is a PDU
     bool newFrame;                     ///< A new frame has been fully decoded.
     uint16_t frameIndex;               ///< Index for filling the raw frame.
