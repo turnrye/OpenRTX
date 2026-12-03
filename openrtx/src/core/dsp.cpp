@@ -186,13 +186,12 @@ static constexpr float AGC_LEVEL_FALL = 0.05f;
 static constexpr int32_t AGC_KNEE = 16423;
 static constexpr int32_t AGC_CEILING = 29205;
 // Gains on the samples are in Q16.16
-static constexpr int32_t AGC_GAIN_ONE = 1 << 16;
+static constexpr int32_t GAIN_ONE = 1 << 16;
 // The limiter's curve, tanh's (3,2) Padé approximant t (27 + t^2) /
 // (27 + 9 t^2), at t = 3 i / 64 in Q15: it leaves the knee with slope 1 and
 // reaches 1 with slope 0 at t = 3, where it is held
-static constexpr int32_t AGC_CURVE_STEPS = 64;
-static constexpr int32_t AGC_CURVE_SPAN = 3 * (AGC_CEILING - AGC_KNEE);
-static constexpr uint16_t AGC_CURVE[AGC_CURVE_STEPS + 1] = {
+static constexpr int32_t LIMIT_CURVE_STEPS = 64;
+static constexpr uint16_t LIMIT_CURVE[LIMIT_CURVE_STEPS + 1] = {
     0,     1535,  3064,  4581,  6081,  7557,  9006,  10421, 11799, 13136, 14428,
     15673, 16869, 18013, 19104, 20142, 21127, 22057, 22935, 23759, 24533, 25256,
     25931, 26559, 27142, 27682, 28180, 28640, 29063, 29451, 29807, 30132, 30427,
@@ -200,6 +199,8 @@ static constexpr uint16_t AGC_CURVE[AGC_CURVE_STEPS + 1] = {
     32354, 32423, 32482, 32533, 32577, 32615, 32647, 32673, 32696, 32714, 32728,
     32740, 32749, 32755, 32760, 32764, 32766, 32767, 32768, 32768, 32768,
 };
+// Full scale of a level given in dBFS, in samples
+static constexpr float FULL_SCALE = 32768.0f;
 // Power added before taking a logarithm, -120 dBFS
 static constexpr float AGC_POWER_EPS = 1e-12f;
 // Window length, 400 ms, and speech needed before a rise, 120 ms
@@ -220,31 +221,35 @@ static inline float dbToLin(float db)
 }
 
 /**
- * Soft limiter: linear below the knee, then the curve of AGC_CURVE, linearly
- * interpolated, which flattens onto the ceiling. All 32-bit, and the only
- * division is by a constant.
+ * Soft limiter: linear below the knee, then the curve of LIMIT_CURVE, linearly
+ * interpolated, which flattens onto the ceiling three times the gap between
+ * them past the knee. All 32-bit, one division.
  *
  * @param x: sample, before limiting, at the output's scale.
+ * @param knee: magnitude where limiting starts, in samples.
+ * @param ceiling: magnitude the output stays within, above the knee and at
+ * most 32767.
  * @return the limited sample, within the ceiling.
  */
-static int16_t softLimit(int32_t x)
+static int16_t softLimit(int32_t x, int32_t knee, int32_t ceiling)
 {
     const int32_t a = (x < 0) ? -x : x;
-    if (a <= AGC_KNEE)
+    if (a <= knee)
         return static_cast<int16_t>(x);
 
-    // Position on the curve, Q8: at most 38346 * 64 * 256, inside 32 bits
-    const int32_t over = std::min<int32_t>(a - AGC_KNEE, AGC_CURVE_SPAN);
-    const int32_t pos = (over * AGC_CURVE_STEPS * 256) / AGC_CURVE_SPAN;
+    // Position on the curve, Q8: at most 3 * 32767 * 64 * 256, inside 32 bits
+    const int32_t span = 3 * (ceiling - knee);
+    const int32_t over = std::min<int32_t>(a - knee, span);
+    const int32_t pos = (over * LIMIT_CURVE_STEPS * 256) / span;
     const int32_t i = pos >> 8;
 
-    int32_t curve = AGC_CURVE[AGC_CURVE_STEPS];
-    if (i < AGC_CURVE_STEPS) {
-        const int32_t rise = AGC_CURVE[i + 1] - AGC_CURVE[i];
-        curve = AGC_CURVE[i] + ((rise * (pos & 255)) >> 8);
+    int32_t curve = LIMIT_CURVE[LIMIT_CURVE_STEPS];
+    if (i < LIMIT_CURVE_STEPS) {
+        const int32_t rise = LIMIT_CURVE[i + 1] - LIMIT_CURVE[i];
+        curve = LIMIT_CURVE[i] + ((rise * (pos & 255)) >> 8);
     }
 
-    const int32_t y = AGC_KNEE + (((AGC_CEILING - AGC_KNEE) * curve) >> 15);
+    const int32_t y = knee + (((ceiling - knee) * curve) >> 15);
     return static_cast<int16_t>((x < 0) ? -y : y);
 }
 
@@ -380,7 +385,7 @@ void dsp_agcProcess(struct agc *agc, int16_t *block, size_t len)
     // from full scale back to samples, at most 33 236 608 at +24 dB with a
     // mic gain of 32; one division per block.
     const float toSamples = agc->baseGain * 32767.0f
-                          * static_cast<float>(AGC_GAIN_ONE);
+                          * static_cast<float>(GAIN_ONE);
     const int32_t g0 = lrintf(dbToLin(prevGainDb) * toSamples);
     const int32_t g1 = lrintf(dbToLin(agc->gainDb) * toSamples);
     const int32_t step = (g1 - g0) / static_cast<int32_t>(len);
@@ -388,7 +393,24 @@ void dsp_agcProcess(struct agc *agc, int16_t *block, size_t len)
     int32_t g = g0;
     for (size_t i = 0; i < len; i++) {
         g = (i + 1 < len) ? (g + step) : g1;
-        const int64_t x = (static_cast<int64_t>(block[i]) * g) / AGC_GAIN_ONE;
-        block[i] = softLimit(static_cast<int32_t>(x));
+        const int64_t x = (static_cast<int64_t>(block[i]) * g) / GAIN_ONE;
+        block[i] = softLimit(static_cast<int32_t>(x), AGC_KNEE, AGC_CEILING);
+    }
+}
+
+void dsp_limiterInit(struct limiter *lim, float gainDb, float kneeDb,
+                     float ceilingDb)
+{
+    lim->gain = lrintf(dbToLin(gainDb) * static_cast<float>(GAIN_ONE));
+    lim->knee = lrintf(dbToLin(kneeDb) * FULL_SCALE);
+    lim->ceiling = lrintf(dbToLin(ceilingDb) * FULL_SCALE);
+}
+
+void dsp_limiterProcess(const struct limiter *lim, int16_t *block, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        const int64_t x = (static_cast<int64_t>(block[i]) * lim->gain)
+                        / GAIN_ONE;
+        block[i] = softLimit(static_cast<int32_t>(x), lim->knee, lim->ceiling);
     }
 }

@@ -1802,6 +1802,19 @@ dmr_audio_test = executable('dmr_audio_test',
                             dependencies: [threads_dep, catch2_dep],
                             link_args: linux_l_args)
 
+dmr_audio_level_test = executable('dmr_audio_level_test',
+                                  sources : ['tests/unit/dmr_audio_level.cpp',
+                                             'openrtx/src/core/dmr_audio.c',
+                                             'openrtx/src/core/mic_frame.c',
+                                             'openrtx/src/core/dsp.cpp',
+                                             'openrtx/src/protocols/DMR/VoiceFrame.c'],
+                                  c_args  : linux_c_args,
+                                  cpp_args: linux_cpp_args,
+                                  include_directories: ['tests/harness/dmr_audio_level',
+                                                        'openrtx/include'],
+                                  dependencies: [threads_dep, catch2_dep],
+                                  link_args: linux_l_args)
+
 dmr_debug_test = executable('dmr_debug_test',
                             sources : ['tests/unit/dmr_debug.cpp',
                                        'openrtx/src/core/dmr_debug.c'],
@@ -2033,6 +2046,7 @@ test('DMR Driver Harness', dmr_harness_test)
 test('DMR Driver Harness, MD-UV3x0', dmr_harness_uv3x0_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
 test('DMR Voice Pipeline Test', dmr_audio_test)
+test('DMR Encode Level Test', dmr_audio_level_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('DMR Installer Test', find_program('python3'),
      args : files('tests/unit/dmr_installer.py'))
