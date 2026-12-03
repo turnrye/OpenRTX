@@ -80,7 +80,6 @@ openrtx/include/protocols/M17/Viterbi.hpp
 openrtx/include/rtx/OpMode_FM.hpp
 openrtx/include/ui/EnglishStrings.h
 openrtx/include/ui/ui_strings.h
-openrtx/src/core/audio_path.cpp
 openrtx/src/core/audio_stream.c
 openrtx/src/core/backup.c
 openrtx/src/core/battery.c
