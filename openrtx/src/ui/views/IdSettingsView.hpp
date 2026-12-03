@@ -37,6 +37,7 @@ protected:
     /** A number a Custom row edits. */
     struct IdField {
         uint32_t value; ///< Current value
+        uint32_t min;   ///< Smallest value accepted
         uint32_t max;   ///< Largest value accepted
         uint8_t base;   ///< 10, or 16 for a code shown in hex
         uint8_t digits; ///< Digits shown for a hex code, 0 for any

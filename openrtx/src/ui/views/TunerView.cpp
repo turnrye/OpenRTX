@@ -17,6 +17,7 @@
 #include "rtx/rtx.h"
 #include "interfaces/keyboard.h"
 #include "interfaces/cps_io.h"
+#include "core/beeps.h"
 #include "core/voicePrompts.h"
 #include "core/voicePromptUtils.h"
 
@@ -854,6 +855,16 @@ void TunerView::beginDstEdit()
     announceDstChar();
 }
 
+bool TunerView::dstInRange() const
+{
+    if (state.channel.mode != OPMODE_P25)
+        return true;
+
+    /* A P25 talkgroup is 16 bits and never 0. */
+    const uint32_t tg = parseId(entry->dst, 10, UINT32_MAX);
+    return (tg != 0) && (tg <= P25_TALKGROUP_MAX);
+}
+
 void TunerView::endDstEdit(bool commit)
 {
     if (commit) {
@@ -863,7 +874,7 @@ void TunerView::endDstEdit(bool commit)
                 st.dmr_talkgroup = parseId(entry->dst, 10, ID_MAX);
                 break;
             case OPMODE_P25:
-                st.p25_dstId = parseId(entry->dst, 10, ID_MAX);
+                st.p25_dstId = parseId(entry->dst, 10, P25_TALKGROUP_MAX);
                 break;
             default:
                 strncpy(st.m17_dest, entry->dst, sizeof(st.m17_dest) - 1);
@@ -882,6 +893,12 @@ NavIntent TunerView::onDstEditEvent(const Event &e)
     /* An empty destination is stored as is, and shown as @ALL. */
     switch (entry->input.handleEvent(e, getTick())) {
         case TextInput::KeyResult::Committed:
+            if (dstInRange() == false) {
+                /* Refuse a talkgroup out of range: keep editing it. */
+                vp_beep(BEEP_REFUSED, LONG_BEEP);
+                break;
+            }
+
             endDstEdit(true);
             break;
 

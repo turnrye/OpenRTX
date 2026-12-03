@@ -97,6 +97,7 @@ void DmrView::idField(uint8_t row, IdField &f) const
 {
     const settings_t &st = state.settings;
     f.value = (row == RowId) ? st.dmr_id : st.dmr_talkgroup;
+    f.min = 0;
     f.max = ID_MAX;
     f.base = 10;
     f.digits = 0;

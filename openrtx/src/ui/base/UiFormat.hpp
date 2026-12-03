@@ -103,7 +103,7 @@ static constexpr uint8_t MODES[] = {
  */
 uint8_t nextMode(uint8_t mode);
 
-/** Largest DMR or P25 ID or talkgroup: they are 24 bits. */
+/** Largest DMR ID or talkgroup: they are 24 bits. */
 static constexpr uint32_t ID_MAX = 0xFFFFFF;
 
 /**
