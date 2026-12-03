@@ -61,6 +61,7 @@ c_link_args = [
                '-fno-rtti',
                '-Wl,-L../lib/miosix-kernel',
                '-Wl,--gc-sections',
+               '-Wl,--sort-section=alignment', # less padding
                '-Wl,-Map,main.map',
                '-Wl,--warn-common',
                '-Wl,--print-memory-usage',
