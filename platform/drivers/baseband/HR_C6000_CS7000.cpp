@@ -9,6 +9,16 @@
 #include "hwconfig.h"
 #include "drivers/baseband/HR_C6000.h"
 
+/*
+ * FM TX limiter values, register 0x3F (HR_C6000 datasheet, pages 54 and 73).
+ * The datasheet gives no units; measured on a CS7000-PLUS, the peak deviation
+ * is capped at 2.24kHz with 0x04 and 4.26kHz with 0x08, and 0x08 keeps a 25kHz
+ * channel within 16kHz occupied bandwidth even when overdriven. Datasheet:
+ * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+ */
+static constexpr uint8_t FM_LIMIT_12P5 = 0x04;
+static constexpr uint8_t FM_LIMIT_25   = 0x08;
+
 static const uint8_t initSeq1[] =
 {
     0x04, 0x00, 0xFF, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x21, 0x0B, 0xB8, 0x00
@@ -211,6 +221,16 @@ void HR_Cx000< M >::stopAnalogTx()
     writeReg(M::CONFIG, 0x60, 0x00);    // Stop analog transmission
     writeReg(M::CONFIG, 0xE0, 0xC9);    // Codec enabled, LineIn1, LineOut2, I2S slave mode
     writeReg(M::CONFIG, 0x34, 0xBC);    // Back to the RX setting of fmMode(), de-emphasis on
+}
+
+template< class M >
+void HR_Cx000< M >::setModLimit(const FmConfig bandwidth)
+{
+    uint8_t limit = FM_LIMIT_12P5;
+    if(bandwidth == FmConfig::BW_25kHz)
+        limit = FM_LIMIT_25;
+
+    writeReg(M::CONFIG, 0x3F, limit);
 }
 
 /*

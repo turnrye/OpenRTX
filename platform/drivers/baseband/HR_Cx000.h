@@ -155,6 +155,14 @@ public:
     void stopAnalogTx();
 
     /**
+     * Set the FM TX soft limiter, which caps the peak deviation, for the
+     * channel bandwidth.
+     *
+     * @param bandwidth: FmConfig::BW_12p5kHz or FmConfig::BW_25kHz.
+     */
+    void setModLimit(const FmConfig bandwidth);
+
+    /**
      * Configure analog FM reception.
      *
      * @param cfg: RX configuration parameters, e.g. bandwidth.
