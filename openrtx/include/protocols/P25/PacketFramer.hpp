@@ -11,8 +11,8 @@
 #error This header is C++ only!
 #endif
 
-#include "DataTrellis.hpp"
-#include "p25.h"
+#include "protocols/P25/DataTrellis.hpp"
+#include "protocols/P25/p25.h"
 #include <cstddef>
 #include <cstdint>
 

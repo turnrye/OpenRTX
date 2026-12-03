@@ -5,6 +5,7 @@
  */
 
 #include "protocols/P25/PduHeader.hpp"
+#include "core/crc.h"
 #include <cstring>
 
 #ifdef CONFIG_P25
@@ -71,16 +72,7 @@ size_t PduHeader::unitBlocks() const
 
 uint16_t PduHeader::crcCcitt(const uint8_t *octets)
 {
-    // Shift-register form of FM(x) = (x^16 M(x) mod G(x)) + IM(x): the
-    // register grows one bit past its 16 usable bits per shift; a feedback
-    // on bit 16 or on the message bit subtracts G(x) = x^16 + x^12 + x^5 + 1.
-    uint32_t crc = 0;
-    for (unsigned i = 0; i < 80; i++) {
-        crc <<= 1;
-        if (((crc >> 16) ^ ((octets[i >> 3] >> (7 - (i & 7))) & 1U)) & 1U)
-            crc ^= 0x1021U;
-    }
-    return static_cast<uint16_t>((crc & 0xFFFFU) ^ 0xFFFFU);
+    return crc_ccitt(octets, CRC_OFFSET) ^ 0xFFFF;
 }
 
 #endif /* CONFIG_P25 */

@@ -11,7 +11,7 @@
 #error This header is C++ only!
 #endif
 
-#include "DataTrellis.hpp"
+#include "protocols/P25/DataTrellis.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -80,10 +80,6 @@ public:
     }
 
     /**
-     * @return Source radio ID after COMPLETE (0 when the packet carried no
-     *         second header).
-     */
-    /**
      * @return The CRC-32 value the completed packet verified against. Two
      *         retransmitted copies of a unit carry it identically; the
      *         receiver uses it to swallow duplicates.
@@ -93,6 +89,10 @@ public:
         return rxCrc;
     }
 
+    /**
+     * @return Source radio ID after COMPLETE (0 when the packet carried no
+     *         second header).
+     */
     uint32_t sourceId() const
     {
         return src;
@@ -107,6 +107,15 @@ public:
     }
 
 private:
+    /**
+     * Shift octets into the window of the last four octets of the data
+     * region, where the packet CRC ends up.
+     *
+     * @param block: octets to shift in.
+     * @param len: number of octets.
+     */
+    void pushTail(const uint8_t *block, size_t len);
+
     enum class State { HEADER, SECOND_HEADER, DATA };
 
     uint8_t *buffer = nullptr;       ///< Reassembly buffer
@@ -121,8 +130,6 @@ private:
     uint8_t tail[4] = { 0 };         ///< Last four octets of the data region
     uint32_t src = 0;                ///< Source radio ID (enhanced addressing)
     uint32_t dst = 0;                ///< Destination radio ID
-
-    void pushTail(const uint8_t *block, size_t len);
 };
 
 } // namespace P25

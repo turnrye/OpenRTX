@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 #
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+# SPDX-FileCopyrightText: NICTA/CVL, op25 p25craft.py
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Golden-vector generator for the OpenRTX P25 packet-data classes.
 #
 # The trellis / interleave / CRC / header-builder functions below are quoted

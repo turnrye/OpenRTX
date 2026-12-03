@@ -12,18 +12,15 @@
 
 using namespace P25;
 
-namespace
-{
-
-constexpr uint16_t TMS_PORT = 4007;
-constexpr size_t SNDCP_BYTES = 2;
-constexpr size_t IP_BYTES = 20;
-constexpr size_t UDP_BYTES = 8;
+static constexpr uint16_t TMS_PORT = 4007;
+static constexpr size_t SNDCP_BYTES = 2;
+static constexpr size_t IP_BYTES = 20;
+static constexpr size_t UDP_BYTES = 8;
 // TMS: PDU length, first header, address length, sequence/encoding pair.
-constexpr size_t TMS_HEAD_BYTES = 6;
-constexpr uint8_t TMS_ENC_UCS2LE = 0x04;
+static constexpr size_t TMS_HEAD_BYTES = 6;
+static constexpr uint8_t TMS_ENC_UCS2LE = 0x04;
 
-uint16_t ipChecksum(const uint8_t *ip, size_t octets)
+static uint16_t ipChecksum(const uint8_t *ip, size_t octets)
 {
     uint32_t sum = 0;
     for (size_t i = 0; i + 1 < octets; i += 2)
@@ -39,8 +36,8 @@ uint16_t ipChecksum(const uint8_t *ip, size_t octets)
  * UTF-8 to UCS-2 (BMP only). Returns the number of UCS-2 code units, or 0
  * on malformed input or a code point beyond the BMP.
  */
-size_t utf8ToUcs2(const char *msg, size_t msgLen, uint8_t *out,
-                  size_t outUnitsMax)
+static size_t utf8ToUcs2(const char *msg, size_t msgLen, uint8_t *out,
+                         size_t outUnitsMax)
 {
     size_t units = 0;
     size_t i = 0;
@@ -80,13 +77,11 @@ size_t utf8ToUcs2(const char *msg, size_t msgLen, uint8_t *out,
     return units;
 }
 
-void write16(uint8_t *p, uint16_t v)
+static void write16(uint8_t *p, uint16_t v)
 {
     p[0] = static_cast<uint8_t>(v >> 8);
     p[1] = static_cast<uint8_t>(v & 0xFFU);
 }
-
-} // namespace
 
 size_t P25::smsPacket_format(const char *msg, size_t msgLen, uint8_t *buffer,
                              size_t capacity, uint32_t srcId, uint32_t dstId)

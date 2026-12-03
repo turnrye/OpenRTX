@@ -28,6 +28,12 @@
 #define P25_BROADCAST_LLID 0x00FFFFFFU
 
 /**
+ * The broadcast logical link ID as an inbox address: P25_BROADCAST_LLID in
+ * decimal.
+ */
+#define P25_BROADCAST_ADDR "16777215"
+
+/**
  * Enhanced addressing SAP identifier (TIA-102.BAAA-B 5.7), the SAP that
  * carries a second header block with the source address.
  */

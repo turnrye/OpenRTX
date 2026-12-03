@@ -28,16 +28,13 @@ static_assert(sizeof(struct p25Packet) <= MSG_PKT_MAX_SIZE,
 static_assert(sizeof(p25Packet::src) <= MSG_ADDR_MAX_LEN,
               "P25 addresses must fit in a message address");
 
-namespace
-{
-
 /**
  * \internal
  * Parse a decimal radio ID ("16777215" at the widest).
  *
  * @return true with *id set on a complete, in-range decimal string.
  */
-bool parseId(const char *addr, uint32_t &id)
+static bool parseId(const char *addr, uint32_t &id)
 {
     if ((addr == nullptr) || (addr[0] == '\0'))
         return false;
@@ -49,13 +46,11 @@ bool parseId(const char *addr, uint32_t &id)
     return true;
 }
 
-void copyAddr(char *dst, const char *src)
+static void copyAddr(char *dst, const char *src)
 {
     strncpy(dst, src, MSG_ADDR_MAX_LEN - 1);
     dst[MSG_ADDR_MAX_LEN - 1] = '\0';
 }
-
-} // namespace
 
 static int processRx(const struct pktDesc *pkt)
 {
@@ -126,7 +121,7 @@ static int formatTx(const struct message *msg, struct pktDesc *pkt)
 const struct messageSrc p25_sms_src = {
     .processRx = processRx,
     .formatTx = formatTx,
-    .broadcastAddr = "16777215",
+    .broadcastAddr = P25_BROADCAST_ADDR,
     .name = "P25 SMS",
     .mode = OPMODE_P25,
 };

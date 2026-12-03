@@ -25,15 +25,12 @@ uint32_t P25::crc32Update(uint32_t state, const uint8_t *data, size_t len)
     return static_cast<uint32_t>(crc & 0xFFFFFFFFU);
 }
 
-namespace
-{
-
-inline unsigned slotOfDibit(const unsigned k)
+static inline unsigned slotOfDibit(const unsigned k)
 {
     return (k / 35) * 36 + (k % 35);
 }
 
-inline uint8_t slotValue(const uint8_t *unit, unsigned slot)
+static inline uint8_t slotValue(const uint8_t *unit, unsigned slot)
 {
     const unsigned bit = 2 * slot;
     return static_cast<uint8_t>(
@@ -41,7 +38,7 @@ inline uint8_t slotValue(const uint8_t *unit, unsigned slot)
         | ((unit[(bit + 1) >> 3] >> (7 - ((bit + 1) & 7))) & 1U));
 }
 
-inline void slotWrite(uint8_t *unit, unsigned slot, uint8_t value)
+static inline void slotWrite(uint8_t *unit, unsigned slot, uint8_t value)
 {
     const unsigned bit = 2 * slot;
     for (unsigned k = 0; k < 2; k++) {
@@ -52,8 +49,6 @@ inline void slotWrite(uint8_t *unit, unsigned slot, uint8_t value)
             unit[(bit + k) >> 3] &= static_cast<uint8_t>(~mask);
     }
 }
-
-} // namespace
 
 void P25::pduSpreadBlock(uint8_t *unit, size_t blockIndex, const uint8_t *coded)
 {
