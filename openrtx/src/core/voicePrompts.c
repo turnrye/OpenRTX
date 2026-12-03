@@ -648,11 +648,22 @@ void vp_beepSeries(const uint16_t *beepSeries)
     if (beepSeries == NULL)
         return;
 
-    memcpy(beepSeriesBuffer, beepSeries,
-           BEEP_SEQ_BUF_SIZE * sizeof(beepData_t));
-    // Always ensure that the array is terminated!
-    beepSeriesBuffer[BEEP_SEQ_BUF_SIZE - 1].freq = 0;
-    beepSeriesBuffer[BEEP_SEQ_BUF_SIZE - 1].duration = 0;
+    // Copy up to the terminator: the series is shorter than the buffer
+    size_t i;
+    for (i = 0; i < (BEEP_SEQ_BUF_SIZE - 1); i++) {
+        uint16_t freq = beepSeries[2 * i];
+        uint16_t duration = beepSeries[(2 * i) + 1];
+
+        if ((freq == 0) || (duration == 0))
+            break;
+
+        beepSeriesBuffer[i].freq = freq;
+        beepSeriesBuffer[i].duration = duration;
+    }
+
+    // Always ensure that the series is terminated!
+    beepSeriesBuffer[i].freq = 0;
+    beepSeriesBuffer[i].duration = 0;
 
     currentBeepDuration = beepSeriesBuffer[0].duration;
     beepSeriesIndex = 0;
