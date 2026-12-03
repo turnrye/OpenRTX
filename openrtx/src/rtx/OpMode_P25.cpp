@@ -79,14 +79,20 @@ bool lastGoodValid = false;
 size_t erasureStep = 0;
 
 /*
- * Status symbols, one dibit every 70 bits of a unit: a subscriber unit
- * sends them as "unknown, talk-around".
+ * Status symbols, one dibit every 70 bits of a unit, of a value a subscriber
+ * may send (TIA-102.BAAA-B 7.4, table 16, page 43).
  */
-void addStatusSymbols(uint8_t *data, const size_t bits)
+void addStatusSymbols(uint8_t *data, const size_t bits, const uint8_t symbol)
 {
     for (size_t pos = P25_SS0_START; pos < bits; pos += P25_SS_INCREMENT) {
-        data[pos >> 3] |= 0x80 >> (pos & 7);
-        data[(pos + 1) >> 3] &= ~(0x80 >> ((pos + 1) & 7));
+        for (size_t b = 0; b < 2; b++) {
+            const size_t bit = pos + b;
+            const uint8_t mask = 0x80 >> (bit & 7);
+            if ((symbol & (0x02 >> b)) != 0)
+                data[bit >> 3] |= mask;
+            else
+                data[bit >> 3] &= ~mask;
+        }
     }
 }
 
@@ -105,7 +111,7 @@ OpMode_P25::OpMode_P25() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
     callForUs(false), txRefused(false), rejectTone(false), txNac(0),
-    rxAudioPath(-1), txAudioPath(-1)
+    txStatusSymbol(STATUS_TALKAROUND), rxAudioPath(-1), txAudioPath(-1)
 {
 }
 
@@ -501,7 +507,7 @@ void OpMode_P25::sendVoiceUnit(const bool ldu2)
     }
 
     lsd.encode(txUnit);
-    addStatusSymbols(txUnit, P25_LDU_FRAME_LENGTH_BITS);
+    addStatusSymbols(txUnit, P25_LDU_FRAME_LENGTH_BITS, txStatusSymbol);
     modulator.sendFrame(txUnit, P25_LDU_FRAME_LENGTH_BYTES);
 }
 
@@ -520,6 +526,14 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         txNac = status->p25Nac;
         if ((txNac == NAC_ANY) || (txNac == NAC_REPEAT_ANY))
             txNac = NAC_DEFAULT;
+
+        // Status symbols: "unknown, talk-around" on a simplex channel,
+        // "unknown, inbound" towards a repeater, which listens on another
+        // frequency (TIA-102.BAAA-B 7.4, table 16, page 43).
+        if (status->txFrequency == status->rxFrequency)
+            txStatusSymbol = STATUS_TALKAROUND;
+        else
+            txStatusSymbol = STATUS_INBOUND;
 
         // Group voice call: an individual call to a talkgroup ID is shown
         // as such by factory radios and their screening mutes the audio.
@@ -569,7 +583,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         memset(txUnit, 0x00, sizeof(txUnit));
         addSyncAndNid(txUnit, Nid::DUID_HDU, txNac);
         txData.encodeHeader(txUnit);
-        addStatusSymbols(txUnit, P25_HDR_FRAME_LENGTH_BITS);
+        addStatusSymbols(txUnit, P25_HDR_FRAME_LENGTH_BITS, txStatusSymbol);
         modulator.sendFrame(txUnit, P25_HDR_FRAME_LENGTH_BYTES);
 
         ldu2Next = false;
@@ -588,7 +602,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
         memset(txUnit, 0x00, sizeof(txUnit));
         addSyncAndNid(txUnit, Nid::DUID_TDU, txNac);
-        addStatusSymbols(txUnit, P25_TERM_FRAME_LENGTH_BITS);
+        addStatusSymbols(txUnit, P25_TERM_FRAME_LENGTH_BITS, txStatusSymbol);
         modulator.sendFrame(txUnit, P25_TERM_FRAME_LENGTH_BYTES);
         modulator.stop();
 

@@ -242,6 +242,12 @@ private:
     /// The default NAC, transmitted in place of the two above.
     static constexpr uint16_t NAC_DEFAULT = 0x293;
 
+    /// Status symbol of a subscriber on a simplex channel.
+    static constexpr uint8_t STATUS_TALKAROUND = 0x00;
+
+    /// Status symbol of a subscriber transmitting to a repeater.
+    static constexpr uint8_t STATUS_INBOUND = 0x02;
+
     /// Talkgroup addressed to every unit.
     static constexpr uint32_t TGID_ALL_CALL = 0xFFFF;
 
@@ -256,6 +262,7 @@ private:
     bool txRefused;           ///< A key-up was refused, the PTT still held.
     bool rejectTone;          ///< The talk reject tone plays.
     uint16_t txNac;           ///< NAC of the transmission in progress.
+    uint8_t txStatusSymbol;   ///< Status symbol of the transmission.
     pathId rxAudioPath;       ///< Audio path ID for RX.
     pathId txAudioPath;       ///< Audio path ID for TX.
 
