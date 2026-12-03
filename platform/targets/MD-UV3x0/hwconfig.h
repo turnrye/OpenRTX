@@ -60,6 +60,18 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/*
+ * P25 modem tuning, not yet measured on the bench. P25 runs the same baseband
+ * path as M17 and both map dibit 01 to +3, so the inversions are those M17
+ * uses on this radio, as they turned out on the CS7000-PLUS. Level 166 is
+ * about 1800 Hz outer deviation from the MD-UV390 IQ captures behind the MDx
+ * TX level step in OpMode_P25.hpp.
+ */
+#define CONFIG_P25_TX_PREAMBLE OpMode_P25::PREAMBLE_KENWOOD_SHORT
+#define CONFIG_P25_TX_LEVEL 166
+#define CONFIG_P25_TX_INVERT true
+#define CONFIG_P25_RX_INVERT true
+
 /* Device supports DMR mode */
 #define CONFIG_DMR
 
