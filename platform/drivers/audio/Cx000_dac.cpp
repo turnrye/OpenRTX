@@ -274,15 +274,16 @@ static int Cx000dac_sync(struct streamCtx *ctx, uint8_t dirty)
         return -1;
     }
 
-    // Wait for sync point
-    while(syncPoint == false)
+    // Wait for sync point, giving up if the stream is halted meanwhile
+    while((syncPoint == false) && (ctx->running != 0))
     {
         pthread_cond_wait(&wakeup_cond, &mutex);
     }
 
+    int ret = (syncPoint == true) ? 0 : -1;
     syncPoint = false;
     pthread_mutex_unlock(&mutex);
-    return 0;
+    return ret;
 }
 
 static void Cx000dac_stop(struct streamCtx *ctx)
@@ -298,7 +299,15 @@ static void Cx000dac_halt(struct streamCtx *ctx)
     if(ctx->running == 0)
         return;
 
+    /*
+     * A stream is also halted from other threads, when audioStream_start()
+     * finds its path closed: wake the thread waiting for a sync point, which
+     * would otherwise never come.
+     */
+    pthread_mutex_lock(&mutex);
     stopStream();
+    pthread_cond_broadcast(&wakeup_cond);
+    pthread_mutex_unlock(&mutex);
 }
 
 #pragma GCC diagnostic ignored "-Wpedantic"
