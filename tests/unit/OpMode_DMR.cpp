@@ -1240,6 +1240,36 @@ static int loggedLines(const char *text)
     });
 }
 
+#ifdef CONFIG_DMR_NO_VOICE
+/*
+ * A radio without a DMR vocoder: built with CONFIG_DMR_NO_VOICE, this case
+ * alone runs ([novoice]).
+ */
+TEST_CASE("DMR opmode refuses the PTT on a radio without voice",
+          "[dmr][opmode][novoice]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    mode.enable();
+    rtxStatus_t s = channel(443700000, 443700000);
+    run(mode, s);
+
+    toneFree = true;
+    ptt = true;
+    run(mode, s, 5);
+    for (const std::string &c : calls) {
+        REQUIRE(c != "enableTx");
+        REQUIRE(c != "startTx");
+        REQUIRE(c != "micOn");
+    }
+
+    REQUIRE(refusals == 1);
+    REQUIRE(loggedLines("tx: refused, no DMR voice on this radio") == 1);
+    REQUIRE(count("reject") == 1);
+    REQUIRE(noteAsked == 605);
+}
+#endif
+
 TEST_CASE("DMR opmode takes a CSBK once, even before the lock",
           "[dmr][opmode][csbk]")
 {

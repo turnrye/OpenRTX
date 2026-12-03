@@ -176,37 +176,43 @@ void rtx_task()
          * - enable the new mode handler
          */
         if (currMode->getID() != rtxStatus.opMode) {
-            // Forward opMode change also to radio driver
-            radio_setOpmode(static_cast<enum opmode>(rtxStatus.opMode));
-
-            currMode->disable();
-            rtxStatus.opStatus = OFF;
+            OpMode *newMode;
 
             switch (rtxStatus.opMode) {
                 case OPMODE_NONE:
-                    currMode = &noMode;
+                    newMode = &noMode;
                     break;
                 case OPMODE_FM:
-                    currMode = &fmMode;
+                    newMode = &fmMode;
                     break;
 #ifdef CONFIG_M17
                 case OPMODE_M17:
-                    currMode = &m17Mode;
+                    newMode = &m17Mode;
                     break;
 #endif
 #ifdef CONFIG_DMR
                 case OPMODE_DMR:
-                    currMode = &dmrMode;
+                    newMode = &dmrMode;
                     break;
 #endif
 #ifdef CONFIG_P25
                 case OPMODE_P25:
-                    currMode = &p25Mode;
+                    newMode = &p25Mode;
                     break;
 #endif
                 default:
-                    currMode = &noMode;
+                    newMode = &noMode;
             }
+
+            // Forward opMode change also to radio driver. A mode without
+            // handler in this build (e.g. a DMR channel from a vendor
+            // codeplug without DMR support) must not switch the radio to
+            // its signal path: the radio would be deaf.
+            radio_setOpmode(newMode->getID());
+
+            currMode->disable();
+            rtxStatus.opStatus = OFF;
+            currMode = newMode;
 
             currMode->enable();
         }

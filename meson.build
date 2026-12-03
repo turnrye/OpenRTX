@@ -1128,6 +1128,15 @@ ttwrplus_opts = {
   'link_args'          : [],
 }
 
+c62_opts = {
+  'sources'            : ['CMakeLists.txt'],
+  'include_directories': [],
+  'dependencies'       : [codec2_dep],
+  'c_args'             : [],
+  'cpp_args'           : [],
+  'link_args'          : [],
+}
+
 cs7000_opts = {
   'sources'            : cs7000_src,
   'include_directories': cs7000_inc,
@@ -1256,6 +1265,13 @@ targets = [
     'cpu'      : 'lx7'
   },
   {
+    'name'     : 'c62',
+    'opts'     : c62_opts,
+    'flashable': true,
+    'wrap'     : ' ',
+    'load_addr': ' '
+  },
+  {
     'name'     : 'cs7000',
     'opts'     : cs7000_opts,
     'flashable': true,
@@ -1320,6 +1336,12 @@ foreach t : targets
                               build_by_default : true)
       endif
 
+      deps = custom_target(name+'_deps',
+                          output  : name+'_deps.stamp',
+                          capture : true,
+                          command : [west,
+                                    'update',
+                                    '--group-filter', '+esp32'])
 
       bin = custom_target(name,
                           input   : txt,
@@ -1344,6 +1366,19 @@ foreach t : targets
                     output  : name+'_flash',
                     command : [uf2conv, '-D', '@INPUT@'])
 
+  # C62 is a Zephyr target, we compile it using west and package it in uf2 format
+  elif name == 'openrtx_c62'
+      c62_modules = custom_target('c62_west_update',
+                                  output  : 'c62_west_update.stamp',
+                                  command : ['sh', '-c', 'west update --group-filter +csk6 && touch @OUTPUT@'])
+
+      bin = custom_target(name,
+                          input   : [txt, c62_modules],
+                          output  : name+'_bin',
+                          command : [west,
+                                    'build',
+                                    '-b', 'c62',
+                                    '-d', '.', '..'])
   else
 
     target_opts = t['opts']
@@ -1725,6 +1760,54 @@ tones_test = executable('tones_test',
                         dependencies: [threads_dep, catch2_dep],
                         link_args: linux_l_args)
 
+# The software DMR baseband's layers 1 and 2, for the radios without a DMR chip
+dmr_soft_src = ['openrtx/src/protocols/DMR/Bits.cpp',
+                'openrtx/src/protocols/DMR/Fec.cpp',
+                'openrtx/src/protocols/DMR/Trellis.cpp',
+                'openrtx/src/protocols/DMR/BurstFields.cpp',
+                'openrtx/src/protocols/DMR/BlockCoding.cpp',
+                'openrtx/src/protocols/DMR/BurstDecoder.cpp',
+                'openrtx/src/protocols/DMR/Demodulator.cpp',
+                'openrtx/src/protocols/DMR/Modulator.cpp']
+
+dmr_soft_test_opts = {'c_args'             : linux_c_args,
+                      'cpp_args'           : linux_cpp_args +
+      ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
+                      'include_directories': ['openrtx/include',
+                                              'platform/targets/linux'],
+                      'dependencies'       : [catch2_dep],
+                      'link_args'          : linux_l_args}
+
+dmr_soft_coding_test = executable('dmr_soft_coding_test',
+                                  sources : dmr_soft_src + ['tests/unit/DMR_softCoding.cpp',
+                                                            'openrtx/src/core/crc.c'],
+                                  kwargs  : dmr_soft_test_opts)
+
+dmr_soft_modem_test = executable('dmr_soft_modem_test',
+                                 sources : unit_test_src + dmr_soft_src + ['tests/unit/DMR_softModem.cpp'],
+                                 kwargs  : unit_test_opts)
+
+dmr_soft_seam_test = executable('dmr_soft_seam_test',
+                                sources : dmr_soft_src + ['tests/unit/DMR_softBaseband.cpp',
+                                          'platform/drivers/baseband/dmr_soft.cpp',
+                                          'openrtx/src/protocols/modem/BasebandInput.cpp',
+                                          'openrtx/src/protocols/modem/BasebandOutput.cpp',
+                                          'openrtx/src/protocols/DMR/LinkControl.c',
+                                          'openrtx/src/protocols/DMR/Csbk.c',
+                                          'openrtx/src/protocols/DMR/DataHeader.c',
+                                          'openrtx/src/protocols/DMR/DataPacket.c',
+                                          'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                          'openrtx/src/protocols/DMR/LcRotation.c',
+                                          'openrtx/src/core/crc.c'],
+                                # The baseband streams of a radio, faked: not
+                                # the emulator's, which has no transmitter
+                                c_args  : linux_c_args + ['-UPLATFORM_LINUX'],
+                                cpp_args: linux_cpp_args + ['-UPLATFORM_LINUX'],
+                                include_directories: ['tests/harness/dmr_soft',
+                                                      'openrtx/include'],
+                                dependencies: [threads_dep, catch2_dep],
+                                link_args: linux_l_args)
+
 dmr_harness_src = ['tests/unit/dmr_harness.cpp',
                    'tests/unit/dmr_harness_repeater.cpp',
                    'tests/harness/dmr/fakes.cpp',
@@ -1803,6 +1886,34 @@ opmode_dmr_test = executable('opmode_dmr_test',
                              dependencies: [catch2_dep],
                              link_args: linux_l_args)
 
+# The same, for a radio without a DMR vocoder
+opmode_dmr_novoice_test = executable('opmode_dmr_novoice_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
+                                        'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
+                                        'openrtx/src/protocols/DMR/ChannelAccess.c',
+                                        'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                        'openrtx/src/protocols/DMR/LcRotation.c',
+                                        'openrtx/src/protocols/DMR/DataControl.c',
+                                        'openrtx/src/protocols/DMR/DataHeader.c',
+                                        'openrtx/src/protocols/DMR/DataPacket.c',
+                                        'openrtx/src/protocols/DMR/IpDatagram.c',
+                                        'openrtx/src/protocols/DMR/TextMessage.c',
+                                        'openrtx/src/protocols/DMR/Location.c',
+                                        'openrtx/src/protocols/DMR/Mnis.c',
+                                        'openrtx/src/core/crc.c'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
 dmr_audio_test = executable('dmr_audio_test',
                             sources : ['tests/unit/dmr_audio.cpp',
                                        'openrtx/src/core/dmr_audio.c',
@@ -1839,6 +1950,11 @@ dmr_debug_test = executable('dmr_debug_test',
                                                   'openrtx/include',
                                                   'platform/mcu/STM32F4xx'],
                             dependencies: [threads_dep, catch2_dep])
+
+c62_calib_test = executable('c62_calib_test',
+                            sources : ['tests/unit/C62_calib.cpp',
+                                       'platform/targets/c62/calib_C62.c'],
+                            kwargs  : unit_test_opts)
 
 dsp_oversampling_test = executable('dsp_oversampling_test',
                                     sources : unit_test_src + ['tests/unit/dsp_oversampling.cpp'],
@@ -2064,6 +2180,7 @@ test('UI Settings Test', ui_settings_test)
 test('UI Tuners Test', ui_tuners_test)
 test('M17 Packet Frame Test', m17_packet_test)
 test('M17 Frame Decoder Test', m17_decoder_test)
+test('C62 Calibration Test', c62_calib_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
@@ -2091,9 +2208,14 @@ test('DMR Receiver Test', dmr_receiver_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
+test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
+test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
 test('DMR Driver Harness', dmr_harness_test)
 test('DMR Driver Harness, MD-UV3x0', dmr_harness_uv3x0_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
+test('DMR Operating Mode Test, No Voice', opmode_dmr_novoice_test,
+     args : ['[novoice]'])
 test('DMR Voice Pipeline Test', dmr_audio_test)
 test('DMR Encode Level Test', dmr_audio_level_test)
 test('DMR Debug Tap Test', dmr_debug_test)

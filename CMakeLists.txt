@@ -21,9 +21,25 @@ cmake_minimum_required(VERSION 3.20.0)
 # NOTE: the board-specific CMakeLists.txt files have to use the ${OPENRTX_ROOT}
 # variable as the base path. E.g. ${OPENRTX_ROOT}/platform/drivers/somedriver.c
 #
+get_filename_component(WEST_TOPDIR $ENV{ZEPHYR_BASE} DIRECTORY)
+
 if (${BOARD} STREQUAL "ttwrplus")
     set(ARCH xtensa)
     set(CONF_FILE ${CMAKE_CURRENT_LIST_DIR}/platform/mcu/ESP32S3/zephyr.conf)
+
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/hal/espressif)
+elseif (${BOARD} STREQUAL "c62")
+    set(ARCH arm)
+    set(Zephyr-sdk_DIR $ENV{ZEPHYR_16_SDK_INSTALL_DIR}/cmake/)
+    set(CONF_FILE ${CMAKE_CURRENT_LIST_DIR}/platform/mcu/CSK6011B/zephyr.conf)
+
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/csk)
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/hal/cmsis)
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/hal/listenai/csk6_cm33)
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/lib/af)
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/lib/freertos_shims)
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/lib/lsf)
+    list(APPEND ZEPHYR_EXTRA_MODULES ${WEST_TOPDIR}/modules/lib/urpc)
 endif()
 
 #
@@ -56,6 +72,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(openrtx)
 
 execute_process(COMMAND git describe --tags --dirty --always
+                WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
                 OUTPUT_VARIABLE GIT_VER_ID
                 ERROR_QUIET
                 OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -168,6 +185,7 @@ target_sources(app
     openrtx/src/ui/widgets/Tuner.cpp
     openrtx/src/ui/widgets/Compass.cpp
     openrtx/src/ui/widgets/TextInput.cpp
+    openrtx/src/ui/widgets/Suggestions.cpp
     openrtx/src/ui/widgets/TextBlock.cpp
     openrtx/src/ui/app/ViewSlot.cpp
     openrtx/src/ui/views/TunerView.cpp
@@ -175,6 +193,7 @@ target_sources(app
     openrtx/src/ui/views/VolumeHud.cpp
     openrtx/src/ui/views/LowBatteryScreen.cpp
     openrtx/src/ui/views/TextInputView.cpp
+    openrtx/src/ui/views/DstPicker.cpp
     openrtx/src/ui/views/PickerView.cpp
     openrtx/src/ui/widgets/PickerGrid.cpp
     openrtx/src/ui/views/MacroView.cpp
