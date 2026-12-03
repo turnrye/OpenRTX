@@ -16,6 +16,16 @@
  * - ZZRG: DMR position valid, latitude, longitude, position error;
  * - ZZRP: P25 call valid, source and destination IDs.
  *
+ * And the DMR signalling services, sent and heard:
+ *
+ * - ZZSC<id>: sends a radio check of a radio;
+ * - ZZSA<id>: sends a call alert to a radio;
+ * - ZZSE: sends an emergency alarm to the channel's talkgroup or contact;
+ * - ZZSR: the last service sent: an enum dmrService, an enum
+ *   dmrServiceResult and its target;
+ * - ZZSH: the last call alert or emergency alarm heard: its sequence
+ *   number, 0 for none, an enum dmrService, its source and target.
+ *
  * And one that replaces the P25 modem tuning, to find a target's values on
  * the bench:
  *
@@ -35,6 +45,9 @@
 
 #include "core/cat/debug.hpp"
 #include "rtx/rtx.h"
+#ifdef CONFIG_DMR
+#include "rtx/OpMode_DMR.hpp"
+#endif
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
@@ -284,6 +297,121 @@ static int catDebugDmrGps(const CatRequest &req, CatAnswer &answer)
 }
 #endif
 
+#ifdef CONFIG_DMR
+// Highest 24-bit DMR ID
+static constexpr uint32_t MAX_DMR_ID = 0xFFFFFF;
+
+/**
+ * Ask the DMR mode for a signalling service to a radio.
+ *
+ * @param req: request, with the radio's ID.
+ * @param service: the service.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int requestToRadio(const CatRequest &req, const enum dmrService service)
+{
+    uint32_t id;
+    if ((cat_debugParseHex(req, &id, 1) != 1) || (id == 0) || (id > MAX_DMR_ID))
+        return -EINVAL;
+
+    return OpMode_DMR::requestService(service, id);
+}
+
+/**
+ * ZZSC: send a radio check of a radio.
+ *
+ * @param req: request, with the radio's ID.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugRadioCheck(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+    return requestToRadio(req, DMR_SERVICE_RADIO_CHECK);
+}
+
+/**
+ * ZZSA: send a call alert to a radio.
+ *
+ * @param req: request, with the radio's ID.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugCallAlert(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+    return requestToRadio(req, DMR_SERVICE_CALL_ALERT);
+}
+
+/**
+ * ZZSE: send an emergency alarm to the channel's talkgroup or contact.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugAlarm(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+    if (req.len != 0)
+        return -EINVAL;
+
+    return OpMode_DMR::requestService(DMR_SERVICE_EMERGENCY_ALARM, 0);
+}
+
+/**
+ * ZZSR: the last signalling service sent, how it went and its target.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugServiceSent(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZSR ", 5);
+    answer.appendNumber(snap.status.dmrSvcTxKind, 1, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrSvcTxResult, 1, 16);
+    appendId(answer, snap.status.dmrSvcTxDstId);
+    return 0;
+}
+
+/**
+ * ZZSH: the last call alert or emergency alarm heard: its sequence number,
+ * which service, its source and target.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugServiceHeard(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZSH ", 5);
+    answer.appendNumber(snap.status.dmrSvcRxSeq, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrSvcRxKind, 1, 16);
+    appendId(answer, snap.status.dmrSvcRxSrcId);
+    appendId(answer, snap.status.dmrSvcRxDstId);
+    return 0;
+}
+#endif
+
 /**
  * ZZRP: P25 call valid, source and destination.
  *
@@ -374,6 +502,11 @@ static CatDebugCommand rtxCommands[] = {
 #ifdef CONFIG_DMR
     { { 'R', 'A' }, catDebugDmrAlias, nullptr },
     { { 'R', 'G' }, catDebugDmrGps, nullptr },
+    { { 'S', 'C' }, catDebugRadioCheck, nullptr },
+    { { 'S', 'A' }, catDebugCallAlert, nullptr },
+    { { 'S', 'E' }, catDebugAlarm, nullptr },
+    { { 'S', 'R' }, catDebugServiceSent, nullptr },
+    { { 'S', 'H' }, catDebugServiceHeard, nullptr },
 #endif
     { { 'R', 'P' }, catDebugP25, nullptr },
 #ifdef CONFIG_P25
