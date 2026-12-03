@@ -236,6 +236,12 @@ private:
     /// Receive any NAC when the NAC setting is this value.
     static constexpr uint16_t NAC_ANY = 0xF7E;
 
+    /// Repeat any NAC: a repeater's setting, never transmitted either.
+    static constexpr uint16_t NAC_REPEAT_ANY = 0xF7F;
+
+    /// The default NAC, transmitted in place of the two above.
+    static constexpr uint16_t NAC_DEFAULT = 0x293;
+
     /// Talkgroup addressed to every unit.
     static constexpr uint32_t TGID_ALL_CALL = 0xFFFF;
 

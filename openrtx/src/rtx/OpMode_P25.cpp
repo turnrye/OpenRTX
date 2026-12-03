@@ -514,9 +514,15 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         AudioCodec::startEncode(txAudioPath);
         radio_enableTx();
 
+        // A subscriber never transmits the NACs $F7E and $F7F, reserved to
+        // receivers; with "receive any" it sends the default $293
+        // (TIA-102.BAAD-B 2.5, page 10).
+        txNac = status->p25Nac;
+        if ((txNac == NAC_ANY) || (txNac == NAC_REPEAT_ANY))
+            txNac = NAC_DEFAULT;
+
         // Group voice call: an individual call to a talkgroup ID is shown
         // as such by factory radios and their screening mutes the audio.
-        txNac = status->p25Nac;
         txData.reset();
         txData.setLCF(P25_LCF_GROUP);
         txData.setSrcId(status->p25SrcId);
