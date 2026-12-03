@@ -232,7 +232,7 @@ int cat_cmdZN(const CatRequest &req, CatAnswer &answer);
 /**
  * ZE: DMR settings, one record: radio ID and talkgroup (8 digits each),
  * colour code (2), timeslot (1 or 2), private call, all calls and talker
- * alias (0 or 1).
+ * alias (0 or 1). A record without the talker alias flag leaves it unchanged.
  */
 int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
 

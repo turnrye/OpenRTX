@@ -451,13 +451,19 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
                         "ZE0310612300000091011101;"));
         REQUIRE(state.settings.dmr_alias_off == 0);
 
+        // A record without the talker alias flag leaves the setting alone
+        REQUIRE(answers("ZE031061230000009202210;ZE;",
+                        "ZE0310612300000092022101;"));
+        REQUIRE(state.settings.dmr_talkgroup == 92);
+        REQUIRE(state.settings.dmr_alias_off == 0);
+
         // Colour code 16, timeslot 3, a flag of 2, a short record, an ID too
         // large
         REQUIRE(answers("ZE0310612300000091161101;", "?;"));
         REQUIRE(answers("ZE0310612300000091013101;", "?;"));
         REQUIRE(answers("ZE0310612300000091011201;", "?;"));
         REQUIRE(answers("ZE0310612300000091011102;", "?;"));
-        REQUIRE(answers("ZE031061230000009101110;", "?;"));
+        REQUIRE(answers("ZE03106123000000910111;", "?;"));
         REQUIRE(answers("ZE1677721600000091011101;", "?;"));
     }
 

@@ -32,8 +32,8 @@ static constexpr uint32_t NAC_MAX = 0xFFF;
 static constexpr size_t NAC_DIGITS = 3;
 
 // ZE record: ID, talkgroup, colour code (2), timeslot, private, all calls,
-// talker alias
-static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 4;
+// then the optional talker alias flag
+static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 3;
 
 // ZF record: source ID, destination ID, NAC, destination check
 static constexpr size_t ZF_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
@@ -113,19 +113,22 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
         return 0;
     }
 
-    if (req.len != ZE_LENGTH)
+    // The talker alias flag came later: a record without it leaves the
+    // setting as it is, so tools written before it keep working.
+    const bool hasAlias = (req.len == ZE_LENGTH + 1);
+    if ((req.len != ZE_LENGTH) && (hasAlias == false))
         return -EINVAL;
 
     const char *f = req.args;
     uint32_t id, talkgroup, colorCode, timeslot;
-    bool privateCall, allCalls, alias;
+    bool privateCall, allCalls, alias = false;
     bool valid = readField(f, ID_DIGITS, ID_MAX, id)
               && readField(f + ID_DIGITS, ID_DIGITS, ID_MAX, talkgroup)
               && readField(f + (2 * ID_DIGITS), 2, COLOR_CODE_MAX, colorCode)
-              && readField(f + ZE_LENGTH - 4, 1, 2, timeslot) && (timeslot >= 1)
-              && readFlag(f[ZE_LENGTH - 3], privateCall)
-              && readFlag(f[ZE_LENGTH - 2], allCalls)
-              && readFlag(f[ZE_LENGTH - 1], alias);
+              && readField(f + ZE_LENGTH - 3, 1, 2, timeslot) && (timeslot >= 1)
+              && readFlag(f[ZE_LENGTH - 2], privateCall)
+              && readFlag(f[ZE_LENGTH - 1], allCalls)
+              && ((hasAlias == false) || readFlag(f[ZE_LENGTH], alias));
     if (valid == false)
         return -EINVAL;
 
@@ -136,7 +139,8 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
         st.dmr_timeslot = timeslot - 1;
         st.dmr_private_call = privateCall;
         st.dmr_rx_promisc = allCalls;
-        st.dmr_alias_off = !alias;
+        if (hasAlias)
+            st.dmr_alias_off = !alias;
     });
     return 0;
 }
