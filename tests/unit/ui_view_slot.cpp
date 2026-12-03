@@ -170,6 +170,7 @@ TEST_CASE("The macro menu replaces and restores the screen below", "[ui][slot]")
     /* Edit the Step row. */
     nav.dispatch(key(KEY_DOWN));
     nav.dispatch(key(KEY_DOWN));
+    nav.dispatch(key(KEY_DOWN));
     nav.dispatch(key(KEY_ENTER));
     const uint8_t step = state.step_index;
 
@@ -181,12 +182,12 @@ TEST_CASE("The macro menu replaces and restores the screen below", "[ui][slot]")
     nav.closeModal();
     REQUIRE(nav.active()->id() == ViewId::Radio);
     REQUIRE(uiMemory.inlineEdit.owner == ViewId::Count);
-    REQUIRE(selectedRow(nav) == 2);
+    REQUIRE(selectedRow(nav) == 3);
 
     /* Still editing: UP steps the value instead of moving the selection. */
     nav.dispatch(key(KEY_UP));
     REQUIRE(state.step_index != step);
-    REQUIRE(selectedRow(nav) == 2);
+    REQUIRE(selectedRow(nav) == 3);
 
     /* ESC ends the edit, the next one goes back. */
     nav.dispatch(key(KEY_ESC));
@@ -295,8 +296,7 @@ TEST_CASE("The editor survives the picker", "[ui][slot]")
 
     nav.setRoot(ViewId::Tuner);
     nav.openModal(ViewId::M17);
-    nav.dispatch(key(KEY_DOWN)); /* Meta Txt */
-    nav.dispatch(key(KEY_ENTER));
+    nav.dispatch(key(KEY_ENTER)); /* Meta Txt */
     REQUIRE(nav.active()->id() == ViewId::TextInput);
     REQUIRE(uiMemory.edit.work != nullptr);
 

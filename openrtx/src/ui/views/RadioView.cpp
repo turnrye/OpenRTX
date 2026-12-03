@@ -7,11 +7,13 @@
 #include "views/RadioView.hpp"
 #include "base/Event.hpp"
 #include "views/UiMemory.hpp"
+#include "interfaces/delays.h"
 #include "interfaces/keyboard.h"
 #include "core/utils.h"
 #include "core/state.h"
 #include "core/voicePrompts.h"
 #include "core/voicePromptUtils.h"
+#include "widgets/Charsets.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -164,6 +166,7 @@ static void announceTimeout(vpQueueFlags flags)
 
 void RadioView::build()
 {
+    items[RowCallsign].label = STR(callsign);
     items[RowOffset].label = STR(offset);
     items[RowDirection].label = STR(direction);
     items[RowStep].label = STR(step);
@@ -173,7 +176,8 @@ void RadioView::build()
 
 RadioView::RowKind RadioView::rowKind(uint8_t row) const
 {
-    return (row == RowOffset) ? RowKind::Custom : RowKind::Stepper;
+    return ((row == RowCallsign) || (row == RowOffset)) ? RowKind::Custom :
+                                                          RowKind::Stepper;
 }
 
 void RadioView::formatValue(uint8_t row, char *out, size_t cap)
@@ -193,8 +197,13 @@ void RadioView::formatValue(uint8_t row, char *out, size_t cap)
 
 void RadioView::refreshCustom(uint8_t row, bool speak)
 {
-    (void)row;
-    if (editing && (editRow == RowOffset)) {
+    if (row == RowCallsign) {
+        if (editing && (editRow == RowCallsign))
+            callsign.formatBracketed(values(RowCallsign), VALUE_SIZE);
+        else
+            sniprintf(values(RowCallsign), VALUE_SIZE, "%s",
+                      state.settings.callsign);
+    } else if (editing && (editRow == RowOffset)) {
         const uint32_t khz = offsetKhz();
         sniprintf(values(RowOffset), VALUE_SIZE, "<%u kHz>",
                   static_cast<unsigned>(khz));
@@ -213,9 +222,23 @@ void RadioView::bindOffset()
                                FONT_SIZE_8PT);
 }
 
+void RadioView::bindCallsign()
+{
+    callsign.configure(callBuf, sizeof(callBuf), CHARSET_CALLSIGN,
+                       TextInput::Mode::SingleLine, FONT_SIZE_8PT);
+    callsign.setMultiTap(MTAP_CALLSIGN);
+}
+
 void RadioView::onBeginEdit(uint8_t row)
 {
-    (void)row;
+    if (row == RowCallsign) {
+        strncpy(callBuf, state.settings.callsign, sizeof(callBuf) - 1);
+        callBuf[sizeof(callBuf) - 1] = '\0';
+        bindCallsign();
+        callsign.begin();
+        return;
+    }
+
     /* Pre-fill the keypad with the current split, so ENTER keeps it. */
     const channel_t &ch = state.channel;
     offsetNeg = (ch.tx_frequency < ch.rx_frequency);
@@ -226,6 +249,14 @@ void RadioView::onBeginEdit(uint8_t row)
 
 void RadioView::saveCustom(EditBlob<CUSTOM_EDIT> &e) const
 {
+    if (editRow == RowCallsign) {
+        CallsignEdit c;
+        memcpy(c.text, callBuf, sizeof(c.text));
+        c.cursor = callsign.cursor();
+        e.put(c);
+        return;
+    }
+
     OffsetEdit o;
     memcpy(o.digits, offsetBuf, sizeof(o.digits));
     o.slot = static_cast<uint8_t>(offsetInput.cursorSlot());
@@ -236,6 +267,16 @@ void RadioView::saveCustom(EditBlob<CUSTOM_EDIT> &e) const
 
 void RadioView::restoreCustom(const EditBlob<CUSTOM_EDIT> &e)
 {
+    if (editRow == RowCallsign) {
+        CallsignEdit c;
+        e.get(c);
+        memcpy(callBuf, c.text, sizeof(callBuf));
+        bindCallsign();
+        callsign.resume(c.cursor, 0);
+        refreshCustom(RowCallsign, false);
+        return;
+    }
+
     OffsetEdit o;
     e.get(o);
     bindOffset();
@@ -350,12 +391,54 @@ void RadioView::announceKey(uint32_t keys)
             static_cast<char>('0' + offsetInput.slotDigit(n - 1)));
 }
 
+void RadioView::callsignConfirm()
+{
+    strncpy(state.settings.callsign, callBuf,
+            sizeof(state.settings.callsign) - 1);
+    state.settings.callsign[sizeof(state.settings.callsign) - 1] = '\0';
+    requestSyncRtx();
+
+    endEdit();
+}
+
+void RadioView::callsignEvent(const Event &e)
+{
+    switch (callsign.handleEvent(e, getTick())) {
+        case TextInput::KeyResult::Committed:
+            callsignConfirm();
+            break;
+
+        case TextInput::KeyResult::Cancelled:
+            endEdit();
+            break;
+
+        case TextInput::KeyResult::Editing:
+            refreshCustom(RowCallsign, false);
+            if (state.settings.vpLevel >= vpLow)
+                vp_announceInputChar(callsign.cursorChar());
+            break;
+
+        default:
+            break;
+    }
+}
+
 bool RadioView::onEditEvent(const Event &e)
 {
-    /* Direction and Step are plain Steppers: the base handles them. */
-    if (editRow != RowOffset)
+    /* Direction, Step and TX Timeout are plain Steppers: the base handles
+     * them. */
+    if (editRow == RowCallsign)
+        callsignEvent(e);
+    else if (editRow == RowOffset)
+        offsetEvent(e);
+    else
         return false;
 
+    return true;
+}
+
+void RadioView::offsetEvent(const Event &e)
+{
     int8_t dir = 0;
     switch (e.kind) {
         case EvKind::Encoder:
@@ -374,11 +457,11 @@ bool RadioView::onEditEvent(const Event &e)
             const uint32_t k = e.keys;
             if ((k & KEY_ENTER) != 0u) {
                 offsetApply();
-                return true;
+                return;
             }
             if ((k & KEY_ESC) != 0u) {
                 endEdit();
-                return true;
+                return;
             }
             if ((k & (KEY_UP | KEY_RIGHT)) != 0u) {
                 dir = +1;
@@ -391,7 +474,7 @@ bool RadioView::onEditEvent(const Event &e)
                     offsetInput.handlePrefilledKey(k, offsetPristine, 0);
                     refreshCustom(RowOffset, false);
                 }
-                return true;
+                return;
             }
             break;
         }
@@ -401,7 +484,6 @@ bool RadioView::onEditEvent(const Event &e)
     }
     if (dir != 0)
         offsetAdjust(dir);
-    return true;
 }
 
 } // namespace ortxui

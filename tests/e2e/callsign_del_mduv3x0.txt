@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# M17 callsign delete on a keypad without LEFT/RIGHT: DOWN moves the cursor
+# Callsign delete on a keypad without LEFT/RIGHT: DOWN moves the cursor
 # right and '*' deletes the character before it.
 wait_stable 5000 3
 key ENTER
 wait_stable
 key DOWN DOWN DOWN DOWN DOWN ENTER
 wait_stable
-# M17 is Settings row idx 4.
-key DOWN DOWN DOWN DOWN ENTER
+# Radio is Settings row idx 3.
+key DOWN DOWN DOWN ENTER
 wait_stable
 # Edit Callsign ("N0CALL", cursor on the leading 'N').
 key ENTER
@@ -23,7 +23,7 @@ screenshot_sync callsign_del_cursor.bmp
 key STAR
 wait_stable
 screenshot_sync callsign_deleted.bmp
-# ENTER commits: the M17 settings show the shorter callsign.
+# ENTER commits: the Radio settings show the shorter callsign.
 key ENTER
 wait_stable
 screenshot_sync callsign_committed.bmp

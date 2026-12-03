@@ -22,7 +22,12 @@ namespace ortxui
 {
 
 /**
- * The Settings > Radio screen, for the current channel:
+ * The Settings > Radio screen:
+ *  - Callsign: the radio's own, sent as the M17 source, the DMR talker alias
+ *    and the sender of a message. Edited in place with the cursor character
+ *    in brackets ("W1[A]W"); ENTER stores it, ESC restores it.
+ *
+ * For the current channel:
  *  - Offset: the TX/RX split. ENTER opens a keypad entry (shown as <N kHz>)
  *    pre-filled with the current split; digits retype it, '*' backspaces,
  *    UP/DOWN or the knob nudge it by the tuning step, ENTER applies it as
@@ -33,8 +38,8 @@ namespace ortxui
  *  - TX Timeout: the longest a transmission lasts, in every mode, OFF or in
  *    steps of TX_TIMEOUT_STEP_S seconds. A setting, not part of the channel.
  *
- * Offset and Direction change tx_frequency, and TX Timeout the rtx module's
- * timeout, so they request an rtx sync; Step only changes the VFO increment.
+ * Callsign, Offset and Direction reach the rtx module, as does TX Timeout,
+ * so they request an rtx sync; Step only changes the VFO increment.
  */
 class RadioView : public SettingsListView
 {
@@ -49,7 +54,7 @@ public:
     void build() override;
 
 private:
-    /** Offset is a Custom row, the others are Steppers. */
+    /** Callsign and Offset are Custom rows, the others are Steppers. */
     RowKind rowKind(uint8_t row) const override;
 
     /** Render Direction, Step or TX Timeout. */
@@ -58,13 +63,13 @@ private:
     /** Flip Direction, cycle Step or step TX Timeout. */
     void onAdjust(uint8_t row, int8_t dir) override;
 
-    /** Pre-fill the offset entry. */
+    /** Load the callsign editor, or pre-fill the offset entry. */
     void onBeginEdit(uint8_t row) override;
 
-    /** Drive the offset entry. */
+    /** Drive the callsign editor or the offset entry. */
     bool onEditEvent(const Event &e) override;
 
-    /** Render the offset, or the entry while it is open. */
+    /** Render the callsign or the offset, or its editor while it is open. */
     void refreshCustom(uint8_t row, bool speak) override;
 
     /** Speak Step and TX Timeout with their unit, the others as the base. */
@@ -79,11 +84,31 @@ private:
      */
     void announceKey(uint32_t keys);
 
-    /** Keep the offset being entered. */
+    /** Keep the callsign or the offset being entered. */
     void saveCustom(EditBlob<CUSTOM_EDIT> &e) const override;
 
-    /** Reopen the offset entry kept by saveCustom(). */
+    /** Reopen the callsign editor or offset entry kept by saveCustom(). */
     void restoreCustom(const EditBlob<CUSTOM_EDIT> &e) override;
+
+    /** Bind the callsign editor to callBuf. */
+    void bindCallsign();
+
+    /** Store the edited callsign and leave the edit. */
+    void callsignConfirm();
+
+    /**
+     * Drive the callsign editor.
+     *
+     * @param e: event.
+     */
+    void callsignEvent(const Event &e);
+
+    /**
+     * Drive the offset entry.
+     *
+     * @param e: event.
+     */
+    void offsetEvent(const Event &e);
 
     /** Bind the offset entry to its buffer, emptied. */
     void bindOffset();
@@ -107,6 +132,7 @@ private:
 
     /** Rows, top to bottom. */
     enum Row : uint8_t {
+        RowCallsign,  ///< The radio's callsign
         RowOffset,    ///< TX/RX split
         RowDirection, ///< Sign of the split
         RowStep,      ///< VFO tuning step
@@ -116,6 +142,12 @@ private:
 
     static constexpr size_t OFFSET_SIZE = 8; ///< Offset digits and the NUL
 
+    /** A callsign edit kept while the view is destroyed. */
+    struct CallsignEdit {
+        char text[sizeof(settings_t::callsign)]; ///< Callsign being edited
+        uint16_t cursor;                         ///< Cursor position
+    };
+
     /** An offset entry kept while the view is destroyed. */
     struct OffsetEdit {
         char digits[OFFSET_SIZE]; ///< Offset digits
@@ -124,9 +156,11 @@ private:
         bool pristine;            ///< The digits are still the pre-fill
     };
 
-    std::array<ListItem, RowCount> items = {}; ///< Rows
-    TextInput offsetInput;                     ///< Offset keypad entry
-    char offsetBuf[OFFSET_SIZE] = { 0 };       ///< Offset digits, in kHz
+    std::array<ListItem, RowCount> items = {};       ///< Rows
+    TextInput callsign;                              ///< Field editing callBuf
+    TextInput offsetInput;                           ///< Offset keypad entry
+    char callBuf[sizeof(settings_t::callsign)] = {}; ///< Callsign being edited
+    char offsetBuf[OFFSET_SIZE] = { 0 };             ///< Offset digits, in kHz
     bool offsetNeg = false;     ///< The split is negative (tx < rx)
     bool offsetPristine = true; ///< Pre-filled: the first digit retypes it
 };

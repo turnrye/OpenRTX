@@ -15,9 +15,7 @@ wait_stable
 # M17 is Settings row idx 4.
 key DOWN DOWN DOWN DOWN ENTER
 wait_stable
-# Open the Meta Txt modal (row 1).
-key DOWN
-wait_stable
+# Open the Meta Txt modal (the first row).
 key ENTER
 wait_stable
 # Type over the default: 3 -> 'd'; 6 6 6 -> 'o' (cycle m,n,o); 4 -> 'g'.
