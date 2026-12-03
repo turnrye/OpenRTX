@@ -2751,3 +2751,84 @@ TEST_CASE("DMR opmode acknowledges a TMS text that asks for it",
     REQUIRE(ah.format == DMR_DPF_CONFIRMED);
     REQUIRE(ah.dstId == PEER_ID);
 }
+
+/* -------------------------------------------- one transmission at a time */
+
+TEST_CASE("DMR opmode holds a service request behind a packet being sent",
+          "[dmr][opmode][data][service]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = servicing(mode);
+    TextDesc tx;
+    ModeStop stop{ mode };
+
+    SECTION("Asked for while the packet waits for its response")
+    {
+        textTo(tx, "Hi", PEER_ID, false, true);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        REQUIRE(untilSent(mode, s, 1, 1000));
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_SUBMITTED);
+
+        REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567)
+                == 0);
+        runFor(mode, s, 500);
+        REQUIRE_FALSE(sentAnswer());
+        REQUIRE(s.dmrSvcTxResult == DMR_SERVICE_RUNNING);
+
+        // Its try goes once the packet is answered
+        responseIn(DMR_RESPONSE_ACK, 0);
+        run(mode, s, 1);
+        REQUIRE(tx.desc.status == PKT_STATUS_DONE);
+        REQUIRE(sendsWithin(mode, s, 1000));
+        REQUIRE(sentCsbk == OUR_CHECK);
+        REQUIRE(sentData.size() == 1);
+    }
+
+    SECTION("Asked for together: the packet goes first")
+    {
+        textTo(tx, "Hello all", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567)
+                == 0);
+        REQUIRE(sendsWithin(mode, s, 1000));
+        REQUIRE(sentCsbk == OUR_CHECK);
+        REQUIRE(tx.desc.status == PKT_STATUS_DONE);
+
+        auto data = std::find(calls.begin(), calls.end(), "data");
+        auto csbk = std::find(calls.begin(), calls.end(), "csbk");
+        REQUIRE(data < csbk);
+        REQUIRE(sentData.size() == 1);
+    }
+}
+
+TEST_CASE("DMR opmode sends the data response owed ahead of a service request",
+          "[dmr][opmode][data][service]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = servicing(mode);
+    TextDesc rx;
+    ModeStop stop{ mode };
+    REQUIRE(mode.addPacketRx(&rx.desc) == 0);
+
+    // The request waits for the channel the packet coming in keeps busy
+    REQUIRE(OpMode_DMR::requestService(DMR_SERVICE_RADIO_CHECK, 1234567) == 0);
+    dataIn(mode, s, textFrom("Hi", true, false));
+    REQUIRE_FALSE(sentAnswer());
+
+    // The response goes at once, and alone
+    run(mode, s, 1);
+    REQUIRE(sentData.size() == 1);
+    REQUIRE(sentResponse().respClass == DMR_RESPONSE_ACK);
+    REQUIRE_FALSE(sentAnswer());
+    REQUIRE(rx.desc.status == PKT_STATUS_DONE);
+
+    // Then the request, once the response is out
+    run(mode, s);
+    REQUIRE(s.opStatus == RX);
+    REQUIRE(sendsWithin(mode, s, 1000));
+    REQUIRE(sentCsbk == OUR_CHECK);
+    REQUIRE(sentData.size() == 1);
+}
