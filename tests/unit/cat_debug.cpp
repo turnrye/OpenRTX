@@ -7,7 +7,8 @@
 /*
  * Tests of the CAT debug commands (CONFIG_CAT_DEBUG): dispatch to the
  * registered commands, their parameters, calls on the RTX thread and the
- * debug lines the radio sends on its own.
+ * debug lines the radio sends on its own, and the station list read on the
+ * UI thread.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +22,8 @@
 
 #include "core/cat/cat.h"
 #include "core/cat/debug.hpp"
+#include "core/stations.h"
+#include "interfaces/delays.h"
 #include "rtx/rtx.h"
 
 /**
@@ -417,4 +420,79 @@ TEST_CASE("CAT debug reads and sends DMR packet data", "[cat][debug]")
         REQUIRE(answers("ZZDS 9 1 0 0 0;", "?;"));
         REQUIRE(answers("ZZDQ;", "ZZDQ 0 00000000;"));
     }
+}
+
+/**
+ * Run the UI thread's side of the station list calls while in scope.
+ */
+class UiThread
+{
+public:
+    UiThread() : running(true), thread([this]() { loop(); })
+    {
+    }
+
+    ~UiThread()
+    {
+        running = false;
+        thread.join();
+    }
+
+private:
+    void loop()
+    {
+        while (running) {
+            cat_debugStationsService();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+
+    std::atomic<bool> running;
+    std::thread thread;
+};
+
+TEST_CASE("CAT debug reads the station list", "[cat][debug][stations]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    REQUIRE(stations_init() == 0);
+    UiThread ui;
+
+    // Heard long enough ago for the age to read FFFF
+    const uint32_t then = static_cast<uint32_t>(getTick() / 1000) - 100000;
+
+    SECTION("An empty list")
+    {
+        REQUIRE(answers("ZZSL;", "ZZSL 00;"));
+        REQUIRE(answers("ZZSL0;", "?;"));
+        REQUIRE(answers("ZZST0 0;", "?;"));
+    }
+
+    SECTION("A DMR station with its alias and position")
+    {
+        struct station *s = stations_update("2357322", STATION_CARRIER_DMR,
+                                            then);
+        REQUIRE(s != nullptr);
+        s->valid = STATION_HAS_POSITION;
+        s->latitude = 35149502;
+        s->longitude = -90048999;
+        strcpy(s->text, "AB1CDE Ryan Turner, Memphis TN!");
+        stations_update("N0CALL", STATION_CARRIER_M17, then);
+
+        REQUIRE(answers("ZZSL;", "ZZSL 02;"));
+        REQUIRE(
+            answers("ZZSL1;", "ZZSL01 1 2 01 FFFF 021856BE FAA1F619 2357322;"));
+        REQUIRE(
+            answers("ZZSL0;", "ZZSL00 0 1 00 FFFF 00000000 00000000 N0CALL;"));
+        REQUIRE(answers("ZZST1 0;",
+                        "ZZST01 0 1F 414231434445205279616E205475726E;"));
+        REQUIRE(
+            answers("ZZST1 1;", "ZZST01 1 1F 65722C204D656D7068697320544E21;"));
+        REQUIRE(answers("ZZST1 2;", "ZZST01 2 1F -;"));
+        REQUIRE(answers("ZZST1 3;", "?;"));
+        REQUIRE(answers("ZZST0 0;", "ZZST00 0 00 -;"));
+        REQUIRE(answers("ZZST1;", "?;"));
+        REQUIRE(answers("ZZSL2;", "?;"));
+    }
+
+    stations_terminate();
 }

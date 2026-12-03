@@ -113,4 +113,10 @@ int cat_cmdZZ(const CatRequest &req, CatAnswer &answer);
  */
 void cat_debugRtxInit();
 
+/**
+ * Register the debug commands reading the station list, ZZSL and ZZST, in
+ * builds with CONFIG_STATIONS.
+ */
+void cat_debugStationsInit();
+
 #endif // CAT_DEBUG_H

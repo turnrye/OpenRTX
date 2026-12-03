@@ -138,6 +138,9 @@ int cat_init(const struct chardev_ops *dev)
 
 #ifdef CONFIG_CAT_DEBUG
     cat_debugRtxInit();
+#ifdef CONFIG_STATIONS
+    cat_debugStationsInit();
+#endif
 #endif
 
     return 0;

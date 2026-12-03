@@ -121,6 +121,10 @@ void *ui_threadFunc(void *arg)
         dmrStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
         #endif
 
+        #if defined(CONFIG_CAT_DEBUG) && defined(CONFIG_STATIONS)
+        cat_debugStationsService();
+        #endif
+
         // If synchronization needed take mutex and update RTX configuration
         if(sync_rtx)
         {

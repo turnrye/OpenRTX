@@ -94,6 +94,13 @@ void cat_task(const long long now);
 void cat_debugService();
 
 /**
+ * Run the call a CAT debug command reading the station list queued for the UI
+ * thread, which owns the list, if any. Called periodically from the UI thread,
+ * in builds with CONFIG_CAT_DEBUG.
+ */
+void cat_debugStationsService();
+
+/**
  * Run the call a CAT message command queued for the UI thread, which owns the
  * message inbox, if any. Called periodically from the UI thread.
  */
