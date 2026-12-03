@@ -28,6 +28,9 @@ add_project_arguments('-DCODEC2_MODE_3200_EN=1'   , language : 'c')
 add_project_arguments('-DFREEDV_MODE_EN_DEFAULT=0', language : 'c')
 add_project_arguments('-w'                        , language : 'c')
 
+# Leave the asserts out, as codec2's own CMake release build does
+add_project_arguments('-DNDEBUG'                   , language : 'c')
+
 codec2 = static_library('codec2',
                         codec2_src,
                         include_directories : codec2_inc,
