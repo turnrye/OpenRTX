@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+# codeplug: dst.rtxc
+
+# The destination picker on the tuner. dst.rtxc holds two M17 contacts, two
+# DMR talkgroups and a DMR private contact. Pin a strong signal so the
+# saturated S-meter is deterministic (see tuner_tune).
+rssi 0
+wait_stable 5000 3
+# MONI+5 switches the VFO from FM to M17; # opens the picker: an empty field
+# over the broadcast and service addresses, then the M17 contacts.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync m17_open.bmp
+# DOWN selects the rows below the field.
+key DOWN DOWN
+wait_stable
+screenshot_sync m17_scrolled.bmp
+# Typing drops the selection and keeps what starts with the text: 9 types
+# W, which only W1AW starts with.
+key 9
+wait_stable
+screenshot_sync m17_typed.bmp
+# DOWN selects it, ENTER takes it.
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync m17_picked.bmp
+# MONI+5 switches to DMR: the talkgroup set, the default one, the all call,
+# then the contacts.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync dmr_open.bmp
+# 3 retypes the talkgroup: the contacts starting with 3 are left. The
+# private contact picked makes the call private.
+key 3
+wait_stable
+key DOWN DOWN
+wait_stable
+screenshot_sync dmr_selected.bmp
+key ENTER
+wait_stable
+screenshot_sync dmr_picked.bmp
+# MONI+5 switches to P25: the talkgroup set, unset here, and the all call.
+# ESC leaves it unchanged.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync p25_open.bmp
+key ESC
+wait_stable
+screenshot_sync p25_cancelled.bmp
+quit

@@ -21,9 +21,18 @@
 #include "core/messages.h"
 #include "widgets/Charsets.hpp"
 #include "widgets/List.hpp"
+#include "widgets/Suggestions.hpp"
 
 namespace ortxui
 {
+
+/**
+ * Store the result of an edit that offers suggestions.
+ *
+ * @param text: text typed, without trailing blanks.
+ * @param picked: suggestion selected, which wins over the text, or nullptr.
+ */
+using EditStore = void (*)(const char *text, const Suggestions::Entry *picked);
 
 /**
  * A text field the modal editor is working on. The target outlives the views
@@ -31,14 +40,18 @@ namespace ortxui
  */
 struct EditRequest {
     UiText title;             ///< Editor title
-    char *dst;                ///< Field a commit writes
+    char *dst;                ///< Field a commit writes, or nullptr
     char *work;               ///< Working copy, cap bytes on the heap
     const Charset *charset;   ///< Characters the cursor cycles through
     const MultiTapTable *tap; ///< Keypad multi-tap table
+    Suggestions *suggest;     ///< Values offered, on the heap, or nullptr
+    EditStore store;          ///< Stores a commit in place of dst, or nullptr
     uint32_t picked;          ///< Code point from the picker, 0 if none
     uint16_t cap;             ///< Capacity of dst and work, with the NUL
     uint16_t cursor;          ///< Cursor position in work
     uint16_t topRow;          ///< First visible wrapped row
+    int16_t suggestSelected;  ///< Suggestion selected, -1 for the text typed
+    uint16_t suggestTop;      ///< First visible suggestion
     uint8_t pickerSelected;   ///< Picker selection
     uint8_t pickerTop;        ///< Picker scroll row
     bool multiline;           ///< Field wraps over several lines
@@ -166,7 +179,25 @@ struct UiMemory {
                   const Charset &cs, const MultiTapTable &tap, bool multiline,
                   bool rtx);
 
-    /** Free the editor's working copy. */
+    /**
+     * Ask the text editor for a value it offers suggestions for, allocating
+     * its working copy and an empty suggestion table for the caller to fill.
+     *
+     * @param title: editor title.
+     * @param text: value the field starts with.
+     * @param cap: field capacity, including the NUL.
+     * @param cs: characters the cursor cycles through.
+     * @param tap: keypad multi-tap table.
+     * @param store: stores the result on commit.
+     * @param rtx: whether a commit reconfigures the radio.
+     * @return the suggestion table, or nullptr if the editor could not be
+     * allocated.
+     */
+    Suggestions *openPick(const UiText &title, const char *text, uint16_t cap,
+                          const Charset &cs, const MultiTapTable &tap,
+                          EditStore store, bool rtx);
+
+    /** Free the editor's working copy and suggestions. */
     void closeEdit();
 
     std::array<ListPos, VIEW_COUNT> lists; ///< List position of each view
@@ -180,6 +211,20 @@ struct UiMemory {
     uint8_t selectedTuner; ///< Tuner the keys act on, from 0
     bool draftReply;       ///< Draft answers a received message
     bool keypadLocked;     ///< Keys are ignored outside the macro menu
+
+private:
+    /**
+     * Free the editor, then allocate its working copy and reset the request.
+     *
+     * @param title: editor title.
+     * @param text: text the working copy starts with.
+     * @param cap: capacity of the working copy, including the NUL.
+     * @param cs: characters the cursor cycles through.
+     * @param tap: keypad multi-tap table.
+     * @return false if the working copy could not be allocated.
+     */
+    bool startEdit(const UiText &title, const char *text, uint16_t cap,
+                   const Charset &cs, const MultiTapTable &tap);
 };
 
 /** The UI memory. */

@@ -5,6 +5,7 @@
  */
 
 #include "views/DmrView.hpp"
+#include "views/DstPicker.hpp"
 #include "base/UiFormat.hpp"
 #include "views/UiMemory.hpp"
 #include "core/state.h"
@@ -38,8 +39,9 @@ DmrView::RowKind DmrView::rowKind(uint8_t row) const
 {
     switch (row) {
         case RowId:
-        case RowTalkgroup:
             return RowKind::Custom;
+        case RowTalkgroup:
+            return RowKind::Action;
         case RowAllCalls:
         case RowAlias:
             return RowKind::Checkbox;
@@ -53,6 +55,10 @@ void DmrView::formatValue(uint8_t row, char *out, size_t cap)
     const settings_t &st = state.settings;
 
     switch (row) {
+        case RowTalkgroup:
+            sniprintf(out, cap, "%lu",
+                      static_cast<unsigned long>(st.dmr_talkgroup));
+            break;
         case RowColorCode:
             sniprintf(out, cap, "%u", static_cast<unsigned>(st.dmr_colorcode));
             break;
@@ -89,6 +95,15 @@ void DmrView::onAdjust(uint8_t row, int8_t dir)
     requestSyncRtx();
 }
 
+NavIntent DmrView::onActivate(uint8_t row)
+{
+    /* The talkgroup is the only Action row. */
+    (void)row;
+    if (DstPicker::open(OPMODE_DMR))
+        return NavIntent::push(ViewId::TextInput);
+    return NavIntent::none();
+}
+
 void DmrView::onToggle(uint8_t row, bool on)
 {
     if (row == RowAlias)
@@ -100,8 +115,9 @@ void DmrView::onToggle(uint8_t row, bool on)
 
 void DmrView::idField(uint8_t row, IdField &f) const
 {
-    const settings_t &st = state.settings;
-    f.value = (row == RowId) ? st.dmr_id : st.dmr_talkgroup;
+    /* The radio ID is the only Custom row. */
+    (void)row;
+    f.value = state.settings.dmr_id;
     f.min = 0;
     f.max = ID_MAX;
     f.base = 10;
@@ -110,10 +126,9 @@ void DmrView::idField(uint8_t row, IdField &f) const
 
 void DmrView::storeId(uint8_t row, uint32_t value)
 {
-    if (row == RowId)
-        state.settings.dmr_id = value;
-    else
-        state.settings.dmr_talkgroup = value;
+    /* The radio ID is the only Custom row. */
+    (void)row;
+    state.settings.dmr_id = value;
     requestSyncRtx();
 }
 

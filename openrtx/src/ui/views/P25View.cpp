@@ -5,6 +5,7 @@
  */
 
 #include "views/P25View.hpp"
+#include "views/DstPicker.hpp"
 #include "base/UiFormat.hpp"
 #include "views/UiMemory.hpp"
 #include "core/state.h"
@@ -31,7 +32,31 @@ void P25View::build()
 
 P25View::RowKind P25View::rowKind(uint8_t row) const
 {
-    return (row == RowDstCheck) ? RowKind::Checkbox : RowKind::Custom;
+    switch (row) {
+        case RowTalkgroup:
+            return RowKind::Action;
+        case RowDstCheck:
+            return RowKind::Checkbox;
+        default:
+            return RowKind::Custom;
+    }
+}
+
+void P25View::formatValue(uint8_t row, char *out, size_t cap)
+{
+    /* The talkgroup is the only Action row. */
+    (void)row;
+    sniprintf(out, cap, "%lu",
+              static_cast<unsigned long>(state.settings.p25_dstId));
+}
+
+NavIntent P25View::onActivate(uint8_t row)
+{
+    /* The talkgroup is the only Action row. */
+    (void)row;
+    if (DstPicker::open(OPMODE_P25))
+        return NavIntent::push(ViewId::TextInput);
+    return NavIntent::none();
 }
 
 void P25View::onToggle(uint8_t row, bool on)
@@ -55,11 +80,10 @@ void P25View::idField(uint8_t row, IdField &f) const
         return;
     }
 
-    /* A unit ID of 0 is unset; a talkgroup is never 0. */
-    const bool unit = (row == RowId);
-    f.value = unit ? st.p25_srcId : st.p25_dstId;
-    f.min = unit ? 0 : 1;
-    f.max = unit ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
+    /* A unit ID of 0 is unset. */
+    f.value = st.p25_srcId;
+    f.min = 0;
+    f.max = P25_UNIT_ID_MAX;
     f.base = 10;
     f.digits = 0;
 }
@@ -68,17 +92,10 @@ void P25View::storeId(uint8_t row, uint32_t value)
 {
     settings_t &st = state.settings;
 
-    switch (row) {
-        case RowId:
-            st.p25_srcId = value;
-            break;
-        case RowTalkgroup:
-            st.p25_dstId = value;
-            break;
-        default: /* RowNac */
-            st.p25_nac = static_cast<uint16_t>(value);
-            break;
-    }
+    if (row == RowId)
+        st.p25_srcId = value;
+    else
+        st.p25_nac = static_cast<uint16_t>(value);
     requestSyncRtx();
 }
 

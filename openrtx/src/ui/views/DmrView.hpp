@@ -37,12 +37,17 @@ public:
     void build() override;
 
 private:
-    /** IDs are Custom, All Calls and Talker Alias Checkboxes, the rest
-     * Steppers. */
+    /**
+     * The radio ID is Custom, the talkgroup an Action, All Calls and Talker
+     * Alias Checkboxes, the rest Steppers.
+     */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render a Stepper's value. */
+    /** Render the talkgroup or a Stepper's value. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
+
+    /** Open the destination picker on the talkgroup. */
+    NavIntent onActivate(uint8_t row) override;
 
     /** Step a Stepper's value. */
     void onAdjust(uint8_t row, int8_t dir) override;
@@ -50,10 +55,10 @@ private:
     /** Apply All Calls or Talker Alias. */
     void onToggle(uint8_t row, bool on) override;
 
-    /** Describe the radio ID or the talkgroup. */
+    /** Describe the radio ID. */
     void idField(uint8_t row, IdField &f) const override;
 
-    /** Store the radio ID or the talkgroup. */
+    /** Store the radio ID. */
     void storeId(uint8_t row, uint32_t value) override;
 
     /** Rows, top to bottom. */
