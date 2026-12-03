@@ -65,3 +65,38 @@ TEST_CASE("P25 rate 1/2 trellis corrects scattered bit errors",
         REQUIRE(memcmp(data, decoded, sizeof(data)) == 0);
     }
 }
+
+TEST_CASE("P25 rate 1/2 trellis soft decoding discounts unreliable bits",
+          "[p25][trellis]")
+{
+    // One error every 5 bits is past the reach of the hard decoder; flagged
+    // as barely reliable, the soft decoder corrects them all.
+    static constexpr size_t SPACING = 5;
+    static constexpr uint8_t MARGINAL = Trellis::SOFT_NONE + 8;
+    uint32_t rng = 0x0BADCAFE;
+    size_t hardFailures = 0;
+
+    for (int n = 0; n < 100; n++) {
+        uint8_t data[Trellis::DATA_BYTES];
+        uint8_t coded[Trellis::BLOCK_BYTES];
+        uint8_t soft[Trellis::BLOCK_BITS];
+        uint8_t decoded[Trellis::DATA_BYTES];
+        fill(rng, data, sizeof(data));
+        Trellis::encode(data, coded);
+        memset(soft, Trellis::SOFT_MAX, sizeof(soft));
+
+        const size_t offset = n % SPACING;
+        for (size_t bit = offset; bit < Trellis::BLOCK_BITS; bit += SPACING) {
+            flipBit(coded, bit);
+            soft[bit] = MARGINAL;
+        }
+
+        Trellis::decode(coded, decoded);
+        hardFailures += (memcmp(data, decoded, sizeof(data)) != 0) ? 1 : 0;
+
+        Trellis::decode(coded, soft, decoded);
+        REQUIRE(memcmp(data, decoded, sizeof(data)) == 0);
+    }
+
+    CHECK(hardFailures > 0);
+}

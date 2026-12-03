@@ -77,9 +77,10 @@ extern const struct gpsDevice gps;
 }
 #endif
 
-/* Message inbox and M17 SMS. */
+/* Message inbox, M17 and P25 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
+#define CONFIG_P25_SMS
 
 /* Keypad keys */
 #define CONFIG_KBD_HAS_NUMERIC

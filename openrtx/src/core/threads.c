@@ -28,6 +28,7 @@
 #include "core/dmr_stations.h"
 #include "protocols/M17/MessageSource.h"
 #include "protocols/DMR/MessageSource.h"
+#include "protocols/P25/MessageSource.h"
 #include "core/beeps.h"
 #include "core/dmr_debug.h"
 
@@ -68,6 +69,10 @@ void *ui_threadFunc(void *arg)
 
     #if defined(CONFIG_DMR_TEXT)
     messages_registerSource(&dmr_text_src);
+    #endif
+
+    #if defined(CONFIG_P25_SMS)
+    messages_registerSource(&p25_sms_src);
     #endif
 
     #if defined(CONFIG_STATIONS)

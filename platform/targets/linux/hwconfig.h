@@ -44,10 +44,11 @@ extern const struct chardev_ops cat_chardev;
 }
 #endif
 
-/* Message inbox, M17 SMS and DMR text messages. */
+/* Message inbox, M17 SMS, DMR text messages and P25 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 #define CONFIG_DMR_TEXT
+#define CONFIG_P25_SMS
 
 /* Station list: stations heard on any carrier, in RAM. */
 #define CONFIG_STATIONS

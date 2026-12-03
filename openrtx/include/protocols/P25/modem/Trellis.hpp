@@ -37,17 +37,33 @@ public:
     static void encode(const uint8_t *in, uint8_t *out);
 
     /**
-     * Decode a block with a hard-decision Viterbi decoder. Errors beyond the
-     * reach of the code give wrong octets: check them with their CRC.
+     * Decode a block with a hard-decision Viterbi decoder: the soft one with
+     * every bit at SOFT_MAX. Errors beyond the reach of the code give wrong
+     * octets: check them with their CRC.
      *
      * @param in: BLOCK_BITS bits, MSB of the first byte first.
      * @param out: DATA_BYTES octets.
      */
     static void decode(const uint8_t *in, uint8_t *out);
 
+    /**
+     * Decode a block with a soft-decision Viterbi decoder: each bit of a
+     * branch costs its reliability when it disagrees with the bit received
+     * and its unreliability when it agrees, so a marginal bit is cheap to
+     * flip and a confident one is not.
+     *
+     * @param in: BLOCK_BITS bits, MSB of the first byte first.
+     * @param soft: BLOCK_BITS reliabilities, one per bit of in, from
+     * SOFT_NONE, a bit on the slicing boundary, to SOFT_MAX, a sure bit.
+     * @param out: DATA_BYTES octets.
+     */
+    static void decode(const uint8_t *in, const uint8_t *soft, uint8_t *out);
+
     static constexpr size_t DATA_BYTES = 12;  ///< Octets in a block
     static constexpr size_t BLOCK_BITS = 196; ///< Coded bits of a block
     static constexpr size_t BLOCK_BYTES = (BLOCK_BITS + 7) / 8;
+    static constexpr uint8_t SOFT_NONE = 128; ///< Reliability of no information
+    static constexpr uint8_t SOFT_MAX = 255;  ///< Reliability of a sure bit
 
 private:
     /**

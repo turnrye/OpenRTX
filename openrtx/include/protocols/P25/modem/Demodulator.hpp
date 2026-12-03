@@ -17,9 +17,11 @@
 #include <memory>
 #include <array>
 #include <cmath>
+#include <vector>
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
 #include "protocols/P25/modem/Constants.hpp"
+#include "protocols/P25/p25.h"
 #include "protocols/modem/BasebandInput.hpp"
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/Synchronizer.hpp"
@@ -92,6 +94,28 @@ public:
     size_t getFrameLength()
     {
         return readyBytes;
+    }
+
+    /**
+     * @return Raw bitstream of the delivered unit — frame sync first,
+     *         status dibits in place — including for packet data units,
+     *         which live in a growable buffer instead of the LDU-sized
+     *         frame. Valid together with getFrame() while a new frame is
+     *         pending.
+     */
+    const uint8_t *getRawUnit() const
+    {
+        return readyIsPdu ? readyPdu.data() : readyFrame->data();
+    }
+
+    /**
+     * @return Per-symbol slicing reliabilities (msb, lsb per slot, see
+     *         softDibit) of the delivered packet unit. Valid exactly while
+     *         getRawUnit() refers to a PDU.
+     */
+    const uint8_t *getRawPduSoft() const
+    {
+        return readyIsPdu ? readyPduSoft.data() : nullptr;
     }
 
     /**
@@ -187,8 +211,8 @@ private:
     void unlock();
 
     /**
-     * Frame a TSDU or a PDU once its last block known so far is in: decode
-     * that block and extend the unit to the blocks that follow it.
+     * Frame a TSDU once its last block known so far is in: decode that
+     * block and extend the unit to the block that follows it, if any.
      *
      * @return false if the block is damaged, the unit length unknown.
      */
@@ -223,6 +247,22 @@ private:
      * at bits 70 and 71): it is complete once 57 symbols are in.
      */
     static constexpr size_t NID_END_SYMBOLS = 57;
+
+    /*
+     * A packet data unit keeps receiving its header block right after the
+     * NID. The block's 98 information dibits end at unit slot 157 (the
+     * status dibits of slots 71, 107 and 143 in the block's span included),
+     * so the block is decodable when symbol 158 is in.
+     */
+    static constexpr size_t PDU_HEADER_END_SYMBOLS = 158;
+
+    /*
+     * The longest packet data unit stored: the header, the second header
+     * and the data blocks of the largest packet the receive buffer takes,
+     * its four octet packet CRC included (TIA-102.BAAA-B 5.6 and 5.7).
+     */
+    static constexpr size_t PDU_MAX_BLOCKS =
+        2 + ((P25_MAX_PACKET_DATA + 4 + 11) / 12);
 
     /**
      * Internal state of the demodulator.
@@ -275,6 +315,19 @@ private:
         readyFrame; ///< Fully demodulated frame to be returned.
     std::unique_ptr<soft_t> demodSoft; ///< Reliabilities of demodFrame bits
     std::unique_ptr<soft_t> readySoft; ///< Reliabilities of the delivered frame
+    /*
+     * Packet data units are longer than the LDU-sized frame and carry no
+     * soft-bit consumer: they stream into a growable byte buffer instead,
+     * with the same slot indexing as demodFrame.
+     */
+    std::vector<uint8_t> demodPdu;     ///< PDU being demodulated
+    std::vector<uint8_t> demodPduSoft; ///< Reliabilities, 2 octets per slot
+    std::vector<uint8_t> readyPduSoft; ///< ... delivered with the unit
+    std::vector<uint8_t> readyPdu;     ///< Fully demodulated PDU
+    bool pduActive = false;            ///< The unit being received is a PDU
+    bool pduPending = false;           ///< PDU header block not decoded yet
+    bool unitSkipped = false;          ///< The unit is followed, not delivered
+    bool readyIsPdu = false;           ///< The delivered unit is a PDU
     bool newFrame;                     ///< A new frame has been fully decoded.
     uint16_t frameIndex;               ///< Index for filling the raw frame.
     uint16_t frameSymbols; ///< Length of the unit being received, symbols

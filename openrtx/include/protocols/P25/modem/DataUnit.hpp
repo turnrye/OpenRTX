@@ -26,7 +26,8 @@ namespace P25
  *
  * The blocks follow the frame sync and the NID, 196 bits each. A status
  * symbol is inserted after every 70 bits from the start of the unit, and the
- * unit is padded to a whole number of these 70-bit micro-slots.
+ * unit is padded to a whole number of these 70-bit micro-slots: the layout
+ * of DataTrellis.hpp, shared with the packet framer.
  */
 class DataUnit
 {
@@ -67,30 +68,11 @@ public:
      */
     static bool lastBlock(const uint8_t *octets);
 
-    /**
-     * @param octets: the header block of a PDU.
-     * @return the number of blocks that follow it.
-     */
-    static size_t blocksToFollow(const uint8_t *octets);
-
     static constexpr size_t MAX_TSBK = 3; ///< Signalling blocks in a TSDU
 
 private:
-    /**
-     * Position in the unit of a bit, counted without the status symbols.
-     *
-     * @param bit: bit index, status symbols left out.
-     * @return bit index in the unit as sent.
-     */
-    static size_t unitBit(const size_t bit);
-
-    static constexpr size_t HEADER_BITS = 112;   ///< Frame sync and NID
-    static constexpr size_t MICROSLOT_BITS = 70; ///< Bits between statuses
-    static constexpr size_t STATUS_BITS = 2;     ///< A status symbol
-    static constexpr size_t CRC_OFFSET = 10;     ///< Octets the CRC covers
-    static constexpr uint8_t LAST_BLOCK = 0x80;  ///< LB flag of a TSBK
-    static constexpr uint8_t BTF_OCTET = 6;      ///< Octet of the BTF
-    static constexpr uint8_t BTF_MASK = 0x7F;    ///< Bits of the BTF
+    static constexpr size_t CRC_OFFSET = 10;    ///< Octets the CRC covers
+    static constexpr uint8_t LAST_BLOCK = 0x80; ///< LB flag of a TSBK
 };
 
 } /* P25 */

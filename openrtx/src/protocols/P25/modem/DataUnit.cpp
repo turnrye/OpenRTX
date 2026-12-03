@@ -6,20 +6,14 @@
 
 #include "protocols/P25/modem/DataUnit.hpp"
 #include "protocols/P25/modem/Trellis.hpp"
+#include "protocols/P25/DataTrellis.hpp"
 #include "core/crc.h"
 
 using namespace P25;
 
-size_t DataUnit::unitBit(const size_t bit)
-{
-    return bit + (STATUS_BITS * (bit / MICROSLOT_BITS));
-}
-
 size_t DataUnit::symbols(const size_t blocks)
 {
-    const size_t bits = HEADER_BITS + (blocks * Trellis::BLOCK_BITS);
-    const size_t slots = (bits + MICROSLOT_BITS - 1) / MICROSLOT_BITS;
-    return (slots * (MICROSLOT_BITS + STATUS_BITS)) / 2;
+    return pduUnitBytes(blocks) * 4;
 }
 
 /*
@@ -34,15 +28,8 @@ static uint16_t blockCrc(const uint8_t *octets, const size_t len)
 bool DataUnit::readBlock(const uint8_t *unit, const size_t index,
                          uint8_t *octets)
 {
-    uint8_t coded[Trellis::BLOCK_BYTES] = {};
-    const size_t start = HEADER_BITS + (index * Trellis::BLOCK_BITS);
-
-    for (size_t i = 0; i < Trellis::BLOCK_BITS; i++) {
-        const size_t pos = unitBit(start + i);
-        if ((unit[pos / 8] & (0x80 >> (pos % 8))) != 0)
-            coded[i / 8] |= 0x80 >> (i % 8);
-    }
-
+    uint8_t coded[Trellis::BLOCK_BYTES];
+    pduCollectBlock(unit, index, coded);
     Trellis::decode(coded, octets);
 
     const uint16_t crc = (octets[CRC_OFFSET] << 8) | octets[CRC_OFFSET + 1];
@@ -62,24 +49,10 @@ void DataUnit::writeBlock(uint8_t *unit, const size_t index,
 
     uint8_t coded[Trellis::BLOCK_BYTES];
     Trellis::encode(block, coded);
-
-    const size_t start = HEADER_BITS + (index * Trellis::BLOCK_BITS);
-    for (size_t i = 0; i < Trellis::BLOCK_BITS; i++) {
-        const size_t pos = unitBit(start + i);
-        const uint8_t mask = 0x80 >> (pos % 8);
-        if ((coded[i / 8] & (0x80 >> (i % 8))) != 0)
-            unit[pos / 8] |= mask;
-        else
-            unit[pos / 8] &= ~mask;
-    }
+    pduSpreadBlock(unit, index, coded);
 }
 
 bool DataUnit::lastBlock(const uint8_t *octets)
 {
     return (octets[0] & LAST_BLOCK) != 0;
-}
-
-size_t DataUnit::blocksToFollow(const uint8_t *octets)
-{
-    return octets[BTF_OCTET] & BTF_MASK;
 }

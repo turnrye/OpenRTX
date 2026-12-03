@@ -117,7 +117,13 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/P25Data.cpp',
                'openrtx/src/protocols/P25/P25_Audio.cpp',
                'openrtx/src/protocols/P25/Hamming.cpp',
-               'openrtx/src/protocols/P25/Golay24128.cpp']
+               'openrtx/src/protocols/P25/Golay24128.cpp',
+               'openrtx/src/protocols/P25/PduHeader.cpp',
+               'openrtx/src/protocols/P25/DataTrellis.cpp',
+               'openrtx/src/protocols/P25/PacketFramer.cpp',
+               'openrtx/src/protocols/P25/PacketDeframer.cpp',
+               'openrtx/src/protocols/P25/SmsPacket.cpp',
+               'openrtx/src/protocols/P25/MessageSource.cpp']
 
 # Operating mode
 p25_src = ['openrtx/src/rtx/OpMode_P25.cpp']
@@ -1987,6 +1993,26 @@ m17_gnss_test = executable('m17_gnss_test',
                            sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
                            kwargs  : unit_test_opts)
 
+p25_pdu_test = executable('p25_pdu_test',
+                          sources : unit_test_src + ['tests/unit/P25_pdu.cpp'],
+                          kwargs  : unit_test_opts)
+
+p25_pdu_loopback_test = executable('p25_pdu_loopback_test',
+                                   sources : unit_test_src + ['tests/unit/P25_pdu_loopback.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_sms_packet_test = executable('p25_sms_packet_test',
+                                 sources : unit_test_src + ['tests/unit/P25_sms_packet.cpp'],
+                                 kwargs  : unit_test_opts)
+
+p25_sms_test = executable('p25_sms_test',
+                          sources : ['openrtx/src/core/messages.c',
+                                     'tests/unit/rtx_packet_stub.cpp',
+                                     'openrtx/src/protocols/P25/MessageSource.cpp',
+                                     'openrtx/src/protocols/P25/SmsPacket.cpp',
+                                     'tests/unit/p25_sms.cpp'],
+                          kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2081,3 +2107,7 @@ test('M17 GNSS Meta Test', m17_gnss_test)
 test('Stations Test', stations_test)
 test('M17 Stations Test', m17_stations_test)
 test('DMR Stations Test', dmr_stations_test)
+test('P25 PDU Packet Test', p25_pdu_test)
+test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
+test('P25 SMS Packet Test', p25_sms_packet_test)
+test('P25 SMS Source Test', p25_sms_test)

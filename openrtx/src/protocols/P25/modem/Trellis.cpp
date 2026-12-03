@@ -45,51 +45,68 @@ size_t Trellis::deinterleave(const size_t index)
 
 void Trellis::encode(const uint8_t *in, uint8_t *out)
 {
-    memset(out, 0, BLOCK_BYTES);
-
+    // The 49 points sent, as dibit pairs, in coder order
+    uint8_t points[POINTS];
     uint8_t state = 0;
     for (size_t i = 0; i < POINTS; i++) {
         // The last point flushes the coder with a null dibit
         const uint8_t input = (i < (POINTS - 1)) ? getDibit(in, i) : 0;
-        const uint8_t pair = OUTPUT[state][input];
+        points[i] = OUTPUT[state][input];
         state = input;
+    }
 
-        for (size_t k = 0; k < DIBITS; k++) {
-            const size_t pos = deinterleave(k);
-            if ((pos / 2) != i)
-                continue;
-            const uint8_t dibit = ((pos % 2) == 0) ? (pair >> 2) : (pair & 3);
-            setDibit(out, k, dibit);
-        }
+    memset(out, 0, BLOCK_BYTES);
+    for (size_t k = 0; k < DIBITS; k++) {
+        const size_t pos = deinterleave(k);
+        const unsigned shift = ((pos % 2) == 0) ? 2 : 0;
+        setDibit(out, k, (points[pos / 2] >> shift) & 0x03);
     }
 }
 
 void Trellis::decode(const uint8_t *in, uint8_t *out)
 {
-    // The 49 points received, as dibit pairs, in coder order
+    decode(in, nullptr, out);
+}
+
+void Trellis::decode(const uint8_t *in, const uint8_t *soft, uint8_t *out)
+{
+    // The 49 points received, as dibit pairs in coder order, and the
+    // reliability of their four bits.
     uint8_t points[POINTS] = {};
+    uint8_t conf[POINTS][4];
     for (size_t k = 0; k < DIBITS; k++) {
         const size_t pos = deinterleave(k);
-        const unsigned shift = ((pos % 2) == 0) ? 2 : 0;
+        const size_t bit = 2 * (pos % 2);
+        const unsigned shift = 2 - bit;
         points[pos / 2] |= static_cast<uint8_t>(getDibit(in, k) << shift);
+        conf[pos / 2][bit] = (soft != nullptr) ? soft[2 * k] : SOFT_MAX;
+        conf[pos / 2][bit + 1] = (soft != nullptr) ? soft[2 * k + 1] : SOFT_MAX;
     }
 
     // Survivor of each state: its path metric, and the input that led to
-    // it at every step, which is the state itself.
-    uint16_t metric[STATES] = { 0, UINT16_MAX, UINT16_MAX, UINT16_MAX };
+    // it at every step, which is the state itself. A branch bit agreeing
+    // with the received one costs its unreliability, a disagreeing one its
+    // reliability: a hard decision, every bit at SOFT_MAX, is the Hamming
+    // distance scaled by SOFT_MAX.
+    uint32_t metric[STATES] = { 0, UINT32_MAX, UINT32_MAX, UINT32_MAX };
     uint8_t from[POINTS][STATES];
 
     for (size_t i = 0; i < POINTS; i++) {
-        uint16_t next[STATES] = { UINT16_MAX, UINT16_MAX, UINT16_MAX,
-                                  UINT16_MAX };
+        uint32_t next[STATES] = { UINT32_MAX, UINT32_MAX, UINT32_MAX,
+                                  UINT32_MAX };
 
         for (uint8_t s = 0; s < STATES; s++) {
-            if (metric[s] == UINT16_MAX)
+            if (metric[s] == UINT32_MAX)
                 continue;
 
             for (uint8_t input = 0; input < STATES; input++) {
                 const uint8_t diff = OUTPUT[s][input] ^ points[i];
-                const uint16_t m = metric[s] + __builtin_popcount(diff);
+                uint32_t m = metric[s];
+                for (size_t b = 0; b < 4; b++) {
+                    const bool flipped = ((diff >> (3 - b)) & 1) != 0;
+                    m += flipped ? conf[i][b] : (SOFT_MAX - conf[i][b]);
+                }
+
                 if (m < next[input]) {
                     next[input] = m;
                     from[i][input] = s;

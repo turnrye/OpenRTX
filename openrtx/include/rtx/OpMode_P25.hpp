@@ -11,9 +11,14 @@
 #include "protocols/P25/P25Data.h"
 #include "protocols/P25/P25Audio.h"
 #include "protocols/P25/P25LowSpeedData.h"
+#include "protocols/P25/PacketFramer.hpp"
+#include "protocols/P25/PacketDeframer.hpp"
 #include "protocols/P25/modem/Modulator.hpp"
 #include "protocols/P25/modem/Demodulator.hpp"
+#include "core/ringbuf.hpp"
 #include "OpMode.hpp"
+#include <atomic>
+#include <vector>
 
 /**
  * Specialisation of the OpMode class for the management of P25 Phase 1
@@ -128,6 +133,32 @@ public:
         return dataValid;
     }
 
+    /**
+     * Provide a packet buffer to receive the next data packet into.
+     *
+     * Only one receive descriptor is pending at a time; submitting while
+     * one is unfulfilled — or while a packet is being received — fails
+     * with -EBUSY.  A descriptor still pending when the mode is disabled
+     * or reset is returned to its owner with an error status.
+     *
+     * @param packet: pointer to the descriptor to be filled.
+     * @return zero on success, a negative error code otherwise.
+     */
+    int addPacketRx(struct pktDesc *packet) override;
+
+    /**
+     * Submit a packet for transmission.
+     *
+     * Only one transmit descriptor is pending at a time; submitting while
+     * the previous one is unfulfilled fails with -EBUSY.  The descriptor
+     * completes with PKT_STATUS_DONE when its packet data unit has been
+     * transmitted.
+     *
+     * @param packet: pointer to the descriptor to be sent.
+     * @return zero on success, a negative error code otherwise.
+     */
+    int addPacketTx(struct pktDesc *packet) override;
+
 private:
     /**
      * Function handling the OFF operating state.
@@ -215,6 +246,44 @@ private:
      */
     void sendVoiceUnit(const bool ldu2);
 
+    /**
+     * Function handling the packet transmission state: a pending TX
+     * descriptor is framed and emitted as one packet data unit, without
+     * PTT — the same authorization rules as M17 packet mode.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void txPacketState(rtxStatus_t *const status);
+
+    /**
+     * Handle a received packet data unit: trellis-decode its blocks into
+     * the pending RX descriptor.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void handlePdu(rtxStatus_t *const status);
+
+    /**
+     * Hand back to their owners any RX or TX packet descriptor left over,
+     * with an error status.
+     */
+    void cancelPackets();
+
+    /**
+     * Choose the NAC and the status symbols of a transmission from the
+     * channel: txNac and txStatusSymbol.
+     *
+     * @param status: the channel to transmit on.
+     */
+    void setTxChannel(const rtxStatus_t *const status);
+
+    /**
+     * Emit the transmission preamble chosen in the modem tuning.
+     */
+    void sendConfiguredPreamble();
+
     /*
      * Transmit level: the TX level of the tuning is kept in the same units as the
      * previous P25 implementation, where level 180 produced a 17300 counts
@@ -267,12 +336,25 @@ private:
     pathId txAudioPath;       ///< Audio path ID for TX.
 
     P25::Modulator modulator; ///< C4FM modulator.
-    P25::Demodulator demodulator; ///< C4FM demodulator.
-    CP25Data rxData;              ///< Link control of the received call.
-    CP25Data txData;              ///< Link control of our call.
-    CP25Audio audio;              ///< IMBE frame placement and FEC.
-    CP25LowSpeedData lsd;         ///< Low speed data of our call.
-    uint8_t txUnit[216];          ///< Unit under construction.
+    P25::Demodulator demodulator;    ///< C4FM demodulator.
+    CP25Data rxData;                 ///< Link control of the received call.
+    CP25Data txData;                 ///< Link control of our call.
+    CP25Audio audio;                 ///< IMBE frame placement and FEC.
+    CP25LowSpeedData lsd;            ///< Low speed data of our call.
+    uint8_t txUnit[216];             ///< Unit under construction.
+
+    P25::PacketFramer pktFramer;     ///< Packet framer for TX
+    P25::PacketDeframer pktDeframer; ///< Packet deframer for RX
+    uint32_t lastRxPktCrc = 0;       ///< CRC of the last stored packet unit
+    uint32_t lastRxPktSrc = 0; ///< ... and its source, for duplicate copies
+
+    NbRingBuffer<struct pktDesc *, 1>
+        rxPktQueue;            ///< Pending RX descriptor (single-slot)
+    struct pktDesc *currRxPkt; ///< Descriptor being filled
+
+    std::atomic<struct pktDesc *>
+        currTxPkt;                ///< Pending TX descriptor (single-slot)
+    std::vector<uint8_t> pktUnit; ///< Raw bytes of the packet unit being sent
 };
 
 #endif /* OPMODE_P25_H */
