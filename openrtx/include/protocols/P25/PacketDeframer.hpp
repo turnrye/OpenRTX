@@ -22,11 +22,12 @@ namespace P25
  * Result codes returned by PacketDeframer::pushBlock().
  */
 enum class DeframerResult {
-    IN_PROGRESS,      ///< Block accepted, waiting for more
-    COMPLETE,         ///< Last block accepted, packet CRC valid
-    ERR_CRC,          ///< Packet complete but CRC check failed
-    ERR_OVERFLOW,     ///< Packet would exceed buffer capacity
-    ERR_INVALID_FRAME ///< Bad block CRC, unsupported format or bad shape
+    IN_PROGRESS,       ///< Block accepted, waiting for more
+    COMPLETE,          ///< Last block accepted, packet CRC valid
+    ERR_CRC,           ///< Packet complete but CRC check failed
+    ERR_OVERFLOW,      ///< Packet would exceed buffer capacity
+    ERR_INVALID_FRAME, ///< Bad block CRC, unsupported format or bad shape
+    ERR_ENCRYPTED,     ///< Encrypted user data, never decoded
 };
 
 /**
@@ -40,7 +41,8 @@ enum class DeframerResult {
  * and CRC stripped, are whatever encapsulation the sender used.
  *
  * Confirmed delivery (A/N) is not supported; such headers are rejected as
- * invalid and the unit is dropped.
+ * invalid and the unit is dropped. Encrypted user data is rejected as soon
+ * as its SAP is known: amateur radio may not decrypt it.
  *
  * Callers must supply the reassembly buffer with init() before the first
  * block; flush() keeps the buffer and starts over at the header.

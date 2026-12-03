@@ -360,3 +360,33 @@ TEST_CASE("P25 deframer: packet without a second header", "[p25][packet]")
     CHECK(memcmp(buffer, text.data(), text.size()) == 0);
     (void)res;
 }
+
+TEST_CASE("P25 deframer: encrypted user data is refused", "[p25][packet]")
+{
+    uint8_t buffer[825];
+    uint8_t block[12];
+    PacketDeframer deframer;
+    REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
+
+    // Encrypted SAP in the header of a packet without enhanced addressing
+    PduHeader hdr;
+    hdr.sap = PduHeader::SAP_ENCRYPTED;
+    hdr.llid = 0x123456;
+    hdr.btf = 2;
+    hdr.encode(block);
+    CHECK(deframer.pushBlock(block) == DeframerResult::ERR_ENCRYPTED);
+
+    // Encrypted SAP in the second header of an enhanced addressing packet
+    deframer.reset();
+    hdr.sap = PduHeader::SAP_EA;
+    hdr.encode(block);
+    REQUIRE(deframer.pushBlock(block) == DeframerResult::IN_PROGRESS);
+
+    PduHeader second;
+    second.sap = PduHeader::SAP_ENCRYPTED;
+    second.llid = 0x654321;
+    second.outbound = false;
+    second.fmf = false;
+    second.encode(block);
+    CHECK(deframer.pushBlock(block) == DeframerResult::ERR_ENCRYPTED);
+}

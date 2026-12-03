@@ -65,6 +65,9 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         if ((hdr.poc >= 12UL * hdr.btf - 4UL) || (plen > capacity))
             return DeframerResult::ERR_OVERFLOW;
 
+        if (hdr.sap == PduHeader::SAP_ENCRYPTED)
+            return DeframerResult::ERR_ENCRYPTED;
+
         payloadLen = plen;
         pad = hdr.poc;
         blocksLeft = hdr.btf;
@@ -81,6 +84,8 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         PduHeader sh;
         if (!PduHeader::decode(info, sh) || sh.outbound)
             return DeframerResult::ERR_INVALID_FRAME;
+        if (sh.sap == PduHeader::SAP_ENCRYPTED)
+            return DeframerResult::ERR_ENCRYPTED;
         src = sh.llid;
         state = State::DATA;
         return DeframerResult::IN_PROGRESS;

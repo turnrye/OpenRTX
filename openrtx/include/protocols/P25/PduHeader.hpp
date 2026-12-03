@@ -35,6 +35,7 @@ public:
     static constexpr uint8_t FMT_UNCONFIRMED = 0x15; // %10101, 5.6
     static constexpr uint8_t FMT_CONFIRMED = 0x16;   // %10110, 5.4
     static constexpr uint8_t SAP_EA = 0x1F;          // enhanced addressing, 5.7
+    static constexpr uint8_t SAP_ENCRYPTED = 0x01;   // encrypted user data
 
     uint8_t fmt = FMT_UNCONFIRMED; ///< Format code, bits 4-0 of octet 0
     uint8_t sap = 0;               ///< SAP identifier, bits 5-0 of octet 1
