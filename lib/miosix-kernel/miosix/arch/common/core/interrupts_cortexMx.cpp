@@ -90,7 +90,7 @@ void __attribute__((naked)) HardFault_Handler()
     restoreContext();
 }
 
-void __attribute__((noinline)) HardFault_impl()
+void __attribute__((noinline, used)) HardFault_impl()
 {
     #ifdef WITH_PROCESSES
     if(miosix::Thread::IRQreportFault(miosix_private::FaultData(
@@ -122,7 +122,7 @@ void __attribute__((naked)) MemManage_Handler()
     restoreContext();
 }
 
-void __attribute__((noinline)) MemManage_impl()
+void __attribute__((noinline, used)) MemManage_impl()
 {
     #if defined(WITH_PROCESSES) || defined(WITH_ERRLOG)
     unsigned int cfsr=SCB->CFSR;
@@ -167,7 +167,7 @@ void __attribute__((naked)) BusFault_Handler()
     restoreContext();
 }
 
-void __attribute__((noinline)) BusFault_impl()
+void __attribute__((noinline, used)) BusFault_impl()
 {
     #if defined(WITH_PROCESSES) || defined(WITH_ERRLOG)
     unsigned int cfsr=SCB->CFSR;
@@ -213,7 +213,7 @@ void __attribute__((naked)) UsageFault_Handler()
     restoreContext();
 }
 
-void __attribute__((noinline)) UsageFault_impl()
+void __attribute__((noinline, used)) UsageFault_impl()
 {
     #if defined(WITH_PROCESSES) || defined(WITH_ERRLOG)
     unsigned int cfsr=SCB->CFSR;

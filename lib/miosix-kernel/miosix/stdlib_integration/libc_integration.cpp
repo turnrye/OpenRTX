@@ -157,7 +157,7 @@ void *__dso_handle=(void*) &__dso_handle;
  * \internal
  * _exit, restarts the system
  */
-void _exit(int n)
+void __attribute__((used)) _exit(int n)
 {
     (void) n;
 
@@ -1026,7 +1026,7 @@ int nanosleep(const struct timespec *req, struct timespec *rem)
  * it looks like abort() calls _kill instead of exit, this implementation
  * calls _exit() so that calling abort() really terminates the program
  */
-int _kill_r(struct _reent* ptr, int pid, int sig)
+int __attribute__((used)) _kill_r(struct _reent* ptr, int pid, int sig)
 {
     (void) ptr;
     (void) sig;
@@ -1044,7 +1044,7 @@ int kill(int pid, int sig)
  * \internal
  * _getpid_r, there is only one process in Miosix (but multiple threads)
  */
-int _getpid_r(struct _reent* ptr)
+int __attribute__((used)) _getpid_r(struct _reent* ptr)
 {
     (void) ptr;
 
