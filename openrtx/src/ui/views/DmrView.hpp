@@ -21,8 +21,8 @@ namespace ortxui
 
 /**
  * Settings > DMR: the radio's ID, the talkgroup it calls, the colour code
- * and timeslot it works on, group or private calls, and whether it plays
- * calls to every talkgroup.
+ * and timeslot it works on, group or private calls, whether it plays calls to
+ * every talkgroup, and whether it sends the callsign as talker alias.
  */
 class DmrView : public IdSettingsView
 {
@@ -37,7 +37,8 @@ public:
     void build() override;
 
 private:
-    /** IDs are Custom, All Calls a Checkbox, the rest Steppers. */
+    /** IDs are Custom, All Calls and Talker Alias Checkboxes, the rest
+     * Steppers. */
     RowKind rowKind(uint8_t row) const override;
 
     /** Render a Stepper's value. */
@@ -46,7 +47,7 @@ private:
     /** Step a Stepper's value. */
     void onAdjust(uint8_t row, int8_t dir) override;
 
-    /** Apply All Calls. */
+    /** Apply All Calls or Talker Alias. */
     void onToggle(uint8_t row, bool on) override;
 
     /** Describe the radio ID or the talkgroup. */
@@ -63,6 +64,7 @@ private:
         RowTimeslot,  ///< Timeslot
         RowCallType,  ///< Group or private call
         RowAllCalls,  ///< Play calls to every talkgroup
+        RowAlias,     ///< Send the callsign as talker alias
         RowCount,     ///< Number of rows
     };
 

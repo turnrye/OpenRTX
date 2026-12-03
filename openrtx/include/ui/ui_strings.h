@@ -199,6 +199,7 @@ typedef struct
     const char* callAlertShort;
     const char* alarmShort;
     const char* encryptedShort;
+    const char* talkerAlias;
 }
 stringsTable_t;
 

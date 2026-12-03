@@ -76,14 +76,14 @@ typedef struct {
     uint8_t dmrTimeslot    : 1;   /**< DMR timeslot, 0=TS1 1=TS2  */
     uint8_t dmrRxPromisc   : 1;   /**< Accept any TG on RX        */
     uint8_t dmrPrivateCall : 1;   /**< TX private, not group call */
-    uint8_t                : 1;
+    uint8_t dmrTalkerAlias : 1;   /**< TX the callsign as alias   */
 
-    uint32_t dmrRxSrcId;        /**< DMR last heard source ID   */
-    uint32_t dmrRxDstId;        /**< DMR last heard destination */
+    uint32_t dmrRxSrcId;          /**< DMR last heard source ID   */
+    uint32_t dmrRxDstId;          /**< DMR last heard destination */
 
-    uint8_t dmrRxColorCode : 4; /**< DMR color code of last LC  */
-    uint8_t dmrRxGroupCall : 1; /**< Last LC is a group call    */
-    uint8_t dmrLcValid     : 1; /**< DMR link control is valid  */
+    uint8_t dmrRxColorCode : 4;   /**< DMR color code of last LC  */
+    uint8_t dmrRxGroupCall : 1;   /**< Last LC is a group call    */
+    uint8_t dmrLcValid     : 1;   /**< DMR link control is valid  */
     uint8_t                : 2;
 
 #ifdef CONFIG_DMR

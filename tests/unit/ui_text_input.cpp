@@ -196,7 +196,7 @@ TEST_CASE("Escape restores the callsign being edited", "[ui][textinput]")
     strcpy(state.settings.callsign, "N0CALL");
 
     nav.setRoot(ViewId::Tuner);
-    nav.openModal(ViewId::M17);
+    nav.openModal(ViewId::Radio);
     nav.dispatch(press(KEY_ENTER)); /* edit the callsign */
     nav.dispatch(press(KEY_2));
     nav.dispatch(press(KEY_ESC));
@@ -217,8 +217,7 @@ TEST_CASE("Only a long digit opens the character picker", "[ui][textinput]")
 
     nav.setRoot(ViewId::Tuner);
     nav.openModal(ViewId::M17);
-    nav.dispatch(press(KEY_DOWN)); /* Meta Txt */
-    nav.dispatch(press(KEY_ENTER));
+    nav.dispatch(press(KEY_ENTER)); /* Meta Txt */
     REQUIRE(nav.active()->id() == ViewId::TextInput);
 
     nav.dispatch(press(KEY_STAR));

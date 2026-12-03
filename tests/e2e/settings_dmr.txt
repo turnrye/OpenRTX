@@ -4,7 +4,7 @@
 # variants: default smallscreen
 
 # Menu > Settings > DMR: the radio ID typed in place, then the colour code
-# stepped up by one.
+# stepped up by one, then the talker alias turned off.
 wait_stable 5000 3
 key ENTER
 wait_stable
@@ -31,4 +31,8 @@ wait_stable
 key ENTER
 wait_stable
 screenshot_sync dmr_cc.bmp
+# Talker Alias, on by default: ENTER turns it off.
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+screenshot_sync dmr_alias_off.bmp
 quit

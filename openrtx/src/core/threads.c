@@ -161,6 +161,7 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.dmrTimeslot  = state.settings.dmr_timeslot;
             rtx_cfg.dmrRxPromisc = state.settings.dmr_rx_promisc;
             rtx_cfg.dmrPrivateCall = state.settings.dmr_private_call;
+            rtx_cfg.dmrTalkerAlias = !state.settings.dmr_alias_off;
 
             // Copy new P25 NAC, IDs and options
             rtx_cfg.p25Nac      = state.settings.p25_nac;

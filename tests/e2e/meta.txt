@@ -13,9 +13,7 @@ wait_stable
 # M17 is Settings row idx 4 (Display, Time&Date, GPS, Radio, M17, ...)
 key DOWN DOWN DOWN DOWN ENTER
 wait_stable
-# Move to Meta Txt (row 1) and open the modal editor with ENTER.
-key DOWN
-wait_stable
+# Meta Txt is the first row: open the modal editor with ENTER.
 key ENTER
 wait_stable
 # Cycle a few characters with UP, moving right with RIGHT: "RrfnRTX".

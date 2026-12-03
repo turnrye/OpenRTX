@@ -3,15 +3,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # variants: default smallscreen
 
-# M17 callsign character-wheel delete: cycle a character to the ⌫ slot, then
+# Callsign character-wheel delete: cycle a character to the ⌫ slot, then
 # a move key applies the deletion, with no dedicated key.
 wait_stable 5000 3
 key ENTER
 wait_stable
 key DOWN DOWN DOWN DOWN DOWN ENTER
 wait_stable
-# M17 is Settings row idx 4.
-key DOWN DOWN DOWN DOWN ENTER
+# Radio is Settings row idx 3.
+key DOWN DOWN DOWN ENTER
 wait_stable
 # Edit Callsign ("N0CALL", cursor on the leading 'N').
 key ENTER

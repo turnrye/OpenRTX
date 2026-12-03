@@ -13,9 +13,7 @@ key DOWN DOWN DOWN DOWN DOWN ENTER
 wait_stable
 key DOWN DOWN DOWN DOWN ENTER
 wait_stable
-# Open the Meta Txt modal (row 1).
-key DOWN
-wait_stable
+# Open the Meta Txt modal (the first row).
 key ENTER
 wait_stable
 # Long-press opens the picker.

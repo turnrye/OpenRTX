@@ -1080,19 +1080,24 @@ static void addPosition()
 
 /**
  * Set up the link controls of a transmission: the call's, and taking turns
- * with it the callsign as talker alias and the position.
+ * with it the callsign as talker alias, unless it is turned off, and the
+ * position.
  *
  * @param status: rtx status the callsign comes from.
  */
 static void buildTxRotation(const rtxStatus_t *status)
 {
-    // The callsign fills its field when it is as long as the field
-    char callsign[sizeof(status->source_address) + 1];
-    memcpy(callsign, status->source_address, sizeof(status->source_address));
-    callsign[sizeof(status->source_address)] = '\0';
-
     dmrLcRotation_reset(&txRotation, txLc);
-    addTalkerAlias(callsign);
+
+    if (status->dmrTalkerAlias) {
+        // The callsign fills its field when it is as long as the field
+        char callsign[sizeof(status->source_address) + 1];
+        memcpy(callsign, status->source_address,
+               sizeof(status->source_address));
+        callsign[sizeof(status->source_address)] = '\0';
+        addTalkerAlias(callsign);
+    }
+
     addPosition();
 }
 

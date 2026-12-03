@@ -253,5 +253,7 @@ const stringsTable_t englishStrings =
     // i18n: a P25 call is encrypted, shown before its algorithm ID; keep
     // it short
     .encryptedShort    = N_("ENC"),
+    // i18n: send our callsign to DMR receivers as the talker alias
+    .talkerAlias       = N_("Talker Alias"),
 };
 #endif  // ENGLISHSTRINGS_H

@@ -71,7 +71,7 @@ typedef struct
             dmr_timeslot    : 1,  // DMR timeslot, 0 = TS1, 1 = TS2
             dmr_rx_promisc  : 1,  // Accept any talkgroup on RX
             dmr_private_call: 1,  // Transmit private calls, not group calls
-            _dmr_reserved   : 1;
+            dmr_alias_off   : 1;  // Send no talker alias
     uint32_t p25_srcId;           // P25 source ID
     uint32_t p25_dstId;           // P25 destination ID or talkgroup
     uint16_t p25_nac;             // P25 network access code, 12 bits
@@ -126,7 +126,7 @@ static const settings_t default_settings =
     1,                            // DMR timeslot, TS2
     1,                            // Accept any talkgroup on RX
     0,                            // DMR group calls
-    0,                            // not used
+    0,                            // Send the callsign as talker alias
     0,                            // P25 source ID unset
     1,                            // P25 talkgroup 1, the TIA default
     0x293,                        // P25 NAC, the default $293

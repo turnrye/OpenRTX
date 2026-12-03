@@ -1,22 +1,23 @@
 # SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen mduv3x0
 
 wait_stable 5000 3
-# Menu > Settings > M17
+# Menu > Settings > Radio: Radio is Settings row idx 3
 key ENTER
 wait_stable
-key DOWN DOWN DOWN DOWN ENTER
+key DOWN DOWN DOWN DOWN DOWN ENTER
 wait_stable
-key DOWN DOWN ENTER
+key DOWN DOWN DOWN ENTER
 wait_stable
-screenshot_sync m17_settings.bmp
+screenshot_sync radio_settings.bmp
 # Edit the callsign, which is selected
 key ENTER
 wait_stable
 screenshot_sync callsign_edit_open.bmp
-# Type a character: UP cycles through the symbols
-key UP
+# Type "A"
+key 2
 wait_stable
 screenshot_sync callsign_edit_typing.bmp
 key ENTER

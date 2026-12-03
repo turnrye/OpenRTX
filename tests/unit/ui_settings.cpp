@@ -74,7 +74,8 @@ TEST_CASE("Radio offset stays inside the radio's bands", "[ui][settings]")
     View *v = slot.build(ViewId::Radio);
     v->takeSyncRtx();
 
-    /* Offset is the first row: ENTER opens its keypad entry. */
+    /* Offset is the row after Callsign: ENTER opens its keypad entry. */
+    press(v, KEY_DOWN);
     press(v, KEY_ENTER);
 
     SECTION("an offset out of band is refused and the entry stays open")
@@ -120,9 +121,9 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
         REQUIRE(v->takeSyncRtx());
     }
 
-    SECTION("M17 callsign")
+    SECTION("callsign")
     {
-        View *v = slot.build(ViewId::M17);
+        View *v = slot.build(ViewId::Radio);
         press(v, KEY_ENTER);
         press(v, KEY_UP);
         press(v, KEY_ENTER);
@@ -132,7 +133,6 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
     SECTION("M17 CAN")
     {
         View *v = slot.build(ViewId::M17);
-        press(v, KEY_DOWN);
         press(v, KEY_DOWN);
         press(v, KEY_ENTER);
         press(v, KEY_UP);
@@ -145,11 +145,25 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
         View *v = slot.build(ViewId::M17);
         press(v, KEY_DOWN);
         press(v, KEY_DOWN);
-        press(v, KEY_DOWN);
         press(v, KEY_ENTER);
         REQUIRE(state.settings.m17_can_rx);
         REQUIRE(v->takeSyncRtx());
     }
+
+#ifdef CONFIG_DMR
+    SECTION("DMR talker alias")
+    {
+        View *v = slot.build(ViewId::Dmr);
+        /* Talker Alias is the last of seven rows, on by default. */
+        for (int i = 0; i < 6; i++)
+            press(v, KEY_DOWN);
+        press(v, KEY_ENTER);
+        REQUIRE(state.settings.dmr_alias_off == 1);
+        REQUIRE(v->takeSyncRtx());
+        press(v, KEY_ENTER);
+        REQUIRE(state.settings.dmr_alias_off == 0);
+    }
+#endif
 
     slot.destroy();
 }

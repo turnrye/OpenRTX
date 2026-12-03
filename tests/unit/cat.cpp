@@ -437,21 +437,28 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
 
     SECTION("ZE carries the DMR settings in one record")
     {
-        REQUIRE(
-            answers("ZE031061230000009101110;ZE;", "ZE031061230000009101110;"));
+        REQUIRE(answers("ZE0310612300000091011100;ZE;",
+                        "ZE0310612300000091011100;"));
         REQUIRE(state.settings.dmr_id == 3106123);
         REQUIRE(state.settings.dmr_talkgroup == 91);
         REQUIRE(state.settings.dmr_colorcode == 1);
         REQUIRE(state.settings.dmr_timeslot == 0);
         REQUIRE(state.settings.dmr_private_call == 1);
         REQUIRE(state.settings.dmr_rx_promisc == 0);
+        REQUIRE(state.settings.dmr_alias_off == 1);
 
-        // Colour code 16, timeslot 3, a flag of 2, a short record
-        REQUIRE(answers("ZE031061230000009116110;", "?;"));
-        REQUIRE(answers("ZE031061230000009101310;", "?;"));
-        REQUIRE(answers("ZE031061230000009101120;", "?;"));
-        REQUIRE(answers("ZE0310612300000091011;", "?;"));
-        REQUIRE(answers("ZE167772160000009101110;", "?;"));
+        REQUIRE(answers("ZE0310612300000091011101;ZE;",
+                        "ZE0310612300000091011101;"));
+        REQUIRE(state.settings.dmr_alias_off == 0);
+
+        // Colour code 16, timeslot 3, a flag of 2, a short record, an ID too
+        // large
+        REQUIRE(answers("ZE0310612300000091161101;", "?;"));
+        REQUIRE(answers("ZE0310612300000091013101;", "?;"));
+        REQUIRE(answers("ZE0310612300000091011201;", "?;"));
+        REQUIRE(answers("ZE0310612300000091011102;", "?;"));
+        REQUIRE(answers("ZE031061230000009101110;", "?;"));
+        REQUIRE(answers("ZE1677721600000091011101;", "?;"));
     }
 
     SECTION("ZF carries the P25 settings in one record")
