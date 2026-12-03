@@ -27,6 +27,26 @@
 #define CONFIG_MIC_OVERSAMPLE 1
 #endif
 
+#ifdef CONFIG_MIC_AGC
+/*
+ * Speech level at the AMBE encoder, in dB from the level the mic AGC holds it
+ * at for every codec. At the AGC's level a CS7000-PLUS measured 11 dB louder
+ * than the other stations on a DMR net, decoded at the same gain (-24.6 dBFS
+ * RMS against a median of -35.5), with its peaks clipping.
+ */
+#ifndef CONFIG_DMR_ENCODE_LEVEL_DB
+#define CONFIG_DMR_ENCODE_LEVEL_DB -10.0f
+#endif
+
+/*
+ * Knee and ceiling of DMR's limiter, in dBFS at the AGC's level, before the
+ * encode level: lower than the AGC's own -6 and -1 dBFS, so the peaks stay
+ * well clear of full scale once the vocoder has resynthesised them.
+ */
+#define DMR_LIMIT_KNEE_DB -12.0f
+#define DMR_LIMIT_CEILING_DB -3.0f
+#endif
+
 /*
  * Playback state. running is cleared by the playback thread when it ends on
  * its own, and the thread is only joined, and its path only released, by
@@ -252,6 +272,12 @@ static void *captureFunc(void *arg)
 {
     pathId path = *((pathId *)arg);
     struct micFrameState mic;
+#ifdef CONFIG_MIC_AGC
+    struct limiter level;
+    dsp_limiterInit(&level, CONFIG_DMR_ENCODE_LEVEL_DB,
+                    DMR_LIMIT_KNEE_DB + CONFIG_DMR_ENCODE_LEVEL_DB,
+                    DMR_LIMIT_CEILING_DB + CONFIG_DMR_ENCODE_LEVEL_DB);
+#endif
 
     stream_sample_t *adcBuf = NULL;
 
@@ -288,9 +314,12 @@ static void *captureFunc(void *arg)
 
         /* Without voice the silence frame goes out, as other radios send. */
         uint8_t frame[DMR_CODEC_FRAME_BYTES];
-        if (micFrame_hasVoice(&mic, audio.data, n))
+        if (micFrame_hasVoice(&mic, audio.data, n)) {
+#ifdef CONFIG_MIC_AGC
+            dsp_limiterProcess(&level, audio.data, n);
+#endif
             dmr_codec_encode(frame, audio.data);
-        else
+        } else
             memcpy(frame, DMR_VOICE_SILENCE_FRAME, DMR_CODEC_FRAME_BYTES);
 
         if ((txHead - txTail) < TX_QUEUE_FRAMES) {
