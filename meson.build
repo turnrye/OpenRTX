@@ -74,6 +74,12 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/Receiver.c',
                'openrtx/src/protocols/DMR/RepeaterSlot.c',
                'openrtx/src/protocols/DMR/VoiceSequence.c',
+               'openrtx/src/protocols/DMR/DataHeader.c',
+               'openrtx/src/protocols/DMR/DataPacket.c',
+               'openrtx/src/protocols/DMR/IpDatagram.c',
+               'openrtx/src/protocols/DMR/TextMessage.c',
+               'openrtx/src/protocols/DMR/Location.c',
+               'openrtx/src/protocols/DMR/Mnis.c',
                'openrtx/src/protocols/modem/BasebandInput.cpp',
                'openrtx/src/protocols/modem/BasebandOutput.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
@@ -1595,6 +1601,30 @@ dmr_ta_test = executable('dmr_ta_test',
                          sources : unit_test_src + ['tests/unit/DMR_talkerAlias.cpp'],
                          kwargs  : unit_test_opts)
 
+dmr_data_header_test = executable('dmr_data_header_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataHeader.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_data_packet_test = executable('dmr_data_packet_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataPacket.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_ip_datagram_test = executable('dmr_ip_datagram_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_ipDatagram.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_text_message_test = executable('dmr_text_message_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_textMessage.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_location_test = executable('dmr_location_test',
+                               sources : unit_test_src + ['tests/unit/DMR_location.cpp'],
+                               kwargs  : unit_test_opts)
+
+dmr_mnis_test = executable('dmr_mnis_test',
+                           sources : unit_test_src + ['tests/unit/DMR_mnis.cpp'],
+                           kwargs  : unit_test_opts)
+
 cs7000_pa_ramp_test = executable('cs7000_pa_ramp_test',
                                  sources : unit_test_src + ['tests/unit/CS7000_paRamp.cpp',
                                            'platform/drivers/baseband/paRampShape_CS7000.cpp'],
@@ -1908,6 +1938,12 @@ test('DMR CSBK Test', dmr_csbk_test)
 test('DMR CSBK Control Test', dmr_csbk_control_test)
 test('DMR Channel Access Test', dmr_channel_access_test)
 test('DMR Link Control Rotation Test', dmr_lc_rotation_test)
+test('DMR Data Header Test', dmr_data_header_test)
+test('DMR Data Packet Test', dmr_data_packet_test)
+test('DMR IP Datagram Test', dmr_ip_datagram_test)
+test('DMR Text Message Test', dmr_text_message_test)
+test('DMR Location Test', dmr_location_test)
+test('DMR MNIS Test', dmr_mnis_test)
 test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
