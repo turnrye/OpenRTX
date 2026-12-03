@@ -23,6 +23,7 @@
 #include "core/gps.h"
 #include "core/voicePrompts.h"
 #include "core/messages.h"
+#include "core/stations.h"
 #include "protocols/M17/MessageSource.h"
 #include "protocols/DMR/MessageSource.h"
 #include "core/beeps.h"
@@ -65,6 +66,11 @@ void *ui_threadFunc(void *arg)
 
     #if defined(CONFIG_DMR_TEXT)
     messages_registerSource(&dmr_text_src);
+    #endif
+
+    #if defined(CONFIG_STATIONS)
+    // Without memory for it the station list just stays empty
+    stations_init();
     #endif
 
     // Load initial state
@@ -167,6 +173,10 @@ void *ui_threadFunc(void *arg)
 
     #if defined(CONFIG_MESSAGES)
     messages_terminate();
+    #endif
+
+    #if defined(CONFIG_STATIONS)
+    stations_terminate();
     #endif
 
     return NULL;

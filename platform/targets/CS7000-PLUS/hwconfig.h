@@ -107,6 +107,10 @@ extern const struct chardev_ops cat_chardev;
 #define CONFIG_M17_SMS
 #define CONFIG_DMR_TEXT
 
+/* Station list: stations heard on any carrier, in RAM. */
+#define CONFIG_STATIONS
+#define CONFIG_STATIONS_MAX 64
+
 /* Keypad keys */
 #define CONFIG_KBD_HAS_NUMERIC
 #define CONFIG_KBD_SPACE_ON_HASH
