@@ -38,6 +38,21 @@
 #define DMR_PRE_DATA 0x80
 #define DMR_PRE_GROUP 0x40
 
+/*
+ * Extended function octet 3, RadioFoundry's dmr-data.md section 4: the
+ * function, its top bit set in the answer. The radio check is function 0;
+ * the others, such as stun and revive, are left alone.
+ */
+#define DMR_EXT_ANSWER 0x80
+#define DMR_EXT_FUNCTION_MASK 0x7F
+#define DMR_EXT_RADIO_CHECK 0x00
+
+/*
+ * Emergency alarm octet 2, RadioFoundry's dmr-emergency.md section 2: set
+ * when the target is a radio, clear for a group.
+ */
+#define DMR_ALARM_INDIVIDUAL 0x80
+
 static uint32_t readAddress(const uint8_t *octets)
 {
     return ((uint32_t)octets[0] << 16) | ((uint32_t)octets[1] << 8) | octets[2];
@@ -63,7 +78,7 @@ static bool isStandard(const struct dmrCsbk *csbk, const enum dmrCsbko opcode)
  * octet the opcode defines cleared, and its two addresses, the first in
  * octets 4 to 6.
  */
-static void startStandard(struct dmrCsbk *csbk, const enum dmrCsbko opcode,
+static void startStandard(struct dmrCsbk *csbk, const uint8_t opcode,
                           const uint32_t first, const uint32_t second)
 {
     memset(csbk, 0, sizeof(*csbk));
@@ -222,4 +237,111 @@ void dmrCsbk_buildPreCsbk(struct dmrCsbk *csbk, const struct dmrPreCsbk *pre)
         csbk->data[0] |= DMR_PRE_GROUP;
 
     csbk->data[1] = pre->blocksToFollow;
+}
+
+/**
+ * Tell whether a CSBK is under a feature set the signalling services come in.
+ */
+static bool isSignalFid(const uint8_t fid)
+{
+    return (fid == DMR_FID_STANDARD) || (fid == DMR_FID_MOTOROLA);
+}
+
+/*
+ * The radio check, request and answer alike, carries the checking radio in
+ * octets 4 to 6 and the checked one in octets 7 to 9. Every other signalling
+ * PDU carries its target first.
+ */
+static int parseRadioCheck(const struct dmrCsbk *csbk, struct dmrSignal *sig)
+{
+    if ((csbk->data[1] & DMR_EXT_FUNCTION_MASK) != DMR_EXT_RADIO_CHECK)
+        return -ENOTSUP;
+
+    uint32_t checker = readAddress(&csbk->data[DMR_CSBK_ADDR_A]);
+    uint32_t checked = readAddress(&csbk->data[DMR_CSBK_ADDR_B]);
+
+    if (csbk->data[1] & DMR_EXT_ANSWER) {
+        sig->kind = DMR_SIGNAL_RADIO_CHECK_ACK;
+        sig->dstId = checker;
+        sig->srcId = checked;
+    } else {
+        sig->kind = DMR_SIGNAL_RADIO_CHECK;
+        sig->dstId = checked;
+        sig->srcId = checker;
+    }
+
+    return 0;
+}
+
+int dmrCsbk_parseSignal(const struct dmrCsbk *csbk, struct dmrSignal *sig)
+{
+    if (isSignalFid(csbk->fid) == false)
+        return -EINVAL;
+
+    struct dmrSignal out = {
+        .dstId = readAddress(&csbk->data[DMR_CSBK_ADDR_A]),
+        .srcId = readAddress(&csbk->data[DMR_CSBK_ADDR_B]),
+        .fid = csbk->fid,
+    };
+
+    switch (csbk->opcode) {
+        case DMR_CSBKO_CALL_ALERT:
+            out.kind = DMR_SIGNAL_CALL_ALERT;
+            break;
+
+        case DMR_CSBKO_CALL_ALERT_ACK:
+            out.kind = DMR_SIGNAL_CALL_ALERT_ACK;
+            break;
+
+        case DMR_CSBKO_EXT_FUNCTION: {
+            int ret = parseRadioCheck(csbk, &out);
+            if (ret < 0)
+                return ret;
+            break;
+        }
+
+        case DMR_CSBKO_EMERGENCY_ALARM:
+            out.kind = DMR_SIGNAL_EMERGENCY_ALARM;
+            out.groupTarget = (csbk->data[0] & DMR_ALARM_INDIVIDUAL) == 0;
+            break;
+
+        default:
+            return -EINVAL;
+    }
+
+    *sig = out;
+    return 0;
+}
+
+void dmrCsbk_buildSignal(struct dmrCsbk *csbk, const struct dmrSignal *sig)
+{
+    switch (sig->kind) {
+        case DMR_SIGNAL_CALL_ALERT:
+            startStandard(csbk, DMR_CSBKO_CALL_ALERT, sig->dstId, sig->srcId);
+            break;
+
+        case DMR_SIGNAL_CALL_ALERT_ACK:
+            startStandard(csbk, DMR_CSBKO_CALL_ALERT_ACK, sig->dstId,
+                          sig->srcId);
+            break;
+
+        case DMR_SIGNAL_RADIO_CHECK:
+            startStandard(csbk, DMR_CSBKO_EXT_FUNCTION, sig->srcId, sig->dstId);
+            csbk->data[1] = DMR_EXT_RADIO_CHECK;
+            break;
+
+        case DMR_SIGNAL_RADIO_CHECK_ACK:
+            startStandard(csbk, DMR_CSBKO_EXT_FUNCTION, sig->dstId, sig->srcId);
+            csbk->data[1] = DMR_EXT_ANSWER | DMR_EXT_RADIO_CHECK;
+            break;
+
+        case DMR_SIGNAL_EMERGENCY_ALARM:
+            startStandard(csbk, DMR_CSBKO_EMERGENCY_ALARM, sig->dstId,
+                          sig->srcId);
+            if (sig->groupTarget == false)
+                csbk->data[0] = DMR_ALARM_INDIVIDUAL;
+            break;
+    }
+
+    csbk->fid = sig->fid;
 }
