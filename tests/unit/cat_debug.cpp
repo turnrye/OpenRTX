@@ -363,3 +363,58 @@ TEST_CASE("CAT debug reports the DMR talker alias and position", "[cat][debug]")
         REQUIRE(answers("ZZRG0;", "?;"));
     }
 }
+
+/**
+ * Put a position reported in DMR packet data in the RTX status, as the DMR
+ * mode does.
+ */
+static void dmrDataPosition()
+{
+    static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER;
+    static rtxStatus_t cfg;
+
+    rtx_init(&rtxMutex);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.opMode = OPMODE_NONE;
+    cfg.dmrDataPosValid = 1;
+    cfg.dmrDataSrcId = 2357322;
+    cfg.dmrDataLatitude = 35149502;
+    cfg.dmrDataLongitude = -90048999;
+    rtx_configure(&cfg);
+    rtx_task();
+}
+
+TEST_CASE("CAT debug reads and sends DMR packet data", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    RtxThread rtx;
+
+    SECTION("The position reported")
+    {
+        dmrDataPosition();
+        REQUIRE(answers("ZZDG;", "ZZDG 1 23F84A 021856BE FAA1F619;"));
+        REQUIRE(answers("ZZDG0;", "?;"));
+    }
+
+    SECTION("No text outside the DMR mode")
+    {
+        REQUIRE(answers("ZZDH;", "?;"));
+        REQUIRE(answers("ZZDT0;", "?;"));
+        REQUIRE(answers("ZZDT18;", "?;"));
+    }
+
+    SECTION("The text to send is built in pieces")
+    {
+        REQUIRE(answers("ZZDA;ZZDQ;", "ZZDQ 0 00000000;"));
+        REQUIRE(answers("ZZDS 9 1 0 0 0;", "?;")); // Nothing to send
+        REQUIRE(answers("ZZDA48656C6C6F;", ""));
+        REQUIRE(answers("ZZDA2C20776F726C64212048656C6C6F;", "")); // 14
+        REQUIRE(answers("ZZDA486;", "?;"));
+        REQUIRE(answers("ZZDA4G;", "?;"));
+        REQUIRE(answers("ZZDS 9 1 0;", "?;"));
+
+        // Not taken outside the DMR mode, and left free to try again
+        REQUIRE(answers("ZZDS 9 1 0 0 0;", "?;"));
+        REQUIRE(answers("ZZDQ;", "ZZDQ 0 00000000;"));
+    }
+}

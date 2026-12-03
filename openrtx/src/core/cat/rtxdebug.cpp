@@ -16,6 +16,20 @@
  * - ZZRG: DMR position valid, latitude, longitude, position error;
  * - ZZRP: P25 call valid, source and destination IDs.
  *
+ * DMR packet data, read and sent:
+ *
+ * - ZZDH: the last text received: how many came, source, destination, group,
+ *   format, confirmed, length;
+ * - ZZDT<n>: chunk n of that text, as ZZRA<n>;
+ * - ZZDG: the last position reported in packet data: valid, source,
+ *   latitude, longitude;
+ * - ZZDA: empties the text to send; ZZDA<bytes> appends hexadecimal UTF-8 to
+ *   it, 14 bytes at most a command;
+ * - ZZDS <destination> <group> <confirmed> <format> <rate>: sends the text,
+ *   the format an enum dmrTextFormat and the rate an enum dmrDataRate;
+ * - ZZDQ: how the last text sent went: an enum pktStatus and the result, a
+ *   32-bit two's complement value, negative for an error.
+ *
  * And one that replaces the P25 modem tuning, to find a target's values on
  * the bench:
  *
@@ -35,6 +49,9 @@
 
 #include "core/cat/debug.hpp"
 #include "rtx/rtx.h"
+#ifdef CONFIG_DMR
+#include "rtx/OpMode_DMR.hpp"
+#endif
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
@@ -284,6 +301,262 @@ static int catDebugDmrGps(const CatRequest &req, CatAnswer &answer)
 }
 #endif
 
+#ifdef CONFIG_DMR
+// Bytes of a received text in each ZZDT chunk
+static constexpr size_t TEXT_CHUNK = 16;
+
+// ZZDT chunks covering the longest text
+static constexpr uint32_t TEXT_CHUNKS =
+    (DMR_TEXT_MAX_OCTETS - 1 + TEXT_CHUNK - 1) / TEXT_CHUNK;
+
+// Bytes of text a ZZDA command appends, within the longest command
+static constexpr size_t APPEND_MAX = 14;
+
+/**
+ * The last text received, as the DMR mode keeps it. Static: the CAT handlers
+ * run on one thread, whose stack is small.
+ */
+struct LastText {
+    struct dmrDataItem item;        ///< Source, destination, format.
+    char text[DMR_TEXT_MAX_OCTETS]; ///< The text.
+    int count;                      ///< Texts received.
+};
+
+static LastText lastText;
+
+/**
+ * Copy the last text received on the RTX thread.
+ *
+ * @return 0 on success, a negative error code if none can be read.
+ */
+static int readLastText()
+{
+    int ret = cat_debugOnRtx([]() {
+        lastText.count = OpMode_DMR::lastText(&lastText.item, lastText.text,
+                                              sizeof(lastText.text));
+        return 0;
+    });
+
+    return (ret < 0) ? ret : std::min(lastText.count, 0);
+}
+
+/**
+ * ZZDH: the last text received: how many came, its source, destination,
+ * group, format, confirmed and length.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextHeader(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    int ret = readLastText();
+    if (ret < 0)
+        return ret;
+
+    const struct dmrDataItem &item = lastText.item;
+    answer.append("ZZDH ", 5);
+    answer.appendNumber(lastText.count, 4, 16);
+    appendId(answer, item.srcId);
+    appendId(answer, item.dstId);
+    appendFlag(answer, item.group);
+    answer.append(' ');
+    answer.appendNumber(item.format, 1, 16);
+    appendFlag(answer, item.confirmed);
+    answer.append(' ');
+    answer.appendNumber(strlen(lastText.text), 3, 16);
+    return 0;
+}
+
+/**
+ * ZZDT: a chunk of the last text received, as hexadecimal UTF-8.
+ *
+ * @param req: request, with the chunk number.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextChunk(const CatRequest &req, CatAnswer &answer)
+{
+    uint32_t chunk;
+    if ((cat_debugParseHex(req, &chunk, 1) != 1) || (chunk >= TEXT_CHUNKS))
+        return -EINVAL;
+
+    int ret = readLastText();
+    if (ret < 0)
+        return ret;
+
+    size_t len = strlen(lastText.text);
+    size_t start = chunk * TEXT_CHUNK;
+
+    answer.append("ZZDT", 4);
+    answer.appendNumber(chunk, 2, 16);
+    answer.append(' ');
+
+    if (start >= len) {
+        answer.append('-');
+        return 0;
+    }
+
+    size_t end = std::min(start + TEXT_CHUNK, len);
+    for (size_t i = start; i < end; i++)
+        answer.appendNumber(static_cast<uint8_t>(lastText.text[i]), 2, 16);
+
+    return 0;
+}
+
+/**
+ * ZZDG: the last position reported in packet data: valid, source, latitude
+ * and longitude.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDataPosition(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZDG", 4);
+    appendFlag(answer, snap.status.dmrDataPosValid);
+    appendId(answer, snap.status.dmrDataSrcId);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrDataLatitude),
+                        COORD_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrDataLongitude),
+                        COORD_DIGITS, 16);
+    return 0;
+}
+
+/**
+ * The text to send and its descriptor, which the DMR mode holds until it is
+ * sent or fails.
+ */
+static struct dmrTextPacket sendPacket;
+static struct pktDesc sendDesc = { PKT_STATUS_IDLE, &sendPacket, 0, 0 };
+static size_t sendLength;
+
+/**
+ * Read one hexadecimal digit.
+ *
+ * @param c: the digit.
+ * @return its value, or -1 for another character.
+ */
+static int hexDigit(const char c)
+{
+    if ((c >= '0') && (c <= '9'))
+        return c - '0';
+    if ((c >= 'A') && (c <= 'F'))
+        return c - 'A' + 10;
+    if ((c >= 'a') && (c <= 'f'))
+        return c - 'a' + 10;
+    return -1;
+}
+
+/**
+ * ZZDA: empty the text to send, or append hexadecimal UTF-8 to it.
+ *
+ * @param req: request, without parameters or with the bytes.
+ * @param answer: answer, left empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextAppend(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+
+    if (sendDesc.status == PKT_STATUS_SUBMITTED)
+        return -EBUSY;
+
+    if (req.len == 0) {
+        sendLength = 0;
+        return 0;
+    }
+
+    size_t count = req.len / 2;
+    if (((req.len % 2) != 0) || (count > APPEND_MAX))
+        return -EINVAL;
+
+    if ((sendLength + count) >= sizeof(sendPacket.text))
+        return -EMSGSIZE;
+
+    for (size_t i = 0; i < count; i++) {
+        int high = hexDigit(req.args[2 * i]);
+        int low = hexDigit(req.args[(2 * i) + 1]);
+        if ((high < 0) || (low < 0))
+            return -EINVAL;
+
+        sendPacket.text[sendLength + i] = static_cast<char>((high << 4) | low);
+    }
+
+    sendLength += count;
+    return 0;
+}
+
+/**
+ * ZZDS: send the text, to a destination, a group or not, confirmed or not,
+ * in a format and at a rate.
+ *
+ * @param req: request, with the five values.
+ * @param answer: answer, left empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextSend(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+
+    std::array<uint32_t, 5> values;
+    if (cat_debugParseHex(req, values.data(), values.size())
+        != static_cast<int>(values.size()))
+        return -EINVAL;
+
+    if (sendDesc.status == PKT_STATUS_SUBMITTED)
+        return -EBUSY;
+
+    if (sendLength == 0)
+        return -ENODATA;
+
+    sendPacket.dstId = values[0];
+    sendPacket.group = (values[1] != 0);
+    sendPacket.confirmed = (values[2] != 0);
+    sendPacket.format = values[3];
+    sendPacket.rate = values[4];
+    sendPacket.text[sendLength] = '\0';
+    sendDesc.status = PKT_STATUS_IDLE;
+    sendDesc.size = DMR_TEXT_PKT_HEADER + sendLength + 1;
+    sendDesc.res = 0;
+
+    return cat_debugOnRtx([]() { return rtx_addPacketTx(&sendDesc); });
+}
+
+/**
+ * ZZDQ: how the last text sent went: the descriptor's status and result.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextStatus(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    answer.append("ZZDQ ", 5);
+    answer.appendNumber(sendDesc.status, 1, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(sendDesc.res), 8, 16);
+    return 0;
+}
+#endif
+
 /**
  * ZZRP: P25 call valid, source and destination.
  *
@@ -374,6 +647,12 @@ static CatDebugCommand rtxCommands[] = {
 #ifdef CONFIG_DMR
     { { 'R', 'A' }, catDebugDmrAlias, nullptr },
     { { 'R', 'G' }, catDebugDmrGps, nullptr },
+    { { 'D', 'H' }, catDebugTextHeader, nullptr },
+    { { 'D', 'T' }, catDebugTextChunk, nullptr },
+    { { 'D', 'G' }, catDebugDataPosition, nullptr },
+    { { 'D', 'A' }, catDebugTextAppend, nullptr },
+    { { 'D', 'S' }, catDebugTextSend, nullptr },
+    { { 'D', 'Q' }, catDebugTextStatus, nullptr },
 #endif
     { { 'R', 'P' }, catDebugP25, nullptr },
 #ifdef CONFIG_P25
