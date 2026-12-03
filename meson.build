@@ -2013,6 +2013,19 @@ p25_sms_test = executable('p25_sms_test',
                                      'tests/unit/p25_sms.cpp'],
                           kwargs  : unit_test_opts)
 
+# The three message sources together, sized by the Linux target's
+# configuration rather than pinned like messages_test.
+messages_sources_test = executable('messages_sources_test',
+                                   sources : ['openrtx/src/core/messages.c',
+                                              'tests/unit/rtx_packet_stub.cpp',
+                                              'openrtx/src/protocols/M17/MessageSource.cpp',
+                                              'openrtx/src/protocols/M17/SmsPacket.cpp',
+                                              'openrtx/src/protocols/DMR/MessageSource.c',
+                                              'openrtx/src/protocols/P25/MessageSource.cpp',
+                                              'openrtx/src/protocols/P25/SmsPacket.cpp',
+                                              'tests/unit/messages_sources.cpp'],
+                                   kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2111,3 +2124,4 @@ test('P25 PDU Packet Test', p25_pdu_test)
 test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
 test('P25 SMS Packet Test', p25_sms_packet_test)
 test('P25 SMS Source Test', p25_sms_test)
+test('Message Sources Test', messages_sources_test)

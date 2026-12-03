@@ -21,9 +21,17 @@
 #define CONFIG_MESSAGES_POOL_BYTES 3200
 #endif
 
-/* Maximum number of protocol sources that can be registered. */
+/*
+ * Maximum number of protocol sources that can be registered: by default one
+ * per message protocol the target enables, and never fewer than two.
+ */
 #ifndef CONFIG_MESSAGES_MAX_SOURCES
+#if defined(CONFIG_M17_SMS) && defined(CONFIG_DMR_TEXT) \
+    && defined(CONFIG_P25_SMS)
+#define CONFIG_MESSAGES_MAX_SOURCES 3
+#else
 #define CONFIG_MESSAGES_MAX_SOURCES 2
+#endif
 #endif
 
 /* Number of receive descriptors kept submitted to the rtx stage. */
