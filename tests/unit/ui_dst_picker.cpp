@@ -150,6 +150,7 @@ TEST_CASE("DMR offers the known talkgroups, then the stations heard",
 TEST_CASE("P25 offers the talkgroup set and the all call", "[ui][dstpicker]")
 {
     setup();
+    state.settings.p25_dstId = 0;
 
     Suggestions s;
     DstPicker::suggest(s, OPMODE_P25);

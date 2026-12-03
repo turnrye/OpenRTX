@@ -48,7 +48,7 @@ screenshot_sync dmr_selected.bmp
 key ENTER
 wait_stable
 screenshot_sync dmr_picked.bmp
-# MONI+5 switches to P25: the talkgroup set, unset here, and the all call.
+# MONI+5 switches to P25: the talkgroup set, the default 1, and the all call.
 # ESC leaves it unchanged.
 keycombo MONI 5
 wait_stable
