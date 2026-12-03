@@ -212,3 +212,15 @@ void HR_Cx000< M >::stopAnalogTx()
     writeReg(M::CONFIG, 0xE0, 0xC9);    // Codec enabled, LineIn1, LineOut2, I2S slave mode
     writeReg(M::CONFIG, 0x34, 0xBC);    // Back to the RX setting of fmMode(), de-emphasis on
 }
+
+/*
+ * Register 0x34 bit 2 selects the RX low pass filter, 2.55kHz for 12.5kHz
+ * channels or 3kHz for 25kHz ones, and bit 5 the de-emphasis. HR_C6000
+ * datasheet, pages 56 and 71-72:
+ * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+ */
+template< class M >
+void HR_Cx000< M >::setAnalogRxConfig(const FmConfig cfg)
+{
+    writeReg(M::CONFIG, 0x34, static_cast< uint8_t >(cfg));
+}
