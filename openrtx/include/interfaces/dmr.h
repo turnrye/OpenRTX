@@ -77,6 +77,23 @@ struct dmr_rx_ops {
 };
 
 /**
+ * What the layer above supplies while a call is transmitted. The baseband
+ * calls these from its own thread, as it sets each burst up.
+ */
+struct dmr_tx_ops {
+    /**
+     * Give the full link control to send in the embedded signalling of the
+     * voice superframe about to start. Called before frame A of every
+     * superframe, the first included: the link control is the voice call's,
+     * or in-band data such as a talker alias or a position taking its turn.
+     *
+     * @param lc: destination, DMR_BURST_LC_LENGTH octets, to which the
+     * baseband adds the error correction.
+     */
+    void (*superframe)(uint8_t *lc);
+};
+
+/**
  * How the channel is reached: directly, both stations on one frequency, or
  * through a repeater, which receives on one frequency and transmits on the
  * other.
@@ -127,11 +144,12 @@ void dmr_task();
  * Key a call. The transmission runs until dmr_stopTx is called; this only
  * sets it up.
  *
- * @param lc: the call's full link control, sent in its headers, its
- * superframes and its terminator: DMR_BURST_LC_LENGTH octets, to which the
- * baseband adds the error correction.
+ * @param lc: the call's full link control, sent in its headers and its
+ * terminator: DMR_BURST_LC_LENGTH octets, to which the baseband adds the error
+ * correction.
+ * @param ops: what supplies the link control of each superframe.
  */
-void dmr_startTx(const uint8_t *lc);
+void dmr_startTx(const uint8_t *lc, const struct dmr_tx_ops *ops);
 
 /**
  * Ask the current transmission to end. The terminator is sent at the next

@@ -355,3 +355,171 @@ TEST_CASE("DMR talker alias, invalid characters", "[dmr][ta]")
         REQUIRE(ret == 0);
     }
 }
+
+/**
+ * Set an alias to send, check it builds the given link controls, byte for
+ * byte, and that each comes out of the builder with the error correction
+ * bytes left zero.
+ */
+template <size_t N>
+static void checkBuild(const char *text, enum dmrTalkerAliasFormat format,
+                       const uint8_t (&lcs)[N][LC_LENGTH])
+{
+    struct dmrTalkerAlias ta;
+
+    REQUIRE(dmrTalkerAlias_setText(&ta, text, format) == 0);
+    REQUIRE(dmrTalkerAlias_lcCount(&ta) == N);
+    for (uint8_t i = 0; i < N; i++) {
+        uint8_t lc[DMR_LC_LENGTH];
+        memset(lc, 0xAA, sizeof(lc));
+        dmrTalkerAlias_buildLc(&ta, i, lc);
+        REQUIRE(memcmp(lc, lcs[i], LC_LENGTH) == 0);
+        REQUIRE((lc[9] | lc[10] | lc[11]) == 0x00);
+    }
+}
+
+/**
+ * Send an alias through link controls and the receiving side, and get the
+ * text the receiver decodes, and the result of setting the alias.
+ */
+static std::string roundTrip(const char *text, enum dmrTalkerAliasFormat format,
+                             int *setRet = nullptr)
+{
+    struct dmrTalkerAlias tx, rx;
+    int ret = dmrTalkerAlias_setText(&tx, text, format);
+    if (setRet != nullptr)
+        *setRet = ret;
+
+    dmrTalkerAlias_reset(&rx);
+    for (uint8_t i = 0; i < dmrTalkerAlias_lcCount(&tx); i++) {
+        uint8_t lc[DMR_LC_LENGTH];
+        dmrTalkerAlias_buildLc(&tx, i, lc);
+        add(&rx, lc);
+    }
+
+    std::string out = ::text(&rx, &ret);
+    REQUIRE(ret == 0);
+    return out;
+}
+
+TEST_CASE("DMR talker alias build, each format", "[dmr][ta][tx]")
+{
+    checkBuild("OpenRTX", DMR_TA_FORMAT_7BIT, SEVEN_BIT_SHORT);
+    checkBuild("AB1CDE Ryan Turner, Memphis TN!", DMR_TA_FORMAT_7BIT,
+               SEVEN_BIT_LONG);
+    checkBuild("Müller DL", DMR_TA_FORMAT_ISO8, ISO8);
+    checkBuild("Grüße ✓ 73", DMR_TA_FORMAT_UTF8, UTF8);
+    checkBuild("OpenR✓ 73", DMR_TA_FORMAT_UTF8, UTF8_SPLIT);
+    checkBuild("电台 OpenRTX 📻", DMR_TA_FORMAT_UTF16, UTF16);
+    checkBuild("电台 OpR📻", DMR_TA_FORMAT_UTF16, UTF16_SPLIT);
+}
+
+TEST_CASE("DMR talker alias build, round trip", "[dmr][ta][tx]")
+{
+    static const enum dmrTalkerAliasFormat formats[] = {
+        DMR_TA_FORMAT_7BIT,
+        DMR_TA_FORMAT_ISO8,
+        DMR_TA_FORMAT_UTF8,
+        DMR_TA_FORMAT_UTF16,
+    };
+
+    for (auto format : formats) {
+        REQUIRE(roundTrip("", format) == "");
+        REQUIRE(roundTrip("N0CALL", format) == "N0CALL");
+        REQUIRE(roundTrip("AB1CDE", format) == "AB1CDE");
+    }
+
+    REQUIRE(roundTrip("Ærøskøbing", DMR_TA_FORMAT_ISO8) == "Ærøskøbing");
+    REQUIRE(roundTrip("Ærøskøbing", DMR_TA_FORMAT_UTF8) == "Ærøskøbing");
+    REQUIRE(roundTrip("Ærøskøbing", DMR_TA_FORMAT_UTF16) == "Ærøskøbing");
+    REQUIRE(roundTrip("JA1 東京 📻", DMR_TA_FORMAT_UTF8) == "JA1 東京 📻");
+    REQUIRE(roundTrip("JA1 東京 📻", DMR_TA_FORMAT_UTF16) == "JA1 東京 📻");
+}
+
+TEST_CASE("DMR talker alias build, link controls per length", "[dmr][ta][tx]")
+{
+    // The limits of ETSI TS 102 361-2 clause 5.4.3: the longest alias each
+    // count of link controls carries, per format
+    struct Limit {
+        enum dmrTalkerAliasFormat format;
+        const char *unit; // One code unit's worth of text
+        size_t limits[4];
+    };
+
+    static const Limit table[] = {
+        { DMR_TA_FORMAT_7BIT, "A", { 7, 15, 23, 31 } },
+        { DMR_TA_FORMAT_ISO8, "A", { 6, 13, 20, 27 } },
+        { DMR_TA_FORMAT_UTF8, "A", { 6, 13, 20, 27 } },
+        { DMR_TA_FORMAT_UTF16, "A", { 3, 6, 10, 13 } },
+    };
+
+    for (const Limit &l : table) {
+        std::string text;
+        size_t count = 1;
+        for (size_t len = 0; len <= l.limits[3]; len++) {
+            struct dmrTalkerAlias ta;
+            REQUIRE(dmrTalkerAlias_setText(&ta, text.c_str(), l.format) == 0);
+            REQUIRE(ta.length == len);
+            REQUIRE(dmrTalkerAlias_lcCount(&ta) == count);
+            if (len == l.limits[count - 1])
+                count++;
+            text += l.unit;
+        }
+    }
+}
+
+TEST_CASE("DMR talker alias build, texts that do not fit", "[dmr][ta][tx]")
+{
+    int ret;
+
+    SECTION("Cut at the last code unit that fits")
+    {
+        REQUIRE(roundTrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                          DMR_TA_FORMAT_7BIT, &ret)
+                == "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234");
+        REQUIRE(ret == -ENOSPC);
+
+        REQUIRE(roundTrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                          DMR_TA_FORMAT_ISO8, &ret)
+                == "ABCDEFGHIJKLMNOPQRSTUVWXYZ0");
+        REQUIRE(ret == -ENOSPC);
+    }
+
+    SECTION("Never partway through a character")
+    {
+        // 26 bytes of ASCII leave one byte, not enough for the two of "é"
+        REQUIRE(
+            roundTrip("ABCDEFGHIJKLMNOPQRSTUVWXYZé", DMR_TA_FORMAT_UTF8, &ret)
+            == "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        REQUIRE(ret == -ENOSPC);
+
+        // 12 units leave one, not enough for a surrogate pair
+        REQUIRE(roundTrip("ABCDEFGHIJKL📻", DMR_TA_FORMAT_UTF16, &ret)
+                == "ABCDEFGHIJKL");
+        REQUIRE(ret == -ENOSPC);
+    }
+}
+
+TEST_CASE("DMR talker alias build, characters the format lacks",
+          "[dmr][ta][tx]")
+{
+    REQUIRE(roundTrip("Müller", DMR_TA_FORMAT_7BIT) == "M?ller");
+    REQUIRE(roundTrip("电台 DL", DMR_TA_FORMAT_ISO8) == "?? DL");
+
+    // Bytes that are not UTF-8: a stray continuation, a cut sequence, an
+    // overlong encoding and an encoded surrogate
+    REQUIRE(roundTrip("A\200B", DMR_TA_FORMAT_UTF8) == "A?B");
+    REQUIRE(roundTrip("A\303", DMR_TA_FORMAT_UTF8) == "A?");
+    REQUIRE(roundTrip("A\300\257B", DMR_TA_FORMAT_UTF8) == "A??B");
+    REQUIRE(roundTrip("A\355\240\200B", DMR_TA_FORMAT_UTF16) == "A???B");
+}
+
+TEST_CASE("DMR talker alias build, the format for a text", "[dmr][ta][tx]")
+{
+    REQUIRE(dmrTalkerAlias_formatFor("") == DMR_TA_FORMAT_7BIT);
+    REQUIRE(dmrTalkerAlias_formatFor("N0CALL Ryan") == DMR_TA_FORMAT_7BIT);
+    REQUIRE(dmrTalkerAlias_formatFor("Müller DL") == DMR_TA_FORMAT_ISO8);
+    REQUIRE(dmrTalkerAlias_formatFor("Grüße ✓ 73") == DMR_TA_FORMAT_UTF8);
+    REQUIRE(dmrTalkerAlias_formatFor("电台 OpenRTX") == DMR_TA_FORMAT_UTF8);
+    REQUIRE(dmrTalkerAlias_formatFor("电台无线电") == DMR_TA_FORMAT_UTF16);
+}

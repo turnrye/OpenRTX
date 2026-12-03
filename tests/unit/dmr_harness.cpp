@@ -574,6 +574,68 @@ TEST_CASE("DMR transmission follows the stock slot sequence", "[dmr][harness]")
         configWrites(writes(), { 0x20, 0x21, 0x22, 0x40, 0x41 }), restore));
 }
 
+/*
+ * The link controls written to the chip and the burst types set up, slot by
+ * slot, as they come: a link control as 0x100 plus its opcode.
+ */
+static std::vector<int> txEvents()
+{
+    std::vector<int> events;
+    for (const auto &w : writes()) {
+        if (w.page == DATA && w.addr == 0x00)
+            events.push_back(0x100 | (w.value & 0x3F));
+        if (w.page == CONFIG && w.addr == 0x50)
+            events.push_back(w.value);
+    }
+    return events;
+}
+
+TEST_CASE("DMR superframe link controls are written ahead of frame A",
+          "[dmr][harness]")
+{
+    // The talker alias header of "OpenRTX", taking every other superframe
+    const Bytes voice = groupLc(9, 3101003);
+    const Bytes alias = { 0x04, 0x00, 0x0F, 0x3F, 0x86, 0x5D,
+                          0xD4, 0xAA, 0x58, 0x00, 0x00, 0x00 };
+    Driver d;
+    superframeLcs({ voice, alias });
+    clearWrites();
+    keyUp(true, 9, 3101003);
+
+    // Three headers and three superframes
+    int n = 0;
+    for (; n < 6 + 36; n++) {
+        setTime(30 * (n + 1));
+        timeslot();
+    }
+
+    const std::vector<int> frames = { 0x08, 0x18, 0x28, 0x38, 0x48, 0x58 };
+    std::vector<int> expected = { 0x100, 0x10, 0x100, 0x10, 0x100, 0x10 };
+    expected.insert(expected.end(), frames.begin(), frames.end()); // Held
+    expected.push_back(0x104);
+    expected.insert(expected.end(), frames.begin(), frames.end());
+    expected.push_back(0x100);
+    expected.insert(expected.end(), frames.begin(), frames.end());
+    REQUIRE(txEvents() == expected);
+    REQUIRE(superframesAsked() == 3);
+
+    // The terminator carries the call's link control whatever the last
+    // superframe sent
+    unkey();
+    clearWrites();
+    while (txActive() && n < 120) {
+        setTime(30 * (n + 1));
+        timeslot();
+        n++;
+    }
+    REQUIRE_FALSE(txActive());
+    std::vector<int> tail = txEvents();
+    REQUIRE(tail.size() >= 2);
+    REQUIRE(tail[tail.size() - 2] == 0x100);
+    REQUIRE(tail.back() == 0x20);
+    REQUIRE(lastWrite(DATA, 0x08) == voice[8]);
+}
+
 TEST_CASE("DMR sent slots never follow each other", "[dmr][harness]")
 {
     Driver d;

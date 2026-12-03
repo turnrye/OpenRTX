@@ -558,6 +558,42 @@ static const struct dmr_rx_ops RX_OPS = {
     callExpired,
 };
 
+/*
+ * What the layer above sends in the superframes of a transmission: the call's
+ * link control, unless a scenario hands the link controls to take turns.
+ */
+static std::mutex txMutex;
+static uint8_t callLc[DMR_LC_LENGTH];
+static std::vector<std::vector<uint8_t>> rotation;
+static size_t superframes; // Superframe link controls asked for
+
+static void superframeLc(uint8_t *lc)
+{
+    std::lock_guard<std::mutex> lk(txMutex);
+    if (rotation.empty())
+        memcpy(lc, callLc, DMR_BURST_LC_LENGTH);
+    else
+        memcpy(lc, rotation[superframes % rotation.size()].data(),
+               DMR_BURST_LC_LENGTH);
+    superframes++;
+}
+
+static const struct dmr_tx_ops TX_OPS = {
+    superframeLc,
+};
+
+void harness::superframeLcs(const std::vector<std::vector<uint8_t>> &lcs)
+{
+    std::lock_guard<std::mutex> lk(txMutex);
+    rotation = lcs;
+}
+
+int harness::superframesAsked()
+{
+    std::lock_guard<std::mutex> lk(txMutex);
+    return superframes;
+}
+
 /* ---------------------------------------------------------------- control */
 
 /*
@@ -606,6 +642,11 @@ void harness::reset()
     {
         std::lock_guard<std::mutex> lk(logMutex);
         lines.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lk(txMutex);
+        rotation.clear();
+        superframes = 0;
     }
     clockMs = 0;
     framesPushed = 0;
@@ -707,9 +748,8 @@ void harness::keyUp(bool group, uint32_t dst, uint32_t src)
 {
     harnessConfig.ownId = src;
     dmr_configure(&harnessConfig);
-    uint8_t lc[DMR_LC_LENGTH];
-    dmr_buildVoiceLc(lc, group, dst, src);
-    dmr_startTx(lc);
+    dmr_buildVoiceLc(callLc, group, dst, src);
+    dmr_startTx(callLc, &TX_OPS);
     waitIdle();
 }
 

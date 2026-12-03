@@ -39,6 +39,7 @@
 #define IRQ_REPORT_INTERVAL 1000
 
 static const struct dmr_rx_ops *rxOps; // The layer taking the bursts
+static const struct dmr_tx_ops *txOps; // The layer giving the superframe LCs
 static struct dmrConfig config;        // Channel and radio configuration
 static uint8_t configuredCc;           // Colour code of the configuration
 static uint32_t reportedTs;
@@ -77,7 +78,8 @@ static volatile uint8_t txSequence;   // Voice frame sequence, 0..5
 static volatile bool txStopRequested; // Unkey asked, waiting for a boundary
 static long long txStopTick;          // When the unkey was asked
 static volatile bool rxRestoreNeeded; // Receiver bring-up owed after a TX
-static uint8_t txLc[DMR_LC_LENGTH];   // Link control sent in the bursts
+static uint8_t txLc[DMR_LC_LENGTH];   // Link control of the call
+static uint8_t chipLc[DMR_LC_LENGTH]; // Link control last written to the chip
 static uint32_t txReportedTs;         // Timeslot count at the last tx report
 static uint32_t txReportedTx;         // Transmit count at the last tx report
 static long long txReportTick;        // Tick of the last transmit report
@@ -974,6 +976,35 @@ static void endTransmission(const char *reason)
 }
 
 /**
+ * Write a link control to the chip, for the bursts set up from now on.
+ *
+ * @param lc: the link control, DMR_LC_LENGTH octets.
+ */
+static void writeLc(const uint8_t *lc)
+{
+    C6000.writeDmrLinkControl(lc);
+    memcpy(chipLc, lc, DMR_LC_LENGTH);
+}
+
+/**
+ * Write the link control of the voice superframe about to start, as the layer
+ * above supplies it, ahead of frame A. The chip encodes the embedded
+ * signalling of frames B to E from the link control it holds, so a talker
+ * alias or a position can take a superframe's turn, as OpenGD77 sends its
+ * talker alias on the same chip (transmitTalkerAlias() in
+ * firmware/source/hardware/HR-C6000.c). A link control the chip already holds
+ * is not written again.
+ */
+static void writeSuperframeLc()
+{
+    uint8_t lc[DMR_LC_LENGTH] = { 0 };
+
+    txOps->superframe(lc);
+    if (memcmp(lc, chipLc, DMR_LC_LENGTH) != 0)
+        writeLc(lc);
+}
+
+/**
  * Send a burst of the transmission in the slot coming next, or end it. The link
  * control is written before the burst type, and the voice payload before the
  * burst it goes out in.
@@ -991,7 +1022,7 @@ static void transmitBurst(const struct dmrTxBurst burst)
 
     switch (burst.type) {
         case DMR_TX_HEADER:
-            C6000.writeDmrLinkControl(txLc);
+            writeLc(txLc);
             C6000.setDmrBurstType(C6000_DmrBurstType::VOICE_HEADER);
 
             /* The vocoder starts encoding with the last header. */
@@ -1000,11 +1031,14 @@ static void transmitBurst(const struct dmrTxBurst burst)
             break;
 
         case DMR_TX_TERMINATOR:
-            C6000.writeDmrLinkControl(txLc);
+            writeLc(txLc);
             C6000.setDmrBurstType(C6000_DmrBurstType::TERMINATOR);
             break;
 
         case DMR_TX_VOICE: {
+            if (burst.frame == 0)
+                writeSuperframeLc();
+
             uint8_t payload[VP_LENGTH];
             nextVoicePayload(payload);
 
@@ -1505,7 +1539,7 @@ bool dmr_txActive()
     return txRunning;
 }
 
-void dmr_startTx(const uint8_t *lc)
+void dmr_startTx(const uint8_t *lc, const struct dmr_tx_ops *ops)
 {
     /*
      * The key-up itself is left to the DMR thread, which runs the whole
@@ -1514,6 +1548,7 @@ void dmr_startTx(const uint8_t *lc)
      */
     memset(txLc, 0, sizeof(txLc));
     memcpy(txLc, lc, DMR_BURST_LC_LENGTH);
+    txOps = ops;
     txSrcId = config.ownId;
     txStopRequested = false;
     txRunning = true;

@@ -5,6 +5,7 @@
  */
 
 #include "protocols/DMR/LinkControl.h"
+#include "core/utils.h"
 #include <errno.h>
 #include <string.h>
 
@@ -156,6 +157,87 @@ int dmr_parseGpsInfoLc(const uint8_t *lc, struct dmrGpsInfo *gps)
     return 0;
 }
 
+/**
+ * Convert a coordinate in millionths of a degree to steps of 180 / 2^24
+ * degrees, rounding to the nearest step: each value is the centre of its cell,
+ * ETSI TS 102 361-2 clauses 7.2.16 and 7.2.17 notes (pages 83 and 84).
+ */
+static int32_t toSteps(const int32_t microdegrees)
+{
+    int64_t scaled = (int64_t)microdegrees * DMR_GPS_STEPS;
+
+    if (scaled >= 0)
+        scaled += DMR_GPS_SPAN_UDEG / 2;
+    else
+        scaled -= DMR_GPS_SPAN_UDEG / 2;
+
+    return (int32_t)(scaled / DMR_GPS_SPAN_UDEG);
+}
+
+/**
+ * Hold a coordinate in steps within the range of a two's complement field.
+ */
+static int32_t clampSteps(const int32_t steps, const uint8_t bits)
+{
+    const int32_t max = (1L << (bits - 1)) - 1;
+
+    if (steps > max)
+        return max;
+    if (steps < -max - 1)
+        return -max - 1;
+
+    return steps;
+}
+
+void dmr_buildGpsInfoLc(uint8_t *lc, const struct dmrGpsInfo *gps)
+{
+    const int32_t half = 1L << (DMR_GPS_LON_BITS - 1);
+    int32_t lon = toSteps(gps->longitude);
+    int32_t lat = toSteps(gps->latitude);
+
+    // 180 degrees east is the same meridian as 180 west, the field's minimum
+    if (lon >= half)
+        lon -= 2 * half;
+
+    const uint32_t lonBits = (uint32_t)clampSteps(lon, DMR_GPS_LON_BITS);
+    const uint32_t latBits = (uint32_t)clampSteps(lat, DMR_GPS_LAT_BITS);
+
+    memset(lc, 0, DMR_LC_LENGTH);
+    lc[0] = DMR_FLCO_GPS_INFO;
+    lc[1] = DMR_FID_STANDARD;
+    lc[2] = ((gps->error & DMR_GPS_ERROR_MASK) << DMR_GPS_ERROR_SHIFT)
+          | ((lonBits >> 24) & DMR_GPS_LON_MSB);
+    lc[3] = (lonBits >> 16) & 0xFF;
+    lc[4] = (lonBits >> 8) & 0xFF;
+    lc[5] = lonBits & 0xFF;
+    lc[6] = (latBits >> 16) & 0xFF;
+    lc[7] = (latBits >> 8) & 0xFF;
+    lc[8] = latBits & 0xFF;
+}
+
+/*
+ * Upper bounds of the position error classes, in metres, ETSI TS 102 361-2
+ * table 7.24 (page 83), each one past the largest error of its class.
+ */
+static const uint32_t errorBounds[] = {
+    [DMR_POS_ERROR_2M] = 2,         // Less than 2 m
+    [DMR_POS_ERROR_20M] = 20,       // Less than 20 m
+    [DMR_POS_ERROR_200M] = 200,     // Less than 200 m
+    [DMR_POS_ERROR_2KM] = 2000,     // Less than 2 km
+    [DMR_POS_ERROR_20KM] = 20000,   // Less than 20 km
+    [DMR_POS_ERROR_200KM] = 200001, // 200 km or less
+};
+
+enum dmrPositionError dmr_positionError(const uint32_t meters)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(errorBounds); i++) {
+        if (meters < errorBounds[i])
+            return (enum dmrPositionError)i;
+    }
+
+    return DMR_POS_ERROR_OVER;
+}
+
 int dmr_parseTalkerAliasLc(const uint8_t *lc, struct dmrTalkerAliasLc *ta)
 {
     int ret = checkLc(lc, DMR_FLCO_TA_HEADER, DMR_FLCO_TA_BLOCK3);
@@ -175,4 +257,18 @@ int dmr_parseTalkerAliasLc(const uint8_t *lc, struct dmrTalkerAliasLc *ta)
     }
 
     return 0;
+}
+
+void dmr_buildTalkerAliasLc(uint8_t *lc, const struct dmrTalkerAliasLc *ta)
+{
+    memset(lc, 0, DMR_LC_LENGTH);
+    lc[0] = DMR_FLCO_TA_HEADER + ta->block;
+    lc[1] = DMR_FID_STANDARD;
+    memcpy(&lc[2], ta->data, DMR_TA_DATA_LENGTH);
+
+    if (ta->block == 0) {
+        lc[2] = ((ta->format & DMR_TA_FORMAT_MASK) << DMR_TA_FORMAT_SHIFT)
+              | ((ta->length & DMR_TA_LENGTH_MASK) << DMR_TA_LENGTH_SHIFT)
+              | (ta->data[0] & DMR_TA_HEADER_MSB);
+    }
 }

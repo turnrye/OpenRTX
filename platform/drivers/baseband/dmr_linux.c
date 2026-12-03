@@ -43,9 +43,10 @@ void dmr_task()
 {
 }
 
-void dmr_startTx(const uint8_t *lc)
+void dmr_startTx(const uint8_t *lc, const struct dmr_tx_ops *ops)
 {
     (void)lc;
+    (void)ops;
 
     dmrDebug_log(DMR_DBG_INFO, "dmr: emulated transmitter has no baseband");
 }
