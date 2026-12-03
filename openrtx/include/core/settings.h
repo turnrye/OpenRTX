@@ -69,6 +69,18 @@ typedef struct
 __attribute__((packed)) settings_t;
 
 
+/**
+ * Largest P25 talkgroup: talkgroups are 16 bits, from 1 to $FFFF
+ * (TIA-102.AABF-D 7.4, page 31; TIA-102.BAAD-B 6.1.1.1, page 24).
+ */
+#define P25_TALKGROUP_MAX 0xFFFFu
+
+/**
+ * Largest P25 unit ID sent on the air: source IDs run from 1 to 9,999,999
+ * (TIA-102.BAAD-B 6.1.1.1, page 24); 0 leaves the ID unset.
+ */
+#define P25_UNIT_ID_MAX 9999999u
+
 static const settings_t default_settings =
 {
     100,                          // Brightness
@@ -103,7 +115,7 @@ static const settings_t default_settings =
     0,                            // DMR group calls
     0,                            // not used
     0,                            // P25 source ID unset
-    0,                            // P25 destination ID unset
+    1,                            // P25 talkgroup 1, the TIA default
     0x293,                        // P25 NAC, the default $293
     0,                            // P25 destination check off
     0,                            // not used

@@ -151,6 +151,19 @@ void state_init()
         state.settings.brightness = 100;
     }
 
+    /*
+     * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
+     * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults
+     * for values an older firmware let through.
+     */
+    if ((state.settings.p25_dstId == 0)
+        || (state.settings.p25_dstId > P25_TALKGROUP_MAX)) {
+        state.settings.p25_dstId = default_settings.p25_dstId;
+    }
+
+    if (state.settings.p25_srcId > P25_UNIT_ID_MAX)
+        state.settings.p25_srcId = default_settings.p25_srcId;
+
     debouncer_init(&settingsDb, &state.settings, sizeof(settings_t));
     debouncer_init(&vfoDb, &state.channel, sizeof(channel_t));
 }

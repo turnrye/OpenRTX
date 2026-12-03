@@ -446,6 +446,13 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
         REQUIRE(state.settings.p25_nac == 0xF7E);
         REQUIRE(state.settings.p25_dst_check == 1);
 
+        // A talkgroup above 16 bits or of 0, a unit ID above 9,999,999
+        REQUIRE(answers("ZF0310612300065536F7E1;", "?;"));
+        REQUIRE(answers("ZF0310612300000000F7E1;", "?;"));
+        REQUIRE(answers("ZF1000000000000001F7E1;", "?;"));
+        REQUIRE(
+            answers("ZF0999999900065535F7E1;ZF;", "ZF0999999900065535F7E1;"));
+
         // A lower-case or non-hex NAC, a flag of 2
         REQUIRE(answers("ZF0310612300000001f7e1;", "?;"));
         REQUIRE(answers("ZF0310612300000001G7E1;", "?;"));
