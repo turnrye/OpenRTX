@@ -198,6 +198,40 @@ void dsp_agcRestart(struct agc *agc);
  */
 void dsp_agcProcess(struct agc *agc, int16_t *block, size_t len);
 
+/**
+ * Data structure holding a fixed gain and the soft limiter after it, which
+ * keeps the peaks of an encoder's input under a ceiling. The limiter is the
+ * AGC's: linear up to the knee, then a curve leaving it with slope 1 and
+ * flattening onto the ceiling.
+ */
+struct limiter {
+    int32_t gain;    ///< Gain on the samples, Q16.16
+    int32_t knee;    ///< Magnitude where limiting starts, in samples
+    int32_t ceiling; ///< Magnitude the output stays within, in samples
+};
+
+/**
+ * Set up a gain and a limiter. The knee and the ceiling are at the output,
+ * after the gain.
+ *
+ * @param lim: pointer to the limiter.
+ * @param gainDb: gain, in dB.
+ * @param kneeDb: level where limiting starts, in dBFS.
+ * @param ceilingDb: level the output stays within, in dBFS, above the knee
+ * and under full scale.
+ */
+void dsp_limiterInit(struct limiter *lim, float gainDb, float kneeDb,
+                     float ceilingDb);
+
+/**
+ * Apply the gain to a block of samples in place, then limit them.
+ *
+ * @param lim: pointer to the limiter.
+ * @param block: samples, processed in place.
+ * @param len: number of samples in the block.
+ */
+void dsp_limiterProcess(const struct limiter *lim, int16_t *block, size_t len);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

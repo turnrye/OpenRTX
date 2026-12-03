@@ -282,3 +282,77 @@ TEST_CASE("AGC holds a starting gain until speech says otherwise", "[dsp][agc]")
     runTone(&loud, -6.0f, 10, &phase, &peak);
     REQUIRE(loud.gainDb < 0.0f);
 }
+
+TEST_CASE("AGC output is unchanged, limiter included", "[dsp][agc]")
+{
+    // Every output sample of a talker who goes from quiet to over full
+    // scale, hashed: the limiter works hard, and any change to the AGC's
+    // arithmetic changes the hash. Recorded before the limiter was shared
+    // with other users, so that M17 and P25 keep their exact audio.
+    struct agc agc;
+    dsp_agcInit(&agc, TARGET, BASE, 0.0f);
+
+    uint32_t hash = 2166136261u; // FNV-1a
+    uint32_t seed = 23;
+    size_t phase = 0;
+    for (size_t blk = 0; blk < 1500; blk++) {
+        const size_t word = blk / 25;
+        const bool gap = (blk % 25) >= 15;
+        const float level = gap ? -70.0f : -40.0f + 4.0f * (float)(word % 13);
+        const float amp = std::sqrt(2.0f) * std::pow(10.0f, level / 20.0f)
+                        / BASE;
+        int16_t buf[BLK];
+        for (size_t i = 0; i < BLK; i++, phase++) {
+            seed = (seed * 1664525u) + 1013904223u;
+            const float u = ((float)(seed >> 8) / 8388608.0f) - 1.0f;
+            const float t = (float)phase / FS;
+            const float s = std::sin(2.0f * PI * 440.0f * t)
+                          + 0.5f * std::sin(2.0f * PI * 1270.0f * t) + 0.2f * u;
+            buf[i] = (int16_t)std::lrint(
+                std::max(-32768.0f, std::min(32767.0f, amp * s)));
+        }
+        dsp_agcProcess(&agc, buf, BLK);
+        for (size_t i = 0; i < BLK; i++) {
+            hash ^= (uint16_t)buf[i];
+            hash *= 16777619u;
+        }
+    }
+
+    REQUIRE(hash == 0xc2cfcf14u);
+}
+
+TEST_CASE("Limiter applies its gain below the knee", "[dsp][limiter]")
+{
+    struct limiter lim;
+    dsp_limiterInit(&lim, -10.0f, -22.0f, -13.0f);
+
+    int16_t buf[] = { 0, 100, -100, 2000, -2000, 8000, -8000 };
+    dsp_limiterProcess(&lim, buf, 7);
+    REQUIRE(buf[0] == 0);
+    REQUIRE(buf[1] == 31);
+    REQUIRE(buf[2] == -31);
+    REQUIRE(buf[3] == 632);
+    REQUIRE(buf[4] == -632);
+    REQUIRE(buf[5] == 2529);
+    REQUIRE(buf[6] == -2529);
+}
+
+TEST_CASE("Limiter holds every input under its ceiling, monotonically",
+          "[dsp][limiter]")
+{
+    struct limiter lim;
+    dsp_limiterInit(&lim, -10.0f, -22.0f, -13.0f);
+    const int32_t knee = std::lrint(32768.0f * std::pow(10.0f, -22.0f / 20));
+    const int32_t ceiling = std::lrint(32768.0f * std::pow(10.0f, -13.0f / 20));
+
+    int16_t prev = INT16_MIN;
+    for (int32_t x = INT16_MIN; x <= INT16_MAX; x++) {
+        int16_t y = (int16_t)x;
+        dsp_limiterProcess(&lim, &y, 1);
+        REQUIRE(std::abs((int32_t)y) <= ceiling);
+        REQUIRE(y >= prev);
+        prev = y;
+    }
+    // Full scale, -10 dBFS after the gain, is well into the curve
+    REQUIRE(prev > (knee + ceiling) / 2);
+}
