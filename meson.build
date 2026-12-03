@@ -657,9 +657,9 @@ mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
 mduv3x0_inc = ['platform/targets/MD-UV3x0']
 mduv3x0_def =  {'PLATFORM_MDUV3x0': '', 'timegm': 'mktime'}
 
-mduv3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src
+mduv3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src + p25_src + p25_src_com + p25_modem_src
 mduv3x0_inc += openrtx_inc + stm32f405_inc
-mduv3x0_def += openrtx_def + stm32f405_def
+mduv3x0_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 mduv3x0_src += cat_src
 mduv3x0_def += cat_def
 
@@ -1059,7 +1059,7 @@ md3x0_opts = {
 mduv3x0_opts = {
   'sources'            : mduv3x0_src,
   'include_directories': mduv3x0_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep],
   'c_args'             : mduv3x0_args,
   'cpp_args'           : mduv3x0_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32F4xx/linker_script_MDx.ld']

@@ -7,12 +7,10 @@
 /*
  * (23,12) Golay erasure-assisted decode.
  *
- * NOTE: ENCODING_TABLE_23127 in this vendored file holds polynomial-form
- * products (non-systematic, up to bit 23 - which also used to hang
- * get_syndrome_23127, fixed here). Wire codewords - what decode23127
- * actually receives - are the standard systematic Golay(23,12): message in
- * bits 22..11, remainder of msg*x^11 mod g(x)=0xC75 in bits 10..0. The
- * tests build wire-format codewords and assert the exact message.
+ * Wire codewords - what decode23127 actually receives - are the standard
+ * systematic Golay(23,12): message in bits 22..11, remainder of msg*x^11 mod
+ * g(x)=0xC75 in bits 10..0. encode23127 returns that codeword shifted left by
+ * one bit. The tests build wire-format codewords and assert the exact message.
  *
  * Minimum-distance-7 support argument: for at most six marked erasures a
  * codeword agreeing with the received word outside the erasure set is the
@@ -51,6 +49,50 @@ TEST_CASE("P25 Golay2312: systematic wire codeword round-trips the old "
         INFO("m=" << m);
         REQUIRE(CGolay24128::decode23127(sysCw(m)) == m);
     }
+}
+
+TEST_CASE("P25 Golay2312/24128: encoders produce the systematic codeword",
+          "[p25][golay]")
+{
+    for (unsigned int m = 0; m < 4096U; m++) {
+        INFO("m=" << m);
+        unsigned int cw = sysCw(m) << 1;
+        unsigned int parity = __builtin_popcount(cw) & 1U;
+
+        REQUIRE(CGolay24128::encode23127(m) == cw);
+        REQUIRE(CGolay24128::encode24128(m) == (cw | parity));
+    }
+}
+
+TEST_CASE("P25 Golay2312: every error pattern of weight <= 3 is corrected",
+          "[p25][golay]")
+{
+    // Bit 23 stands for "no error", so the loops visit every 23-bit pattern
+    // with at most three bits set
+    unsigned int failures = 0U;
+
+    for (unsigned int m = 0; m < 4096U; m += 13U) {
+        unsigned int cw = sysCw(m);
+
+        for (unsigned int a = 0; a <= 23U; a++) {
+            for (unsigned int b = a; b <= 23U; b++) {
+                for (unsigned int c = b; c <= 23U; c++) {
+                    unsigned int err = 0U;
+                    if (a < 23U)
+                        err ^= 1U << a;
+                    if ((b < 23U) && (b != a))
+                        err ^= 1U << b;
+                    if ((c < 23U) && (c != b))
+                        err ^= 1U << c;
+
+                    if (CGolay24128::decode23127(cw ^ err) != m)
+                        failures++;
+                }
+            }
+        }
+    }
+
+    REQUIRE(failures == 0U);
 }
 
 TEST_CASE("P25 Golay2312 erasures: <=6 marked erasures recover the "

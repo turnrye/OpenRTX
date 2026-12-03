@@ -31,6 +31,15 @@ imbe_vocoder_src = ['src/aux_sub.cc',
 
 add_project_arguments('-w', language : 'cpp')
 
+# The library prints only integers, from the error paths of div_s(). Where
+# the C library is newlib, route printf to its integer-only iprintf, so that
+# the floating point printf (about 13 KB of flash) stays out of the radio
+# images.
+cpp = meson.get_compiler('cpp')
+if cpp.has_function('iprintf', prefix : '#include <stdio.h>')
+  add_project_arguments('-Dprintf=iprintf', language : 'cpp')
+endif
+
 imbe_vocoder = static_library('imbe_vocoder',
                               imbe_vocoder_src,
                               include_directories : imbe_vocoder_inc,
