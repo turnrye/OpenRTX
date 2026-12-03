@@ -55,8 +55,10 @@ void MessagesView::rowAt(uint16_t index, ListItem &out) const
         return;
     }
 
-    const char *other = (msg->direction == MSG_DIR_TX) ? msg->recipient :
-                                                         msg->sender;
+    const char *other = msg->sender;
+    if (msg->direction == MSG_DIR_TX)
+        other = messages_isBroadcast(msg) ? STR(broadcast).str() :
+                                            msg->recipient;
     const char *mark = "";
     if (msg->status == MSG_STATUS_FAILED)
         mark = SYMBOL_WARNING " ";
