@@ -237,6 +237,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         dataValid = false;
         callForUs = false;
         rxData.reset();
+        reportEncryption(status);
     }
 
     bool newUnit = demodulator.update(invertRxPhase);
@@ -249,6 +250,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
 
         rxData.reset();
         callForUs = false;
+        reportEncryption(status);
     }
 
     locked = lock;
@@ -292,6 +294,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
         case Nid::DUID_HDU:
             rxData.reset();
             callForUs = false;
+            rxData.decodeHeader(unit.data());
+            reportEncryption(status);
             break;
 
         case Nid::DUID_LDU1:
@@ -313,7 +317,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                     callForUs = callAccepted(status);
                 }
             } else {
-                rxData.decodeLDU2(txUnit);
+                rxData.decodeLDU2(txUnit, demodulator.getFrameSoft().data());
+                reportEncryption(status);
             }
 
             dataValid = true;
@@ -321,7 +326,10 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
 
             // Audio only for calls addressed to us; a call entered on an
             // LDU2 stays muted until its LDU1 tells who it is for.
-            if (callForUs == false) {
+            // Encrypted voice is never played: it may not be decrypted on
+            // amateur radio, and decoded as clear it is loud noise. A call
+            // entered late stays muted until an LDU2 gives its ALGID.
+            if ((callForUs == false) || (rxData.isClear() == false)) {
                 stopRxAudio();
                 break;
             }
@@ -381,6 +389,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             status->lsfOk = false;
             rxData.reset();
             callForUs = false;
+            reportEncryption(status);
             break;
 
         default:
@@ -401,6 +410,12 @@ bool OpMode_P25::callAccepted(const rtxStatus_t *const status)
         return (dst == status->p25SrcId);
 
     return (dst == status->p25DstId) || (dst == TGID_ALL_CALL);
+}
+
+void OpMode_P25::reportEncryption(rtxStatus_t *const status)
+{
+    status->p25RxAlgId = rxData.getAlgId();
+    status->p25RxEncrypted = rxData.isEncrypted() ? 1 : 0;
 }
 
 void OpMode_P25::stopRxAudio()

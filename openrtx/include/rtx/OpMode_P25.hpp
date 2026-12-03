@@ -177,6 +177,15 @@ private:
     bool callAccepted(const rtxStatus_t *const status);
 
     /**
+     * Report the ALGID of the call being received in the RTX status, once
+     * its encryption sync is known.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void reportEncryption(rtxStatus_t *const status);
+
+    /**
      * Build and send one voice unit (LDU1 or LDU2) from nine IMBE frames
      * taken from the codec.
      *
