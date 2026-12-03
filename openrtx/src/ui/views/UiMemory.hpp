@@ -31,8 +31,9 @@ namespace ortxui
  *
  * @param text: text typed, without trailing blanks.
  * @param picked: suggestion selected, which wins over the text, or nullptr.
+ * @return false to refuse the value and keep the editor open on it.
  */
-using EditStore = void (*)(const char *text, const Suggestions::Entry *picked);
+using EditStore = bool (*)(const char *text, const Suggestions::Entry *picked);
 
 /**
  * A text field the modal editor is working on. The target outlives the views

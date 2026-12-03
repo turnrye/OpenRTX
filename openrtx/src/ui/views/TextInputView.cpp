@@ -13,6 +13,7 @@
 #include "interfaces/keyboard.h"
 #include "interfaces/delays.h"
 #include "core/state.h"
+#include "core/beeps.h"
 #include "core/voicePrompts.h"
 #include "core/voicePromptUtils.h"
 
@@ -146,20 +147,22 @@ void TextInputView::refreshHint()
         hint.setText(STR(hintKnob));
 }
 
-void TextInputView::commit()
+bool TextInputView::commit()
 {
     const EditRequest &r = uiMemory.edit;
     if (r.store != nullptr) {
         const Suggestions::Entry *picked = nullptr;
         if ((r.suggest != nullptr) && (r.suggestSelected >= 0))
             picked = r.suggest->shown(static_cast<uint16_t>(r.suggestSelected));
-        r.store(r.work, picked);
+        if (!r.store(r.work, picked))
+            return false;
     } else {
         strncpy(r.dst, r.work, r.cap - 1);
         r.dst[r.cap - 1] = '\0';
     }
     if (r.rtx)
         requestSyncRtx();
+    return true;
 }
 
 int8_t TextInputView::suggestionStep(const Event &e)
@@ -252,7 +255,11 @@ NavIntent TextInputView::onEvent(const Event &e)
 
     switch (field.handleEvent(e, getTick())) {
         case TextInput::KeyResult::Committed:
-            commit();
+            if (!commit()) {
+                /* Refused: keep editing the value. */
+                vp_beep(BEEP_REFUSED, LONG_BEEP);
+                return NavIntent::none();
+            }
             uiMemory.closeEdit();
             return NavIntent::pop();
 

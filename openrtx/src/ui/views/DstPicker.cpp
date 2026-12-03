@@ -218,11 +218,12 @@ static const char *pickedValue(const char *text,
  * @param text: text typed.
  * @param picked: suggestion picked, or nullptr.
  */
-static void storeM17(const char *text, const Suggestions::Entry *picked)
+static bool storeM17(const char *text, const Suggestions::Entry *picked)
 {
     char *dst = state.settings.m17_dest;
     strncpy(dst, pickedValue(text, picked), sizeof(settings_t::m17_dest) - 1);
     dst[sizeof(settings_t::m17_dest) - 1] = '\0';
+    return true;
 }
 
 /**
@@ -232,23 +233,30 @@ static void storeM17(const char *text, const Suggestions::Entry *picked)
  * @param text: text typed.
  * @param picked: suggestion picked, or nullptr.
  */
-static void storeDmr(const char *text, const Suggestions::Entry *picked)
+static bool storeDmr(const char *text, const Suggestions::Entry *picked)
 {
     settings_t &st = state.settings;
     st.dmr_talkgroup = parseId(pickedValue(text, picked), 10, ID_MAX);
     if ((picked != nullptr) && (picked->kind != Kind::Plain))
         st.dmr_private_call = (picked->kind == Kind::Individual) ? 1 : 0;
+    return true;
 }
 
 /**
- * Store a P25 destination.
+ * Store a P25 destination, a talkgroup of 1 to 65535.
  *
  * @param text: text typed.
  * @param picked: suggestion picked, or nullptr.
+ * @return false for a talkgroup out of range.
  */
-static void storeP25(const char *text, const Suggestions::Entry *picked)
+static bool storeP25(const char *text, const Suggestions::Entry *picked)
 {
-    state.settings.p25_dstId = parseId(pickedValue(text, picked), 10, ID_MAX);
+    const uint32_t tg = parseId(pickedValue(text, picked), 10, UINT32_MAX);
+    if ((tg == 0u) || (tg > P25_TALKGROUP_MAX))
+        return false;
+
+    state.settings.p25_dstId = tg;
+    return true;
 }
 
 /**
@@ -258,12 +266,13 @@ static void storeP25(const char *text, const Suggestions::Entry *picked)
  * @param text: text typed.
  * @param picked: suggestion picked, or nullptr.
  */
-static void storeRecipient(const char *text, const Suggestions::Entry *picked)
+static bool storeRecipient(const char *text, const Suggestions::Entry *picked)
 {
     char *rcpt = uiMemory.draft->recipient;
     const bool group = (picked != nullptr) && (picked->kind == Kind::Group);
     sniprintf(rcpt, sizeof(ComposeDraft::recipient), "%s%s", group ? "#" : "",
               pickedValue(text, picked));
+    return true;
 }
 
 bool DstPicker::open(uint8_t mode)

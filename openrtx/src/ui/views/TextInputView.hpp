@@ -119,8 +119,12 @@ private:
     /** Bind the field to the request in UiMemory, where it left off. */
     void configureField();
 
-    /** Write the working copy to the destination. */
-    void commit();
+    /**
+     * Write the working copy to the destination.
+     *
+     * @return false if the store refused the value.
+     */
+    bool commit();
 
     /** Repaint the field and speak the character under the cursor. */
     void afterEdit();
