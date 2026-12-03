@@ -89,7 +89,8 @@ typedef struct {
     uint16_t p25Nac;            /**< P25 network access code        */
     uint8_t p25DstCheck    : 1; /**< P25 play only calls to us   */
     uint8_t p25RxEncrypted : 1; /**< P25 received call encrypted */
-    uint8_t                : 6;
+    uint8_t p25RxGroupCall : 1; /**< P25 received call to a group */
+    uint8_t                : 5;
     uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
 } rtxStatus_t;
 

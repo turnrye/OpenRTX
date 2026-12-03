@@ -314,6 +314,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                                       demodulator.getFrameSoft().data())) {
                     status->P25_SrcId = rxData.getSrcId();
                     status->P25_DstId = rxData.getDstId();
+                    status->p25RxGroupCall =
+                        (rxData.getLCF() == P25_LCF_GROUP) ? 1 : 0;
                     callForUs = callAccepted(status);
                 }
             } else {
