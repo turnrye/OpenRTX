@@ -201,6 +201,10 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
     // such as 9998, and the RS code above already rejects a damaged LC.
     unsigned int srcId = (rs[6U] << 16) + (rs[7U] << 8) + rs[8U];
 
+    // Under another MFID the octets after it are the manufacturer's
+    if ((rs[1U] != P25_MFID_STANDARD) && (rs[1U] != P25_MFID_STANDARD_ALT))
+        return false;
+
     switch (rs[0U]) {
         case P25_LCF_GROUP:
             m_emergency = (rs[2U] & 0x80U) == 0x80U;

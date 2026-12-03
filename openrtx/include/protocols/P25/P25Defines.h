@@ -116,6 +116,12 @@ const unsigned int P25_MI_LENGTH_BYTES = 9U;
 // (TIA-102.BAAB 4.4, page 6).
 const unsigned char P25_ALGO_UNENCRYPT = 0x80U;
 
+// The two standard MFIDs: an LC carries the standard layout only under one of
+// them (TIA-102.AABF-D 7.2, pages 7-8, and 7.4, page 33). The 2023 addenda
+// reuse standard LCO values under other MFIDs.
+const unsigned char P25_MFID_STANDARD = 0x00U;
+const unsigned char P25_MFID_STANDARD_ALT = 0x01U;
+
 const unsigned char P25_LCF_GROUP = 0x00U;
 const unsigned char P25_LCF_PRIVATE = 0x03U;
 

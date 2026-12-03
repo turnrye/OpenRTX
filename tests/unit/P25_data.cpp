@@ -195,6 +195,33 @@ TEST_CASE("P25 LDU1 link control survives a damaged hex bit", "[p25][ldu1]")
     CHECK(rx.getDstId() == 7654321U);
 }
 
+TEST_CASE("P25 LDU1 link control is read only under a standard MFID",
+          "[p25][ldu1]")
+{
+    // An LC with a manufacturer's MFID: its octets are not the standard
+    // layout, even with the opcode of a group call.
+    static constexpr uint8_t MFID_MANUFACTURER = 0x90;
+
+    CP25Data tx;
+    tx.reset();
+    tx.setLCF(P25_LCF_GROUP);
+    tx.setSrcId(1234567);
+    tx.setDstId(1);
+
+    uint8_t unit[P25_LDU_FRAME_LENGTH_BYTES] = {};
+    CP25Data rx;
+    rx.reset();
+
+    tx.setMFId(P25_MFID_STANDARD_ALT);
+    tx.encodeLDU1(unit);
+    REQUIRE(rx.decodeLDU1(unit));
+    CHECK(rx.getDstId() == 1U);
+
+    tx.setMFId(MFID_MANUFACTURER);
+    tx.encodeLDU1(unit);
+    CHECK_FALSE(rx.decodeLDU1(unit));
+}
+
 TEST_CASE("P25 voice plays only once known to be clear", "[p25][encryption]")
 {
     CP25Data tx;
