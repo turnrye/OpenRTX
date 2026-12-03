@@ -16,6 +16,7 @@
 #include "interfaces/cps_io.h"
 #include "protocols/M17/Callsign.hpp"
 #include "protocols/M17/m17.h"
+#include "protocols/P25/p25.h"
 #include "rtx/rtx.h"
 
 #include <cstdio>
@@ -325,7 +326,16 @@ bool DstPicker::openRecipient()
     if (s == nullptr)
         return false;
 
-    suggest(*s, state.channel.mode);
+    const uint8_t mode = state.channel.mode;
+    if (mode == OPMODE_P25) {
+        /* P25 text goes to a unit, or to every unit: no talkgroups. */
+        s->clear();
+        s->add(P25_BROADCAST_ADDR, STR(allShort).str(), Kind::Plain);
+        addPeers(*s, mode);
+    } else {
+        suggest(*s, mode);
+    }
+
     return true;
 }
 

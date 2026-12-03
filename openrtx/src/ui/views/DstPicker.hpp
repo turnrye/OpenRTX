@@ -48,7 +48,8 @@ public:
     /**
      * Open the picker on the recipient of the message being composed, with
      * the destinations of the operating mode. A DMR talkgroup picked is
-     * addressed as a group.
+     * addressed as a group; P25 offers the broadcast unit ID instead of
+     * talkgroups, since P25 text is addressed to units.
      *
      * @return false if the picker could not be allocated (do not push).
      */
