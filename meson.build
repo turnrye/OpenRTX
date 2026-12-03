@@ -110,6 +110,7 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
                  'openrtx/src/protocols/P25/modem/Vocoder.cpp',
                  'openrtx/src/protocols/P25/modem/Nid.cpp',
                  'openrtx/src/protocols/P25/modem/Trellis.cpp',
+                 'openrtx/src/protocols/P25/modem/DataUnit.cpp',
                  'openrtx/src/protocols/P25/modem/AudioCodec.cpp']
 
 ##
