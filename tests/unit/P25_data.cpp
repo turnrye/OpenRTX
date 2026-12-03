@@ -11,6 +11,7 @@
 
 #include "protocols/P25/P25Data.h"
 #include "protocols/P25/P25Defines.h"
+#include "protocols/P25/P25LowSpeedData.h"
 #include "protocols/P25/P25Utils.h"
 
 /*
@@ -37,6 +38,30 @@ static constexpr uint8_t ALGID_ENCRYPTED = 0x84U;
 static constexpr uint8_t TEST_MI[P25_MI_LENGTH_BYTES] = {
     0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0, 0x11,
 };
+
+/* Low speed data: two octets and their parities, in LDU bits 1546-1578. */
+static constexpr unsigned int LSD_START = 1546U;
+static constexpr unsigned int LSD_STOP = 1578U;
+
+/**
+ * Parity the encoder sends for a low speed data octet.
+ *
+ * @param octet: LSD1 value.
+ * @return its parity octet, as found in an encoded LDU.
+ */
+static uint8_t lsdParity(const uint8_t octet)
+{
+    CP25LowSpeedData lsd;
+    lsd.setLSD1(octet);
+    lsd.setLSD2(0x00U);
+
+    uint8_t unit[P25_LDU_FRAME_LENGTH_BYTES] = {};
+    lsd.encode(unit);
+
+    uint8_t words[4];
+    CP25Utils::decode(unit, words, LSD_START, LSD_STOP);
+    return words[1];
+}
 
 static void flipBit(uint8_t *data, const unsigned int bit)
 {
@@ -283,5 +308,41 @@ TEST_CASE("P25 voice plays only once known to be clear", "[p25][encryption]")
         rx.reset();
         CHECK(rx.isClear() == false);
         CHECK(rx.isEncrypted() == false);
+    }
+}
+
+TEST_CASE("P25 low speed data parity is linear over all 256 octets",
+          "[p25][lsd]")
+{
+    // The parity code is linear: the parity of an octet is the XOR of the
+    // parities of its set bits. A table entry out of place breaks this.
+    for (unsigned int octet = 0; octet < 0x100U; octet++) {
+        uint8_t expected = 0;
+        for (unsigned int bit = 0; bit < 8; bit++) {
+            if ((octet & (1U << bit)) != 0)
+                expected ^= lsdParity(static_cast<uint8_t>(1U << bit));
+        }
+
+        INFO("octet " << octet);
+        REQUIRE(lsdParity(static_cast<uint8_t>(octet)) == expected);
+    }
+}
+
+TEST_CASE("P25 low speed data round trip with an error", "[p25][lsd]")
+{
+    for (unsigned int octet = 0; octet < 0x100U; octet++) {
+        CP25LowSpeedData tx;
+        tx.setLSD1(static_cast<uint8_t>(octet));
+        tx.setLSD2(static_cast<uint8_t>(~octet));
+
+        uint8_t unit[P25_LDU_FRAME_LENGTH_BYTES] = {};
+        tx.encode(unit);
+        flipBit(unit, LSD_START + 3U);
+
+        CP25LowSpeedData rx;
+        rx.process(unit);
+        INFO("octet " << octet);
+        REQUIRE(rx.getLSD1() == octet);
+        REQUIRE(rx.getLSD2() == static_cast<uint8_t>(~octet));
     }
 }
