@@ -24,6 +24,7 @@
 #include "core/voicePrompts.h"
 #include "core/messages.h"
 #include "core/stations.h"
+#include "core/m17_stations.h"
 #include "protocols/M17/MessageSource.h"
 #include "protocols/DMR/MessageSource.h"
 #include "core/beeps.h"
@@ -109,6 +110,10 @@ void *ui_threadFunc(void *arg)
 
         #if defined(CONFIG_CAT)
         cat_messagesService();
+        #endif
+
+        #if defined(CONFIG_M17) && defined(CONFIG_STATIONS)
+        m17Stations_update(rtx_getStatus(), (uint32_t)(time / 1000));
         #endif
 
         // If synchronization needed take mutex and update RTX configuration
