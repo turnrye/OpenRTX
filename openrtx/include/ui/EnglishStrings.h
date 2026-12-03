@@ -245,5 +245,10 @@ const stringsTable_t englishStrings =
     .ownShort          = N_("Own"),
     // i18n: the longest a transmission lasts before the radio ends it
     .txTimeout         = N_("TX Timeout"),
+    // i18n: a DMR call alert came, ahead of its sender's ID; keep it short
+    .callAlertShort    = N_("Alert"),
+    // i18n: a DMR emergency alarm came, ahead of its sender's ID; keep it
+    // short
+    .alarmShort        = N_("ALARM"),
 };
 #endif  // ENGLISHSTRINGS_H

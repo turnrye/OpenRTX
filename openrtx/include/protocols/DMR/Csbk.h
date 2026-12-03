@@ -40,6 +40,7 @@ extern "C" {
  */
 enum dmrFid {
     DMR_FID_STANDARD = 0x00, ///< Standard feature set, SFID.
+    DMR_FID_MOTOROLA = 0x10, ///< Motorola's feature set.
 };
 
 /**
@@ -261,6 +262,70 @@ int dmrCsbk_parsePreCsbk(const struct dmrCsbk *csbk, struct dmrPreCsbk *pre);
  * @param pre: what it carries.
  */
 void dmrCsbk_buildPreCsbk(struct dmrCsbk *csbk, const struct dmrPreCsbk *pre);
+
+/**
+ * Opcodes of the signalling services Tier II radios offer one another beyond
+ * ETSI TS 102 361-2, which defines neither them nor their PDUs: the call
+ * alert, the radio check and the emergency alarm. They come from Motorola's
+ * feature set, FID 0x10; other makers send them with the standard feature set
+ * too, and the stock CS7000-PLUS firmware takes them under either.
+ *
+ * The layouts are those of RadioFoundry's docs/spec/dmr-data.md section 4
+ * and dmr-emergency.md section 2, the radio check's checked against a
+ * commercial portable on air there; MMDVMHost's DMRCSBK.cpp reads the same
+ * addresses:
+ * https://github.com/RadioFoundry/RadioFoundry/blob/main/docs/spec/dmr-data.md
+ * https://github.com/g4klx/MMDVMHost/blob/master/DMRCSBK.cpp
+ */
+enum dmrSignalCsbko {
+    DMR_CSBKO_CALL_ALERT = 0x1F,      ///< Call alert.
+    DMR_CSBKO_CALL_ALERT_ACK = 0x20,  ///< Call alert acknowledgement.
+    DMR_CSBKO_EXT_FUNCTION = 0x24,    ///< Extended function: radio check.
+    DMR_CSBKO_EMERGENCY_ALARM = 0x27, ///< Emergency alarm.
+};
+
+/**
+ * Signalling service PDUs, of the opcodes of enum dmrSignalCsbko.
+ */
+enum dmrSignalKind {
+    DMR_SIGNAL_CALL_ALERT,      ///< Call alert, to a radio.
+    DMR_SIGNAL_CALL_ALERT_ACK,  ///< Its acknowledgement.
+    DMR_SIGNAL_RADIO_CHECK,     ///< Radio check, of a radio.
+    DMR_SIGNAL_RADIO_CHECK_ACK, ///< Its answer.
+    DMR_SIGNAL_EMERGENCY_ALARM, ///< Emergency alarm, to a group or a radio.
+};
+
+/**
+ * A signalling service PDU. The addresses are who it is for and who sent it,
+ * whichever octets the PDU puts them in.
+ */
+struct dmrSignal {
+    uint32_t dstId;          ///< Station or group it is for.
+    uint32_t srcId;          ///< Station sending it.
+    enum dmrSignalKind kind; ///< Which PDU.
+    uint8_t fid;             ///< Feature set: standard or Motorola's.
+    bool groupTarget;        ///< Emergency alarm only: dstId is a group.
+};
+
+/**
+ * Read a signalling service PDU, under either feature set.
+ *
+ * @param csbk: the CSBK.
+ * @param sig: destination.
+ * @return 0 on success, -EINVAL if the CSBK is not a signalling service PDU,
+ * -ENOTSUP if it is an extended function other than the radio check; the
+ * destination is untouched on failure.
+ */
+int dmrCsbk_parseSignal(const struct dmrCsbk *csbk, struct dmrSignal *sig);
+
+/**
+ * Make a signalling service PDU: the last block, unprotected, under the
+ * feature set the PDU names.
+ *
+ * @param csbk: destination.
+ * @param sig: what it carries.
+ */
+void dmrCsbk_buildSignal(struct dmrCsbk *csbk, const struct dmrSignal *sig);
 
 #ifdef __cplusplus
 }

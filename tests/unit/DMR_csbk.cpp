@@ -229,3 +229,124 @@ TEST_CASE("DMR CSBK parsers refuse other opcodes and feature sets",
     csbk = parse(vendorNack);
     REQUIRE(dmrCsbk_target(&csbk) == 1234567);
 }
+
+/*
+ * The signalling service vectors follow the layouts of RadioFoundry's
+ * docs/spec/dmr-data.md section 4 and dmr-emergency.md section 2: 3101003,
+ * 0x2F514B, alerts, checks or alarms 1234567, 0x12D687.
+ */
+static struct dmrSignal parseSignal(const Bytes &block)
+{
+    struct dmrCsbk csbk = parse(block);
+    struct dmrSignal sig;
+    memset(&sig, 0xAA, sizeof(sig));
+    REQUIRE(dmrCsbk_parseSignal(&csbk, &sig) == 0);
+    return sig;
+}
+
+static Bytes buildSignal(const struct dmrSignal &sig)
+{
+    struct dmrCsbk csbk;
+    dmrCsbk_buildSignal(&csbk, &sig);
+    return build(csbk);
+}
+
+TEST_CASE("DMR CSBK call alert and its acknowledgement", "[dmr][csbk]")
+{
+    const Bytes alert = { 0x9F, 0x00, 0x00, 0x00, 0x12,
+                          0xD6, 0x87, 0x2F, 0x51, 0x4B };
+    struct dmrSignal sig = parseSignal(alert);
+    REQUIRE(sig.kind == DMR_SIGNAL_CALL_ALERT);
+    REQUIRE(sig.dstId == 1234567);
+    REQUIRE(sig.srcId == 3101003);
+    REQUIRE(sig.fid == DMR_FID_STANDARD);
+    REQUIRE(buildSignal(sig) == alert);
+
+    // The acknowledgement goes back to the caller, first
+    const Bytes ack = { 0xA0, 0x10, 0x00, 0x00, 0x2F,
+                        0x51, 0x4B, 0x12, 0xD6, 0x87 };
+    sig = parseSignal(ack);
+    REQUIRE(sig.kind == DMR_SIGNAL_CALL_ALERT_ACK);
+    REQUIRE(sig.dstId == 3101003);
+    REQUIRE(sig.srcId == 1234567);
+    REQUIRE(sig.fid == DMR_FID_MOTOROLA);
+    REQUIRE(buildSignal(sig) == ack);
+}
+
+TEST_CASE("DMR CSBK radio check keeps the checking radio first", "[dmr][csbk]")
+{
+    // 3101003 checks 1234567
+    const Bytes check = { 0xA4, 0x10, 0x00, 0x00, 0x2F,
+                          0x51, 0x4B, 0x12, 0xD6, 0x87 };
+    struct dmrSignal sig = parseSignal(check);
+    REQUIRE(sig.kind == DMR_SIGNAL_RADIO_CHECK);
+    REQUIRE(sig.dstId == 1234567);
+    REQUIRE(sig.srcId == 3101003);
+    REQUIRE(sig.fid == DMR_FID_MOTOROLA);
+    REQUIRE(buildSignal(sig) == check);
+
+    // The answer: the same addresses, the top bit of octet 3 set
+    const Bytes answer = { 0xA4, 0x10, 0x00, 0x80, 0x2F,
+                           0x51, 0x4B, 0x12, 0xD6, 0x87 };
+    sig = parseSignal(answer);
+    REQUIRE(sig.kind == DMR_SIGNAL_RADIO_CHECK_ACK);
+    REQUIRE(sig.dstId == 3101003);
+    REQUIRE(sig.srcId == 1234567);
+    REQUIRE(buildSignal(sig) == answer);
+
+    // Under the standard feature set too
+    Bytes standard = check;
+    standard[1] = 0x00;
+    sig = parseSignal(standard);
+    REQUIRE(sig.kind == DMR_SIGNAL_RADIO_CHECK);
+    REQUIRE(sig.fid == DMR_FID_STANDARD);
+    REQUIRE(buildSignal(sig) == standard);
+}
+
+TEST_CASE("DMR CSBK emergency alarm", "[dmr][csbk]")
+{
+    // 1234567 to talkgroup 9
+    const Bytes group = { 0xA7, 0x10, 0x00, 0x00, 0x00,
+                          0x00, 0x09, 0x12, 0xD6, 0x87 };
+    struct dmrSignal sig = parseSignal(group);
+    REQUIRE(sig.kind == DMR_SIGNAL_EMERGENCY_ALARM);
+    REQUIRE(sig.groupTarget);
+    REQUIRE(sig.dstId == 9);
+    REQUIRE(sig.srcId == 1234567);
+    REQUIRE(buildSignal(sig) == group);
+
+    // To a radio, octet 2's top bit set
+    const Bytes individual = { 0xA7, 0x00, 0x80, 0x00, 0x2F,
+                               0x51, 0x4B, 0x12, 0xD6, 0x87 };
+    sig = parseSignal(individual);
+    REQUIRE_FALSE(sig.groupTarget);
+    REQUIRE(sig.dstId == 3101003);
+    REQUIRE(sig.fid == DMR_FID_STANDARD);
+    REQUIRE(buildSignal(sig) == individual);
+}
+
+TEST_CASE("DMR CSBK signalling parser refuses everything else", "[dmr][csbk]")
+{
+    struct dmrSignal sig = {};
+    sig.dstId = 1;
+
+    // Not a signalling opcode
+    struct dmrCsbk csbk =
+        parse({ 0xBE, 0x00, 0x00, 0x00, 0x12, 0xD6, 0x87, 0x2F, 0x51, 0x4B });
+    REQUIRE(dmrCsbk_parseSignal(&csbk, &sig) == -EINVAL);
+
+    // Another maker's feature set
+    csbk =
+        parse({ 0x9F, 0x68, 0x00, 0x00, 0x12, 0xD6, 0x87, 0x2F, 0x51, 0x4B });
+    REQUIRE(dmrCsbk_parseSignal(&csbk, &sig) == -EINVAL);
+
+    // An extended function other than the radio check: stun, and its answer
+    csbk =
+        parse({ 0xA4, 0x10, 0x00, 0x7F, 0x2F, 0x51, 0x4B, 0x12, 0xD6, 0x87 });
+    REQUIRE(dmrCsbk_parseSignal(&csbk, &sig) == -ENOTSUP);
+    csbk =
+        parse({ 0xA4, 0x10, 0x00, 0xFF, 0x2F, 0x51, 0x4B, 0x12, 0xD6, 0x87 });
+    REQUIRE(dmrCsbk_parseSignal(&csbk, &sig) == -ENOTSUP);
+
+    REQUIRE(sig.dstId == 1);
+}

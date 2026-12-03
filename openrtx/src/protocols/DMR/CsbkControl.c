@@ -76,6 +76,10 @@ enum dmrCsbkRoute dmrCsbkRx_take(struct dmrCsbkRx *rx,
 
     dmrCsbk_parse(burst->data, csbk);
 
+    struct dmrSignal sig;
+    if (dmrCsbk_parseSignal(csbk, &sig) == 0)
+        return DMR_CSBK_SERVICE;
+
     if (csbk->fid != DMR_FID_STANDARD)
         return DMR_CSBK_VENDOR;
 

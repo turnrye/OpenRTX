@@ -14,6 +14,7 @@
 #include "core/state.h"
 #include "core/tones.h"
 #include "protocols/DMR/CsbkControl.h"
+#include "protocols/DMR/CsbkService.h"
 #include "protocols/DMR/DataControl.h"
 #include "protocols/DMR/LcRotation.h"
 #include "protocols/DMR/LinkControl.h"
@@ -54,10 +55,11 @@ static struct talkerInfo talker; // Taken under rxMutex
 static struct dmrCsbkRx csbkRx;  // Taken under rxMutex
 
 /*
- * The Feature Not Supported answer owed to a station, which the rtx thread
- * sends once the channel is free, and when the channel last carried anything.
- * One answer is owed at a time: a request coming while one is owed goes
- * unanswered, and its sender asks again.
+ * The CSBK answer owed to a station, which the rtx thread sends once the
+ * channel is free: Feature Not Supported, the answer to a radio check or the
+ * acknowledgement of a call alert. And when the channel last carried
+ * anything. One answer is owed at a time: a request coming while one is owed
+ * goes unanswered, and its sender asks again.
  */
 struct fnsAnswer {
     long long asked;                 ///< When the request came, ms.
@@ -132,6 +134,44 @@ static NbRingBuffer<struct pktDesc *, 1> rxPktQueue;
 /* Gap between the link acknowledgement and the TMS one, ms. */
 static const long long TMS_ACK_GAP = 1500;
 
+/*
+ * The last call alert to this radio, or emergency alarm it heard, as the rtx
+ * status shows it. A caller sends its call alert again until it hears the
+ * acknowledgement, and an alarm comes a few times: the same service from the
+ * same station within SERVICE_REPEAT_GAP is the same one.
+ */
+struct serviceHeard {
+    long long tick;          ///< When it last came, ms.
+    uint32_t srcId;          ///< Station that sent it.
+    uint32_t dstId;          ///< Station or group it was for.
+    enum dmrService service; ///< Call alert or emergency alarm.
+    uint8_t seq;             ///< Bumped on every new one, never 0 then.
+};
+
+/*
+ * The signalling service another thread asked for, until the rtx thread
+ * takes it up, and the request it then sends, whose answer comes on the
+ * baseband's thread.
+ */
+struct serviceAsk {
+    uint32_t dstId;          ///< Radio it is for.
+    enum dmrService service; ///< The service, none once taken up.
+};
+
+static struct serviceHeard heardService; // Taken under rxMutex
+static struct serviceAsk askedService;   // Taken under rxMutex
+static struct dmrServiceRequest request; // Taken under rxMutex
+static bool modeRunning;                 // Taken under rxMutex
+
+/*
+ * Time within which the same service from the same station is a repeat of
+ * it, in milliseconds: RadioFoundry's, dmr-data.md section 4.
+ */
+static const long long SERVICE_REPEAT_GAP = 10000;
+
+/* The highest DMR ID: addresses are 24 bits. */
+static const uint32_t MAX_DMR_ID = 0xFFFFFF;
+
 /**
  * Forget the talker alias and position, for a new call.
  */
@@ -187,6 +227,73 @@ static void takeTalkerLc(const struct dmrBurst *burst)
 }
 
 /**
+ * Note a call alert to this radio, or an emergency alarm it heard, for the
+ * rtx status, unless it repeats the last one.
+ *
+ * @param service: call alert or emergency alarm.
+ * @param sig: the PDU.
+ * @param now: current time, ms.
+ */
+static void tellService(const enum dmrService service,
+                        const struct dmrSignal *sig, const long long now)
+{
+    bool repeat = (heardService.seq != 0) && (heardService.service == service)
+               && (heardService.srcId == sig->srcId)
+               && ((now - heardService.tick) < SERVICE_REPEAT_GAP);
+
+    heardService.tick = now;
+    if (repeat)
+        return;
+
+    heardService.srcId = sig->srcId;
+    heardService.dstId = sig->dstId;
+    heardService.service = service;
+    heardService.seq++;
+    if (heardService.seq == 0)
+        heardService.seq = 1;
+}
+
+/**
+ * Take a signalling service PDU: answer a radio check of this radio,
+ * acknowledge a call alert to it and tell it, tell an emergency alarm it
+ * hears.
+ *
+ * @param csbk: the CSBK.
+ * @param now: current time, ms.
+ */
+static void takeService(const struct dmrCsbk *csbk, const long long now)
+{
+    struct dmrSignal sig;
+    dmrCsbk_parseSignal(csbk, &sig);
+
+    bool answer = false;
+    switch (dmrService_classify(&sig, &receiver.filter)) {
+        case DMR_SERVICE_ASKS_ANSWER:
+            answer = true;
+            break;
+
+        case DMR_SERVICE_ASKS_ALERT:
+            tellService(DMR_SERVICE_CALL_ALERT, &sig, now);
+            answer = true;
+            break;
+
+        case DMR_SERVICE_ASKS_ALARM:
+            tellService(DMR_SERVICE_EMERGENCY_ALARM, &sig, now);
+            break;
+
+        default:
+            break;
+    }
+
+    if ((answer == false) || fns.owed)
+        return;
+
+    dmrService_buildAnswer(&sig, receiver.filter.ownId, fns.answer);
+    fns.asked = now;
+    fns.owed = true;
+}
+
+/**
  * Take the CSBK a burst carries, if it is one: its first copy, whether or not
  * the baseband had locked to the transmission when it came. A manufacturer's
  * CSBK is left alone.
@@ -206,6 +313,15 @@ static void takeCsbk(const struct dmrBurst *burst, const long long now)
                  csbk.opcode, csbk.fid, (unsigned long)dmrCsbk_source(&csbk),
                  (unsigned long)dmrCsbk_target(&csbk),
                  (route == DMR_CSBK_UNSUPPORTED) ? ", not supported" : "");
+
+    if (dmrServiceRequest_take(&request, &csbk))
+        dmrDebug_log(DMR_DBG_INFO, "service: answered, result %d",
+                     (int)request.result);
+
+    if (route == DMR_CSBK_SERVICE) {
+        takeService(&csbk, now);
+        return;
+    }
 
     if ((route != DMR_CSBK_UNSUPPORTED) || fns.owed)
         return;
@@ -413,6 +529,9 @@ static void publishTalker(rtxStatus_t *const status,
 #endif
 }
 
+static_assert(DMR_SERVICE_NO_REPEATER < (1 << 3),
+              "dmrSvcTxResult has three bits");
+
 /**
  * Put the last position reported in packet data in the rtx status.
  *
@@ -430,6 +549,34 @@ static void publishPosition(rtxStatus_t *const status,
 #else
     (void)status;
     (void)pos;
+#endif
+}
+
+/**
+ * Put the last service heard, and how the last request of this radio's
+ * went, in the rtx status. Written on every step, as a new configuration
+ * overwrites them.
+ *
+ * @param status: rtx status.
+ * @param heard: the last call alert or emergency alarm heard.
+ * @param req: the last request.
+ */
+static void publishServices(rtxStatus_t *const status,
+                            const struct serviceHeard *heard,
+                            const struct dmrServiceRequest *req)
+{
+#ifdef CONFIG_DMR
+    status->dmrSvcRxSeq = heard->seq;
+    status->dmrSvcRxKind = heard->service;
+    status->dmrSvcRxSrcId = heard->srcId;
+    status->dmrSvcRxDstId = heard->dstId;
+    status->dmrSvcTxKind = req->service;
+    status->dmrSvcTxResult = req->result;
+    status->dmrSvcTxDstId = req->dstId;
+#else
+    (void)status;
+    (void)heard;
+    (void)req;
 #endif
 }
 
@@ -512,6 +659,8 @@ void OpMode_DMR::enable()
     dataWaking = false;
     memset(&dataTx, 0, sizeof(dataTx));
     cancelPackets();
+    serviceSearching = false;
+    serviceWaking = false;
 }
 
 void OpMode_DMR::disable()
@@ -528,6 +677,15 @@ void OpMode_DMR::disable()
     dataSending = false;
     dataWaking = false;
     memset(&dataTx, 0, sizeof(dataTx));
+
+    // A request asked for or running goes no further
+    pthread_mutex_lock(&rxMutex);
+    modeRunning = false;
+    askedService.service = DMR_SERVICE_NONE;
+    if (request.result == DMR_SERVICE_RUNNING)
+        dmrServiceRequest_fail(&request, -ECANCELED);
+    pthread_mutex_unlock(&rxMutex);
+    serviceWaking = false;
 
     /*
      * The baseband is stopped first, so that it hands no more voice frames
@@ -607,6 +765,9 @@ void OpMode_DMR::update(rtxStatus_t *const status, const bool newCfg)
         resetTalker();
         talkerStale = true;
         startDataRx();
+        pthread_mutex_lock(&rxMutex);
+        modeRunning = true;
+        pthread_mutex_unlock(&rxMutex);
         dmr_init(&config, &RX_OPS);
         enabled = true;
         startRx = true;
@@ -679,6 +840,8 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
     bool positionNew = talkerStale || (position.changes != positionSeen);
     struct dataPosition pos = position;
     positionSeen = position.changes;
+    struct serviceHeard service = heardService;
+    struct dmrServiceRequest req = request;
     pthread_mutex_unlock(&rxMutex);
 
     if (talkerNew)
@@ -686,6 +849,8 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
     if (positionNew)
         publishPosition(status, &pos);
     talkerStale = false;
+
+    publishServices(status, &service, &req);
 
     status->dmrRxSrcId = rx.call.srcId;
     status->dmrRxDstId = rx.call.dstId;
@@ -725,6 +890,11 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
         return;
     }
 
+    /*
+     * One transmission at a time, in this order: the answers owed at once,
+     * the data response then a CSBK answer; then the packet being sent; then
+     * the signalling service request, whose tries wait for the packet.
+     */
     if (answerData(status, rx.active))
         return;
 
@@ -732,6 +902,10 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
         return;
 
     if (sendData(status, rx.active))
+        return;
+
+    startService(status);
+    if (sendService(status, rx.active))
         return;
 
     /*
@@ -983,7 +1157,8 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
         radio_enableRx();
     }
 
-    if ((dataWaking == false) && (rtx_pttActive() == false)) {
+    if ((dataWaking == false) && (serviceWaking == false)
+        && (rtx_pttActive() == false)) {
         waking = false;
         startRx = true;
         status->opStatus = OFF;
@@ -997,6 +1172,9 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
         if (dataWaking) {
             dataWaking = false;
             transmitData(status);
+        } else if (serviceWaking) {
+            serviceWaking = false;
+            transmitService(status);
         } else {
             permitTx(status);
         }
@@ -1009,12 +1187,16 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
             if (dataWaking) {
                 dataWaking = false;
                 endData(-EHOSTUNREACH);
-                startRx = true;
-                status->opStatus = OFF;
+            } else if (serviceWaking) {
+                serviceWaking = false;
+                failService(-EHOSTUNREACH, "the repeater does not answer");
+            } else {
+                refuseTx(status, "the repeater does not answer");
                 return;
             }
 
-            refuseTx(status, "the repeater does not answer");
+            startRx = true;
+            status->opStatus = OFF;
             return;
         }
 
@@ -1088,19 +1270,181 @@ bool OpMode_DMR::answerFns(rtxStatus_t *const status, const bool callActive)
     fns.owed = false;
     pthread_mutex_unlock(&rxMutex);
 
-    dmrDebug_log(DMR_DBG_INFO, "tx: feature not supported, %lu ms after asked",
+    dmrDebug_log(DMR_DBG_INFO, "tx: csbk answer %02X, %lu ms after asked",
+                 (unsigned)(owed.answer[0] & 0x3F),
                  (unsigned long)(now - owed.asked));
 
-    replying = true;
+    sendCsbk(status, owed.answer);
+    return true;
+}
+
+void OpMode_DMR::keyTx(rtxStatus_t *const status)
+{
     status->opStatus = TX;
     dmrAudio_stopRx();
     platform_ledOff(GREEN);
     platform_ledOn(RED);
     radio_disableRtx();
     radio_enableTx();
-    dmr_sendCsbk(owed.answer);
+}
 
-    return true;
+void OpMode_DMR::sendCsbk(rtxStatus_t *const status, const uint8_t *block)
+{
+    replying = true;
+    keyTx(status);
+    dmr_sendCsbk(block);
+}
+
+int OpMode_DMR::requestService(const enum dmrService service,
+                               const uint32_t dstId)
+{
+    bool known = (service == DMR_SERVICE_RADIO_CHECK)
+              || (service == DMR_SERVICE_CALL_ALERT)
+              || (service == DMR_SERVICE_EMERGENCY_ALARM);
+    bool toRadio = (dstId != 0) && (dstId <= MAX_DMR_ID);
+    if ((known == false)
+        || ((service != DMR_SERVICE_EMERGENCY_ALARM) && (toRadio == false)))
+        return -EINVAL;
+
+    int ret = 0;
+    pthread_mutex_lock(&rxMutex);
+    if (modeRunning == false)
+        ret = -ENODEV;
+    else if ((askedService.service != DMR_SERVICE_NONE)
+             || (request.result == DMR_SERVICE_RUNNING))
+        ret = -EBUSY;
+    else
+        askedService = { dstId, service };
+    pthread_mutex_unlock(&rxMutex);
+
+    return ret;
+}
+
+void OpMode_DMR::startService(const rtxStatus_t *const status)
+{
+    pthread_mutex_lock(&rxMutex);
+    struct serviceAsk ask = askedService;
+    askedService.service = DMR_SERVICE_NONE;
+    pthread_mutex_unlock(&rxMutex);
+
+    if (ask.service == DMR_SERVICE_NONE)
+        return;
+
+    // The alarm goes where the radio's calls go, its talkgroup or contact
+    bool group = false;
+    if (ask.service == DMR_SERVICE_EMERGENCY_ALARM) {
+        ask.dstId = status->dmrTalkgroup;
+        group = (status->dmrPrivateCall == 0);
+    }
+
+    pthread_mutex_lock(&rxMutex);
+    dmrServiceRequest_start(&request, ask.service, ask.dstId, group,
+                            status->dmrId, getTick());
+    pthread_mutex_unlock(&rxMutex);
+
+    serviceSearching = false;
+    dmrDebug_log(DMR_DBG_INFO, "service: %d to %lu asked", (int)ask.service,
+                 (unsigned long)ask.dstId);
+}
+
+void OpMode_DMR::failService(const int error, const char *reason)
+{
+    pthread_mutex_lock(&rxMutex);
+    dmrServiceRequest_fail(&request, error);
+    pthread_mutex_unlock(&rxMutex);
+
+    serviceSearching = false;
+    dmrDebug_log(DMR_DBG_INFO, "service: not sent, %s", reason);
+}
+
+bool OpMode_DMR::sendService(rtxStatus_t *const status, const bool callActive)
+{
+    long long now = getTick();
+
+    pthread_mutex_lock(&rxMutex);
+    bool due = dmrServiceRequest_due(&request, now);
+    long long active = channelActive;
+    pthread_mutex_unlock(&rxMutex);
+
+    if (due == false)
+        return false;
+
+    /*
+     * A packet being sent keeps the channel: waiting for it, on the air, or
+     * waiting for its response. The try is sent once it ends, its channel
+     * access started over.
+     */
+    if (dataTx.active) {
+        serviceSearching = false;
+        return false;
+    }
+
+    // Never where transmitting is not allowed, nor from a radio without an ID
+    if (status->txDisable) {
+        failService(-EPERM, "transmit disabled");
+        return false;
+    }
+
+    if (status->dmrId == 0) {
+        failService(-EINVAL, "no DMR ID");
+        return false;
+    }
+
+    if (serviceSearching == false) {
+        serviceSearching = true;
+        dmrPolite_start(&serviceAccess, now, (uint32_t)now ^ status->dmrId);
+    }
+
+    bool idle = (callActive == false) && ((now - active) >= CHANNEL_IDLE_GAP);
+    switch (dmrPolite_step(&serviceAccess, idle, now)) {
+        case DMR_POLITE_SEND:
+            break;
+
+        case DMR_POLITE_GIVE_UP:
+            failService(-EBUSY, "channel busy");
+            return false;
+
+        default:
+            return false;
+    }
+
+    serviceSearching = false;
+
+    /* Through a repeater not heard, wake it up first, as for a call. */
+    switch (dmr_txReadiness()) {
+        case DMR_TX_READY:
+            transmitService(status);
+            return true;
+
+        case DMR_TX_WAKEUP:
+            serviceWaking = true;
+            waking = true;
+            wakeupCount = 0;
+            status->opStatus = TX;
+            dmrAudio_stopRx();
+            sendWakeup(status);
+            return true;
+
+        default:
+            failService(-ENOTSUP, "no repeater mode on this radio");
+            return false;
+    }
+}
+
+void OpMode_DMR::transmitService(rtxStatus_t *const status)
+{
+    uint8_t block[DMR_CSBK_LENGTH];
+
+    pthread_mutex_lock(&rxMutex);
+    dmrServiceRequest_build(&request, block);
+    dmrServiceRequest_sent(&request, getTick());
+    uint8_t tries = request.tries;
+    pthread_mutex_unlock(&rxMutex);
+
+    dmrDebug_log(DMR_DBG_INFO, "tx: service %02X, try %u",
+                 (unsigned)(block[0] & 0x3F), (unsigned)tries);
+
+    sendCsbk(status, block);
 }
 
 void OpMode_DMR::replyState(rtxStatus_t *const status)
@@ -1318,12 +1662,7 @@ bool OpMode_DMR::answerData(rtxStatus_t *const status, const bool callActive)
 
     memcpy(data->replyBursts, owed.bursts, sizeof(owed.bursts));
     replying = true;
-    status->opStatus = TX;
-    dmrAudio_stopRx();
-    platform_ledOff(GREEN);
-    platform_ledOn(RED);
-    radio_disableRtx();
-    radio_enableTx();
+    keyTx(status);
     if (dmr_sendData(data->replyBursts, owed.count) < 0)
         dmrDebug_log(DMR_DBG_INFO, "data: response refused by the baseband");
 
@@ -1497,12 +1836,7 @@ void OpMode_DMR::transmitData(rtxStatus_t *const status)
     dmrDebug_log(DMR_DBG_INFO, "tx: data, %u bursts, try %u",
                  (unsigned)dataBursts, (unsigned)dataTx.tries);
 
-    status->opStatus = TX;
-    dmrAudio_stopRx();
-    platform_ledOff(GREEN);
-    platform_ledOn(RED);
-    radio_disableRtx();
-    radio_enableTx();
+    keyTx(status);
 
     int ret = dmr_sendData(data->txBursts, dataBursts);
     if (ret < 0) {

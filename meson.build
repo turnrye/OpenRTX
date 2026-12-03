@@ -69,6 +69,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/LinkControl.c',
                'openrtx/src/protocols/DMR/Csbk.c',
                'openrtx/src/protocols/DMR/CsbkControl.c',
+               'openrtx/src/protocols/DMR/CsbkService.c',
                'openrtx/src/protocols/DMR/ChannelAccess.c',
                'openrtx/src/protocols/DMR/TalkerAlias.c',
                'openrtx/src/protocols/DMR/LcRotation.c',
@@ -1599,6 +1600,10 @@ dmr_csbk_control_test = executable('dmr_csbk_control_test',
                                    sources : unit_test_src + ['tests/unit/DMR_csbkControl.cpp'],
                                    kwargs  : unit_test_opts)
 
+dmr_csbk_service_test = executable('dmr_csbk_service_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_csbkService.cpp'],
+                                   kwargs  : unit_test_opts)
+
 dmr_channel_access_test = executable('dmr_channel_access_test',
                                      sources : unit_test_src + ['tests/unit/DMR_channelAccess.cpp'],
                                      kwargs  : unit_test_opts)
@@ -1746,6 +1751,7 @@ opmode_dmr_test = executable('opmode_dmr_test',
                                         'openrtx/src/protocols/DMR/LinkControl.c',
                                         'openrtx/src/protocols/DMR/Csbk.c',
                                         'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
                                         'openrtx/src/protocols/DMR/ChannelAccess.c',
                                         'openrtx/src/protocols/DMR/TalkerAlias.c',
                                         'openrtx/src/protocols/DMR/LcRotation.c',
@@ -1980,6 +1986,7 @@ test('DMR Link Control Test', dmr_lc_test)
 test('DMR Talker Alias Test', dmr_ta_test)
 test('DMR CSBK Test', dmr_csbk_test)
 test('DMR CSBK Control Test', dmr_csbk_control_test)
+test('DMR CSBK Service Test', dmr_csbk_service_test)
 test('DMR Channel Access Test', dmr_channel_access_test)
 test('DMR Link Control Rotation Test', dmr_lc_rotation_test)
 test('DMR Data Header Test', dmr_data_header_test)

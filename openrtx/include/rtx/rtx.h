@@ -94,11 +94,20 @@ typedef struct {
     uint8_t _reserved       : 2;
 
     char dmrRxAlias[DMR_TA_TEXT_SIZE]; /**< Last heard alias, UTF-8 */
-    int32_t dmrRxLatitude;    /**< Last heard latitude, microdegrees  */
-    int32_t dmrRxLongitude;   /**< Last heard longitude, microdegrees */
-    int32_t dmrDataLatitude;  /**< Last reported latitude, microdegrees */
-    int32_t dmrDataLongitude; /**< Last reported longitude, microdegrees */
-    uint32_t dmrDataSrcId;    /**< Station that reported it            */
+    int32_t dmrRxLatitude;      /**< Last heard latitude, microdegrees    */
+    int32_t dmrRxLongitude;     /**< Last heard longitude, microdegrees   */
+    int32_t dmrDataLatitude;    /**< Last reported latitude, microdegrees */
+    int32_t dmrDataLongitude;   /**< Last reported longitude, microdegrees */
+    uint32_t dmrDataSrcId;      /**< Station that reported it             */
+
+    uint32_t dmrSvcRxSrcId;     /**< Last alert or alarm, its sender      */
+    uint32_t dmrSvcRxDstId;     /**< Last alert or alarm, its target      */
+    uint32_t dmrSvcTxDstId;     /**< Last service sent, its target        */
+    uint8_t dmrSvcRxSeq;        /**< Bumped per alert or alarm, 0=none    */
+    uint8_t dmrSvcRxKind   : 2; /**< Last heard, enum dmrService          */
+    uint8_t dmrSvcTxKind   : 2; /**< Last sent, enum dmrService           */
+    uint8_t dmrSvcTxResult : 3; /**< enum dmrServiceResult                */
+    uint8_t                : 1;
 #endif
 
     uint32_t P25_SrcId;      /**< P25 received call source ID    */

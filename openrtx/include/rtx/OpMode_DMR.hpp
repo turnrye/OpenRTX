@@ -8,6 +8,7 @@
 #define OPMODE_DMR_H
 
 #include "protocols/DMR/ChannelAccess.h"
+#include "protocols/DMR/CsbkService.h"
 #include "protocols/DMR/DataControl.h"
 #include "rtx/OpMode.hpp"
 #include <atomic>
@@ -25,6 +26,11 @@
  * Packet data goes through the packet descriptors: a received text fills the
  * receive descriptor queued, a text to send comes in a transmit descriptor,
  * both as a struct dmrTextPacket. A position report goes in the rtx status.
+ *
+ * The signalling services of CsbkService.h are answered on their own: a
+ * radio check of this radio, a call alert to it, which also goes in the rtx
+ * status, as does an emergency alarm it hears. Sending one is asked for with
+ * requestService(), and how it went is in the rtx status too.
  */
 class OpMode_DMR : public OpMode
 {
@@ -69,6 +75,23 @@ public:
      */
     static int lastText(struct dmrDataItem *item, char *text,
                         const size_t size);
+
+    /**
+     * Ask for a signalling service to be sent: a radio check of a radio, a
+     * call alert to it, or an emergency alarm to the channel's talkgroup, or
+     * its contact for private calls. It goes once the channel is free, and
+     * never where transmitting is not allowed nor over a call; how it went is
+     * the rtx status's dmrSvcTxResult. This function can be called from any
+     * thread.
+     *
+     * @param service: the service.
+     * @param dstId: the radio, for a radio check or a call alert.
+     * @return 0 on success, -EINVAL for no such service or radio, -EBUSY
+     * while the last one asked for runs, -ENODEV if the DMR mode is not
+     * running.
+     */
+    static int requestService(const enum dmrService service,
+                              const uint32_t dstId);
 
 private:
     /**
@@ -231,6 +254,61 @@ private:
      */
     void cancelPackets();
 
+    /**
+     * Put a CSBK on the air, an answer or a request, the radio transmitting
+     * until it is out.
+     *
+     * @param status: rtx status.
+     * @param block: the CSBK, DMR_CSBK_LENGTH octets.
+     */
+    void sendCsbk(rtxStatus_t *const status, const uint8_t *block);
+
+    /**
+     * Key the transmitter up for bursts of this radio's own, an answer, a
+     * request or packet data, the voice playback stopped.
+     *
+     * @param status: rtx status.
+     */
+    void keyTx(rtxStatus_t *const status);
+
+    /**
+     * Start the signalling service asked for with requestService(), if one
+     * was.
+     *
+     * @param status: rtx status the radio's ID and talkgroup come from.
+     */
+    void startService(const rtxStatus_t *const status);
+
+    /**
+     * Send the try of the signalling service request that is due, if one is,
+     * once the channel is free, with the polite channel access of ETSI TS
+     * 102 361-1 clause 5.2.2.3. A repeater not heard is woken up first, as
+     * for a call. The request ends where transmitting is not allowed, on a
+     * channel that stays busy, and through a repeater that does not wake up.
+     * A data send in progress goes first: the try waits for it.
+     *
+     * @param status: rtx status.
+     * @param callActive: a call is being received.
+     * @return true if the try is being sent, the radio transmitting.
+     */
+    bool sendService(rtxStatus_t *const status, const bool callActive);
+
+    /**
+     * Put the try of the signalling service request that is due on the air.
+     *
+     * @param status: rtx status.
+     */
+    void transmitService(rtxStatus_t *const status);
+
+    /**
+     * End the signalling service request, a try failing to go out.
+     *
+     * @param error: why, a negative error code: -EHOSTUNREACH for a repeater
+     * that does not wake up.
+     * @param reason: why, for the log.
+     */
+    void failService(const int error, const char *reason);
+
     bool enabled = false;       ///< Baseband brought up.
     bool startRx = false;       ///< Reception has still to be armed.
     bool startTx = false;       ///< A transmission has still to be keyed.
@@ -243,19 +321,22 @@ private:
     bool rejectTone = false;    ///< The talk reject tone plays.
     uint8_t talkerSeen = 0;     ///< Talker changes put in the status.
     bool talkerStale = false;   ///< The status lost the talker alias.
-    bool replying = false;      ///< A Feature Not Supported answer goes out.
+    bool replying = false;      ///< An answer or a CSBK request goes out.
     long long fnsAsked = -1;    ///< Request the access below is for.
     struct dmrPoliteAccess fnsAccess = {}; ///< Access for the answer.
     struct dmrDataTx dataTx = {};          ///< The packet being sent.
     std::atomic<struct pktDesc *> currTxPkt{ nullptr }; ///< Text to send.
-    size_t dataBursts = 0;     ///< Bursts of the packet being sent.
-    bool dataSending = false;  ///< Its bursts are going out.
-    bool dataWaking = false;   ///< The repeater is woken up for it.
-    bool dataInternal = false; ///< It is a TMS acknowledgement of ours.
-    uint8_t sendSeq = 0;       ///< N(S) of the next confirmed packet.
-    uint8_t tmsSeq = 0;        ///< TMS sequence number of the next text.
-    uint16_t ipIdent = 0;      ///< IPv4 identification of the next one.
-    uint8_t positionSeen = 0;  ///< Position reports put in the status.
+    size_t dataBursts = 0;         ///< Bursts of the packet being sent.
+    bool dataSending = false;      ///< Its bursts are going out.
+    bool dataWaking = false;       ///< The repeater is woken up for it.
+    bool dataInternal = false;     ///< It is a TMS acknowledgement of ours.
+    uint8_t sendSeq = 0;           ///< N(S) of the next confirmed packet.
+    uint8_t tmsSeq = 0;            ///< TMS sequence number of the next text.
+    uint16_t ipIdent = 0;          ///< IPv4 identification of the next one.
+    uint8_t positionSeen = 0;      ///< Position reports put in the status.
+    bool serviceSearching = false; ///< Access for a request's try started.
+    bool serviceWaking = false;    ///< The repeater is woken up for a try.
+    struct dmrPoliteAccess serviceAccess = {}; ///< Access for the try.
 };
 
 #endif /* OPMODE_DMR_H */

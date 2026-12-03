@@ -24,6 +24,7 @@
 #include "core/cat/debug.hpp"
 #include "core/stations.h"
 #include "interfaces/delays.h"
+#include "protocols/DMR/CsbkService.h"
 #include "rtx/rtx.h"
 
 /**
@@ -419,6 +420,55 @@ TEST_CASE("CAT debug reads and sends DMR packet data", "[cat][debug]")
         // Not taken outside the DMR mode, and left free to try again
         REQUIRE(answers("ZZDS 9 1 0 0 0;", "?;"));
         REQUIRE(answers("ZZDQ;", "ZZDQ 0 00000000;"));
+    }
+}
+
+/**
+ * Put the last DMR signalling services sent and heard in the RTX status, as
+ * the DMR mode does.
+ */
+static void dmrServices()
+{
+    static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER;
+    static rtxStatus_t cfg;
+
+    rtx_init(&rtxMutex);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.opMode = OPMODE_NONE;
+    cfg.dmrSvcTxKind = DMR_SERVICE_RADIO_CHECK;
+    cfg.dmrSvcTxResult = DMR_SERVICE_ANSWERED;
+    cfg.dmrSvcTxDstId = 1234567;
+    cfg.dmrSvcRxSeq = 0x2A;
+    cfg.dmrSvcRxKind = DMR_SERVICE_EMERGENCY_ALARM;
+    cfg.dmrSvcRxSrcId = 3101003;
+    cfg.dmrSvcRxDstId = 9;
+    rtx_configure(&cfg);
+    rtx_task();
+}
+
+TEST_CASE("CAT debug sends and reports the DMR signalling services",
+          "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    RtxThread rtx;
+    dmrServices();
+
+    SECTION("The last sent and the last heard")
+    {
+        REQUIRE(answers("ZZSR;", "ZZSR 1 2 12D687;"));
+        REQUIRE(answers("ZZSH;", "ZZSH 2A 3 2F514B 000009;"));
+        REQUIRE(answers("ZZSR1;", "?;"));
+    }
+
+    SECTION("Nothing is sent outside the DMR mode, nor to no radio")
+    {
+        REQUIRE(answers("ZZSC12D687;", "?;"));
+        REQUIRE(answers("ZZSA12D687;", "?;"));
+        REQUIRE(answers("ZZSE;", "?;"));
+        REQUIRE(answers("ZZSC;", "?;"));
+        REQUIRE(answers("ZZSC0;", "?;"));
+        REQUIRE(answers("ZZSA1000000;", "?;"));
+        REQUIRE(answers("ZZSE1;", "?;"));
     }
 }
 
