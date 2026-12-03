@@ -32,7 +32,15 @@ void DmrView::build()
     items[RowAlias].checkbox = true;
     items[RowAlias].checked = (state.settings.dmr_alias_off == 0);
 
+    /*
+     * The talker alias rides in voice calls: without a DMR vocoder none goes
+     * out, so its row, the last one, is left off the list.
+     */
+#ifdef CONFIG_DMR_NO_VOICE
+    buildList(STR(dmr), items.data(), RowAlias);
+#else
     buildList(STR(dmr), items.data(), RowCount);
+#endif
 }
 
 DmrView::RowKind DmrView::rowKind(uint8_t row) const
