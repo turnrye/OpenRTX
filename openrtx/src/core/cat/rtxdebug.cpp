@@ -12,7 +12,8 @@
  * - ZZRM: M17 link setup frame valid, source and destination;
  * - ZZRD: DMR link control valid, colour code, group call, source and
  *   destination IDs;
- * - ZZRP: P25 call valid, source and destination IDs.
+ * - ZZRP: P25 call valid, source and destination IDs, NAC, group call,
+ *   ALGID and emergency.
  *
  * And one that replaces the P25 modem tuning, to find a target's values on
  * the bench:
@@ -35,6 +36,12 @@
 
 // Hexadecimal digits of a DMR or P25 ID, 24 bits wide
 static constexpr size_t ID_DIGITS = 6;
+
+// Hexadecimal digits of a P25 NAC, 12 bits wide
+static constexpr size_t NAC_DIGITS = 3;
+
+// Hexadecimal digits of a P25 ALGID
+static constexpr size_t ALGID_DIGITS = 2;
 
 // Hexadecimal digits of the RSSI, a 16-bit two's complement value
 static constexpr size_t RSSI_DIGITS = 4;
@@ -191,7 +198,8 @@ static int catDebugDmr(const CatRequest &req, CatAnswer &answer)
 }
 
 /**
- * ZZRP: P25 call valid, source and destination.
+ * ZZRP: P25 call valid, source and destination, then NAC, group call, ALGID
+ * and emergency, appended so that a parser of the first three still works.
  *
  * @param req: request, without parameters.
  * @param answer: answer.
@@ -213,6 +221,12 @@ static int catDebugP25(const CatRequest &req, CatAnswer &answer)
     appendFlag(answer, p25);
     appendId(answer, snap.status.P25_SrcId);
     appendId(answer, snap.status.P25_DstId);
+    answer.append(' ');
+    answer.appendNumber(snap.status.p25RxNac, NAC_DIGITS, 16);
+    appendFlag(answer, snap.status.p25RxGroupCall);
+    answer.append(' ');
+    answer.appendNumber(snap.status.p25RxAlgId, ALGID_DIGITS, 16);
+    appendFlag(answer, snap.status.p25RxEmergency);
     return 0;
 }
 

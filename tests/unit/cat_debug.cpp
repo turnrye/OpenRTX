@@ -298,3 +298,14 @@ TEST_CASE("CAT debug lines go out with the answers", "[cat][debug]")
         REQUIRE(answers("", expected.data()));
     }
 }
+
+TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // No P25 call: valid, source, destination, NAC, group, ALGID, emergency
+    REQUIRE(answers("ZZRP;", "ZZRP 0 000000 000000 000 0 00 0;"));
+    REQUIRE(answers("ZZRP1;", "?;"));
+}
