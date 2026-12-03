@@ -49,6 +49,49 @@ target_include_directories(app
 
 target_compile_definitions(app PRIVATE PLATFORM_C62)
 
+#
+# DMR on the software baseband: data, signalling and the station list, with
+# no voice, the radio having no DMR vocoder. -DC62_DMR=ON to build it.
+#
+option(C62_DMR "DMR data and signalling on the software baseband" OFF)
+if(C62_DMR)
+    target_compile_definitions(app PRIVATE CONFIG_DMR CONFIG_DMR_NO_VOICE)
+    target_sources(app
+      PRIVATE
+        ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_DMR.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/LinkControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Csbk.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/CsbkControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/CsbkService.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/ChannelAccess.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/TalkerAlias.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/LcRotation.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/VoiceFrame.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/CallControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Receiver.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/RepeaterSlot.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/VoiceSequence.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/DataHeader.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/DataPacket.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/IpDatagram.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/TextMessage.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Location.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Mnis.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/DataControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/MessageSource.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Bits.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Fec.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Trellis.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/BurstFields.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/BlockCoding.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/BurstDecoder.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Demodulator.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Modulator.cpp
+        ${OPENRTX_ROOT}/platform/drivers/baseband/dmr_soft.cpp
+        ${OPENRTX_ROOT}/platform/drivers/stubs/dmr_codec_stub.c
+    )
+endif()
+
 # Activate SWD (Serial Wire Debug) for the C62 platform
 #target_compile_definitions(app PRIVATE C62_ENABLE_SWD)
 

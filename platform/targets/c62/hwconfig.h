@@ -46,6 +46,19 @@ extern "C" {
 /* The PA can be switched off between the bursts of a TDMA transmission */
 #define CONFIG_RADIO_PA_KEYING
 
+/*
+ * Delay from a baseband chunk starting to play, as the output stream reports
+ * it, to its samples at the antenna, and from the antenna to the receiver
+ * getting the samples: the DSP buffering. Measured off air by Lieven AI5US in
+ * TDMA direct mode, with the PA keyed around the bursts and against the slots
+ * of an AnyTone.
+ */
+#define CONFIG_BASEBAND_TX_DELAY_US 32900
+#define CONFIG_BASEBAND_RX_DELAY_US 3900
+
+/* The baseband path turns the transmitted baseband over, as for M17 */
+#define CONFIG_BASEBAND_TX_INVERT 1
+
 /* Software gain of the M17 microphone input, set for C62_ADC_MIC_GAIN_A/D */
 #define CONFIG_MIC_GAIN 13
 
