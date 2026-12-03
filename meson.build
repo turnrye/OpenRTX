@@ -81,6 +81,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/DMR/Location.c',
                'openrtx/src/protocols/DMR/Mnis.c',
                'openrtx/src/protocols/DMR/DataControl.c',
+               'openrtx/src/protocols/DMR/MessageSource.c',
                'openrtx/src/protocols/modem/BasebandInput.cpp',
                'openrtx/src/protocols/modem/BasebandOutput.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
@@ -1902,6 +1903,13 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+dmr_text_test = executable('dmr_text_test',
+                           sources : ['openrtx/src/core/messages.c',
+                                      'tests/unit/rtx_packet_stub.cpp',
+                                      'openrtx/src/protocols/DMR/MessageSource.c',
+                                      'tests/unit/DMR_messageSource.cpp'],
+                           kwargs  : unit_test_opts)
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1958,6 +1966,7 @@ test('DMR Text Message Test', dmr_text_message_test)
 test('DMR Location Test', dmr_location_test)
 test('DMR MNIS Test', dmr_mnis_test)
 test('DMR Data Control Test', dmr_data_control_test)
+test('DMR Text Message Source Test', dmr_text_test)
 test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
 test('Mic Frame Test', mic_frame_test)
 test('RTTTL Parser Test', rtttl_test)
