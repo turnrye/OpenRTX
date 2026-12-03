@@ -8,7 +8,7 @@
  * P25 packet over-the-air loopback: the exact unit image txPacketState()
  * builds (FS + NID(PDU) + status dibits + trellised blocks) through
  * Modulator -> 2:1 decimation -> Demodulator, then the handlePdu()
- * collection recipe (pduCollectBlock + trellisUnwrap + pushBlock).
+ * collection recipe (pduCollectBlock + Trellis::decode + pushBlock).
  *
  * This is the one path no other gate covers: it pins the Demodulator's
  * PDU slot geometry (capture walk, status-dibit holes, unit-length
@@ -66,7 +66,7 @@ std::vector<uint8_t> buildTxUnit(const uint8_t *payload, size_t len,
     uint8_t coded[PDU_CODED_BYTES];
     for (size_t i = 0; i < totalBlocks; i++) {
         framer.nextBlock(block);
-        trellisWrap(block, coded);
+        Trellis::encode(block, coded);
         pduSpreadBlock(unit.data(), i, coded);
     }
     return unit;
@@ -122,11 +122,11 @@ TEST_CASE("P25 PDU modem loopback: unit captured and deframed",
             const uint8_t *soft = dem.getRawPduSoft();
             REQUIRE(soft != nullptr);
             uint8_t coded[PDU_CODED_BYTES];
-            uint8_t softBlock[4 * PDU_CODED_BYTES];
+            uint8_t softBlock[Trellis::BLOCK_BITS];
             uint8_t info[PDU_INFO_BYTES];
             pduCollectBlock(unit, 0, coded);
             pduCollectSoft(soft, 0, softBlock);
-            trellisUnwrapSoft(coded, softBlock, info);
+            Trellis::decode(coded, softBlock, info);
 
             PduHeader hdr;
             if (!PduHeader::decode(info, hdr) || hdr.confirmed() ||
@@ -148,7 +148,7 @@ TEST_CASE("P25 PDU modem loopback: unit captured and deframed",
             for (size_t b = 0; b < blocks; b++) {
                 pduCollectBlock(unit, b, coded);
                 pduCollectSoft(soft, b, softBlock);
-                trellisUnwrapSoft(coded, softBlock, info);
+                Trellis::decode(coded, softBlock, info);
                 res = deframer.pushBlock(info);
                 if (res != DeframerResult::IN_PROGRESS)
                     break;
@@ -180,11 +180,11 @@ bool softDeframeComplete(Demodulator &dem, size_t &blocksOut)
     if (soft == nullptr)
         return false;
     uint8_t coded[PDU_CODED_BYTES];
-    uint8_t softBlock[4 * PDU_CODED_BYTES];
+    uint8_t softBlock[Trellis::BLOCK_BITS];
     uint8_t info[PDU_INFO_BYTES];
     pduCollectBlock(unit, 0, coded);
     pduCollectSoft(soft, 0, softBlock);
-    trellisUnwrapSoft(coded, softBlock, info);
+    Trellis::decode(coded, softBlock, info);
 
     PduHeader hdr;
     if (!PduHeader::decode(info, hdr) || hdr.confirmed() || (hdr.btf == 0))
@@ -201,7 +201,7 @@ bool softDeframeComplete(Demodulator &dem, size_t &blocksOut)
     {
         pduCollectBlock(unit, b, coded);
         pduCollectSoft(soft, b, softBlock);
-        trellisUnwrapSoft(coded, softBlock, info);
+        Trellis::decode(coded, softBlock, info);
         auto res = deframer.pushBlock(info);
         if (res == DeframerResult::COMPLETE)
             return deframer.length() > 0;

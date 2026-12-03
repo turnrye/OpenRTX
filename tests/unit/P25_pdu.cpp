@@ -112,41 +112,39 @@ TEST_CASE("P25 PduHeader: golden encode and decode", "[p25][packet]")
 TEST_CASE("P25 trellis: golden vector and Viterbi correction",
           "[p25][packet]")
 {
-    uint8_t info[12], coded[49], decoded[12];
+    uint8_t info[12], coded[PDU_CODED_BYTES], decoded[12];
     for (unsigned i = 0; i < 12; i++)
         info[i] = static_cast<uint8_t>(i);
 
-    trellisWrap(info, coded);
+    Trellis::encode(info, coded);
     uint8_t unpacked[98];
-    for (unsigned k = 0; k < 49; k++) {
-        unpacked[2 * k] = coded[k] >> 2;
-        unpacked[2 * k + 1] = coded[k] & 0x03U;
-    }
+    for (unsigned k = 0; k < 98; k++)
+        unpacked[k] = (coded[k / 4] >> (6 - 2 * (k % 4))) & 0x03U;
     CHECK(memcmp(unpacked, golden_trellis_interleaved, 98) == 0);
 
-    uint8_t goldenCoded[49];
-    for (unsigned k = 0; k < 49; k++)
-        goldenCoded[k] = static_cast<uint8_t>((golden_trellis_interleaved[2 * k] << 2) |
-                                              golden_trellis_interleaved[2 * k + 1]);
-    trellisUnwrap(goldenCoded, decoded);
+    uint8_t goldenCoded[PDU_CODED_BYTES] = {};
+    for (unsigned k = 0; k < 98; k++)
+        goldenCoded[k / 4] |= static_cast<uint8_t>(golden_trellis_interleaved[k]
+                                                   << (6 - 2 * (k % 4)));
+    Trellis::decode(goldenCoded, decoded);
     CHECK(memcmp(decoded, info, 12) == 0);
 
-    // The rate 1/2 code corrects scattered dibit errors: sweep one flipped
-    // dibit through the whole block, the decode must never break.
-    for (unsigned bit = 0; bit < 196; bit += 7) {
-        uint8_t broken[49];
-        memcpy(broken, goldenCoded, 49);
+    // The rate 1/2 code corrects scattered bit errors: sweep one flipped
+    // bit through the whole block, the decode must never break.
+    for (unsigned bit = 0; bit < Trellis::BLOCK_BITS; bit += 7) {
+        uint8_t broken[PDU_CODED_BYTES];
+        memcpy(broken, goldenCoded, sizeof(broken));
         broken[bit >> 3] ^= 0x80 >> (bit & 7);
-        trellisUnwrap(broken, decoded);
+        Trellis::decode(broken, decoded);
         CHECK(memcmp(decoded, info, 12) == 0);
     }
 
-    // Two simultaneous errors on far apart dibits still recover.
-    uint8_t broken[49];
-    memcpy(broken, goldenCoded, 49);
-    broken[3] ^= 0x30;
-    broken[41] ^= 0x0C;
-    trellisUnwrap(broken, decoded);
+    // Two simultaneous dibit errors far apart still recover.
+    uint8_t broken[PDU_CODED_BYTES];
+    memcpy(broken, goldenCoded, sizeof(broken));
+    broken[1] ^= 0x30;
+    broken[20] ^= 0x0C;
+    Trellis::decode(broken, decoded);
     CHECK(memcmp(decoded, info, 12) == 0);
 }
 
@@ -185,7 +183,7 @@ std::vector<uint8_t> buildUnit(PacketFramer &framer)
     uint8_t coded[PDU_CODED_BYTES];
     for (size_t i = 0; i < framer.totalBlocks(); i++) {
         framer.nextBlock(block);
-        trellisWrap(block, coded);
+        Trellis::encode(block, coded);
         pduSpreadBlock(unit.data(), i, coded);
     }
     return unit;
@@ -200,7 +198,7 @@ DeframerResult runUnit(PacketDeframer &deframer, const uint8_t *unit,
     DeframerResult res = DeframerResult::IN_PROGRESS;
     for (size_t i = 0; i < totalBlocks; i++) {
         pduCollectBlock(unit, i, coded);
-        trellisUnwrap(coded, info);
+        Trellis::decode(coded, info);
         res = deframer.pushBlock(info);
         if (res != DeframerResult::IN_PROGRESS)
             break;
@@ -279,19 +277,19 @@ TEST_CASE("P25 deframer: error paths", "[p25][packet]")
         REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
 
         pduCollectBlock(unit.data(), 0, coded);
-        trellisUnwrap(coded, info);
+        Trellis::decode(coded, info);
         REQUIRE(deframer.pushBlock(info) == DeframerResult::IN_PROGRESS);
         pduCollectBlock(unit.data(), 1, coded);
-        trellisUnwrap(coded, info);
+        Trellis::decode(coded, info);
         REQUIRE(deframer.pushBlock(info) == DeframerResult::IN_PROGRESS);
         for (size_t i = 2; i + 1 < framer.totalBlocks(); i++) {
             pduCollectBlock(unit.data(), i, coded);
-            trellisUnwrap(coded, info);
+            Trellis::decode(coded, info);
             REQUIRE(deframer.pushBlock(info) == DeframerResult::IN_PROGRESS);
         }
         // Last block, payload byte flipped: CRC must fail.
         pduCollectBlock(unit.data(), framer.totalBlocks() - 1, coded);
-        trellisUnwrap(coded, info);
+        Trellis::decode(coded, info);
         info[0] ^= 0x01;
         CHECK(deframer.pushBlock(info) == DeframerResult::ERR_CRC);
     }
@@ -305,10 +303,10 @@ TEST_CASE("P25 deframer: error paths", "[p25][packet]")
         REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
 
         pduCollectBlock(unit.data(), 0, coded);
-        trellisUnwrap(coded, info);
+        Trellis::decode(coded, info);
         REQUIRE(deframer.pushBlock(info) == DeframerResult::IN_PROGRESS);
         pduCollectBlock(unit.data(), 1, coded);
-        trellisUnwrap(coded, info);
+        Trellis::decode(coded, info);
         info[1] ^= 0x01; // second header content tampered
         CHECK(deframer.pushBlock(info) == DeframerResult::ERR_INVALID_FRAME);
     }

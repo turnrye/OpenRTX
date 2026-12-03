@@ -510,12 +510,12 @@ void Demodulator::lockedState()
      */
     if (pduPending && (frameIndex == PDU_HEADER_END_SYMBOLS)) {
         uint8_t coded[PDU_CODED_BYTES];
-        uint8_t softHdr[4 * PDU_CODED_BYTES];
+        uint8_t softHdr[Trellis::BLOCK_BITS];
         pduCollectBlock(demodPdu.data(), 0, coded);
         pduCollectSoft(demodPduSoft.data(), 0, softHdr);
 
         uint8_t info[PDU_INFO_BYTES];
-        trellisUnwrapSoft(coded, softHdr, info);
+        Trellis::decode(coded, softHdr, info);
 
         PduHeader hdr;
         if (!PduHeader::decode(info, hdr) || hdr.confirmed() ||

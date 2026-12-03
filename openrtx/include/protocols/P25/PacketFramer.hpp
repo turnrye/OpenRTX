@@ -24,7 +24,7 @@ namespace P25
  * addressing (5.7): header block with the destination, a second header
  * block with the source, then the data blocks, pad and packet CRC.
  *
- * The framer hands out 12-octet information blocks; trellisWrap() turns a
+ * The framer hands out 12-octet information blocks; Trellis::encode() turns a
  * block into the 98-dibit on-air footprint, and the unit writer interleaves
  * them with the status dibits.
  */

@@ -775,7 +775,7 @@ void OpMode_P25::txPacketState(rtxStatus_t *const status)
     uint8_t coded[PDU_CODED_BYTES];
     for (size_t i = 0; i < totalBlocks; i++) {
         pktFramer.nextBlock(block);
-        trellisWrap(block, coded);
+        Trellis::encode(block, coded);
         pduSpreadBlock(pktUnit.data(), i, coded);
     }
 
@@ -816,11 +816,11 @@ void OpMode_P25::handlePdu(rtxStatus_t *const status)
     // handleUnit before the switch.)
     const uint8_t *soft = demodulator.getRawPduSoft();
     uint8_t coded[PDU_CODED_BYTES];
-    uint8_t softBlock[4 * PDU_CODED_BYTES];
+    uint8_t softBlock[Trellis::BLOCK_BITS];
     uint8_t info[PDU_INFO_BYTES];
     pduCollectBlock(unit, 0, coded);
     pduCollectSoft(soft, 0, softBlock);
-    trellisUnwrapSoft(coded, softBlock, info);
+    Trellis::decode(coded, softBlock, info);
 
     PduHeader hdr;
     if (!PduHeader::decode(info, hdr) || hdr.confirmed() || (hdr.btf == 0))
@@ -858,7 +858,7 @@ void OpMode_P25::handlePdu(rtxStatus_t *const status)
     for (size_t i = 0; i < blocks; i++) {
         pduCollectBlock(unit, i, coded);
         pduCollectSoft(soft, i, softBlock);
-        trellisUnwrapSoft(coded, softBlock, info);
+        Trellis::decode(coded, softBlock, info);
 
         auto result = pktDeframer.pushBlock(info);
         if (result == DeframerResult::COMPLETE) {
