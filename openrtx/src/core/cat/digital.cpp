@@ -31,8 +31,9 @@ static constexpr uint32_t NAC_MAX = 0xFFF;
 // Hexadecimal digits of a P25 network access code
 static constexpr size_t NAC_DIGITS = 3;
 
-// ZE record: ID, talkgroup, colour code (2), timeslot, private, all calls
-static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 3;
+// ZE record: ID, talkgroup, colour code (2), timeslot, private, all calls,
+// talker alias
+static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 4;
 
 // ZF record: source ID, destination ID, NAC, destination check
 static constexpr size_t ZF_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
@@ -108,6 +109,7 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
         answer.appendNumber(st.dmr_timeslot + 1, 1);
         answer.appendNumber(st.dmr_private_call, 1);
         answer.appendNumber(st.dmr_rx_promisc, 1);
+        answer.appendNumber(st.dmr_alias_off ? 0 : 1, 1);
         return 0;
     }
 
@@ -116,13 +118,14 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
 
     const char *f = req.args;
     uint32_t id, talkgroup, colorCode, timeslot;
-    bool privateCall, allCalls;
+    bool privateCall, allCalls, alias;
     bool valid = readField(f, ID_DIGITS, ID_MAX, id)
               && readField(f + ID_DIGITS, ID_DIGITS, ID_MAX, talkgroup)
               && readField(f + (2 * ID_DIGITS), 2, COLOR_CODE_MAX, colorCode)
-              && readField(f + ZE_LENGTH - 3, 1, 2, timeslot) && (timeslot >= 1)
-              && readFlag(f[ZE_LENGTH - 2], privateCall)
-              && readFlag(f[ZE_LENGTH - 1], allCalls);
+              && readField(f + ZE_LENGTH - 4, 1, 2, timeslot) && (timeslot >= 1)
+              && readFlag(f[ZE_LENGTH - 3], privateCall)
+              && readFlag(f[ZE_LENGTH - 2], allCalls)
+              && readFlag(f[ZE_LENGTH - 1], alias);
     if (valid == false)
         return -EINVAL;
 
@@ -133,6 +136,7 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
         st.dmr_timeslot = timeslot - 1;
         st.dmr_private_call = privateCall;
         st.dmr_rx_promisc = allCalls;
+        st.dmr_alias_off = !alias;
     });
     return 0;
 }

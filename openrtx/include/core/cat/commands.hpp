@@ -215,7 +215,7 @@ int cat_cmdSQ(const CatRequest &req, CatAnswer &answer);
 int cat_cmdZP(const CatRequest &req, CatAnswer &answer);
 
 /**
- * ZC: callsign, the M17 source.
+ * ZC: the radio's callsign: the M17 source and the DMR talker alias.
  */
 int cat_cmdZC(const CatRequest &req, CatAnswer &answer);
 
@@ -231,7 +231,8 @@ int cat_cmdZN(const CatRequest &req, CatAnswer &answer);
 
 /**
  * ZE: DMR settings, one record: radio ID and talkgroup (8 digits each),
- * colour code (2), timeslot (1 or 2), private call and all calls (0 or 1).
+ * colour code (2), timeslot (1 or 2), private call, all calls and talker
+ * alias (0 or 1).
  */
 int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
 
