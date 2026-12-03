@@ -2,7 +2,7 @@
 c       = 'arm-miosix-eabi-gcc'
 cpp     = 'arm-miosix-eabi-g++'
 ld      = 'arm-miosix-eabi-ld'
-ar      = 'arm-miosix-eabi-ar'
+ar      = 'arm-miosix-eabi-gcc-ar'  # indexes LTO objects too
 as      = 'arm-miosix-eabi-as'
 size    = 'arm-miosix-eabi-size'
 objdump = 'arm-miosix-eabi-objdump'
