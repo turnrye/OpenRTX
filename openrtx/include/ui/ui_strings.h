@@ -196,6 +196,7 @@ typedef struct
     const char* allShort;
     const char* ownShort;
     const char* txTimeout;
+    const char* talkerAlias;
 }
 stringsTable_t;
 

@@ -245,5 +245,7 @@ const stringsTable_t englishStrings =
     .ownShort          = N_("Own"),
     // i18n: the longest a transmission lasts before the radio ends it
     .txTimeout         = N_("TX Timeout"),
+    // i18n: send our callsign to DMR receivers as the talker alias
+    .talkerAlias       = N_("Talker Alias"),
 };
 #endif  // ENGLISHSTRINGS_H

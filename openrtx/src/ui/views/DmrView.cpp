@@ -27,6 +27,9 @@ void DmrView::build()
     items[RowAllCalls].label = STR(allCalls);
     items[RowAllCalls].checkbox = true;
     items[RowAllCalls].checked = state.settings.dmr_rx_promisc;
+    items[RowAlias].label = STR(talkerAlias);
+    items[RowAlias].checkbox = true;
+    items[RowAlias].checked = (state.settings.dmr_alias_off == 0);
 
     buildList(STR(dmr), items.data(), RowCount);
 }
@@ -38,6 +41,7 @@ DmrView::RowKind DmrView::rowKind(uint8_t row) const
         case RowTalkgroup:
             return RowKind::Custom;
         case RowAllCalls:
+        case RowAlias:
             return RowKind::Checkbox;
         default:
             return RowKind::Stepper;
@@ -87,9 +91,10 @@ void DmrView::onAdjust(uint8_t row, int8_t dir)
 
 void DmrView::onToggle(uint8_t row, bool on)
 {
-    /* All Calls is the only Checkbox row. */
-    (void)row;
-    state.settings.dmr_rx_promisc = on;
+    if (row == RowAlias)
+        state.settings.dmr_alias_off = !on;
+    else
+        state.settings.dmr_rx_promisc = on;
     requestSyncRtx();
 }
 

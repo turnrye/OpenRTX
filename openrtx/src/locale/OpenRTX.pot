@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-02 17:51-0600\n"
+"POT-Creation-Date: 2026-12-02 22:08-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -768,4 +768,9 @@ msgstr ""
 #. i18n: the longest a transmission lasts before the radio ends it
 #: openrtx/include/ui/EnglishStrings.h
 msgid "TX Timeout"
+msgstr ""
+
+#. i18n: send our callsign to DMR receivers as the talker alias
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Talker Alias"
 msgstr ""

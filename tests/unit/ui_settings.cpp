@@ -150,6 +150,21 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
         REQUIRE(v->takeSyncRtx());
     }
 
+#ifdef CONFIG_DMR
+    SECTION("DMR talker alias")
+    {
+        View *v = slot.build(ViewId::Dmr);
+        /* Talker Alias is the last of seven rows, on by default. */
+        for (int i = 0; i < 6; i++)
+            press(v, KEY_DOWN);
+        press(v, KEY_ENTER);
+        REQUIRE(state.settings.dmr_alias_off == 1);
+        REQUIRE(v->takeSyncRtx());
+        press(v, KEY_ENTER);
+        REQUIRE(state.settings.dmr_alias_off == 0);
+    }
+#endif
+
     slot.destroy();
 }
 
