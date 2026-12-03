@@ -43,10 +43,10 @@ static uint8_t spiC6000_func(const void *priv, uint8_t value)
 
         // ~70ns delay
         asm volatile("           mov   r1, #1     \n"
-                     "___loop_1: cmp   r1, #0     \n"
+                     "1:         cmp   r1, #0     \n"
                      "           itt   ne         \n"
                      "           subne r1, r1, #1 \n"
-                     "           bne   ___loop_1  \n":::"r1");
+                     "           bne   1b         \n":::"r1");
 
         incoming <<= 1;
         GPIOE->BSRR = (1 << 19);                // Clear PE3 (CLK)

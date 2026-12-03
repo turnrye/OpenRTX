@@ -43,19 +43,19 @@ static uint8_t spiSr_func(const void *priv, uint8_t value)
 
         // ~70ns delay
         asm volatile("           mov   r1, #5     \n"
-                     "___loop_2: cmp   r1, #0     \n"
+                     "1:         cmp   r1, #0     \n"
                      "           itt   ne         \n"
                      "           subne r1, r1, #1 \n"
-                     "           bne   ___loop_2  \n":::"r1");
+                     "           bne   1b         \n":::"r1");
 
         GPIOE->BSRR = (1 << 7);                 // Set PE7 (CLK)
 
         // ~70ns delay
         asm volatile("           mov   r1, #6     \n"
-                     "___loop_3: cmp   r1, #0     \n"
+                     "1:         cmp   r1, #0     \n"
                      "           itt   ne         \n"
                      "           subne r1, r1, #1 \n"
-                     "           bne   ___loop_3  \n":::"r1");
+                     "           bne   1b         \n":::"r1");
     }
 
     return 0;

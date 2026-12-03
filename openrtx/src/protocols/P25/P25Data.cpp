@@ -26,7 +26,6 @@
 #include "protocols/P25/ReedSolomon.hpp"
 
 #include <cstdio>
-#include <cassert>
 #include <cstring>
 
 using namespace P25;
@@ -87,8 +86,6 @@ CP25Data::~CP25Data()
 
 void CP25Data::encodeHeader(unsigned char *data)
 {
-    assert(data != NULL);
-
     // A unit-to-unit call has no talkgroup: its header carries the null
     // TGID (TIA-102.BAAD-B 6.4.1.1, page 30).
     const unsigned int tgId = (m_lcf == P25_LCF_GROUP) ? m_dstId : 0U;
@@ -122,8 +119,6 @@ void CP25Data::encodeHeader(unsigned char *data)
 
 bool CP25Data::decodeHeader(const unsigned char *data)
 {
-    assert(data != NULL);
-
     uint8_t raw[HDR_BYTES];
     CP25Utils::decode(data, raw, HDR_START, HDR_STOP);
 
@@ -188,8 +183,6 @@ void CP25Data::encodeLDUWords(const unsigned char *rs, unsigned char *data)
 
 bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
 {
-    assert(data != NULL);
-
     unsigned char rs[LC_CODE_BYTES];
     decodeLDUWords(data, soft, rs);
 
@@ -228,8 +221,6 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
 
 bool CP25Data::decodeLDU2(const unsigned char *data, const uint8_t *soft)
 {
-    assert(data != NULL);
-
     unsigned char rs[(ESS_CODE_HEX * 6) / 8];
     decodeLDUWords(data, soft, rs);
 
@@ -249,8 +240,6 @@ bool CP25Data::decodeLDU2(const unsigned char *data, const uint8_t *soft)
 
 void CP25Data::encodeLDU1(unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char rs[LC_CODE_BYTES];
     ::memset(rs, 0x00U, LC_CODE_BYTES);
 
@@ -285,8 +274,6 @@ void CP25Data::encodeLDU1(unsigned char *data)
 
 void CP25Data::encodeLDU2(unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char rs[(ESS_CODE_HEX * 6) / 8];
     ::memcpy(rs, m_mi, P25_MI_LENGTH_BYTES);
     rs[9U] = m_algId;
@@ -303,15 +290,11 @@ void CP25Data::encodeLDU2(unsigned char *data)
 
 void CP25Data::setMI(const unsigned char *mi)
 {
-    assert(mi != NULL);
-
     ::memcpy(m_mi, mi, P25_MI_LENGTH_BYTES);
 }
 
 void CP25Data::getMI(unsigned char *mi) const
 {
-    assert(mi != NULL);
-
     ::memcpy(mi, m_mi, P25_MI_LENGTH_BYTES);
 }
 

@@ -2,7 +2,7 @@
 c       = 'arm-miosix-eabi-gcc'
 cpp     = 'arm-miosix-eabi-g++'
 ld      = 'arm-miosix-eabi-ld'
-ar      = 'arm-miosix-eabi-ar'
+ar      = 'arm-miosix-eabi-gcc-ar'  # indexes LTO objects too
 as      = 'arm-miosix-eabi-as'
 size    = 'arm-miosix-eabi-size'
 objdump = 'arm-miosix-eabi-objdump'
@@ -26,6 +26,7 @@ c_args      = [
                '-mfpu=fpv4-sp-d16',
                '-fsingle-precision-constant',
                '-Wdouble-promotion',
+               '-fno-math-errno',           # sqrtf() is one instruction
                '-Os'
               ]
 
@@ -47,6 +48,7 @@ cpp_args    = [
                '-mfpu=fpv4-sp-d16',
                '-fsingle-precision-constant',
                '-Wdouble-promotion',
+               '-fno-math-errno',           # sqrtf() is one instruction
                '-Os'
               ]
 
@@ -61,6 +63,7 @@ c_link_args = [
                '-fno-rtti',
                '-Wl,-L../lib/miosix-kernel',
                '-Wl,--gc-sections',
+               '-Wl,--sort-section=alignment', # less padding
                '-Wl,-Map,main.map',
                '-Wl,--warn-common',
                '-Wl,--print-memory-usage',

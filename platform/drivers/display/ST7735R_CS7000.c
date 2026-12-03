@@ -58,17 +58,17 @@ static inline void sendCmd(uint8_t cmd)
 #else
     asm volatile("           mov   r1, #21    \n"
 #endif
-                 "___loop_d: cmp   r1, #0     \n"
+                 "1:         cmp   r1, #0     \n"
                  "           itt   ne         \n"
                  "           subne r1, r1, #1 \n"
-                 "           bne   ___loop_d  \n":::"r1");
+                 "           bne   1b         \n":::"r1");
     GPIOD->BSRR = cmd;
 
     asm volatile("            mov   r1, #5     \n"
-                 "___loop_1:  cmp   r1, #0     \n"
+                 "1:          cmp   r1, #0     \n"
                  "            itt   ne         \n"
                  "            subne r1, r1, #1 \n"
-                 "            bne   ___loop_1  \n":::"r1");
+                 "            bne   1b         \n":::"r1");
     GPIOD->BSRR = (1 << 13);
 }
 
@@ -81,17 +81,17 @@ static inline void sendData(uint8_t val)
 #else
     asm volatile("           mov   r1, #21    \n"
 #endif
-                 "___loop_e: cmp   r1, #0     \n"
+                 "1:         cmp   r1, #0     \n"
                  "           itt   ne         \n"
                  "           subne r1, r1, #1 \n"
-                 "           bne   ___loop_e  \n":::"r1");
+                 "           bne   1b         \n":::"r1");
     GPIOD->BSRR = val;
 
     asm volatile("            mov   r1, #5     \n"
-                 "___loop_2:  cmp   r1, #0     \n"
+                 "1:          cmp   r1, #0     \n"
                  "            itt   ne         \n"
                  "            subne r1, r1, #1 \n"
-                 "            bne   ___loop_2  \n":::"r1");
+                 "            bne   1b         \n":::"r1");
     GPIOD->BSRR = (1 << 13);
 }
 

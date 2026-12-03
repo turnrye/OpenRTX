@@ -132,23 +132,26 @@ UiText modeLabel(uint8_t mode)
 
 void formatLocator(int32_t lat, int32_t lon, char *out, size_t outSize)
 {
-    /* Clamp to the valid grid to keep the arithmetic in range. */
-    double a = static_cast<double>(lon) / 1000000.0 + 180.0;
-    double b = static_cast<double>(lat) / 1000000.0 + 90.0;
-    a = std::min<double>(std::max<double>(a, 0.0), 359.999);
-    b = std::min<double>(std::max<double>(b, 0.0), 179.999);
+    /*
+     * Work in millionths of a degree, from the south-west corner of the grid,
+     * clamped to it to keep the arithmetic in range.
+     */
+    int32_t a = std::min<int32_t>(std::max<int32_t>(lon + 180000000, 0),
+                                  359999000);
+    int32_t b = std::min<int32_t>(std::max<int32_t>(lat + 90000000, 0),
+                                  179999000);
 
     char loc[7];
-    loc[0] = static_cast<char>('A' + static_cast<int>(a / 20.0));
-    loc[1] = static_cast<char>('A' + static_cast<int>(b / 10.0));
-    a = fmod(a, 20.0);
-    b = fmod(b, 10.0);
-    loc[2] = static_cast<char>('0' + static_cast<int>(a / 2.0));
-    loc[3] = static_cast<char>('0' + static_cast<int>(b));
-    a = fmod(a, 2.0);
-    b = fmod(b, 1.0);
-    loc[4] = static_cast<char>('A' + static_cast<int>(a * 12.0));
-    loc[5] = static_cast<char>('A' + static_cast<int>(b * 24.0));
+    loc[0] = static_cast<char>('A' + a / 20000000);
+    loc[1] = static_cast<char>('A' + b / 10000000);
+    a %= 20000000;
+    b %= 10000000;
+    loc[2] = static_cast<char>('0' + a / 2000000);
+    loc[3] = static_cast<char>('0' + b / 1000000);
+    a %= 2000000;
+    b %= 1000000;
+    loc[4] = static_cast<char>('A' + a * 12 / 1000000);
+    loc[5] = static_cast<char>('A' + b * 24 / 1000000);
     loc[6] = '\0';
 
     sniprintf(out, outSize, "%s", loc);

@@ -18,10 +18,10 @@ void delayUs(unsigned int useconds)
     asm volatile("           mov   r1, #42    \n"
                  "           mul   r2, %0, r1 \n"
                  "           mov   r1, #0     \n"
-                 "___loop_u: cmp   r1, r2     \n"
+                 "1:         cmp   r1, r2     \n"
                  "           itt   lo         \n"
                  "           addlo r1, r1, #1 \n"
-                 "           blo   ___loop_u  \n"::"r"(useconds):"r1","r2");
+                 "           blo   1b         \n"::"r"(useconds):"r1","r2");
 }
 
 void delayMs(unsigned int mseconds)
@@ -33,10 +33,10 @@ void delayMs(unsigned int mseconds)
         // This delay has been calibrated to take 1 millisecond
         // It is written in assembler to be independent on compiler optimization
         asm volatile("           mov   r1, #0     \n"
-                     "___loop_m: cmp   r1, %0     \n"
+                     "1:         cmp   r1, %0     \n"
                      "           itt   lo         \n"
                      "           addlo r1, r1, #1 \n"
-                     "           blo   ___loop_m  \n"::"r"(count):"r1");
+                     "           blo   1b         \n"::"r"(count):"r1");
     }
 }
 

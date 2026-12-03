@@ -47,7 +47,7 @@ Used by assembler context switch macros
 This variable is set by miosix::IRQfindNextThread in file kernel.cpp
 */
 extern "C" {
-volatile unsigned int *ctxsave;
+volatile unsigned int *ctxsave __attribute__((used));
 }
 
 

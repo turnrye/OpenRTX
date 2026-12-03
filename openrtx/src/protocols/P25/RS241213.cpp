@@ -21,7 +21,6 @@
 #include "protocols/P25/RS241213.h"
 #include "protocols/P25/ReedSolomon.hpp"
 
-#include <cassert>
 #include <cstddef>
 
 using namespace P25;
@@ -39,8 +38,6 @@ CRS241213::~CRS241213()
 
 bool CRS241213::decode(unsigned char *data)
 {
-    assert(data != NULL);
-
     uint8_t hex[CODE_N];
     ReedSolomon::toHexBits(data, hex, CODE_N);
     if (ReedSolomon::decode(hex, CODE_N, CODE_K) == false)
@@ -52,8 +49,6 @@ bool CRS241213::decode(unsigned char *data)
 
 void CRS241213::encode(unsigned char *data)
 {
-    assert(data != NULL);
-
     uint8_t hex[CODE_N];
     ReedSolomon::toHexBits(data, hex, CODE_K);
     ReedSolomon::encode(hex, CODE_N, CODE_K);

@@ -22,7 +22,6 @@
 #include "protocols/P25/P25Utils.h"
 
 #include <cstdio>
-#include <cassert>
 
 // Parity octet of the (16,8) shortened cyclic code of each low speed data
 // octet (TIA-102.BAAA-B 4.6, page 17). The code is linear: the parity of an
@@ -66,8 +65,6 @@ CP25LowSpeedData::~CP25LowSpeedData()
 
 void CP25LowSpeedData::process(unsigned char *data)
 {
-    assert(data != NULL);
-
     unsigned char lsd[4U];
     CP25Utils::decode(data, lsd, 1546U, 1578U);
 
@@ -105,8 +102,6 @@ void CP25LowSpeedData::process(unsigned char *data)
 
 void CP25LowSpeedData::encode(unsigned char *data) const
 {
-    assert(data != NULL);
-
     unsigned char lsd[4U];
     lsd[0U] = m_lsd1;
     lsd[1U] = encode(m_lsd1);

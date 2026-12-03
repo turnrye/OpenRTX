@@ -5,6 +5,7 @@
  */
 
 #include <stdio.h>
+#include <unistd.h>
 #include <reent.h>
 #include "interfaces/vcom.h"
 #include "filesystem/file_access.h"
@@ -65,6 +66,26 @@ int _read_r(struct _reent *ptr, int fd, void *buf, size_t cnt)
     ptr->_errno = EBADF;
     return -1;
 }
+
+#ifndef ENABLE_STDIO
+/**
+ * \internal
+ * __assert_func, called by a failed assert(). Without stdio there is no
+ * console to print the failure to, so restart the system as abort() does,
+ * through _exit(), instead of pulling in newlib's stdio printf, about 5 KB
+ * of flash.
+ */
+void __assert_func(const char *file, int line, const char *func,
+                   const char *expr)
+{
+    (void) file;
+    (void) line;
+    (void) func;
+    (void) expr;
+
+    _exit(1);
+}
+#endif
 
 #ifdef __cplusplus
 }
