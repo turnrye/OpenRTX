@@ -110,6 +110,12 @@ const uint8_t P25_DUID_TDULC = 0x0FU; // Terminator Data Unit with Link Control
 
 const unsigned int P25_MI_LENGTH_BYTES = 9U;
 
+// ALGID of clear voice. TIA-102.BAAA-B leaves the ALGID values to the
+// encryption documents (BAAD-B 6.1.1.1, page 24, points to AAAD-A); $80 with
+// KID $0000 and a null MI is the clear set the conformance vectors use
+// (TIA-102.BAAB 4.4, page 6).
+const unsigned char P25_ALGO_UNENCRYPT = 0x80U;
+
 const unsigned char P25_LCF_GROUP = 0x00U;
 const unsigned char P25_LCF_PRIVATE = 0x03U;
 
