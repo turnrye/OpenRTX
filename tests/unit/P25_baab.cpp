@@ -260,12 +260,8 @@ TEST_CASE("BAAB-B B.2 status symbols: LDU1, LDU2 and TDU encoder",
             checkEncoder(*v);
 }
 
-TEST_CASE("BAAB-B B.2 and B.3 voice header: HDU encoder",
-          "[p25][baab][!shouldfail]")
+TEST_CASE("BAAB-B B.2 and B.3 voice header: HDU encoder", "[p25][baab]")
 {
-    // CP25Data::encodeHeader sends a fixed header, which carries neither
-    // the talkgroup nor the message indicator and matches none of the
-    // vectors: fails until the header is built from the call's fields
     const auto vectors = select(3, Nid::DUID_HDU);
     REQUIRE(vectors.size() == 16);
     for (const auto *v : vectors)
@@ -292,15 +288,14 @@ TEST_CASE("BAAB-B B.5 LDU2: encryption sync and low speed data", "[p25][baab]")
             checkEncoder(*v);
 }
 
-TEST_CASE("BAAB-B B.5 LDU2: low speed data $70 $80", "[p25][baab][!shouldfail]")
+TEST_CASE("BAAB-B B.5 LDU2: low speed data $70 $80", "[p25][baab]")
 {
-    // Fails until the low speed data parity table is complete
     for (const auto *v : select(5, Nid::DUID_LDU2))
         if (lsdEncodable(*v) == false)
             checkEncoder(*v);
 }
 
-TEST_CASE("Low speed data parity of every octet", "[p25][baab][!shouldfail]")
+TEST_CASE("Low speed data parity of every octet", "[p25][baab]")
 {
     // The (16,8,5) shortened cyclic code of TIA-102.BAAA-B 4.6 (table 2,
     // printed page 18): the codeword of each information bit, MSB first
