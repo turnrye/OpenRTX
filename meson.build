@@ -1968,6 +1968,10 @@ dsp_dcblock_test = executable('dsp_dcblock_test',
                               sources : unit_test_src + ['tests/unit/dsp_dcblock.cpp'],
                               kwargs  : unit_test_opts)
 
+vp_beep_series_test = executable('vp_beep_series_test',
+                                 sources : unit_test_src + ['tests/unit/vp_beep_series.cpp'],
+                                 kwargs  : unit_test_opts)
+
 # The test reads the built-in font blobs, so it gets their directory as an
 # absolute path.
 gfx_text_test_opts = unit_test_opts + {'include_directories' : linux_inc + ['openrtx/src/core'],
@@ -2184,6 +2188,7 @@ test('C62 Calibration Test', c62_calib_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
+test('Voice Prompt Beep Series Test', vp_beep_series_test)
 test('DMR Link Control Test', dmr_lc_test)
 test('DMR Talker Alias Test', dmr_ta_test)
 test('DMR CSBK Test', dmr_csbk_test)

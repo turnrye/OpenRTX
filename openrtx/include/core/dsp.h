@@ -44,7 +44,7 @@ struct dcBlock {
  *
  * @param dcb: pointer to DC filter state.
  * @param sample: input sample.
- * @return filtered sample
+ * @return filtered sample, saturated to the int16_t range.
  */
 int16_t dsp_dcBlockFilter(struct dcBlock *dcb, int16_t sample);
 
