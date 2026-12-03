@@ -15,6 +15,9 @@
 #include "core/utils.h"
 #include "core/cps.h"
 #include "rtx/rtx.h"
+#ifdef CONFIG_DMR
+#include "protocols/DMR/CsbkService.h"
+#endif
 #include "interfaces/keyboard.h"
 #include "interfaces/cps_io.h"
 #include "core/voicePrompts.h"
@@ -47,6 +50,13 @@ static constexpr char PLACEHOLDER = '-';
 
 /** How long an out-of-band entry stays flagged. */
 static constexpr long long INPUT_ERROR_MS = 1500;
+
+/* How long a DMR call alert or emergency alarm shows on the channel line, ms. */
+static constexpr long long SERVICE_SHOW_MS = 10000;
+
+/* The last DMR call alert or alarm shown, and when it came. */
+static uint8_t serviceSeen;
+static long long serviceAt;
 
 /**
  * Get the digit of a bare number key (KEY_0..KEY_9 are bits 0..9).
@@ -365,6 +375,40 @@ static bool callLocator(char *out, uint16_t sz)
 #endif
 }
 
+/**
+ * Compose the notice of the last DMR call alert or emergency alarm, "Alert
+ * source" or "ALARM source", for a while after it came. One is new when the
+ * rtx status's sequence number moves on.
+ *
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if there is none to show.
+ */
+static bool serviceLabel(char *out, uint16_t sz)
+{
+#ifdef CONFIG_DMR
+    const rtxStatus_t *rs = rtx_getStatus();
+    const uint8_t seq = rs->dmrSvcRxSeq;
+    if ((seq != 0u) && (seq != serviceSeen)) {
+        serviceSeen = seq;
+        serviceAt = getTick();
+    }
+
+    if ((serviceSeen == 0u) || ((getTick() - serviceAt) >= SERVICE_SHOW_MS))
+        return false;
+
+    const bool alarm = (rs->dmrSvcRxKind == DMR_SERVICE_EMERGENCY_ALARM);
+    sniprintf(out, sz, "%s %lu",
+              (alarm ? STR(alarmShort) : STR(callAlertShort)).str(),
+              static_cast<unsigned long>(rs->dmrSvcRxSrcId));
+    return true;
+#else
+    (void)out;
+    (void)sz;
+    return false;
+#endif
+}
+
 bool TunerView::selectedLive()
 {
     return uiMemory.selectedTuner < LIVE_TUNERS;
@@ -463,6 +507,8 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         return;
 
     callLabel(ch.mode, t.name, sizeof(t.name));
+    if (ch.mode == OPMODE_DMR)
+        serviceLabel(t.name, sizeof(t.name));
 
     /* The locator of the station talking, if it sent its position, in place
      * of the timeslot and colour code. */
