@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdint>
 #include <new>
 
 #include "core/dsp.h"
@@ -57,7 +58,15 @@ int16_t dsp_dcBlockFilter(struct dcBlock *dcb, int16_t sample)
     dcb->accum -= 164 * dcb->prevOut; // 32768.0 * (1.0 - pole)
     dcb->prevOut = dcb->accum >> 15;
 
-    return static_cast<int16_t>(dcb->prevOut);
+    /*
+     * A high-pass filter can overshoot the input range by up to a factor of
+     * two on a full-scale step: saturate the output, keeping the internal
+     * state unclipped so the filter response is not disturbed.
+     */
+    int32_t out = std::min<int32_t>(dcb->prevOut, INT16_MAX);
+    out = std::max<int32_t>(out, INT16_MIN);
+
+    return static_cast<int16_t>(out);
 }
 
 bool dsp_decimator(struct decimatorState *state, int16_t *sample,
