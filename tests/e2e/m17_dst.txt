@@ -4,10 +4,10 @@
 # variants: default smallscreen
 # codeplug: channels.rtxc
 
-# M17 destination editor on the tuner screen. Load the M17 CQ channel (idx 2), then #
-# opens the destination editor: the channel-line slot shows "@" and a bracket
-# cursor, UP cycles the character and RIGHT extends onto a new one. Pin a
-# strong signal so the saturated S-meter is deterministic (see tuner_tune).
+# M17 destination picker on the tuner screen. Load the M17 CQ channel (idx 2),
+# then # opens the picker: an empty field over the broadcast and service
+# addresses. Typing filters them, DOWN selects one and ENTER takes it. Pin
+# a strong signal so the saturated S-meter is deterministic (see tuner_tune).
 rssi 0
 wait_stable 5000 3
 key ENTER
@@ -22,7 +22,14 @@ screenshot_sync m17_loaded.bmp
 key HASH
 wait_stable
 screenshot_sync m17_dst_open.bmp
-key UP RIGHT UP
+# 2 types A: only ALL starts with it.
+key 2
 wait_stable
 screenshot_sync m17_dst_edit.bmp
+key DOWN
+wait_stable
+screenshot_sync m17_dst_selected.bmp
+key ENTER
+wait_stable
+screenshot_sync m17_dst_picked.bmp
 quit

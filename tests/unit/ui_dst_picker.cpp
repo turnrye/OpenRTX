@@ -32,6 +32,20 @@ using namespace ortxui;
 using Kind = Suggestions::Kind;
 
 /**
+ * Make a key press event.
+ *
+ * @param keys: keyboard bitmask.
+ * @return the event.
+ */
+static Event press(uint32_t keys)
+{
+    Event e;
+    e.kind = EvKind::Key;
+    e.keys = keys;
+    return e;
+}
+
+/**
  * Get the value of a shown suggestion.
  *
  * @param s: suggestions.
@@ -189,5 +203,29 @@ TEST_CASE("Typed text keeps the destinations starting with it",
     s.filter("hir");
     REQUIRE(s.rowCount() == 1);
     REQUIRE(strcmp(valueAt(s, 0), "W1AW") == 0);
+    stations_terminate();
+}
+
+TEST_CASE("The tuner's # opens the picker on the mode's destination",
+          "[ui][dstpicker]")
+{
+    setup();
+    state.channel.mode = OPMODE_M17;
+    ViewSlot slot;
+    Navigator nav(slot, uiMemory);
+    uiMemory.lists.fill({ 0, 0 });
+    nav.setRoot(ViewId::Tuner);
+
+    nav.dispatch(press(KEY_HASH));
+    REQUIRE(nav.active()->id() == ViewId::TextInput);
+
+    /* 6 6 types N: only the station N0CALL starts with it. */
+    nav.dispatch(press(KEY_6));
+    nav.dispatch(press(KEY_6));
+    REQUIRE(uiMemory.edit.suggest->rowCount() == 1);
+    nav.dispatch(press(KEY_DOWN));
+    REQUIRE(nav.dispatch(press(KEY_ENTER)));
+    REQUIRE(nav.active()->id() == ViewId::Tuner);
+    REQUIRE(strcmp(state.settings.m17_dest, "N0CALL") == 0);
     stations_terminate();
 }

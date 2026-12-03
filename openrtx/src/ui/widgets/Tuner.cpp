@@ -222,14 +222,12 @@ void Tuner::update(const TunerState &t)
         }
     }
 
-    /* A frequency entry owns the frequency and the channel line, a
-     * destination entry the channel line. */
-    if (entry != Entry::Frequency) {
+    /* A frequency entry owns the frequency and the channel line. */
+    if (entry == Entry::None) {
         updateFreq(t);
         updateMode(t);
-    }
-    if (entry == Entry::None)
         updateLine(t);
+    }
 
     updateMeter(t);
 }
@@ -399,26 +397,8 @@ void Tuner::showFreqEntry(const char *main, const char *sub, bool tx,
     chanDetail.invalidate();
 }
 
-void Tuner::showDestEntry(const char *text)
-{
-    if (entry != Entry::Destination) {
-        entry = Entry::Destination;
-        showIndex(true);
-    }
-
-    sniprintf(nameCache, sizeof(nameCache), "%s", text);
-    idxCache[0] = '\0';
-    chanIdx.setText(idxCache);
-    chanName.setText(nameCache);
-    chanIdx.invalidate();
-    chanName.invalidate();
-}
-
 void Tuner::endEntry()
 {
-    if (entry == Entry::Destination)
-        showIndex(false);
-
     entry = Entry::None;
     invalidateReadout();
 }
@@ -470,15 +450,6 @@ void Tuner::draw(DrawCtx &d)
         d.textInBox(badge, BADGE_FONT, TEXT_ALIGN_CENTER, Sem::OnAccent,
                     (txing ? STR(TX) : STR(RX)).str());
     }
-}
-
-void Tuner::showIndex(bool editing)
-{
-    if (style != Style::Compact)
-        return;
-
-    chanIdx.setFlag(FlagHidden, editing);
-    nameRow.onLayout();
 }
 
 void Tuner::invalidateReadout()

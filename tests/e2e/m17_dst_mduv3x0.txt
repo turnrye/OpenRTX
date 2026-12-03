@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# M17 destination editor on a keypad without LEFT/RIGHT: digits type by
-# multi-tap and UP moves the cursor back. Boot is VFO mode (FM); MONI+5
-# switches the mode to M17 and # opens the destination editor. Pin a strong
+# M17 destination picker on a keypad without LEFT/RIGHT: digits type by
+# multi-tap, and UP and DOWN move through the suggestions. Boot is VFO mode
+# (FM); MONI+5 switches the mode to M17 and # opens the picker. Pin a strong
 # signal so the saturated S-meter is deterministic (see tuner_tune).
 rssi 0
 wait_stable 5000 3
@@ -13,15 +13,15 @@ wait_stable
 key HASH
 wait_stable
 screenshot_sync m17_dst_open.bmp
-# 2 types 'A', 3 keeps it and types 'D'; UP moves the cursor onto 'A'.
-key 2 3 UP
+# 2 types 'A': only ALL starts with it.
+key 2
 wait_stable
 screenshot_sync m17_dst_edit.bmp
-# 4 types 'G' over the 'A' under the cursor.
-key 4
+# DOWN selects it.
+key DOWN
 wait_stable
-screenshot_sync m17_dst_retyped.bmp
-# ENTER commits; the tuner shows the destination "@GD".
+screenshot_sync m17_dst_selected.bmp
+# ENTER takes the suggestion; the tuner shows the destination "@ALL".
 key ENTER
 wait_stable
 screenshot_sync m17_dst_committed.bmp

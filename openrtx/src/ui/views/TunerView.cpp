@@ -5,8 +5,8 @@
  */
 
 #include "views/TunerView.hpp"
+#include "views/DstPicker.hpp"
 #include "style/Symbols.hpp"
-#include "widgets/Charsets.hpp"
 #include "base/Event.hpp"
 #include "base/UiFormat.hpp"
 #include "views/UiMemory.hpp"
@@ -192,9 +192,7 @@ void TunerView::save() const
     /* Take the live cursor from the TextInput. */
     EntryState s = *entry;
     const uint8_t slot = static_cast<uint8_t>(entry->input.cursorSlot());
-    if (s.destination)
-        s.dstCursor = static_cast<uint8_t>(entry->input.cursor());
-    else if (s.txField)
+    if (s.txField)
         s.txSlot = slot;
     else
         s.rxSlot = slot;
@@ -204,29 +202,22 @@ void TunerView::save() const
 void TunerView::restore()
 {
     EntryState s;
-    if (!uiMemory.inlineEdit.take(id(), s) || !openEntry(s.destination))
+    if (!uiMemory.inlineEdit.take(id(), s) || !openEntry())
         return;
 
     Entry &n = *entry;
     static_cast<EntryState &>(n) = s;
-    if (n.destination) {
-        bindDst(n.dstCursor);
-        renderDstEdit();
-        return;
-    }
-
     bindField(n.txField, n.txField ? n.txSlot : n.rxSlot);
     refreshInput();
 }
 
-bool TunerView::openEntry(bool destination)
+bool TunerView::openEntry()
 {
     void *mem = malloc(sizeof(Entry));
     if (mem == nullptr)
         return false;
 
     entry = new (mem) Entry();
-    entry->destination = destination;
     return true;
 }
 
@@ -501,7 +492,7 @@ void TunerView::selectNext()
 NavIntent TunerView::onEvent(const Event &e)
 {
     if (entry != nullptr)
-        return entry->destination ? onDstEditEvent(e) : onInputEvent(e);
+        return onInputEvent(e);
 
     const bool key = (e.kind == EvKind::Key);
     if ((TUNER_COUNT > 1) && key && ((e.keys & TUNER_SELECT_KEY) != 0u)) {
@@ -545,12 +536,10 @@ NavIntent TunerView::onEvent(const Event &e)
         } else if ((k & KEY_ESC) != 0u) {
             toggleVfoMem();
         } else if ((k & KEY_HASH) != 0u) {
-            /* # opens the M17, DMR or P25 destination editor, or keys the FM
+            /* # opens the M17, DMR or P25 destination picker, or keys the FM
              * tone burst. */
-            if ((state.channel.mode == OPMODE_M17)
-                || (state.channel.mode == OPMODE_DMR)
-                || (state.channel.mode == OPMODE_P25)) {
-                beginDstEdit();
+            if (DstPicker::open(state.channel.mode)) {
+                return NavIntent::push(ViewId::TextInput);
             } else if ((state.channel.mode == OPMODE_FM)
                        && !state.tone_enabled) {
                 state.tone_enabled = true;
@@ -702,7 +691,7 @@ bool TunerView::loadChannel(int16_t index)
 
 bool TunerView::openInput()
 {
-    if (!openEntry(false))
+    if (!openEntry())
         return false;
 
     Entry &n = *entry;
@@ -832,127 +821,10 @@ void TunerView::clearFmTone()
     }
 }
 
-void TunerView::renderDstEdit()
-{
-    /* The prefix, '@' for M17 or "TG"/"ID" for DMR and P25, stays pinned
-     * while the rest scrolls to keep the cursor in view, so a full-length
-     * destination keeps the channel line's font. */
-    const fontSize_t font = selectedTuner().nameFont();
-    char prefix[4];
-    if (state.channel.mode == OPMODE_M17) {
-        sniprintf(prefix, sizeof(prefix), "@");
-    } else {
-        const bool individual = (state.channel.mode == OPMODE_DMR)
-                             && (state.settings.dmr_private_call != 0u);
-        sniprintf(prefix, sizeof(prefix), "%s",
-                  (individual ? STR(idShort) : STR(talkgroupShort)).str());
-    }
-    const uint16_t preW = gfx_getTextWidth(font, prefix);
-    const uint16_t boxW = selectedTuner().nameWidth();
-    const uint16_t bodyW = (boxW > preW) ? static_cast<uint16_t>(boxW - preW) :
-                                           0;
-
-    char body[36];
-    entry->input.formatWindow(body, sizeof(body), bodyW, font);
-    char text[sizeof(TunerState::name)];
-    sniprintf(text, sizeof(text), "%s%s", prefix, body);
-    selectedTuner().showDestEntry(text);
-}
-
-void TunerView::bindDst(uint16_t cursor)
-{
-    /* M17 destinations are callsigns, DMR and P25 ones numbers. */
-    const bool m17 = (state.channel.mode == OPMODE_M17);
-    Entry &n = *entry;
-    n.input.configure(n.dst, sizeof(n.dst),
-                      m17 ? CHARSET_CALLSIGN : CHARSET_DIGITS,
-                      TextInput::Mode::SingleLine, FONT_SIZE_8PT);
-    n.input.setMultiTap(m17 ? MTAP_CALLSIGN : MTAP_DIGITS);
-    n.input.resume(cursor, 0);
-}
-
 void TunerView::announceDigit(uint8_t d)
 {
     if (state.settings.vpLevel >= vpLow)
         vp_announceInputChar(static_cast<char>('0' + d));
-}
-
-void TunerView::announceDstChar()
-{
-    if (state.settings.vpLevel >= vpLow)
-        vp_announceInputChar(entry->input.cursorChar());
-}
-
-void TunerView::beginDstEdit()
-{
-    if (!openEntry(true))
-        return;
-
-    Entry &n = *entry;
-    const settings_t &st = state.settings;
-    switch (state.channel.mode) {
-        case OPMODE_DMR:
-            sniprintf(n.dst, sizeof(n.dst), "%lu",
-                      static_cast<unsigned long>(st.dmr_talkgroup));
-            break;
-        case OPMODE_P25:
-            sniprintf(n.dst, sizeof(n.dst), "%lu",
-                      static_cast<unsigned long>(st.p25_dstId));
-            break;
-        default:
-            strncpy(n.dst, st.m17_dest, sizeof(n.dst) - 1);
-            n.dst[sizeof(n.dst) - 1] = '\0';
-            break;
-    }
-    bindDst(0);
-    renderDstEdit();
-    announceDstChar();
-}
-
-void TunerView::endDstEdit(bool commit)
-{
-    if (commit) {
-        settings_t &st = state.settings;
-        switch (state.channel.mode) {
-            case OPMODE_DMR:
-                st.dmr_talkgroup = parseId(entry->dst, 10, ID_MAX);
-                break;
-            case OPMODE_P25:
-                st.p25_dstId = parseId(entry->dst, 10, ID_MAX);
-                break;
-            default:
-                strncpy(st.m17_dest, entry->dst, sizeof(st.m17_dest) - 1);
-                st.m17_dest[sizeof(st.m17_dest) - 1] = '\0';
-                break;
-        }
-        requestSyncRtx(); /* the destination goes into the next call */
-    }
-
-    closeEntry();
-    selectedTuner().endEntry();
-}
-
-NavIntent TunerView::onDstEditEvent(const Event &e)
-{
-    /* An empty destination is stored as is, and shown as @ALL. */
-    switch (entry->input.handleEvent(e, getTick())) {
-        case TextInput::KeyResult::Committed:
-            endDstEdit(true);
-            break;
-
-        case TextInput::KeyResult::Cancelled:
-            endDstEdit(false);
-            break;
-
-        case TextInput::KeyResult::Editing:
-            renderDstEdit();
-            announceDstChar();
-            break;
-
-        default:
-            break;
-    }
-    return NavIntent::none();
 }
 
 void TunerView::announceFreq()
