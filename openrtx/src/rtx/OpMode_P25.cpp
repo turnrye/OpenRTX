@@ -14,6 +14,7 @@
 #include "rtx/OpMode_P25.hpp"
 #include "rtx/rtx.h"
 #include "core/settings.h"
+#include "core/tones.h"
 #include "protocols/P25/modem/AudioCodec.hpp"
 #include "protocols/P25/modem/Nid.hpp"
 
@@ -103,7 +104,8 @@ void addSyncAndNid(uint8_t *data, const uint8_t duid, const uint16_t nac)
 OpMode_P25::OpMode_P25() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
-    callForUs(false), txNac(0), rxAudioPath(-1), txAudioPath(-1)
+    callForUs(false), txRefused(false), rejectTone(false), txNac(0),
+    rxAudioPath(-1), txAudioPath(-1)
 {
 }
 
@@ -132,6 +134,7 @@ void OpMode_P25::enable()
     dataValid = false;
     startRx = true;
     startTx = false;
+    txRefused = false;
 }
 
 void OpMode_P25::disable()
@@ -140,6 +143,11 @@ void OpMode_P25::disable()
     startTx = false;
     locked = false;
     dataValid = false;
+
+    if (rejectTone) {
+        tones_stop();
+        rejectTone = false;
+    }
 
     stopRxAudio();
     AudioCodec::stop(txAudioPath);
@@ -215,7 +223,12 @@ void OpMode_P25::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (rtx_pttActive() && (status->txDisable == 0)) {
+    if (pttAsksTx(status)) {
+        if (refuseTx(status)) {
+            startRx = true;
+            return;
+        }
+
         startTx = true;
         status->opStatus = TX;
         return;
@@ -270,7 +283,8 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         status->lsfOk = false;
     }
 
-    if (rtx_pttActive()) {
+    // Keep receiving while the PTT cannot key up
+    if (pttAsksTx(status)) {
         demodulator.stopBasebandSampling();
         stopRxAudio();
         locked = false;
@@ -278,6 +292,41 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         status->lsfOk = false;
         status->opStatus = OFF;
     }
+}
+
+bool OpMode_P25::pttAsksTx(const rtxStatus_t *const status)
+{
+    if (rtx_pttActive() == false) {
+        txRefused = false;
+        if (rejectTone) {
+            tones_stop();
+            rejectTone = false;
+        }
+
+        return false;
+    }
+
+    return (status->txDisable == 0) && (txRefused == false);
+}
+
+/*
+ * The talk reject tone: a steady 605 Hz, for as long as the PTT stays down
+ * after a refused key-up, a minute at most.
+ */
+static const struct rtttl_note TALK_REJECT_TONE[] = { { 605, 60000 } };
+
+bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
+{
+    const bool unitValid = (status->p25SrcId != 0)
+                        && (status->p25SrcId <= P25_UNIT_ID_MAX);
+    const bool groupValid = (status->p25DstId != 0)
+                         && (status->p25DstId <= P25_TALKGROUP_MAX);
+    if (unitValid && groupValid)
+        return false;
+
+    txRefused = true;
+    rejectTone = tones_playNotes(TALK_REJECT_TONE, 1);
+    return true;
 }
 
 void OpMode_P25::handleUnit(rtxStatus_t *const status)
