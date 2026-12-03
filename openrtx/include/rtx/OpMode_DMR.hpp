@@ -8,7 +8,9 @@
 #define OPMODE_DMR_H
 
 #include "protocols/DMR/ChannelAccess.h"
+#include "protocols/DMR/DataControl.h"
 #include "rtx/OpMode.hpp"
+#include <atomic>
 
 /**
  * Operating mode for DMR.
@@ -19,6 +21,10 @@
  * baseband runs the calls on a thread of its own; this mode hands their state
  * to the rtx status and starts and stops the audio: the playback while a call
  * is received, the microphone while transmitting.
+ *
+ * Packet data goes through the packet descriptors: a received text fills the
+ * receive descriptor queued, a text to send comes in a transmit descriptor,
+ * both as a struct dmrTextPacket. A position report goes in the rtx status.
  */
 class OpMode_DMR : public OpMode
 {
@@ -46,6 +52,23 @@ public:
     {
         return false;
     }
+
+    virtual int addPacketRx(struct pktDesc *packet) override;
+
+    virtual int addPacketTx(struct pktDesc *packet) override;
+
+    /**
+     * Get the last text received, whether or not it was delivered, for
+     * debugging. Called on the rtx thread.
+     *
+     * @param item: destination for its sender, destination and format.
+     * @param text: destination for the text, UTF-8.
+     * @param size: size of the text destination.
+     * @return the number of texts received since the mode started, 0 if
+     * none was, -ENODATA if the mode is not running.
+     */
+    static int lastText(struct dmrDataItem *item, char *text,
+                        const size_t size);
 
 private:
     /**
@@ -143,6 +166,71 @@ private:
      */
     void replyState(rtxStatus_t *const status);
 
+    /**
+     * Send the response owed to confirmed data received, at once: ETSI TS
+     * 102 361-3 clause 5.4 (page 23) has it sent without waiting for the
+     * channel. It is dropped where transmitting is not allowed, over a call
+     * being received, and through a repeater not heard.
+     *
+     * @param status: rtx status.
+     * @param callActive: a call is being received.
+     * @return true if the response is being sent, the radio transmitting.
+     */
+    bool answerData(rtxStatus_t *const status, const bool callActive);
+
+    /**
+     * Move the packet being sent on: start the next one, wait for the
+     * channel or for its response, and put it on the air when it is due.
+     *
+     * @param status: rtx status.
+     * @param callActive: a call is being received.
+     * @return true if the radio is transmitting for it.
+     */
+    bool sendData(rtxStatus_t *const status, const bool callActive);
+
+    /**
+     * Start sending the next packet, if one waits: a TMS acknowledgement
+     * owed, then the transmit descriptor.
+     *
+     * @param status: rtx status.
+     * @param now: current time, ms.
+     */
+    void startData(const rtxStatus_t *const status, const long long now);
+
+    /**
+     * Start sending the text of the transmit descriptor.
+     *
+     * @param status: rtx status.
+     * @param pkt: the descriptor.
+     * @param now: current time, ms.
+     * @return 0 on success, a negative error code otherwise.
+     */
+    int startText(const rtxStatus_t *const status, struct pktDesc *pkt,
+                  const long long now);
+
+    /**
+     * Put the packet's bursts on the air.
+     */
+    void transmitData(rtxStatus_t *const status);
+
+    /**
+     * Data transmit handling: wait for the bursts to go out, then go back to
+     * reception.
+     */
+    void dataState(rtxStatus_t *const status);
+
+    /**
+     * End the packet being sent, completing its descriptor.
+     *
+     * @param error: 0 if it was sent, else why it failed.
+     */
+    void endData(const int error);
+
+    /**
+     * Complete every descriptor held with -ECANCELED.
+     */
+    void cancelPackets();
+
     bool enabled = false;       ///< Baseband brought up.
     bool startRx = false;       ///< Reception has still to be armed.
     bool startTx = false;       ///< A transmission has still to be keyed.
@@ -158,6 +246,16 @@ private:
     bool replying = false;      ///< A Feature Not Supported answer goes out.
     long long fnsAsked = -1;    ///< Request the access below is for.
     struct dmrPoliteAccess fnsAccess = {}; ///< Access for the answer.
+    struct dmrDataTx dataTx = {};          ///< The packet being sent.
+    std::atomic<struct pktDesc *> currTxPkt{ nullptr }; ///< Text to send.
+    size_t dataBursts = 0;     ///< Bursts of the packet being sent.
+    bool dataSending = false;  ///< Its bursts are going out.
+    bool dataWaking = false;   ///< The repeater is woken up for it.
+    bool dataInternal = false; ///< It is a TMS acknowledgement of ours.
+    uint8_t sendSeq = 0;       ///< N(S) of the next confirmed packet.
+    uint8_t tmsSeq = 0;        ///< TMS sequence number of the next text.
+    uint16_t ipIdent = 0;      ///< IPv4 identification of the next one.
+    uint8_t positionSeen = 0;  ///< Position reports put in the status.
 };
 
 #endif /* OPMODE_DMR_H */

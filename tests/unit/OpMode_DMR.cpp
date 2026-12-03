@@ -26,6 +26,7 @@
 #include "core/gps.h"
 #include "core/state.h"
 #include "core/tones.h"
+#include "protocols/DMR/DataControl.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/TalkerAlias.h"
 #include "protocols/DMR/VoiceFrame.h"
@@ -228,6 +229,20 @@ void dmr_sendCsbk(const uint8_t *csbk)
     baseband_tx = csbkHeld;
 }
 
+static std::vector<std::vector<struct dmrDataBurst>> sentData; // Data sent
+static bool dataHeld; // The data bursts stay in progress
+static int dataRet;   // What dmr_sendData returns
+
+int dmr_sendData(const struct dmrDataBurst *bursts, const size_t count)
+{
+    calls.push_back("data");
+    if (dataRet < 0)
+        return dataRet;
+    sentData.emplace_back(bursts, bursts + count);
+    baseband_tx = dataHeld;
+    return 0;
+}
+
 bool dmr_txActive()
 {
     return baseband_tx;
@@ -309,6 +324,9 @@ static void resetFakes()
     csbkHeld = false;
     stopRequests = 0;
     timedOut = false;
+    sentData.clear();
+    dataHeld = false;
+    dataRet = 0;
 }
 
 static rtxStatus_t channel(freq_t rx, freq_t tx)
@@ -1652,4 +1670,671 @@ TEST_CASE("DMR opmode sends the position of a fix", "[dmr][opmode]")
         REQUIRE(opcodesOf(lcs)
                 == std::vector<uint8_t>({ 0, 4, 0, 4, 0, 4, 0, 4 }));
     }
+}
+
+/* ------------------------------------------------------------ packet data */
+
+static constexpr uint32_t OWN_ID = 3101003;
+static constexpr uint32_t PEER_ID = 2357322;
+static uint8_t dataScratch[DMR_DATA_TX_SCRATCH];
+
+/* A burst as the baseband hands it up, from one as it is sent. */
+static struct dmrBurst dataBurst(const struct dmrDataBurst &sent)
+{
+    struct dmrBurst b;
+    memset(&b, 0, sizeof(b));
+    b.kind = DMR_BURST_DATA;
+    b.dataType = (enum dmrDataType)sent.dataType;
+    b.colorCode = 1;
+    b.crcOk = true;
+    b.locked = true;
+    switch (sent.dataType) {
+        case DMR_DATA_RATE_3_4:
+            b.length = DMR_BLOCK_3_4_LENGTH;
+            break;
+        case DMR_DATA_CSBK:
+            b.length = DMR_CSBK_LENGTH;
+            break;
+        default:
+            b.length = DMR_BLOCK_1_2_LENGTH;
+            break;
+    }
+    memcpy(b.data, sent.octets, b.length);
+    return b;
+}
+
+static std::vector<struct dmrDataBurst> textFrom(const char *text,
+                                                 bool confirmed, bool group,
+                                                 uint8_t seq = 2,
+                                                 uint8_t format = DMR_TEXT_ETSI)
+{
+    struct dmrTextSend m = {};
+    m.text = text;
+    m.srcId = PEER_ID;
+    m.dstId = group ? 9 : OWN_ID;
+    m.format = format;
+    m.rate = confirmed ? DMR_RATE_3_4 : DMR_RATE_1_2;
+    m.sendSeq = seq;
+    m.group = group;
+    m.confirmed = confirmed;
+
+    std::vector<struct dmrDataBurst> bursts(DMR_DATA_TX_MAX_BURSTS);
+    int n = dmrData_buildText(&m, 2, dataScratch, bursts.data(), bursts.size());
+    REQUIRE(n > 0);
+    bursts.resize(n);
+    return bursts;
+}
+
+/*
+ * The bursts come in a slot pair apart, the mode stepping in between, but for
+ * those left out.
+ */
+static void dataIn(OpMode_DMR &mode, rtxStatus_t &s,
+                   const std::vector<struct dmrDataBurst> &bursts,
+                   const std::vector<size_t> &lost = {})
+{
+    for (size_t i = 0; i < bursts.size(); i++) {
+        if (std::find(lost.begin(), lost.end(), i) == lost.end()) {
+            struct dmrBurst b = dataBurst(bursts[i]);
+            rxOps->burst(&b);
+        }
+        if (i + 1 < bursts.size())
+            runFor(mode, s, DMR_DATA_BURST_PERIOD);
+    }
+}
+
+/* A receive or transmit descriptor with its text packet. */
+struct TextDesc {
+    struct dmrTextPacket packet;
+    struct pktDesc desc;
+
+    TextDesc()
+    {
+        memset(&packet, 0, sizeof(packet));
+        desc.status = PKT_STATUS_SUBMITTED;
+        desc.buffer = &packet;
+        desc.size = sizeof(packet);
+        desc.res = 0;
+    }
+};
+
+/* The response the mode sent, read back. */
+static struct dmrDataHeader sentResponse(size_t index = 0)
+{
+    struct dmrDataHeader h;
+    memset(&h, 0, sizeof(h));
+    REQUIRE(sentData.size() > index);
+    REQUIRE(dmrDataHeader_parse(sentData[index][0].octets, &h) == 0);
+    REQUIRE(h.format == DMR_DPF_RESPONSE);
+    return h;
+}
+
+/*
+ * Stops the mode when a scenario ends, so that it hands back the descriptors
+ * it holds while they are still there: declared after them.
+ */
+struct ModeStop {
+    OpMode_DMR &mode;
+
+    ~ModeStop()
+    {
+        mode.disable();
+    }
+};
+
+static bool sentAny(const char *what)
+{
+    return std::find(calls.begin(), calls.end(), what) != calls.end();
+}
+
+TEST_CASE("DMR opmode hands a received text up", "[dmr][opmode][data]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    TextDesc rx, again;
+    ModeStop stop{ mode };
+    REQUIRE(mode.addPacketRx(&rx.desc) == 0);
+
+    SECTION("Unconfirmed to the group, with no response")
+    {
+        dataIn(mode, s, textFrom("Hello", false, true));
+        REQUIRE(rx.desc.status == PKT_STATUS_DONE);
+        REQUIRE(rx.desc.res == (ssize_t)(DMR_TEXT_PKT_HEADER + 6));
+        REQUIRE(std::string(rx.packet.text) == "Hello");
+        REQUIRE(rx.packet.srcId == PEER_ID);
+        REQUIRE(rx.packet.dstId == 9);
+        REQUIRE(rx.packet.group == 1);
+        REQUIRE(rx.packet.format == DMR_TEXT_ETSI);
+
+        runFor(mode, s, 500);
+        REQUIRE(sentData.empty());
+    }
+
+    SECTION("Confirmed to this radio, acknowledged at once")
+    {
+        dataIn(mode, s, textFrom("Hi", true, false, 3));
+        REQUIRE(rx.desc.status == PKT_STATUS_DONE);
+        REQUIRE(rx.packet.confirmed == 1);
+
+        long long end = clockMs;
+        mode.update(&s, false);
+        REQUIRE(sentData.size() == 1);
+        REQUIRE(clockMs - end <= 10);
+        REQUIRE(s.opStatus == TX);
+        REQUIRE(sentData[0].size() == 1);
+
+        struct dmrDataHeader h = sentResponse();
+        REQUIRE(h.respClass == DMR_RESPONSE_ACK);
+        REQUIRE(h.respStatus == 3);
+        REQUIRE(h.dstId == PEER_ID);
+        REQUIRE(h.srcId == OWN_ID);
+
+        // Back to reception once it is out
+        run(mode, s);
+        REQUIRE(s.opStatus == RX);
+    }
+
+    SECTION("A text with no receiver is not acknowledged")
+    {
+        mode.disable();
+        calls.clear();
+        mode.enable();
+        run(mode, s);
+        REQUIRE(rx.desc.status == PKT_STATUS_ERROR);
+
+        dataIn(mode, s, textFrom("Hi", true, false));
+        runFor(mode, s, 500);
+        REQUIRE(sentData.empty());
+        REQUIRE(loggedLines("data: text not taken, no receiver") == 1);
+
+        char text[DMR_TEXT_MAX_OCTETS];
+        struct dmrDataItem item;
+        REQUIRE(OpMode_DMR::lastText(&item, text, sizeof(text)) == 1);
+        REQUIRE(std::string(text) == "Hi");
+        REQUIRE(item.srcId == PEER_ID);
+    }
+
+    SECTION("A repeat is acknowledged again, not handed up again")
+    {
+        auto bursts = textFrom("Once", true, false, 4);
+        dataIn(mode, s, bursts);
+        run(mode, s);
+        REQUIRE(sentData.size() == 1);
+
+        REQUIRE(mode.addPacketRx(&again.desc) == 0);
+        runFor(mode, s, 300);
+        dataIn(mode, s, bursts);
+        run(mode, s);
+        REQUIRE(sentData.size() == 2);
+        REQUIRE(sentResponse(1).respClass == DMR_RESPONSE_ACK);
+        REQUIRE(again.desc.status == PKT_STATUS_SUBMITTED);
+    }
+
+    SECTION("A confirmed block lost is asked for again")
+    {
+        auto bursts = textFrom("A text long enough for blocks", true, false);
+        dataIn(mode, s, bursts, { 4 });
+        run(mode, s, 1);
+        REQUIRE(sentData.size() == 1);
+        REQUIRE(sentData[0].size() == 2);
+        REQUIRE(sentResponse().respClass == DMR_RESPONSE_SACK);
+        REQUIRE(rx.desc.status == PKT_STATUS_SUBMITTED);
+    }
+
+    SECTION("The last block lost is noticed when the bursts stop")
+    {
+        auto bursts = textFrom("A text long enough for blocks", true, false);
+        bursts.pop_back();
+        dataIn(mode, s, bursts);
+        runFor(mode, s, DMR_DATA_RX_TIMEOUT + 20);
+        REQUIRE(sentData.size() == 1);
+        REQUIRE(sentResponse().respClass == DMR_RESPONSE_SACK);
+    }
+}
+
+TEST_CASE("DMR opmode never answers data where it may not",
+          "[dmr][opmode][data]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    TextDesc rx, again;
+    ModeStop stop{ mode };
+    REQUIRE(mode.addPacketRx(&rx.desc) == 0);
+
+    SECTION("Transmit disabled")
+    {
+        s.txDisable = 1;
+        dataIn(mode, s, textFrom("Hi", true, false));
+        runFor(mode, s, 500);
+        REQUIRE(sentData.empty());
+        REQUIRE(loggedLines("data: response not sent, transmit disabled") == 1);
+    }
+
+    SECTION("Over a call")
+    {
+        callIn();
+        dataIn(mode, s, textFrom("Hi", true, false));
+        runFor(mode, s, 100);
+        REQUIRE(sentData.empty());
+        REQUIRE(loggedLines("data: response not sent, a call is received")
+                == 1);
+    }
+
+    SECTION("Through a repeater not heard")
+    {
+        readiness = DMR_TX_WAKEUP;
+        dataIn(mode, s, textFrom("Hi", true, false));
+        runFor(mode, s, 100);
+        REQUIRE(sentData.empty());
+        REQUIRE(sentAny("wakeup") == false);
+    }
+
+    SECTION("To another station")
+    {
+        auto m = textFrom("Hi", true, false);
+        struct dmrTextSend t = {};
+        t.text = "Hi";
+        t.srcId = PEER_ID;
+        t.dstId = OWN_ID + 1;
+        t.format = DMR_TEXT_ETSI;
+        t.rate = DMR_RATE_3_4;
+        t.confirmed = 1;
+        std::vector<struct dmrDataBurst> b(DMR_DATA_TX_MAX_BURSTS);
+        int n = dmrData_buildText(&t, 0, dataScratch, b.data(), b.size());
+        b.resize(n);
+        dataIn(mode, s, b);
+        runFor(mode, s, 500);
+        REQUIRE(rx.desc.status == PKT_STATUS_DONE); // Promiscuous
+        REQUIRE(sentData.empty());
+    }
+}
+
+TEST_CASE("DMR opmode takes a position report", "[dmr][opmode][data]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+
+    struct dmrLocation loc;
+    memset(&loc, 0, sizeof(loc));
+    loc.latitude = 35149502;
+    loc.longitude = -90048999;
+    loc.speed = DMR_LOCATION_UNKNOWN;
+    loc.heading = DMR_LOCATION_UNKNOWN;
+    loc.hasPosition = 1;
+    uint8_t lrrp[64];
+    int n = dmrLrrp_buildResponse(&loc, lrrp, sizeof(lrrp));
+
+    struct dmrUdpDatagram dg;
+    memset(&dg, 0, sizeof(dg));
+    dg.payload = lrrp;
+    dg.length = n;
+    dg.srcIp = dmrIp_address(PEER_ID, false);
+    dg.dstIp = dmrIp_address(OWN_ID, false);
+    dg.srcPort = DMR_PORT_LRRP;
+    dg.dstPort = DMR_PORT_LRRP;
+    uint8_t ip[128];
+    int length = dmrUdp_build(&dg, ip, sizeof(ip));
+
+    struct dmrDataHeader h;
+    memset(&h, 0, sizeof(h));
+    h.format = DMR_DPF_UNCONFIRMED;
+    h.sap = DMR_SAP_IP;
+    h.srcId = PEER_ID;
+    h.dstId = OWN_ID;
+    h.fullMessage = 1;
+    uint8_t blocks[256];
+    int count = dmrData_buildBlocks(&h, DMR_RATE_1_2, ip, length, blocks,
+                                    sizeof(blocks));
+    std::vector<struct dmrDataBurst> bursts(1 + count);
+    memset(bursts.data(), 0, bursts.size() * sizeof(bursts[0]));
+    bursts[0].dataType = DMR_DATA_HEADER;
+    dmrDataHeader_build(&h, bursts[0].octets);
+    for (int i = 0; i < count; i++) {
+        bursts[1 + i].dataType = DMR_DATA_RATE_HALF;
+        memcpy(bursts[1 + i].octets, &blocks[i * DMR_BLOCK_1_2_LENGTH],
+               DMR_BLOCK_1_2_LENGTH);
+    }
+
+    dataIn(mode, s, bursts);
+    run(mode, s, 1);
+    REQUIRE(s.dmrDataPosValid == 1);
+    REQUIRE(s.dmrDataLatitude == 35149502);
+    REQUIRE(s.dmrDataLongitude == -90048999);
+    REQUIRE(s.dmrDataSrcId == PEER_ID);
+
+    // Put back over a new configuration
+    s.dmrDataPosValid = 0;
+    mode.update(&s, true);
+    REQUIRE(s.dmrDataPosValid == 1);
+}
+
+TEST_CASE("DMR opmode takes an MNIS registration without answering it",
+          "[dmr][opmode][data]")
+{
+    /* The ARS packet of DMR_mnis.cpp, confirmed, sent to this radio. */
+    static const uint8_t ARS_MF[DMR_DATA_MF_LENGTH] = {
+        0x02, 0x01, 0x33, 0x12, 0x34, 0x00, 0x09, 0xF0,
+    };
+    static const uint8_t ARS_BLOCK[DMR_BLOCK_3_4_LENGTH] = {
+        0x00, 0x95, 0x20, 0x04, 0x31, 0x30, 0x30, 0x31, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x17, 0x48, 0x76, 0xFF,
+    };
+
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    TextDesc rx, again;
+    ModeStop stop{ mode };
+    REQUIRE(mode.addPacketRx(&rx.desc) == 0);
+
+    struct dmrDataHeader h;
+    memset(&h, 0, sizeof(h));
+    h.format = DMR_DPF_CONFIRMED;
+    h.sap = DMR_SAP_PROPRIETARY;
+    h.srcId = PEER_ID;
+    h.dstId = OWN_ID;
+    h.blocks = 2;
+    h.padOctets = 4;
+    h.fullMessage = 1;
+    h.response = 1;
+    struct dmrDataHeader ph;
+    memset(&ph, 0, sizeof(ph));
+    ph.format = DMR_DPF_PROPRIETARY;
+    ph.sap = DMR_MNIS_SAP;
+    ph.mfid = DMR_MNIS_MFID;
+    memcpy(ph.mfData, ARS_MF, sizeof(ARS_MF));
+
+    std::vector<struct dmrDataBurst> bursts(3);
+    memset(bursts.data(), 0, bursts.size() * sizeof(bursts[0]));
+    bursts[0].dataType = DMR_DATA_HEADER;
+    dmrDataHeader_build(&h, bursts[0].octets);
+    bursts[1].dataType = DMR_DATA_HEADER;
+    dmrDataHeader_build(&ph, bursts[1].octets);
+    bursts[2].dataType = DMR_DATA_RATE_3_4;
+    memcpy(bursts[2].octets, ARS_BLOCK, sizeof(ARS_BLOCK));
+
+    dataIn(mode, s, bursts);
+    runFor(mode, s, 500);
+    REQUIRE(loggedLines("data: packet from 2357322 to 3101003, confirmed, "
+                        "read -95")
+            == 1);
+    REQUIRE(rx.desc.status == PKT_STATUS_SUBMITTED);
+    REQUIRE(sentData.empty());
+}
+
+/* What the mode sends for a text, as its bursts. */
+static std::vector<struct dmrDataBurst>
+textTo(TextDesc &tx, const char *text, uint32_t dst, bool group, bool confirmed)
+{
+    strcpy(tx.packet.text, text);
+    tx.packet.dstId = dst;
+    tx.packet.group = group;
+    tx.packet.confirmed = confirmed;
+    tx.packet.format = DMR_TEXT_ETSI;
+    tx.packet.rate = confirmed ? DMR_RATE_3_4 : DMR_RATE_1_2;
+    tx.desc.status = PKT_STATUS_SUBMITTED;
+    return {};
+}
+
+/* The response of a station to this radio's packet, as it comes in. */
+static void responseIn(uint8_t respClass, uint8_t seq, uint32_t from = PEER_ID)
+{
+    struct dmrDataHeader h;
+    memset(&h, 0, sizeof(h));
+    h.format = DMR_DPF_RESPONSE;
+    h.sap = DMR_SAP_IP;
+    h.srcId = from;
+    h.dstId = OWN_ID;
+    h.respClass = respClass;
+    h.respType = (respClass == DMR_RESPONSE_ACK) ? DMR_ACK_TYPE : 0;
+    h.respStatus = seq;
+
+    struct dmrDataBurst b;
+    memset(&b, 0, sizeof(b));
+    b.dataType = DMR_DATA_HEADER;
+    dmrDataHeader_build(&h, b.octets);
+    struct dmrBurst in = dataBurst(b);
+    rxOps->burst(&in);
+}
+
+/* Step until the mode puts data on the air or a time limit passes. */
+static bool untilSent(OpMode_DMR &mode, rtxStatus_t &s, size_t count,
+                      long long limit)
+{
+    long long end = clockMs + limit;
+    while ((sentData.size() < count) && (clockMs < end))
+        runFor(mode, s, 10);
+    return sentData.size() >= count;
+}
+
+TEST_CASE("DMR opmode sends a text", "[dmr][opmode][data]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    TextDesc tx;
+    ModeStop stop{ mode };
+
+    SECTION("Unconfirmed to a group, after a polite wait")
+    {
+        textTo(tx, "Hello all", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        REQUIRE(mode.addPacketTx(&tx.desc) == -EBUSY);
+        REQUIRE(untilSent(mode, s, 1, 1000));
+
+        auto &b = sentData[0];
+        REQUIRE(b.size() > DMR_DATA_PREAMBLES + 1);
+        REQUIRE(b[0].dataType == DMR_DATA_CSBK);
+        REQUIRE(b[DMR_DATA_PREAMBLES].dataType == DMR_DATA_HEADER);
+        REQUIRE(b[DMR_DATA_PREAMBLES + 1].dataType == DMR_DATA_RATE_HALF);
+        REQUIRE(sentAny("enableTx"));
+
+        // Read back as a receiver would
+        struct dmrDataPacket packet;
+        static uint8_t work[DMR_DATA_MAX_OCTETS + DMR_MNIS_LEAD_LENGTH];
+        struct dmrDataRx rx;
+        struct dmrRxFilter f = { true, 1, 9 };
+        dmrDataRx_init(&rx, &packet, work, sizeof(work));
+        enum dmrDataRxEnd end = DMR_DATA_RX_NONE;
+        for (size_t i = 0; i < b.size(); i++) {
+            struct dmrBurst in = dataBurst(b[i]);
+            enum dmrDataRxEnd e = dmrDataRx_take(&rx, &in, &f, i * 60);
+            if (e != DMR_DATA_RX_NONE)
+                end = e;
+        }
+        REQUIRE(end == DMR_DATA_RX_PACKET);
+        struct dmrDataItem item;
+        char text[64];
+        REQUIRE(dmrDataRx_read(&rx, &item, text, sizeof(text)) == 0);
+        REQUIRE(std::string(text) == "Hello all");
+        REQUIRE(item.srcId == OWN_ID);
+
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_DONE);
+        REQUIRE(s.opStatus == RX);
+    }
+
+    SECTION("Confirmed, acknowledged")
+    {
+        textTo(tx, "Hi", PEER_ID, false, true);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        REQUIRE(untilSent(mode, s, 1, 1000));
+        REQUIRE(sentData[0][DMR_DATA_PREAMBLES + 1].dataType
+                == DMR_DATA_RATE_3_4);
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_SUBMITTED);
+
+        responseIn(DMR_RESPONSE_ACK, 0);
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_DONE);
+        REQUIRE(sentData.size() == 1);
+    }
+
+    SECTION("Confirmed, unanswered: tried again, then given up")
+    {
+        textTo(tx, "Hi", PEER_ID, false, true);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        runFor(mode, s, DMR_DATA_TX_TRIES * (DMR_DATA_RESPONSE_WAIT + 1000));
+        REQUIRE(sentData.size() == DMR_DATA_TX_TRIES);
+        REQUIRE(tx.desc.status == PKT_STATUS_ERROR);
+        REQUIRE(tx.desc.res == -ETIMEDOUT);
+    }
+
+    SECTION("A selective acknowledgement brings the packet again")
+    {
+        textTo(tx, "Hi", PEER_ID, false, true);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        REQUIRE(untilSent(mode, s, 1, 1000));
+        run(mode, s);
+        responseIn(DMR_RESPONSE_SACK, 0);
+        REQUIRE(untilSent(mode, s, 2, 1000));
+        REQUIRE(sentData[1].size() == sentData[0].size());
+        REQUIRE(memcmp(sentData[1].data(), sentData[0].data(),
+                       sentData[0].size() * sizeof(sentData[0][0]))
+                == 0);
+        run(mode, s);
+        responseIn(DMR_RESPONSE_ACK, 0);
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_DONE);
+    }
+
+    SECTION("Not with transmit disabled")
+    {
+        s.txDisable = 1;
+        textTo(tx, "Hi", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_ERROR);
+        REQUIRE(tx.desc.res == -EPERM);
+        REQUIRE(sentData.empty());
+    }
+
+    SECTION("Not longer than the transmit timeout")
+    {
+        s.txTimeout = 1;
+        textTo(tx, "Hi", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_ERROR);
+        REQUIRE(tx.desc.res == -EMSGSIZE);
+    }
+
+    SECTION("Not over a call")
+    {
+        callIn();
+        textTo(tx, "Hi", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        REQUIRE_FALSE(untilSent(mode, s, 1, 1000));
+        callOver();
+        REQUIRE(untilSent(mode, s, 1, 1000));
+    }
+
+    SECTION("Through a repeater woken up first")
+    {
+        readiness = DMR_TX_WAKEUP;
+        textTo(tx, "Hi", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        runFor(mode, s, 1000);
+        REQUIRE(sentAny("wakeup"));
+        REQUIRE(sentData.empty());
+
+        readiness = DMR_TX_READY;
+        REQUIRE(untilSent(mode, s, 1, 1000));
+        run(mode, s);
+        REQUIRE(tx.desc.status == PKT_STATUS_DONE);
+    }
+
+    SECTION("A repeater that does not wake up")
+    {
+        readiness = DMR_TX_WAKEUP;
+        textTo(tx, "Hi", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        runFor(mode, s, 5000);
+        REQUIRE(tx.desc.status == PKT_STATUS_ERROR);
+        REQUIRE(tx.desc.res == -EHOSTUNREACH);
+        REQUIRE(s.opStatus == RX);
+
+        // The next text goes once the repeater is heard
+        readiness = DMR_TX_READY;
+        TextDesc next;
+        textTo(next, "Again", 9, true, false);
+        REQUIRE(mode.addPacketTx(&next.desc) == 0);
+        REQUIRE(untilSent(mode, s, 1, 1000));
+        run(mode, s);
+        REQUIRE(next.desc.status == PKT_STATUS_DONE);
+    }
+
+    SECTION("Cancelled when the mode stops")
+    {
+        textTo(tx, "Hi", 9, true, false);
+        REQUIRE(mode.addPacketTx(&tx.desc) == 0);
+        mode.disable();
+        REQUIRE(tx.desc.status == PKT_STATUS_ERROR);
+        REQUIRE(tx.desc.res == -ECANCELED);
+    }
+}
+
+TEST_CASE("DMR opmode acknowledges a TMS text that asks for it",
+          "[dmr][opmode][data]")
+{
+    resetFakes();
+    OpMode_DMR mode;
+    rtxStatus_t s = receiving(mode);
+    TextDesc rx, again;
+    ModeStop stop{ mode };
+    REQUIRE(mode.addPacketRx(&rx.desc) == 0);
+
+    /* A TMS text with the acknowledgement asked for, header 0xE0. */
+    uint8_t tms[64];
+    int n = dmrText_buildTms("Hi", 7, tms, sizeof(tms));
+    tms[2] = 0xE0;
+    struct dmrUdpDatagram dg;
+    memset(&dg, 0, sizeof(dg));
+    dg.payload = tms;
+    dg.length = n;
+    dg.srcIp = dmrIp_address(PEER_ID, false);
+    dg.dstIp = dmrIp_address(OWN_ID, false);
+    dg.srcPort = DMR_PORT_TMS;
+    dg.dstPort = DMR_PORT_TMS;
+    uint8_t ip[128];
+    int length = dmrUdp_build(&dg, ip, sizeof(ip));
+
+    struct dmrDataHeader h;
+    memset(&h, 0, sizeof(h));
+    h.format = DMR_DPF_CONFIRMED;
+    h.sap = DMR_SAP_IP;
+    h.srcId = PEER_ID;
+    h.dstId = OWN_ID;
+    h.fullMessage = 1;
+    h.response = 1;
+    uint8_t blocks[256];
+    int count = dmrData_buildBlocks(&h, DMR_RATE_3_4, ip, length, blocks,
+                                    sizeof(blocks));
+    std::vector<struct dmrDataBurst> bursts(1 + count);
+    memset(bursts.data(), 0, bursts.size() * sizeof(bursts[0]));
+    bursts[0].dataType = DMR_DATA_HEADER;
+    dmrDataHeader_build(&h, bursts[0].octets);
+    for (int i = 0; i < count; i++) {
+        bursts[1 + i].dataType = DMR_DATA_RATE_3_4;
+        memcpy(bursts[1 + i].octets, &blocks[i * DMR_BLOCK_3_4_LENGTH],
+               DMR_BLOCK_3_4_LENGTH);
+    }
+
+    dataIn(mode, s, bursts);
+    run(mode, s);
+    REQUIRE(rx.desc.status == PKT_STATUS_DONE);
+    REQUIRE(rx.packet.format == DMR_TEXT_TMS);
+    REQUIRE(sentData.size() == 1); // The link acknowledgement
+
+    // The TMS acknowledgement follows, confirmed
+    REQUIRE(untilSent(mode, s, 2, 3000));
+    auto &ack = sentData[1];
+    REQUIRE(ack[0].dataType == DMR_DATA_CSBK);
+    struct dmrDataHeader ah;
+    REQUIRE(dmrDataHeader_parse(ack[DMR_DATA_PREAMBLES].octets, &ah) == 0);
+    REQUIRE(ah.format == DMR_DPF_CONFIRMED);
+    REQUIRE(ah.dstId == PEER_ID);
 }

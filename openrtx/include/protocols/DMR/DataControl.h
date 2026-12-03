@@ -154,6 +154,33 @@ struct dmrDataRx {
 };
 
 /**
+ * Octets of the longest text in UTF-8: DMR_TEXT_MAX_UNITS UTF-16 units of
+ * up to 3 octets each, and the terminator, rounded up.
+ */
+#define DMR_TEXT_MAX_OCTETS 384
+
+/**
+ * A text message as it crosses the packet descriptor between the operating
+ * mode and the layers above: what was received, or what to send.
+ */
+struct dmrTextPacket {
+    uint32_t srcId; ///< Sending station.
+    uint32_t dstId; ///< Station or group.
+    uint8_t format; ///< An enum dmrTextFormat.
+    uint8_t rate;   ///< To send: an enum dmrDataRate.
+    // clang-format off: it breaks the alignment of the bitfield
+    uint8_t group     : 1, ///< To a group.
+            confirmed : 1, ///< As confirmed data.
+            _reserved : 6;
+    // clang-format on
+    uint8_t _unused;                ///< Padding.
+    char text[DMR_TEXT_MAX_OCTETS]; ///< The text, UTF-8, terminated.
+};
+
+/** Octets of a struct dmrTextPacket ahead of its text. */
+#define DMR_TEXT_PKT_HEADER offsetof(struct dmrTextPacket, text)
+
+/**
  * Start receiving packet data afresh.
  * @param rx: reception state.
  * @param packet: room for the packet being received.

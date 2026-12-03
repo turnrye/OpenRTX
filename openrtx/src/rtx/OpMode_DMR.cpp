@@ -14,6 +14,7 @@
 #include "core/state.h"
 #include "core/tones.h"
 #include "protocols/DMR/CsbkControl.h"
+#include "protocols/DMR/DataControl.h"
 #include "protocols/DMR/LcRotation.h"
 #include "protocols/DMR/LinkControl.h"
 #include "protocols/DMR/Receiver.h"
@@ -21,7 +22,10 @@
 #include "protocols/DMR/VoiceFrame.h"
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/rtx.h"
+#include "core/ringbuf.hpp"
+#include <errno.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 
 /*
@@ -63,6 +67,70 @@ struct fnsAnswer {
 
 static struct fnsAnswer fns;    // Taken under rxMutex
 static long long channelActive; // Taken under rxMutex
+
+/*
+ * Packet data: what it takes, allocated when the mode starts and freed when
+ * it stops, so that a radio not in DMR pays nothing for it. The receive side
+ * is the baseband's thread's, under rxMutex; the transmit side the rtx
+ * thread's.
+ */
+/* Room to rebuild a datagram behind an MNIS header. */
+#define DATA_WORK_SIZE (DMR_DATA_MAX_OCTETS + DMR_MNIS_LEAD_LENGTH)
+
+struct dataRoom {
+    struct dmrDataPacket packet;                          ///< Being received.
+    uint8_t work[DATA_WORK_SIZE];                         ///< For MNIS.
+    struct dmrDataBurst txBursts[DMR_DATA_TX_MAX_BURSTS]; ///< Being sent.
+    uint8_t scratch[DMR_DATA_TX_SCRATCH];                 ///< To build in.
+    struct dmrDataBurst replyBursts[2];                   ///< Response sent.
+    struct dmrDataItem lastItem;        ///< Last text, for debugging.
+    char lastText[DMR_TEXT_MAX_OCTETS]; ///< Its text.
+    char text[DMR_TEXT_MAX_OCTETS];     ///< A text being read.
+    uint16_t texts;                     ///< Texts received.
+};
+
+/*
+ * The response owed to confirmed data received, built on the baseband's
+ * thread and sent by the rtx thread.
+ */
+struct dataReply {
+    struct dmrDataBurst bursts[2]; ///< The response.
+    long long at;                  ///< When the packet ended, ms.
+    uint8_t count;                 ///< Bursts, 0 when none is owed.
+};
+
+/*
+ * The TMS acknowledgement owed to a text that asked for one, sent after a
+ * gap, as MOTOTRBO radios send it (RadioFoundry, docs/spec/dmr-data.md, 5.1).
+ */
+struct tmsAckOwed {
+    long long at;   ///< When to send it, ms.
+    uint32_t dstId; ///< Station to send it to.
+    uint8_t seq;    ///< Sequence number acknowledged.
+    bool owed;      ///< One is owed.
+};
+
+/* The last position reported in packet data. */
+struct dataPosition {
+    struct dmrLocation location; ///< The position.
+    uint32_t srcId;              ///< Station reporting it.
+    uint8_t changes;             ///< Bumped on every report.
+    bool valid;                  ///< A report came.
+};
+
+static struct dataRoom *data;               // Allocated while the mode runs
+static struct dmrDataRx dataRx;             // Taken under rxMutex
+static struct dataReply reply;              // Taken under rxMutex
+static struct dmrDataResponse dataResponse; // Taken under rxMutex
+static bool responseNew;                    // Taken under rxMutex
+static struct tmsAckOwed tmsAck;            // Taken under rxMutex
+static struct dataPosition position;        // Taken under rxMutex
+
+/* Receive descriptor queued, taken on the baseband's thread. */
+static NbRingBuffer<struct pktDesc *, 1> rxPktQueue;
+
+/* Gap between the link acknowledgement and the TMS one, ms. */
+static const long long TMS_ACK_GAP = 1500;
 
 /**
  * Forget the talker alias and position, for a new call.
@@ -159,6 +227,147 @@ static bool showsActivity(const struct dmrBurst *burst)
     return burst->crcOk && (idle == false);
 }
 
+static void setPktError(struct pktDesc *pkt, const int error)
+{
+    if (pkt == nullptr)
+        return;
+
+    pkt->res = error;
+    pkt->status = PKT_STATUS_ERROR;
+}
+
+/**
+ * Hand a received text over to the receive descriptor queued, if one is.
+ *
+ * @param item: the text's sender, destination and format.
+ * @param text: the text.
+ * @return true if it was handed over.
+ */
+static bool deliverText(const struct dmrDataItem *item, const char *text)
+{
+    struct pktDesc *pkt;
+
+    if (rxPktQueue.tryPop(pkt) != 0)
+        return false;
+
+    size_t length = strlen(text);
+    size_t room = (pkt->size > DMR_TEXT_PKT_HEADER) ?
+                      pkt->size - DMR_TEXT_PKT_HEADER :
+                      0;
+    if (room == 0) {
+        setPktError(pkt, -EMSGSIZE);
+        return false;
+    }
+
+    if (length >= room)
+        length = room - 1;
+
+    struct dmrTextPacket *packet =
+        static_cast<struct dmrTextPacket *>(pkt->buffer);
+    packet->srcId = item->srcId;
+    packet->dstId = item->dstId;
+    packet->format = item->format;
+    packet->rate = 0;
+    packet->group = item->group;
+    packet->confirmed = item->confirmed;
+    memcpy(packet->text, text, length);
+    packet->text[length] = '\0';
+
+    pkt->res = DMR_TEXT_PKT_HEADER + length + 1;
+    pkt->status = PKT_STATUS_DONE;
+    return true;
+}
+
+/**
+ * Take what a packet that came whole carries: a position goes to the status,
+ * a text to the receive descriptor, and a TMS acknowledgement asked for is
+ * owed. Only a packet taken so is acknowledged, so that its sender tries
+ * again when no one took it.
+ *
+ * @param now: current time, ms.
+ */
+static void takePacket(const long long now)
+{
+    struct dmrDataItem item;
+    int ret = dmrDataRx_read(&dataRx, &item, data->text, sizeof(data->text));
+
+    dmrDebug_log(DMR_DBG_INFO, "data: packet from %lu to %s%lu, %s, read %d",
+                 (unsigned long)item.srcId, item.group ? "group " : "",
+                 (unsigned long)item.dstId,
+                 item.confirmed ? "confirmed" : "unconfirmed", ret);
+    if (ret < 0)
+        return;
+
+    if (item.content == DMR_CONTENT_LOCATION) {
+        position.location = item.location;
+        position.srcId = item.srcId;
+        position.valid = true;
+        position.changes++;
+        dmrDataRx_delivered(&dataRx);
+        return;
+    }
+
+    data->lastItem = item;
+    memcpy(data->lastText, data->text, sizeof(data->lastText));
+    data->texts++;
+
+    if (deliverText(&item, data->text) == false) {
+        dmrDebug_log(DMR_DBG_INFO, "data: text not taken, no receiver");
+        return;
+    }
+
+    dmrDataRx_delivered(&dataRx);
+
+    bool toUs = (item.group == 0) && (item.dstId == receiver.filter.ownId);
+    if (item.tmsAck && toUs) {
+        tmsAck.at = now + TMS_ACK_GAP;
+        tmsAck.dstId = item.srcId;
+        tmsAck.seq = item.tmsSequence;
+        tmsAck.owed = true;
+    }
+}
+
+/**
+ * Act on the end of a packet received, and build the response it is owed.
+ *
+ * @param end: how it ended.
+ * @param now: current time, ms.
+ */
+static void dataEnded(const enum dmrDataRxEnd end, const long long now)
+{
+    switch (end) {
+        case DMR_DATA_RX_RESPONSE:
+            dataResponse = *dmrDataRx_response(&dataRx);
+            responseNew = true;
+            return;
+
+        case DMR_DATA_RX_PACKET:
+            takePacket(now);
+            break;
+
+        case DMR_DATA_RX_REPEAT:
+            dmrDebug_log(DMR_DBG_INFO, "data: packet repeated");
+            break;
+
+        case DMR_DATA_RX_BROKEN:
+            dmrDebug_log(DMR_DBG_INFO, "data: packet broken");
+            break;
+
+        default:
+            return;
+    }
+
+    if (dmrDataRx_responseOwed(&dataRx) == false)
+        return;
+
+    int count = dmrDataRx_buildResponse(&dataRx, receiver.filter.ownId,
+                                        reply.bursts);
+    if (count > 0) {
+        reply.count = count;
+        reply.at = now;
+    }
+}
+
 static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
 {
     long long now = getTick();
@@ -171,6 +380,8 @@ static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
     else
         takeTalkerLc(burst);
     takeCsbk(burst, now);
+    if ((data != nullptr) && (burst->kind == DMR_BURST_DATA))
+        dataEnded(dmrDataRx_take(&dataRx, burst, &receiver.filter, now), now);
     if (showsActivity(burst))
         channelActive = now;
     pthread_mutex_unlock(&rxMutex);
@@ -199,6 +410,26 @@ static void publishTalker(rtxStatus_t *const status,
 #else
     (void)status;
     (void)info;
+#endif
+}
+
+/**
+ * Put the last position reported in packet data in the rtx status.
+ *
+ * @param status: rtx status.
+ * @param pos: the position.
+ */
+static void publishPosition(rtxStatus_t *const status,
+                            const struct dataPosition *pos)
+{
+#ifdef CONFIG_DMR
+    status->dmrDataPosValid = pos->valid ? 1 : 0;
+    status->dmrDataLatitude = pos->location.latitude;
+    status->dmrDataLongitude = pos->location.longitude;
+    status->dmrDataSrcId = pos->srcId;
+#else
+    (void)status;
+    (void)pos;
 #endif
 }
 
@@ -238,6 +469,28 @@ static const struct dmr_rx_ops RX_OPS = {
     callExpired,
 };
 
+/**
+ * Allocate the packet data room and start receiving packet data afresh.
+ * Without memory the mode runs without packet data.
+ */
+static void startDataRx()
+{
+    memset(&reply, 0, sizeof(reply));
+    memset(&tmsAck, 0, sizeof(tmsAck));
+    memset(&position, 0, sizeof(position));
+    responseNew = false;
+
+    if (data == nullptr)
+        data = static_cast<struct dataRoom *>(malloc(sizeof(*data)));
+    if (data == nullptr) {
+        dmrDebug_log(DMR_DBG_INFO, "data: no memory, packet data off");
+        return;
+    }
+
+    data->texts = 0;
+    dmrDataRx_init(&dataRx, &data->packet, data->work, sizeof(data->work));
+}
+
 void OpMode_DMR::enable()
 {
     /*
@@ -255,6 +508,10 @@ void OpMode_DMR::enable()
     rejectTone = false;
     replying = false;
     fnsAsked = -1;
+    dataSending = false;
+    dataWaking = false;
+    memset(&dataTx, 0, sizeof(dataTx));
+    cancelPackets();
 }
 
 void OpMode_DMR::disable()
@@ -263,6 +520,14 @@ void OpMode_DMR::disable()
         dmr_terminate();
         enabled = false;
     }
+
+    /* The baseband's thread is gone: nothing takes the data room any more. */
+    cancelPackets();
+    free(data);
+    data = nullptr;
+    dataSending = false;
+    dataWaking = false;
+    memset(&dataTx, 0, sizeof(dataTx));
 
     /*
      * The baseband is stopped first, so that it hands no more voice frames
@@ -341,6 +606,7 @@ void OpMode_DMR::update(rtxStatus_t *const status, const bool newCfg)
         heard = receiver.call;
         resetTalker();
         talkerStale = true;
+        startDataRx();
         dmr_init(&config, &RX_OPS);
         enabled = true;
         startRx = true;
@@ -410,12 +676,16 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
         info = talker;
         talkerSeen = talker.changes;
     }
+    bool positionNew = talkerStale || (position.changes != positionSeen);
+    struct dataPosition pos = position;
+    positionSeen = position.changes;
     pthread_mutex_unlock(&rxMutex);
 
-    if (talkerNew) {
+    if (talkerNew)
         publishTalker(status, &info);
-        talkerStale = false;
-    }
+    if (positionNew)
+        publishPosition(status, &pos);
+    talkerStale = false;
 
     status->dmrRxSrcId = rx.call.srcId;
     status->dmrRxDstId = rx.call.dstId;
@@ -455,7 +725,13 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
         return;
     }
 
+    if (answerData(status, rx.active))
+        return;
+
     if (answerFns(status, rx.active))
+        return;
+
+    if (sendData(status, rx.active))
         return;
 
     /*
@@ -707,7 +983,7 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
         radio_enableRx();
     }
 
-    if (rtx_pttActive() == false) {
+    if ((dataWaking == false) && (rtx_pttActive() == false)) {
         waking = false;
         startRx = true;
         status->opStatus = OFF;
@@ -718,13 +994,26 @@ void OpMode_DMR::wakeupState(rtxStatus_t *const status)
     if (dmr_txReadiness() == DMR_TX_READY) {
         waking = false;
         dmrDebug_log(DMR_DBG_INFO, "tx: the repeater answered");
-        permitTx(status);
+        if (dataWaking) {
+            dataWaking = false;
+            transmitData(status);
+        } else {
+            permitTx(status);
+        }
         return;
     }
 
     if ((getTick() - wakeupTick) >= WAKEUP_INTERVAL) {
         if (wakeupCount >= WAKEUP_ATTEMPTS) {
             waking = false;
+            if (dataWaking) {
+                dataWaking = false;
+                endData(-EHOSTUNREACH);
+                startRx = true;
+                status->opStatus = OFF;
+                return;
+            }
+
             refuseTx(status, "the repeater does not answer");
             return;
         }
@@ -882,6 +1171,11 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
         return;
     }
 
+    if (dataSending) {
+        dataState(status);
+        return;
+    }
+
     if (permitPending) {
         permitState(status);
         return;
@@ -922,4 +1216,351 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
     }
 
     sleepFor(0u, 10u);
+}
+
+int OpMode_DMR::addPacketRx(struct pktDesc *packet)
+{
+    if ((packet->buffer == NULL) || (packet->size <= DMR_TEXT_PKT_HEADER))
+        return -EINVAL;
+
+    if (rxPktQueue.tryPush(packet) != 0)
+        return -EAGAIN;
+
+    return 0;
+}
+
+int OpMode_DMR::addPacketTx(struct pktDesc *packet)
+{
+    if ((packet->buffer == NULL) || (packet->size <= DMR_TEXT_PKT_HEADER))
+        return -EINVAL;
+
+    struct pktDesc *expected = nullptr;
+    if (currTxPkt.compare_exchange_strong(expected, packet) == false)
+        return -EBUSY;
+
+    return 0;
+}
+
+int OpMode_DMR::lastText(struct dmrDataItem *item, char *text,
+                         const size_t size)
+{
+    if ((data == nullptr) || (size == 0))
+        return -ENODATA;
+
+    pthread_mutex_lock(&rxMutex);
+    int count = data->texts;
+    *item = data->lastItem;
+    strncpy(text, data->lastText, size - 1);
+    text[size - 1] = '\0';
+    pthread_mutex_unlock(&rxMutex);
+
+    return count;
+}
+
+void OpMode_DMR::cancelPackets()
+{
+    struct pktDesc *pkt;
+
+    while (rxPktQueue.tryPop(pkt) == 0)
+        setPktError(pkt, -ECANCELED);
+
+    setPktError(currTxPkt.exchange(nullptr), -ECANCELED);
+
+    dataInternal = false;
+}
+
+/*
+ * The response is late once its sender stopped waiting: T_RspnsWait, as the
+ * longest one ETSI suggests.
+ */
+static const long long REPLY_LATE = DMR_DATA_RESPONSE_WAIT;
+
+bool OpMode_DMR::answerData(rtxStatus_t *const status, const bool callActive)
+{
+    if (data == nullptr)
+        return false;
+
+    long long now = getTick();
+
+    pthread_mutex_lock(&rxMutex);
+    dataEnded(dmrDataRx_expire(&dataRx, now), now);
+    struct dataReply owed = reply;
+    reply.count = 0;
+    struct dmrDataResponse response = dataResponse;
+    bool answered = responseNew;
+    responseNew = false;
+    pthread_mutex_unlock(&rxMutex);
+
+    if (answered)
+        dmrDataTx_response(&dataTx, &response);
+
+    if (owed.count == 0)
+        return false;
+
+    /* Never where transmitting is not allowed, nor over a call. */
+    const char *drop = nullptr;
+    if (status->txDisable)
+        drop = "transmit disabled";
+    else if (callActive)
+        drop = "a call is received";
+    else if (dmr_txReadiness() != DMR_TX_READY)
+        drop = "no repeater timing";
+    else if ((now - owed.at) > REPLY_LATE)
+        drop = "too late";
+
+    if (drop != nullptr) {
+        dmrDebug_log(DMR_DBG_INFO, "data: response not sent, %s", drop);
+        return false;
+    }
+
+    dmrDebug_log(DMR_DBG_INFO, "tx: data response, %lu ms after the packet",
+                 (unsigned long)(now - owed.at));
+
+    memcpy(data->replyBursts, owed.bursts, sizeof(owed.bursts));
+    replying = true;
+    status->opStatus = TX;
+    dmrAudio_stopRx();
+    platform_ledOff(GREEN);
+    platform_ledOn(RED);
+    radio_disableRtx();
+    radio_enableTx();
+    if (dmr_sendData(data->replyBursts, owed.count) < 0)
+        dmrDebug_log(DMR_DBG_INFO, "data: response refused by the baseband");
+
+    return true;
+}
+
+/*
+ * A packet's bursts go a slot pair apart, 60 ms: one longer on the air than
+ * the transmit timeout allows is refused.
+ */
+static const uint32_t DATA_BURST_AIR = 60;
+
+int OpMode_DMR::startText(const rtxStatus_t *const status, struct pktDesc *pkt,
+                          const long long now)
+{
+    const struct dmrTextPacket *packet =
+        static_cast<const struct dmrTextPacket *>(pkt->buffer);
+    size_t room = pkt->size - DMR_TEXT_PKT_HEADER;
+
+    if (status->dmrId == 0)
+        return -EADDRNOTAVAIL;
+
+    if (memchr(packet->text, '\0', room) == NULL)
+        return -EINVAL;
+
+    struct dmrTextSend msg = {};
+    msg.text = packet->text;
+    msg.dstId = packet->dstId;
+    msg.srcId = status->dmrId;
+    msg.ident = ipIdent++;
+    msg.format = packet->format;
+    msg.rate = packet->rate;
+    msg.sendSeq = sendSeq;
+    msg.tmsSeq = tmsSeq;
+    msg.group = packet->group;
+    msg.confirmed = packet->confirmed && (packet->group == 0);
+
+    int count = dmrData_buildText(&msg, DMR_DATA_PREAMBLES, data->scratch,
+                                  data->txBursts, DMR_DATA_TX_MAX_BURSTS);
+    if (count < 0)
+        return count;
+
+    uint32_t air = count * DATA_BURST_AIR;
+    if ((status->txTimeout != 0) && (air > (status->txTimeout * 1000u)))
+        return -EMSGSIZE;
+
+    // A defined short data response carries no N(S)
+    uint8_t seq = (msg.format == DMR_TEXT_DEFINED) ? 0 : sendSeq;
+    if (msg.confirmed)
+        sendSeq = (sendSeq + 1) % 8;
+    if (msg.format == DMR_TEXT_TMS)
+        tmsSeq = (tmsSeq + 1) % 32;
+
+    dataBursts = count;
+    dataInternal = false;
+    dmrDataTx_start(&dataTx, msg.confirmed, msg.dstId, seq, now,
+                    (uint32_t)now ^ status->dmrId);
+    dmrDebug_log(DMR_DBG_INFO, "data: text to %s%lu, %u bursts",
+                 msg.group ? "group " : "", (unsigned long)msg.dstId,
+                 (unsigned)count);
+    return 0;
+}
+
+void OpMode_DMR::startData(const rtxStatus_t *const status, const long long now)
+{
+    pthread_mutex_lock(&rxMutex);
+    struct tmsAckOwed ack = tmsAck;
+    if (ack.owed && (now >= ack.at))
+        tmsAck.owed = false;
+    pthread_mutex_unlock(&rxMutex);
+
+    /* TMS acknowledgements go confirmed: BrandMeister ignores others. */
+    if (ack.owed && (now >= ack.at)) {
+        struct dmrTextSend msg = {};
+        msg.dstId = ack.dstId;
+        msg.srcId = status->dmrId;
+        msg.ident = ipIdent++;
+        msg.format = DMR_TEXT_TMS;
+        msg.rate = DMR_RATE_3_4;
+        msg.sendSeq = sendSeq;
+        msg.tmsSeq = ack.seq;
+        msg.confirmed = 1;
+
+        int count = dmrData_buildTmsAck(&msg, DMR_DATA_PREAMBLES, data->scratch,
+                                        data->txBursts, DMR_DATA_TX_MAX_BURSTS);
+        if ((count < 0) || (status->dmrId == 0) || status->txDisable)
+            return;
+
+        dataBursts = count;
+        dataInternal = true;
+        dmrDataTx_start(&dataTx, true, msg.dstId, sendSeq, now,
+                        (uint32_t)now ^ status->dmrId);
+        sendSeq = (sendSeq + 1) % 8;
+        dmrDebug_log(DMR_DBG_INFO, "data: TMS acknowledgement to %lu",
+                     (unsigned long)msg.dstId);
+        return;
+    }
+
+    struct pktDesc *pkt = currTxPkt.load();
+    if (pkt == nullptr)
+        return;
+
+    /* Packets bypass the PTT gate, but never the hard transmit lockout. */
+    int ret = status->txDisable ? -EPERM : startText(status, pkt, now);
+    if (ret < 0) {
+        dmrDebug_log(DMR_DBG_INFO, "data: text not sent, error %d", ret);
+        setPktError(currTxPkt.exchange(nullptr), ret);
+    }
+}
+
+bool OpMode_DMR::sendData(rtxStatus_t *const status, const bool callActive)
+{
+    if (data == nullptr)
+        return false;
+
+    long long now = getTick();
+    if (dataTx.active == 0)
+        startData(status, now);
+
+    if (dataTx.active == 0)
+        return false;
+
+    pthread_mutex_lock(&rxMutex);
+    long long active = channelActive;
+    pthread_mutex_unlock(&rxMutex);
+
+    bool idle = (callActive == false) && ((now - active) >= CHANNEL_IDLE_GAP);
+    switch (dmrDataTx_step(&dataTx, idle, now)) {
+        case DMR_DATA_TX_DONE:
+            endData(0);
+            return false;
+
+        case DMR_DATA_TX_FAILED:
+            endData(dataTx.error);
+            return false;
+
+        case DMR_DATA_TX_SEND:
+            break;
+
+        default:
+            return false;
+    }
+
+    if (status->txDisable) {
+        endData(-EPERM);
+        return false;
+    }
+
+    switch (dmr_txReadiness()) {
+        case DMR_TX_READY:
+            transmitData(status);
+            return true;
+
+        case DMR_TX_WAKEUP:
+            dataWaking = true;
+            waking = true;
+            wakeupCount = 0;
+            status->opStatus = TX;
+            dmrAudio_stopRx();
+            sendWakeup(status);
+            return true;
+
+        default:
+            endData(-ENOTSUP);
+            return false;
+    }
+}
+
+void OpMode_DMR::transmitData(rtxStatus_t *const status)
+{
+    dmrDebug_log(DMR_DBG_INFO, "tx: data, %u bursts, try %u",
+                 (unsigned)dataBursts, (unsigned)dataTx.tries);
+
+    status->opStatus = TX;
+    dmrAudio_stopRx();
+    platform_ledOff(GREEN);
+    platform_ledOn(RED);
+    radio_disableRtx();
+    radio_enableTx();
+
+    int ret = dmr_sendData(data->txBursts, dataBursts);
+    if (ret < 0) {
+        endData(ret);
+        platform_ledOff(RED);
+        startRx = true;
+        status->opStatus = OFF;
+        return;
+    }
+
+    dataSending = true;
+}
+
+void OpMode_DMR::dataState(rtxStatus_t *const status)
+{
+    /* Keeps the interrupt watchdog fed, as dmr_task() is not called. */
+    dmr_txTask();
+
+    if (dmr_txActive()) {
+        sleepFor(0u, 10u);
+        return;
+    }
+
+    dataSending = false;
+    dmrDataTx_sent(&dataTx, getTick());
+    if (dataTx.active == 0)
+        endData(0);
+
+    platform_ledOff(RED);
+    startRx = true;
+    status->opStatus = OFF;
+}
+
+void OpMode_DMR::endData(const int error)
+{
+    dataTx.active = 0;
+    dataTx.onAir = 0;
+    dataTx.waiting = 0;
+
+    if (error < 0)
+        dmrDebug_log(DMR_DBG_INFO, "data: failed, error %d", error);
+    else
+        dmrDebug_log(DMR_DBG_INFO, "data: sent");
+
+    if (dataInternal) {
+        dataInternal = false;
+        return;
+    }
+
+    struct pktDesc *pkt = currTxPkt.exchange(nullptr);
+    if (pkt == nullptr)
+        return;
+
+    if (error < 0) {
+        setPktError(pkt, error);
+        return;
+    }
+
+    pkt->res = pkt->size;
+    pkt->status = PKT_STATUS_DONE;
 }

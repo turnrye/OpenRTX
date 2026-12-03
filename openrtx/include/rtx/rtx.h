@@ -87,14 +87,18 @@ typedef struct {
     uint8_t                : 2;
 
 #ifdef CONFIG_DMR
-    uint8_t dmrRxPosError  : 3; /**< Last heard position accuracy   */
-    uint8_t dmrRxGpsValid  : 1; /**< Last heard position is valid   */
-    uint8_t dmrRxAliasDone : 1; /**< Last heard alias is complete   */
-    uint8_t _reserved      : 3;
+    uint8_t dmrRxPosError   : 3; /**< Last heard position accuracy   */
+    uint8_t dmrRxGpsValid   : 1; /**< Last heard position is valid   */
+    uint8_t dmrRxAliasDone  : 1; /**< Last heard alias is complete   */
+    uint8_t dmrDataPosValid : 1; /**< A position report came         */
+    uint8_t _reserved       : 2;
 
     char dmrRxAlias[DMR_TA_TEXT_SIZE]; /**< Last heard alias, UTF-8 */
-    int32_t dmrRxLatitude;  /**< Last heard latitude, microdegrees  */
-    int32_t dmrRxLongitude; /**< Last heard longitude, microdegrees */
+    int32_t dmrRxLatitude;    /**< Last heard latitude, microdegrees  */
+    int32_t dmrRxLongitude;   /**< Last heard longitude, microdegrees */
+    int32_t dmrDataLatitude;  /**< Last reported latitude, microdegrees */
+    int32_t dmrDataLongitude; /**< Last reported longitude, microdegrees */
+    uint32_t dmrDataSrcId;    /**< Station that reported it            */
 #endif
 
     uint32_t P25_SrcId;      /**< P25 received call source ID    */
