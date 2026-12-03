@@ -342,6 +342,7 @@ static rtxStatus_t channel(freq_t rx, freq_t tx)
     s.dmrColorCode = 1;
     s.dmrTimeslot = 0;
     s.dmrRxPromisc = 1;
+    s.dmrTalkerAlias = 1;
     return s;
 }
 
@@ -1540,14 +1541,15 @@ TEST_CASE("DMR opmode transmit timeout ends without a refusal if released",
  * Key a call up from a station with a callsign, and get the link controls of
  * its first superframes.
  */
-static std::vector<std::vector<uint8_t>> keyCall(const char *callsign,
-                                                 int count = 8)
+static std::vector<std::vector<uint8_t>>
+keyCall(const char *callsign, int count = 8, bool alias = true)
 {
     OpMode_DMR mode;
     mode.enable();
     rtxStatus_t s = channel(443700000, 443700000);
     memcpy(s.source_address, callsign,
            std::min(strlen(callsign), sizeof(s.source_address)));
+    s.dmrTalkerAlias = alias;
     run(mode, s);
 
     ptt = true;
@@ -1614,6 +1616,16 @@ TEST_CASE("DMR opmode sends the callsign as talker alias", "[dmr][opmode]")
         REQUIRE(opcodesOf(lcs)
                 == std::vector<uint8_t>({ 0, 0, 0, 0, 0, 0, 0, 0 }));
     }
+
+    SECTION("No alias when it is turned off")
+    {
+        resetFakes();
+        auto lcs = keyCall("AB1CDE", 8, false);
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 0, 0, 0, 0, 0, 0, 0 }));
+        for (const auto &lc : lcs)
+            REQUIRE(memcmp(lc.data(), call, DMR_BURST_LC_LENGTH) == 0);
+    }
 }
 
 TEST_CASE("DMR opmode sends the position of a fix", "[dmr][opmode]")
@@ -1661,6 +1673,13 @@ TEST_CASE("DMR opmode sends the position of a fix", "[dmr][opmode]")
         auto lcs = keyCall("AB1CDE");
         REQUIRE(opcodesOf(lcs)
                 == std::vector<uint8_t>({ 0, 4, 0, 4, 0, 4, 0, 4 }));
+    }
+
+    SECTION("Alone with the alias turned off")
+    {
+        auto lcs = keyCall("AB1CDE", 8, false);
+        REQUIRE(opcodesOf(lcs)
+                == std::vector<uint8_t>({ 0, 8, 0, 8, 0, 8, 0, 8 }));
     }
 
     SECTION("Not with the GPS off")
