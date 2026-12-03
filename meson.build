@@ -1872,6 +1872,34 @@ opmode_dmr_test = executable('opmode_dmr_test',
                              dependencies: [catch2_dep],
                              link_args: linux_l_args)
 
+# The same, for a radio without a DMR vocoder
+opmode_dmr_novoice_test = executable('opmode_dmr_novoice_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
+                                        'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
+                                        'openrtx/src/protocols/DMR/ChannelAccess.c',
+                                        'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                        'openrtx/src/protocols/DMR/LcRotation.c',
+                                        'openrtx/src/protocols/DMR/DataControl.c',
+                                        'openrtx/src/protocols/DMR/DataHeader.c',
+                                        'openrtx/src/protocols/DMR/DataPacket.c',
+                                        'openrtx/src/protocols/DMR/IpDatagram.c',
+                                        'openrtx/src/protocols/DMR/TextMessage.c',
+                                        'openrtx/src/protocols/DMR/Location.c',
+                                        'openrtx/src/protocols/DMR/Mnis.c',
+                                        'openrtx/src/core/crc.c'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
 dmr_audio_test = executable('dmr_audio_test',
                             sources : ['tests/unit/dmr_audio.cpp',
                                        'openrtx/src/core/dmr_audio.c',
@@ -2124,6 +2152,8 @@ test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
 test('DMR Driver Harness', dmr_harness_test)
 test('DMR Driver Harness, MD-UV3x0', dmr_harness_uv3x0_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
+test('DMR Operating Mode Test, No Voice', opmode_dmr_novoice_test,
+     args : ['[novoice]'])
 test('DMR Voice Pipeline Test', dmr_audio_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('DMR Installer Test', find_program('python3'),

@@ -1468,6 +1468,15 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
     if (startTx) {
         startTx = false;
 
+#ifdef CONFIG_DMR_NO_VOICE
+        /*
+         * No vocoder on this radio: a voice call has no voice to send, so the
+         * PTT is refused. Data, signalling and reception are unaffected.
+         */
+        refuseTx(status, "no DMR voice on this radio");
+        return;
+#endif
+
         /*
          * Refuse to key up without a DMR ID: transmitting as ID zero would put
          * an unidentified call on the air. Say so on the tap, as an unexplained
