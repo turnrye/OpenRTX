@@ -55,6 +55,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/stations.c',
                'openrtx/src/core/m17_stations.c',
+               'openrtx/src/core/dmr_stations.c',
                'openrtx/src/core/dmr_debug.c',
                'openrtx/src/core/dmr_audio.c',
                'openrtx/src/core/mic_frame.c',
@@ -1930,6 +1931,11 @@ m17_stations_test = executable('m17_stations_test',
                                          + ['tests/unit/m17_stations_test.cpp'],
                                kwargs  : unit_test_opts)
 
+dmr_stations_test = executable('dmr_stations_test',
+                               sources : unit_test_src
+                                         + ['tests/unit/dmr_stations_test.cpp'],
+                               kwargs  : unit_test_opts)
+
 m17_gnss_test = executable('m17_gnss_test',
                            sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
                            kwargs  : unit_test_opts)
@@ -2019,3 +2025,4 @@ test('Volume Filter Test', volume_test)
 test('M17 GNSS Meta Test', m17_gnss_test)
 test('Stations Test', stations_test)
 test('M17 Stations Test', m17_stations_test)
+test('DMR Stations Test', dmr_stations_test)
