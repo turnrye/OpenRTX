@@ -984,8 +984,10 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
             softStats[3]++;
     }
 #endif
-    unsigned int g2 = CGolay24128::encode23127(c0data);
-    for (int i = 23; i >= 0; i--) {
+    // encode23127() returns the 23-bit codeword shifted left by one: drop
+    // the spare LSB rather than write it over the next codeword's first bit.
+    unsigned int g2 = CGolay24128::encode23127(c0data) >> 1;
+    for (int i = 22; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
         g2 >>= 1;
     }
@@ -1025,8 +1027,8 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
             softStats[3]++;
     }
 #endif
-    g2 = CGolay24128::encode23127(c1data);
-    for (int i = 23; i >= 0; i--) {
+    g2 = CGolay24128::encode23127(c1data) >> 1;
+    for (int i = 22; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
         g2 >>= 1;
     }
@@ -1053,8 +1055,8 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
             softStats[3]++;
     }
 #endif
-    g2 = CGolay24128::encode23127(c2data);
-    for (int i = 23; i >= 0; i--) {
+    g2 = CGolay24128::encode23127(c2data) >> 1;
+    for (int i = 22; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
         g2 >>= 1;
     }
@@ -1081,8 +1083,8 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
             softStats[3]++;
     }
 #endif
-    g2 = CGolay24128::encode23127(c3data);
-    for (int i = 23; i >= 0; i--) {
+    g2 = CGolay24128::encode23127(c3data) >> 1;
+    for (int i = 22; i >= 0; i--) {
         bit[i] = (g2 & 0x01U) == 0x01U;
         g2 >>= 1;
     }

@@ -1590,6 +1590,9 @@ p25_data_test = executable('p25_data_test',
 p25_baab_test = executable('p25_baab_test',
                            sources : unit_test_src + ['tests/unit/P25_baab.cpp'],
                            kwargs  : unit_test_opts)
+p25_imbe_fec_test = executable('p25_imbe_fec_test',
+                               sources : unit_test_src + ['tests/unit/P25_imbe_fec.cpp'],
+                               kwargs  : unit_test_opts)
 
 p25_o25_replay = executable('p25_o25_replay',
                             sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
@@ -2163,6 +2166,7 @@ test('P25 Reed-Solomon Unit Test', p25_reed_solomon_test)
 test('P25 Trellis Unit Test', p25_trellis_test)
 test('P25 Header and Link Data Unit Test', p25_data_test)
 test('P25 BAAB-B Annex B Vector Test', p25_baab_test)
+test('P25 IMBE FEC Unit Test', p25_imbe_fec_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)
