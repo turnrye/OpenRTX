@@ -58,7 +58,7 @@
  * <longitude> <error>: the coordinates in millionths of a degree, as 32-bit
  * two's complement values, and the error an enum dmrPositionError.
  *
- * The P25 control channel is read with three commands, the CAT answers
+ * The P25 control channel is read with five commands, the CAT answers
  * being short:
  *
  * - ZZPK <valid> <WACN> <system> <NAC> <RFSS> <site> <identifiers>
@@ -70,7 +70,14 @@
  *   signalling blocks and voice grants received, then the last grant: group
  *   call, encrypted, talkgroup or unit, frequency in Hz;
  * - ZZPO <offset>: the receive frequency offset, in Hz, as a 32-bit two's
- *   complement value.
+ *   complement value;
+ * - ZZPF <state> <follows> <acquired> <timeouts>: the following of the
+ *   voice grants, 0 on the control channel, 1 waiting for a voice channel
+ *   to come up and 2 receiving it, then the voice channels tuned to, those
+ *   that came up and those that never did;
+ * - ZZPE <terminated> <lost> <overs> <preempted> <encrypted>: how the
+ *   calls followed ended: call termination, silence, between the overs of
+ *   another talkgroup, pre-empted by the selected one, or found encrypted.
  */
 
 #include "core/cat/debug.hpp"
@@ -878,6 +885,53 @@ static int catDebugP25Offset(const CatRequest &req, CatAnswer &answer)
     return 0;
 }
 
+/**
+ * ZZPF: the following of the P25 voice grants.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Follow(const CatRequest &req, CatAnswer &answer)
+{
+    RtxSnapshot snap;
+    int ret = trunkSnapshot(req, snap);
+    if (ret < 0)
+        return ret;
+
+    const auto &t = snap.status.p25Trunk;
+    answer.append("ZZPF", 4);
+    appendHex(answer, t.follow, 1);
+    appendHex(answer, t.follows, 1);
+    appendHex(answer, t.acquired, 1);
+    appendHex(answer, t.timeouts, 1);
+    return 0;
+}
+
+/**
+ * ZZPE: how the P25 calls followed ended.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Ends(const CatRequest &req, CatAnswer &answer)
+{
+    RtxSnapshot snap;
+    int ret = trunkSnapshot(req, snap);
+    if (ret < 0)
+        return ret;
+
+    const auto &t = snap.status.p25Trunk;
+    answer.append("ZZPE", 4);
+    appendHex(answer, t.terminated, 1);
+    appendHex(answer, t.lost, 1);
+    appendHex(answer, t.overs, 1);
+    appendHex(answer, t.preempted, 1);
+    appendHex(answer, t.encrypted, 1);
+    return 0;
+}
+
 // Lowest and highest TX level of the P25 tuning
 static constexpr uint32_t TX_LEVEL_MIN = 1;
 static constexpr uint32_t TX_LEVEL_MAX = 255;
@@ -1007,6 +1061,8 @@ static CatDebugCommand rtxCommands[] = {
     { { 'P', 'K' }, catDebugP25Site, nullptr },
     { { 'P', 'G' }, catDebugP25Grants, nullptr },
     { { 'P', 'O' }, catDebugP25Offset, nullptr },
+    { { 'P', 'F' }, catDebugP25Follow, nullptr },
+    { { 'P', 'E' }, catDebugP25Ends, nullptr },
 #endif
 };
 

@@ -571,4 +571,10 @@ TEST_CASE("CAT debug reports the P25 control channel", "[cat][debug]")
     REQUIRE(answers("ZZPK1;", "?;"));
     REQUIRE(answers("ZZPG1;", "?;"));
     REQUIRE(answers("ZZPO1;", "?;"));
+
+    // Nothing followed
+    REQUIRE(answers("ZZPF;", "ZZPF 0 0 0 0;"));
+    REQUIRE(answers("ZZPE;", "ZZPE 0 0 0 0 0;"));
+    REQUIRE(answers("ZZPF1;", "?;"));
+    REQUIRE(answers("ZZPE1;", "?;"));
 }
