@@ -41,22 +41,6 @@ static uint32_t read32(const uint8_t *p)
          | p[3];
 }
 
-/*
- * Service options octet: emergency, protected, duplex, packet mode, a
- * reserved bit and the priority.
- */
-static Tsbk::ServiceOptions serviceOptions(const uint8_t octet)
-{
-    Tsbk::ServiceOptions opts;
-    opts.emergency = (octet >> 7) & 0x01;
-    opts.encrypted = (octet >> 6) & 0x01;
-    opts.duplex = (octet >> 5) & 0x01;
-    opts.packet = (octet >> 4) & 0x01;
-    opts._reserved = 0;
-    opts.priority = octet & 0x07;
-    return opts;
-}
-
 Tsbk::Tsbk() : type(Kind::NONE), op(0)
 {
     memset(&msg, 0, sizeof(msg));
@@ -64,6 +48,18 @@ Tsbk::Tsbk() : type(Kind::NONE), op(0)
 
 Tsbk::~Tsbk()
 {
+}
+
+Tsbk::ServiceOptions Tsbk::options(const uint8_t octet)
+{
+    ServiceOptions opts;
+    opts.emergency = (octet >> 7) & 0x01;
+    opts.encrypted = (octet >> 6) & 0x01;
+    opts.duplex = (octet >> 5) & 0x01;
+    opts.packet = (octet >> 4) & 0x01;
+    opts._reserved = 0;
+    opts.priority = octet & 0x07;
+    return opts;
 }
 
 bool Tsbk::decode(const uint8_t *octets)
@@ -147,7 +143,7 @@ bool Tsbk::decodeArgs(const uint8_t *args)
 void Tsbk::decodeGrant(const uint8_t *args)
 {
     type = Kind::GROUP_GRANT;
-    msg.grant.options = serviceOptions(args[0]);
+    msg.grant.options = options(args[0]);
     msg.grant.channel = read16(args + 1);
     msg.grant.target = read16(args + 3);
     msg.grant.source = read24(args + 5);
@@ -190,7 +186,7 @@ void Tsbk::decodeUpdate(const uint8_t *args)
 void Tsbk::decodeExplicitUpdate(const uint8_t *args)
 {
     type = Kind::GROUP_UPDATE;
-    msg.update.options = serviceOptions(args[0]);
+    msg.update.options = options(args[0]);
     msg.update.channel[0] = read16(args + 2);
     msg.update.group[0] = read16(args + 6);
     msg.update.count = 1;

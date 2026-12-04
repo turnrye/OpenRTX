@@ -30,6 +30,7 @@
 #include "protocols/P25/modem/Nid.hpp"
 #include "protocols/P25/P25Data.h"
 #include "protocols/P25/P25Audio.h"
+#include "protocols/P25/LinkControl.hpp"
 #include "protocols/P25/TrunkTracker.hpp"
 #include "protocols/P25/modem/DataUnit.hpp"
 #include "protocols/P25/modem/Trellis.hpp"
@@ -110,6 +111,8 @@ int main(int argc, char **argv)
     unsigned lastLcf = 0;
     TrunkTracker trunk;
     std::map<uint16_t, unsigned> opcodes;
+    std::map<uint8_t, unsigned> tdulcLcf;
+    unsigned tdulcBad = 0;
     std::map<uint32_t, unsigned> grantFreqs;
     uint32_t lastGrants = 0;
     int32_t offsetMin = 0, offsetMax = 0;
@@ -196,6 +199,15 @@ int main(int argc, char **argv)
             printf("  t=%7.3f s  %-5s nac $%03X\n", i / 24000.0, duidName(duid),
                    dem.getNac());
         }
+
+        // The link control of the terminators: its LCF only, no address
+        if (duid == Nid::DUID_TDULC) {
+            uint8_t lc[LinkControl::BYTES];
+            if (LinkControl::fromTdulc(frame.data(), lc))
+                tdulcLcf[lc[0]] += 1;
+            else
+                tdulcBad += 1;
+        }
     }
 
     if (tsbkMode) {
@@ -231,6 +243,10 @@ int main(int argc, char **argv)
            "%u bits)\n",
            ldus, fecErrors, ldus ? (double)fecErrors / ldus : 0.0, worstLdu,
            9 * 144);
+    printf("TDULC link control: %u failed, LCF", tdulcBad);
+    for (auto &l : tdulcLcf)
+        printf(" $%02X x%u", l.first, l.second);
+    printf("\n");
     printf("LDU1 link control: %u decoded, %u failed; last src %u dst %u "
            "lcf 0x%02X\n",
            lcOk, lcBad, lastSrc, lastDst, lastLcf);

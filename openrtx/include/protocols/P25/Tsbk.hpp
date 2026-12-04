@@ -186,6 +186,16 @@ public:
     ~Tsbk();
 
     /**
+     * Read a service options octet: emergency, protected, duplex, packet
+     * mode, a reserved bit and the priority, the first bit the most
+     * significant. Link control words carry the same octet.
+     *
+     * @param octet: the octet.
+     * @return the service options.
+     */
+    static ServiceOptions options(const uint8_t octet);
+
+    /**
      * Decode a signalling block whose CRC is valid.
      *
      * @param octets: the block, Trellis::DATA_BYTES octets.

@@ -128,7 +128,8 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/InboundStatus.cpp',
                'openrtx/src/protocols/P25/Tsbk.cpp',
                'openrtx/src/protocols/P25/ChannelPlan.cpp',
-               'openrtx/src/protocols/P25/TrunkTracker.cpp']
+               'openrtx/src/protocols/P25/TrunkTracker.cpp',
+               'openrtx/src/protocols/P25/LinkControl.cpp']
 
 # Operating mode
 p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
@@ -1615,6 +1616,10 @@ p25_tsbk_test = executable('p25_tsbk_test',
                            sources : unit_test_src + ['tests/unit/P25_tsbk.cpp'],
                            kwargs  : unit_test_opts)
 
+p25_link_control_test = executable('p25_link_control_test',
+                                   sources : unit_test_src + ['tests/unit/P25_link_control.cpp'],
+                                   kwargs  : unit_test_opts)
+
 p25_trunk_loopback_test = executable('p25_trunk_loopback_test',
                                      sources : unit_test_src + ['tests/unit/P25_trunk_loopback.cpp'],
                                      kwargs  : unit_test_opts)
@@ -2219,6 +2224,7 @@ test('P25 TSBK Unit Test', p25_tsbk_test)
 test('P25 Channel Plan Unit Test', p25_channel_plan_test)
 test('P25 Trunk Site Unit Test', p25_trunk_site_test)
 test('P25 Trunk Control Channel Loopback Test', p25_trunk_loopback_test)
+test('P25 Link Control Unit Test', p25_link_control_test)
 test('P25 Frequency Offset Unit Test', p25_frequency_offset_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
