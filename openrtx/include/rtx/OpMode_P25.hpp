@@ -15,6 +15,7 @@
 #include "protocols/P25/PacketFramer.hpp"
 #include "protocols/P25/PacketDeframer.hpp"
 #include "protocols/P25/InboundStatus.hpp"
+#include "protocols/P25/TrunkTracker.hpp"
 #include "protocols/P25/modem/Modulator.hpp"
 #include "protocols/P25/modem/Demodulator.hpp"
 #include "core/ringbuf.hpp"
@@ -218,6 +219,15 @@ private:
     void handleUnit(rtxStatus_t *const status);
 
     /**
+     * Handle a received trunking signalling data unit: hand its blocks to
+     * the trunk tracker. A control channel plays no audio.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void handleTsdu(rtxStatus_t *const status);
+
+    /**
      * Close the RX audio path and stop the codec, if open.
      */
     void stopRxAudio();
@@ -385,6 +395,7 @@ private:
     CP25LowSpeedData lsd;            ///< Low speed data of our call.
     P25::InboundStatus inbound;      ///< Repeater inbound channel state.
     P25Squelch squelch;              ///< Which received calls play.
+    P25::TrunkTracker trunk;         ///< What the control channel says.
     uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX

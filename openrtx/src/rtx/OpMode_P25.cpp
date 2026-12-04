@@ -22,6 +22,8 @@
 #include "core/tones.h"
 #include "protocols/P25/modem/AudioCodec.hpp"
 #include "protocols/P25/modem/Nid.hpp"
+#include "protocols/P25/modem/DataUnit.hpp"
+#include "protocols/P25/modem/Trellis.hpp"
 
 #ifdef PLATFORM_MOD17
 #include "calibration/calibInfo_Mod17.h"
@@ -149,6 +151,7 @@ void OpMode_P25::enable()
     startTx = false;
     txRefused = false;
     inbound.reset();
+    trunk.reset();
 
     // Descriptors submitted while the mode was disabled are handed back.
     pktDeframer.reset();
@@ -186,7 +189,9 @@ void OpMode_P25::disable()
 
 void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
 {
-    (void)newCfg;
+    // Another channel may be another site
+    if (newCfg)
+        trunk.reset();
 
     // The monitor switch can change at any time, not only with the config
     configureSquelch(status);
@@ -512,7 +517,35 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                 handlePdu(status);
             break;
 
+        case Nid::DUID_TSDU:
+            handleTsdu(status);
+            break;
+
         default:
+            break;
+    }
+}
+
+void OpMode_P25::handleTsdu(rtxStatus_t *const status)
+{
+    (void)status;
+
+    // The demodulator framed the unit block by block, checking each CRC:
+    // every block it holds is valid, the last one flagged.
+    const uint8_t *unit = demodulator.getRawUnit();
+    const size_t bytes = demodulator.getFrameLength();
+    const uint32_t now = static_cast<uint32_t>(getTick());
+
+    for (size_t i = 0; i < DataUnit::MAX_TSBK; i++) {
+        if ((DataUnit::symbols(i + 1) / 4) > bytes)
+            break;
+
+        uint8_t block[Trellis::DATA_BYTES];
+        if (DataUnit::readBlock(unit, i, block) == false)
+            break;
+
+        trunk.controlBlock(block, demodulator.getNac(), now);
+        if (DataUnit::lastBlock(block))
             break;
     }
 }
