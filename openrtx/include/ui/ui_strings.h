@@ -200,6 +200,7 @@ typedef struct
     const char* alarmShort;
     const char* encryptedShort;
     const char* talkerAlias;
+    const char* emergencyShort;
 }
 stringsTable_t;
 

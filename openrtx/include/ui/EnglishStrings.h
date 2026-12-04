@@ -255,5 +255,8 @@ const stringsTable_t englishStrings =
     .encryptedShort    = N_("ENC"),
     // i18n: send our callsign to DMR receivers as the talker alias
     .talkerAlias       = N_("Talker Alias"),
+    // i18n: a P25 emergency call, shown before its addresses; keep it
+    // short
+    .emergencyShort    = N_("EMRG"),
 };
 #endif  // ENGLISHSTRINGS_H

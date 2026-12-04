@@ -58,6 +58,13 @@ static constexpr long long SERVICE_SHOW_MS = 10000;
 static uint8_t serviceSeen;
 static long long serviceAt;
 
+/** How long a P25 emergency call stays shown after it ends. */
+static constexpr long long EMERGENCY_SHOW_MS = 10000;
+
+/** Source of the last P25 emergency call received, and when it was heard. */
+static uint32_t emergencySrc;
+static long long emergencyAt;
+
 /**
  * Get the digit of a bare number key (KEY_0..KEY_9 are bits 0..9).
  *
@@ -402,6 +409,41 @@ static bool serviceLabel(char *out, uint16_t sz)
 #endif
 }
 
+/**
+ * Compose the notice of a P25 emergency call, which a subscriber shall
+ * indicate (TIA-102.BAAD-B 6.2.1.2): "EMRG source>TG destination" while it
+ * is received, then "EMRG source" for a while after it ended, unless
+ * another call is being received.
+ *
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if there is none to show.
+ */
+static bool emergencyLabel(char *out, uint16_t sz)
+{
+    const rtxStatus_t *rs = rtx_getStatus();
+    char call[sizeof(TunerState::name)];
+
+    if (callLabel(OPMODE_P25, call, sizeof(call))) {
+        /* A routine call being received shows as such. */
+        if (rs->p25RxEmergency == 0u)
+            return false;
+
+        emergencySrc = rs->P25_SrcId;
+        emergencyAt = getTick();
+        sniprintf(out, sz, "%s %s", STR(emergencyShort).str(), call);
+        return true;
+    }
+
+    if ((emergencySrc == 0u)
+        || ((getTick() - emergencyAt) >= EMERGENCY_SHOW_MS))
+        return false;
+
+    sniprintf(out, sz, "%s %lu", STR(emergencyShort).str(),
+              static_cast<unsigned long>(emergencySrc));
+    return true;
+}
+
 bool TunerView::selectedLive()
 {
     return uiMemory.selectedTuner < LIVE_TUNERS;
@@ -511,6 +553,8 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
     callLabel(ch.mode, t.name, sizeof(t.name));
     if (ch.mode == OPMODE_DMR)
         serviceLabel(t.name, sizeof(t.name));
+    if (ch.mode == OPMODE_P25)
+        emergencyLabel(t.name, sizeof(t.name));
 
     /* The locator of the station talking, if it sent its position, in place
      * of the timeslot and colour code. */
