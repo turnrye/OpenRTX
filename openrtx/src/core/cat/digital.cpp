@@ -39,7 +39,11 @@ static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 3;
 // unit-to-unit flag, optional when setting: a record without it, as hosts
 // sent before it existed, sets a group call
 static constexpr size_t ZF_GROUP_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
-static constexpr size_t ZF_LENGTH = ZF_GROUP_LENGTH + 1;
+static constexpr size_t ZF_UNIT_LENGTH = ZF_GROUP_LENGTH + 1;
+
+// ZF record with the receive modulation after the unit-to-unit flag, also
+// optional when setting: a record without it leaves the modulation as it is
+static constexpr size_t ZF_LENGTH = ZF_UNIT_LENGTH + 1;
 
 /**
  * Read a field of digits from a record.
@@ -160,24 +164,29 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
         answer.appendNumber(st.p25_nac, NAC_DIGITS, 16);
         answer.appendNumber(st.p25_dst_check, 1);
         answer.appendNumber(st.p25_private_call, 1);
+        answer.appendNumber(st.p25_mod, 1);
         return 0;
     }
 
-    if ((req.len != ZF_LENGTH) && (req.len != ZF_GROUP_LENGTH))
+    if ((req.len != ZF_LENGTH) && (req.len != ZF_UNIT_LENGTH)
+        && (req.len != ZF_GROUP_LENGTH))
         return -EINVAL;
 
     const char *f = req.args;
     uint32_t src, dst, nac;
     bool dstCheck;
     bool privateCall = false;
+    bool cqpsk = false;
     // A P25 talkgroup is 16 bits and never 0, a unit ID at most 9,999,999:
     // refuse what the air interface cannot carry rather than truncate it.
     bool valid = readField(f, ID_DIGITS, P25_UNIT_ID_MAX, src)
               && readField(f + ID_DIGITS, ID_DIGITS, P25_UNIT_ID_MAX, dst)
               && (dst != 0) && readHex(f + (2 * ID_DIGITS), NAC_DIGITS, nac)
               && (nac <= NAC_MAX) && readFlag(f[ZF_GROUP_LENGTH - 1], dstCheck);
+    if (req.len >= ZF_UNIT_LENGTH)
+        valid = valid && readFlag(f[ZF_UNIT_LENGTH - 1], privateCall);
     if (req.len == ZF_LENGTH)
-        valid = valid && readFlag(f[ZF_LENGTH - 1], privateCall);
+        valid = valid && readFlag(f[ZF_LENGTH - 1], cqpsk);
     if (valid == false)
         return -EINVAL;
 
@@ -191,6 +200,8 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
         st.p25_nac = nac;
         st.p25_dst_check = dstCheck;
         st.p25_private_call = privateCall;
+        if (req.len == ZF_LENGTH)
+            st.p25_mod = cqpsk ? P25_MOD_CQPSK : P25_MOD_C4FM;
     });
     return 0;
 }
