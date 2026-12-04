@@ -30,6 +30,7 @@ void P25View::build()
     items[RowEmergency].label = STR(emergency);
     items[RowEmergency].checkbox = true;
     items[RowEmergency].checked = state.settings.p25_emergency;
+    items[RowModulation].label = STR(modulation);
 
     buildList(STR(p25), items.data(), RowCount);
 }
@@ -43,6 +44,7 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
         case RowEmergency:
             return RowKind::Checkbox;
         case RowCallType:
+        case RowModulation:
             return RowKind::Stepper;
         default:
             return RowKind::Custom;
@@ -54,6 +56,10 @@ void P25View::formatValue(uint8_t row, char *out, size_t cap)
     const settings_t &st = state.settings;
     if (row == RowTalkgroup)
         sniprintf(out, cap, "%lu", static_cast<unsigned long>(st.p25_dstId));
+    else if (row == RowModulation)
+        sniprintf(
+            out, cap, "%s",
+            ((st.p25_mod == P25_MOD_CQPSK) ? STR(cqpsk) : STR(c4fm)).str());
     else
         sniprintf(
             out, cap, "%s",
@@ -71,11 +77,15 @@ NavIntent P25View::onActivate(uint8_t row)
 
 void P25View::onAdjust(uint8_t row, int8_t dir)
 {
-    /* The call type is the only Stepper row. */
-    (void)row;
+    /* Both Stepper rows have two values: any step toggles them. */
     (void)dir;
     settings_t &st = state.settings;
-    st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
+    if (row == RowModulation) {
+        st.p25_mod = (st.p25_mod == P25_MOD_CQPSK) ? P25_MOD_C4FM :
+                                                     P25_MOD_CQPSK;
+    } else {
+        st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
+    }
     requestSyncRtx();
 }
 

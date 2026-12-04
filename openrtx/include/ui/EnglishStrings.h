@@ -260,5 +260,13 @@ const stringsTable_t englishStrings =
     .emergencyShort    = N_("EMRG"),
     // i18n: P25 emergency state: our calls go out as emergency calls
     .emergency         = N_("Emergency"),
+    // i18n: P25 receive modulation, C4FM or CQPSK
+    .modulation        = N_("Modulation"),
+    // i18n: P25 modulation name, constant envelope 4-level FM; usually
+    // kept as is
+    .c4fm              = N_("C4FM"),
+    // i18n: P25 modulation name, used by simulcast (LSM) systems; usually
+    // kept as is
+    .cqpsk             = N_("CQPSK"),
 };
 #endif  // ENGLISHSTRINGS_H

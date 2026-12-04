@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-03 22:34-0600\n"
+"POT-Creation-Date: 2026-12-03 23:36-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -801,4 +801,21 @@ msgstr ""
 #. i18n: P25 emergency state: our calls go out as emergency calls
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Emergency"
+msgstr ""
+
+#. i18n: P25 receive modulation, C4FM or CQPSK
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Modulation"
+msgstr ""
+
+#. i18n: P25 modulation name, constant envelope 4-level FM; usually
+#. kept as is
+#: openrtx/include/ui/EnglishStrings.h
+msgid "C4FM"
+msgstr ""
+
+#. i18n: P25 modulation name, used by simulcast (LSM) systems; usually
+#. kept as is
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CQPSK"
 msgstr ""

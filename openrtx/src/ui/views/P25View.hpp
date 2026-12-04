@@ -39,18 +39,18 @@ public:
 private:
     /**
      * The radio ID and the NAC are Custom, the talkgroup an Action, the
-     * destination check and the emergency state Checkboxes, the call type a
-     * Stepper.
+     * destination check and the emergency state Checkboxes, the call type
+     * and the receive modulation Steppers.
      */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render the talkgroup and the call type. */
+    /** Render the talkgroup, the call type and the modulation. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
 
     /** Open the destination picker on the talkgroup. */
     NavIntent onActivate(uint8_t row) override;
 
-    /** Switch between group and unit-to-unit calls. */
+    /** Switch the call type or the receive modulation. */
     void onAdjust(uint8_t row, int8_t dir) override;
 
     /** Apply the destination check or the emergency state. */
@@ -64,13 +64,14 @@ private:
 
     /** Rows, top to bottom. */
     enum Row : uint8_t {
-        RowId,        ///< Radio ID
-        RowTalkgroup, ///< Destination talkgroup or unit ID
-        RowNac,       ///< Network access code
-        RowDstCheck,  ///< Play only calls to us
-        RowCallType,  ///< Group or unit-to-unit call
-        RowEmergency, ///< Emergency state
-        RowCount,     ///< Number of rows
+        RowId,         ///< Radio ID
+        RowTalkgroup,  ///< Destination talkgroup or unit ID
+        RowNac,        ///< Network access code
+        RowDstCheck,   ///< Play only calls to us
+        RowCallType,   ///< Group or unit-to-unit call
+        RowEmergency,  ///< Emergency state
+        RowModulation, ///< Receive modulation, C4FM or CQPSK
+        RowCount,      ///< Number of rows
     };
 
     std::array<ListItem, RowCount> items = {}; ///< Rows
