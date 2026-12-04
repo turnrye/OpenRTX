@@ -176,6 +176,11 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.p25PrivateCall = state.settings.p25_private_call;
             rtx_cfg.p25Emergency = state.settings.p25_emergency;
 
+            // The private call session of the mode the radio is on
+            rtx_cfg.callActive = callSession_active(&state.call)
+                              && (state.call.mode == state.channel.mode);
+            strncpy(rtx_cfg.callPeer, state.call.peer, CALL_PEER_LEN);
+
             pthread_mutex_unlock(&rtx_mutex);
 
             rtx_configure(&rtx_cfg);

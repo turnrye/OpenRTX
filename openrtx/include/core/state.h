@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include "core/settings.h"
+#include "core/call_session.h"
 #include <pthread.h>
 #include <stdbool.h>
 #include "core/cps.h"
@@ -50,6 +51,7 @@ typedef struct {
     bool restore_eflash;
     bool pttDisable;
     uint8_t step_index;
+    struct callSession call; ///< Private call session, never stored
 } state_t;
 
 extern const uint32_t freq_steps[];

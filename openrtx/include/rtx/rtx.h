@@ -8,6 +8,7 @@
 #define RTX_H
 
 #include "core/datatypes.h"
+#include "core/call_session.h"
 #include <stdint.h>
 #include "core/cps.h"
 #include <pthread.h>
@@ -29,6 +30,16 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * A directed call to us, a private call to our ID, as the operating mode
+ * heard it. A new configuration does not overwrite it.
+ */
+struct callRx {
+    char peer[CALL_PEER_LEN]; /**< Its caller, in the format of the mode */
+    uint16_t seq;             /**< Bumped on each new call                */
+    uint8_t active;           /**< The call is being received             */
+};
 
 typedef struct {
     uint8_t opMode;         /**< Operating mode (FM, DMR, ...) */
@@ -134,6 +145,11 @@ typedef struct {
         uint16_t speed;   /**< km/h                                     */
         uint16_t bearing; /**< Degrees                                  */
     } M17_gnss;           /**< Last M17 GNSS metadata, from M17_src     */
+
+    char callPeer[CALL_PEER_LEN]; /**< Peer of the private call session */
+    uint8_t callActive : 1;       /**< A private call session is up     */
+    uint8_t            : 7;       /**< Padding to 8 bits                */
+    struct callRx callRx;         /**< Last directed call to us heard   */
 } rtxStatus_t;
 
 /**
