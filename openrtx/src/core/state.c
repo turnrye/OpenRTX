@@ -155,6 +155,15 @@ void state_init()
     if (state.settings.tx_timeout > TX_TIMEOUT_MAX)
         state.settings.tx_timeout = TX_TIMEOUT_DEFAULT;
 
+    // Nor did they have the private call settings: their spare bits are set
+    if ((state.settings.call_hang < CALL_HANG_MIN)
+        || (state.settings.call_hang > CALL_HANG_MAX)
+        || (state.settings._call_reserved != 0)) {
+        state.settings.call_hang = CALL_HANG_DEFAULT;
+        state.settings.call_answer_off = 0;
+        state.settings._call_reserved = 0;
+    }
+
     /*
      * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
      * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults

@@ -43,6 +43,18 @@ enum txTimeout {
     TX_TIMEOUT_MAX     = 40, ///< 600 s
 };
 
+/**
+ * Hang time of a private call session, in steps of CALL_HANG_STEP_S
+ * seconds: how long it lasts after the last transmission, ours or the
+ * peer's, before the radio is back on its talkgroup.
+ */
+enum callHang {
+    CALL_HANG_STEP_S  = 5,  ///< Seconds in one step
+    CALL_HANG_MIN     = 1,  ///< 5 s
+    CALL_HANG_DEFAULT = 2,  ///< 10 s
+    CALL_HANG_MAX     = 24, ///< 120 s
+};
+
 typedef struct
 {
     uint8_t brightness;           // Display brightness
@@ -80,6 +92,9 @@ typedef struct
              p25_emergency    : 1,  // P25 emergency state, off at power-on
              _p25_reserved    : 5;
     uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
+    uint8_t  call_hang       : 5,   // Private call hang time, enum callHang
+             call_answer_off : 1,   // Do not answer a private call received
+             _call_reserved  : 2;
 }
 __attribute__((packed)) settings_t;
 
@@ -149,6 +164,9 @@ static const settings_t default_settings =
     0,                            // P25 emergency state off
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
+    CALL_HANG_DEFAULT,            // Private call hang time, 10 s
+    0,                            // Answer private calls received
+    0,                            // not used
 };
 
 #endif /* SETTINGS_H */

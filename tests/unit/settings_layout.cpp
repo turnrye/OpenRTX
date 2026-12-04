@@ -99,3 +99,19 @@ TEST_CASE("Settings default to sending the DMR talker alias", "[settings]")
 {
     REQUIRE(default_settings.dmr_alias_off == 0);
 }
+
+/*
+ * The private call settings are appended after the transmit timeout, in one
+ * byte: settings saved before them read back with it set to whatever was
+ * there, which the state checks.
+ */
+static_assert(offsetof(settings_t, tx_timeout) + 2 == sizeof(settings_t),
+              "the private call settings take the last byte");
+
+TEST_CASE("Settings default to a 10 s call hang time, answering calls",
+          "[settings]")
+{
+    REQUIRE(default_settings.call_hang * CALL_HANG_STEP_S == 10);
+    REQUIRE(default_settings.call_answer_off == 0);
+    REQUIRE(default_settings._call_reserved == 0);
+}
