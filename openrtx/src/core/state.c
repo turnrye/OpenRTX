@@ -155,6 +155,12 @@ void state_init()
     if (state.settings.tx_timeout > TX_TIMEOUT_MAX)
         state.settings.tx_timeout = TX_TIMEOUT_DEFAULT;
 
+    // Settings saved before P25 trunking existed carry any value
+    if (state.settings.p25_trunk > P25_TRUNK_MAX) {
+        state.settings.p25_trunk = default_settings.p25_trunk;
+        state.settings.p25_net_time_off = default_settings.p25_net_time_off;
+    }
+
     /*
      * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
      * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults

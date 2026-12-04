@@ -41,6 +41,9 @@ static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 3;
 static constexpr size_t ZF_GROUP_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
 static constexpr size_t ZF_LENGTH = ZF_GROUP_LENGTH + 1;
 
+// ZK record: trunking mode, network time flag
+static constexpr size_t ZK_LENGTH = 2;
+
 /**
  * Read a field of digits from a record.
  *
@@ -191,6 +194,35 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
         st.p25_nac = nac;
         st.p25_dst_check = dstCheck;
         st.p25_private_call = privateCall;
+    });
+    return 0;
+}
+
+int cat_cmdZK(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len == 0) {
+        settings_t st =
+            cat_lockState([](const state_t &s) { return s.settings; });
+
+        answer.append("ZK", 2);
+        answer.appendNumber(st.p25_trunk, 1);
+        answer.appendNumber(st.p25_net_time_off ? 0 : 1, 1);
+        return 0;
+    }
+
+    if (req.len != ZK_LENGTH)
+        return -EINVAL;
+
+    uint32_t mode;
+    bool netTime;
+    const bool valid = readField(req.args, 1, P25_TRUNK_MAX, mode)
+                    && readFlag(req.args[1], netTime);
+    if (valid == false)
+        return -EINVAL;
+
+    cat_editSettings([=](settings_t &st) {
+        st.p25_trunk = mode;
+        st.p25_net_time_off = !netTime;
     });
     return 0;
 }

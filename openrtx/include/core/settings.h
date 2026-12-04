@@ -43,6 +43,16 @@ enum txTimeout {
     TX_TIMEOUT_MAX     = 40, ///< 600 s
 };
 
+/**
+ * P25 trunking: what a P25 channel does with a trunking control channel.
+ */
+enum p25Trunk {
+    P25_TRUNK_OFF     = 0, ///< A conventional channel
+    P25_TRUNK_MONITOR = 1, ///< Watch the control channel, follow nothing
+    P25_TRUNK_FOLLOW  = 2, ///< Follow the voice grants
+    P25_TRUNK_MAX     = 2, ///< Largest value
+};
+
 typedef struct
 {
     uint8_t brightness;           // Display brightness
@@ -80,6 +90,9 @@ typedef struct
              p25_emergency    : 1,  // P25 emergency state, off at power-on
              _p25_reserved    : 5;
     uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
+    uint8_t  p25_trunk        : 2,  // P25 trunking, enum p25Trunk
+             p25_net_time_off : 1,  // Do not set the clock from P25 trunking
+             _p25_trunk_unused: 5;
 }
 __attribute__((packed)) settings_t;
 
@@ -149,6 +162,9 @@ static const settings_t default_settings =
     0,                            // P25 emergency state off
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
+    P25_TRUNK_OFF,                // P25 trunking off
+    0,                            // Clock set from P25 trunking
+    0,                            // not used
 };
 
 #endif /* SETTINGS_H */

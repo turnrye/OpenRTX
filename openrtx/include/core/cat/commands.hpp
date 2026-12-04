@@ -244,6 +244,13 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer);
 
 /**
+ * ZK: P25 trunking settings, one record: the trunking mode, 0 off, 1 to
+ * watch the control channel and 2 to follow its voice grants, then whether
+ * the network time sets the clock (0 or 1).
+ */
+int cat_cmdZK(const CatRequest &req, CatAnswer &answer);
+
+/**
  * ZI: message inbox, the number of messages it holds and how many are unread.
  */
 int cat_cmdZI(const CatRequest &req, CatAnswer &answer);
