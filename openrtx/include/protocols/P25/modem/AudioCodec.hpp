@@ -108,6 +108,27 @@ public:
      */
     static int pushFrame(const uint8_t *frame, const bool blocking,
                          const uint8_t gainPercent = 100);
+
+    /**
+     * Counters of the decode side since boot, for bench diagnostics.
+     */
+    struct Stats {
+        uint32_t pushed;     ///< Frames queued by the operating mode.
+        uint32_t pushFull;   ///< Frames refused, the queue being full.
+        uint32_t played;     ///< Frames decoded to the speaker.
+        uint32_t silence;    ///< Silent buffers played, the queue being empty.
+        uint32_t syncFail;   ///< Output stream syncs that failed.
+        uint32_t starts;     ///< Decode threads started.
+        uint32_t exitPath;   ///< Decode threads ended by a closed path.
+        uint32_t exitBuffer; ///< Decode threads ended without a buffer.
+    };
+
+    /**
+     * Read the decode counters.
+     *
+     * @param stats: counters, filled in.
+     */
+    static void getStats(Stats &stats);
 };
 
 } /* P25 */

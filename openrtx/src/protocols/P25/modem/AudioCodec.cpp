@@ -53,6 +53,7 @@ pthread_cond_t wakeup_cond = PTHREAD_COND_INITIALIZER;
 size_t readPos;
 size_t writePos;
 size_t numElements;
+AudioCodec::Stats stats;
 ImbeFrame queue[QUEUE_SIZE];
 
 Vocoder vocoder;
@@ -148,14 +149,18 @@ void *decodeFunc(void *arg)
         return NULL;
     }
 
+    stats.starts += 1;
+
     // Synchronise with the output stream before writing the first buffer,
     // to avoid writing the half being played (cracking noises otherwise).
     outputStream_sync(oStream, false);
 
     while (reqStop == false) {
         // Invalid path, quit
-        if (audioPath_getStatus(oPath) != PATH_OPEN)
+        if (audioPath_getStatus(oPath) != PATH_OPEN) {
+            stats.exitPath += 1;
             break;
+        }
 
         ImbeFrame frame;
         bool newData = false;
@@ -175,20 +180,26 @@ void *decodeFunc(void *arg)
         pthread_mutex_unlock(&data_mutex);
 
         stream_sample_t *outBuf = outputStream_getIdleBuffer(oStream);
-        if (outBuf == NULL)
+        if (outBuf == NULL) {
+            stats.exitBuffer += 1;
             break;
+        }
 
         if (newData) {
+            stats.played += 1;
             vocoder.decode(frame.bytes, outBuf);
             if (frame.gainPercent != 100) {
                 for (size_t i = 0; i < FRAME_SAMPLES; i++)
                     outBuf[i] = static_cast<stream_sample_t>(
                         (outBuf[i] * frame.gainPercent) / 100);
             }
-        } else
+        } else {
+            stats.silence += 1;
             memset(outBuf, 0x00, FRAME_SAMPLES * sizeof(int16_t));
+        }
 
-        outputStream_sync(oStream, true);
+        if (outputStream_sync(oStream, true) == false)
+            stats.syncFail += 1;
     }
 
     // Stop stream and wait until its effective termination
@@ -382,8 +393,10 @@ int AudioCodec::pushFrame(const uint8_t *frame, const bool blocking,
     element.gainPercent = gainPercent;
 
     // No space available and non-blocking call: return
-    if ((numElements >= QUEUE_SIZE) && (blocking == false))
+    if ((numElements >= QUEUE_SIZE) && (blocking == false)) {
+        stats.pushFull += 1;
         return -EAGAIN;
+    }
 
     // Blocking call: wait until there is some free space
     pthread_mutex_lock(&data_mutex);
@@ -393,9 +406,15 @@ int AudioCodec::pushFrame(const uint8_t *frame, const bool blocking,
     queue[writePos] = element;
     writePos = (writePos + 1) % QUEUE_SIZE;
     numElements += 1;
+    stats.pushed += 1;
 
     pthread_mutex_unlock(&data_mutex);
     return 0;
+}
+
+void AudioCodec::getStats(Stats &out)
+{
+    out = stats;
 }
 
 #endif /* CONFIG_P25 */

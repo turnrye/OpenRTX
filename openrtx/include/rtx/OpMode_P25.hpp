@@ -81,6 +81,28 @@ public:
     static void setTuning(const Tuning &tuning);
 
     /**
+     * Counters of the receive audio since boot, for bench diagnostics.
+     */
+    struct RxAudioStats {
+        uint32_t locks;      ///< Demodulator locks acquired.
+        uint32_t unlocks;    ///< Demodulator locks lost.
+        uint32_t stopLock;   ///< Audio stops at a lock acquired.
+        uint32_t stopUnlock; ///< Audio stops after a lock lost.
+        uint32_t stopNotUs;  ///< Audio stops, call not addressed to us.
+        uint32_t stopNotClr; ///< Audio stops, call not known to be clear.
+        uint32_t stopEnd;    ///< Audio stops at a terminator.
+        uint32_t lduPlayed;  ///< Voice frames played.
+        uint32_t lduErased;  ///< Voice frames repeated or muted.
+    };
+
+    /**
+     * Read the receive audio counters.
+     *
+     * @param stats: counters, filled in.
+     */
+    static void getRxAudioStats(RxAudioStats &stats);
+
+    /**
      * Destructor.
      */
     ~OpMode_P25();

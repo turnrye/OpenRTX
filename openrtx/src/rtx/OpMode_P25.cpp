@@ -71,6 +71,8 @@ static_assert(ImbeConcealment::CODEWORDS == CAMBEFEC::IMBE_CODEWORDS,
 static_assert(ImbeConcealment::FRAME_BYTES == AudioCodec::FRAME_BYTES,
               "IMBE frame size mismatch");
 
+OpMode_P25::RxAudioStats rxStats;
+
 /// A low-level IMBE frame, sent or played when there is no voice.
 constexpr uint8_t QUIET_FRAME[AudioCodec::FRAME_BYTES] = {
     0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45,
@@ -300,6 +302,10 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
 
     // Lock acquired: start from a clean link control.
     if (lock && (locked == false)) {
+        rxStats.locks += 1;
+        if (rxAudioPath >= 0)
+            rxStats.stopLock += 1;
+
         // A new transmission opens its own audio path: end a held one
         stopRxAudio();
 
@@ -308,6 +314,9 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         reportEncryption(status);
         status->p25RxEmergency = 0;
     }
+
+    if ((lock == false) && locked)
+        rxStats.unlocks += 1;
 
     locked = lock;
 
@@ -319,8 +328,11 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
     // unless leaving RX: the last frames of the transmission are usually
     // still in the queue when the lock drops.
     if (locked == false) {
-        if ((status->opStatus != RX) || AudioCodec::queueEmpty(rxAudioPath))
+        if ((status->opStatus != RX) || AudioCodec::queueEmpty(rxAudioPath)) {
+            if (rxAudioPath >= 0)
+                rxStats.stopUnlock += 1;
             stopRxAudio();
+        }
 
         dataValid = false;
         status->lsfOk = false;
@@ -457,6 +469,10 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             // amateur radio, and decoded as clear it is loud noise. A call
             // entered late stays muted until an LDU2 gives its ALGID.
             if ((callForUs == false) || (rxData.isClear() == false)) {
+                if ((rxAudioPath >= 0) && (callForUs == false))
+                    rxStats.stopNotUs += 1;
+                else if (rxAudioPath >= 0)
+                    rxStats.stopNotClr += 1;
                 stopRxAudio();
                 break;
             }
@@ -481,6 +497,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
         case Nid::DUID_TDU:
         case Nid::DUID_TDULC:
             // End of the call
+            if (rxAudioPath >= 0)
+                rxStats.stopEnd += 1;
             stopRxAudio();
             dataValid = false;
             status->lsfOk = false;
@@ -497,6 +515,11 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
         default:
             break;
     }
+}
+
+void OpMode_P25::getRxAudioStats(RxAudioStats &stats)
+{
+    stats = rxStats;
 }
 
 void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
@@ -533,17 +556,20 @@ void OpMode_P25::playVoiceFrame(const size_t n, const uint8_t *errors)
 
     switch (concealment.update(imbe, errors)) {
         case ImbeConcealment::Action::PLAY:
+            rxStats.lduPlayed += 1;
             memcpy(lastVoiceFrame, imbe, sizeof(lastVoiceFrame));
             AudioCodec::pushFrame(imbe, false);
             break;
 
         case ImbeConcealment::Action::REPEAT:
+            rxStats.lduErased += 1;
             // Resending the last played bits repeats its model parameters
             // the way the vocoder's own repeat on an invalid b0 does.
             AudioCodec::pushFrame(lastVoiceFrame, false);
             break;
 
         case ImbeConcealment::Action::MUTE:
+            rxStats.lduErased += 1;
             // A quiet frame rather than none keeps the playback timing.
             AudioCodec::pushFrame(QUIET_FRAME, false);
             break;

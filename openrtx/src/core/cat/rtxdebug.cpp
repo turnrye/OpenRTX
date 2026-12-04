@@ -64,6 +64,7 @@
 #include "rtx/OpMode_DMR.hpp"
 #endif
 #ifdef CONFIG_P25
+#include "protocols/P25/modem/AudioCodec.hpp"
 #include "rtx/OpMode_P25.hpp"
 #endif
 #include <algorithm>
@@ -779,6 +780,53 @@ static int catDebugP25Tuning(const CatRequest &req, CatAnswer &answer)
 }
 #endif
 
+#ifdef CONFIG_P25
+/**
+ * ZZPA: the P25 receive audio counters since boot, in hexadecimal: demodulator
+ * locks acquired and lost; audio stops at a lock acquired, after a lock lost,
+ * for a call not addressed to us, for a call not known to be clear and at a
+ * terminator; LDUs played and erased; then the codec's frames pushed, refused
+ * by a full queue, played and silent, failed syncs, decode threads started and
+ * ended by a closed path or by a missing buffer.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    OpMode_P25::RxAudioStats rx;
+    int ret = cat_debugOnRtx([&rx]() {
+        OpMode_P25::getRxAudioStats(rx);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    P25::AudioCodec::Stats codec;
+    P25::AudioCodec::getStats(codec);
+
+    const uint32_t values[] = {
+        rx.locks,         rx.unlocks,     rx.stopLock,    rx.stopUnlock,
+        rx.stopNotUs,     rx.stopNotClr,  rx.stopEnd,     rx.lduPlayed,
+        rx.lduErased,     codec.pushed,   codec.pushFull, codec.played,
+        codec.silence,    codec.syncFail, codec.starts,   codec.exitPath,
+        codec.exitBuffer,
+    };
+
+    answer.append("ZZPA", 4);
+    for (const uint32_t value : values) {
+        answer.append(' ');
+        answer.appendNumber(value, 1, 16);
+    }
+
+    return 0;
+}
+#endif
+
 static CatDebugCommand rtxCommands[] = {
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
@@ -801,6 +849,7 @@ static CatDebugCommand rtxCommands[] = {
     { { 'R', 'P' }, catDebugP25, nullptr },
 #ifdef CONFIG_P25
     { { 'P', 'T' }, catDebugP25Tuning, nullptr },
+    { { 'P', 'A' }, catDebugP25Audio, nullptr },
 #endif
 };
 
