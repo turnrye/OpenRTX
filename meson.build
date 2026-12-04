@@ -127,7 +127,8 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/MessageSource.cpp',
                'openrtx/src/protocols/P25/InboundStatus.cpp',
                'openrtx/src/protocols/P25/Tsbk.cpp',
-               'openrtx/src/protocols/P25/ChannelPlan.cpp']
+               'openrtx/src/protocols/P25/ChannelPlan.cpp',
+               'openrtx/src/protocols/P25/TrunkTracker.cpp']
 
 # Operating mode
 p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
@@ -1614,6 +1615,10 @@ p25_tsbk_test = executable('p25_tsbk_test',
                            sources : unit_test_src + ['tests/unit/P25_tsbk.cpp'],
                            kwargs  : unit_test_opts)
 
+p25_trunk_site_test = executable('p25_trunk_site_test',
+                                 sources : unit_test_src + ['tests/unit/P25_trunk_site.cpp'],
+                                 kwargs  : unit_test_opts)
+
 p25_channel_plan_test = executable('p25_channel_plan_test',
                                    sources : unit_test_src + ['tests/unit/P25_channel_plan.cpp'],
                                    kwargs  : unit_test_opts)
@@ -2204,6 +2209,7 @@ test('P25 Inbound Status Unit Test', p25_inbound_status_test)
 test('P25 Squelch Unit Test', p25_squelch_test)
 test('P25 TSBK Unit Test', p25_tsbk_test)
 test('P25 Channel Plan Unit Test', p25_channel_plan_test)
+test('P25 Trunk Site Unit Test', p25_trunk_site_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)
