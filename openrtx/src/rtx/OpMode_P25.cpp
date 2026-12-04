@@ -146,6 +146,7 @@ void OpMode_P25::enable()
     startRx = true;
     startTx = false;
     txRefused = false;
+    inbound.reset();
 
     // Descriptors submitted while the mode was disabled are handed back.
     pktDeframer.reset();
@@ -322,9 +323,12 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         status->lsfOk = false;
     }
 
-    // Keep receiving while the PTT cannot key up
-    if (pttAsksTx(status)
-        || (currTxPkt.load(std::memory_order_acquire) != nullptr)) {
+    // Keep receiving while the PTT cannot key up. Packet data is always
+    // polite: it waits here for the repeater's inbound channel to be idle
+    // (TIA-102.BAAD-B 2.6).
+    const bool pktPending = (currTxPkt.load(std::memory_order_acquire)
+                             != nullptr);
+    if (pttAsksTx(status) || (pktPending && (channelBusy(status) == false))) {
         demodulator.stopBasebandSampling();
         stopRxAudio();
         locked = false;
@@ -361,7 +365,7 @@ bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
                         && (status->p25SrcId <= P25_UNIT_ID_MAX);
     const bool groupValid = (status->p25DstId != 0)
                          && (status->p25DstId <= P25_TALKGROUP_MAX);
-    if (unitValid && groupValid)
+    if (unitValid && groupValid && (channelBusy(status) == false))
         return false;
 
     txRefused = true;
@@ -369,11 +373,29 @@ bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
     return true;
 }
 
+bool OpMode_P25::talkaround(const rtxStatus_t *const status)
+{
+    return status->txFrequency == status->rxFrequency;
+}
+
+bool OpMode_P25::channelBusy(const rtxStatus_t *const status)
+{
+    if (talkaround(status))
+        return false;
+
+    return inbound.busy(static_cast<uint32_t>(getTick()));
+}
+
 void OpMode_P25::handleUnit(rtxStatus_t *const status)
 {
     const frame_t &unit = demodulator.getFrame();
     uint8_t duid = demodulator.getDuid();
     uint16_t nac = demodulator.getNac();
+
+    // The repeater's inbound channel is busy whatever NAC its traffic
+    // carries: keying up would collide with it all the same.
+    inbound.update(demodulator.getRawUnit(), demodulator.getFrameLength() * 8,
+                   static_cast<uint32_t>(getTick()));
 
     // NAC screening
     if ((status->p25Nac != NAC_ANY) && (nac != status->p25Nac))
@@ -581,7 +603,7 @@ void OpMode_P25::setTxChannel(const rtxStatus_t *const status)
     // Status symbols: "unknown, talk-around" on a simplex channel,
     // "unknown, inbound" towards a repeater, which listens on another
     // frequency (TIA-102.BAAA-B 7.4, table 16, page 43).
-    if (status->txFrequency == status->rxFrequency)
+    if (talkaround(status))
         txStatusSymbol = InboundStatus::UNKNOWN_TALKAROUND;
     else
         txStatusSymbol = InboundStatus::UNKNOWN_INBOUND;

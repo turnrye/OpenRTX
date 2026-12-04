@@ -241,13 +241,33 @@ private:
      * Refuse a key-up for as long as the PTT is held, with the talk reject
      * tone, if the call cannot be put on the air: a unit ID out of 1 to
      * 9,999,999 or a talkgroup out of 1 to 65535 (TIA-102.BAAD-B 6.1.1.1,
-     * page 24).
+     * page 24), or a repeater whose inbound channel is busy: voice is
+     * polite (TIA-102.BAAD-B 4.1).
      *
      * @param status: pointer to the rtxStatus_t structure containing the
      * current RTX status.
      * @return true if the key-up was refused.
      */
     bool refuseTx(const rtxStatus_t *const status);
+
+    /**
+     * Tell whether a channel is a talk-around one, until channels carry
+     * the setting: the same frequency to receive and transmit.
+     *
+     * @param status: the channel.
+     * @return true for talk-around, false towards a repeater.
+     */
+    static bool talkaround(const rtxStatus_t *const status);
+
+    /**
+     * Tell whether polite access forbids a transmission now: the channel
+     * goes through a repeater whose status symbols say its inbound channel
+     * is busy. Talk-around is always impolite (TIA-102.BAAD-B 4.1).
+     *
+     * @param status: the channel.
+     * @return true to hold the transmission.
+     */
+    bool channelBusy(const rtxStatus_t *const status);
 
     /**
      * Build and send one voice unit (LDU1 or LDU2) from nine IMBE frames
@@ -347,6 +367,7 @@ private:
     CP25Data txData;                 ///< Link control of our call.
     CP25Audio audio;                 ///< IMBE frame placement and FEC.
     CP25LowSpeedData lsd;            ///< Low speed data of our call.
+    P25::InboundStatus inbound;      ///< Repeater inbound channel state.
     uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX
