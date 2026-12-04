@@ -373,6 +373,20 @@ static void clickKey(const kbd_msg_t &msg)
 }
 
 /**
+ * Monitor while MONI is held past a long press, until it is released, as a
+ * monitor switch does. The macro menu MONI opens is unaffected.
+ *
+ * @param msg: key event.
+ */
+static void followMonitor(const kbd_msg_t &msg)
+{
+    if ((msg.keys & KEY_MONI) == 0u)
+        rtx_setMonitor(false);
+    else if (msg.long_press)
+        rtx_setMonitor(true);
+}
+
+/**
  * Handle a key event before the active view: wake the display, dismiss the
  * volume HUD, replay a prompt on F1, apply the keypad lock and open or close
  * the macro menu.
@@ -485,6 +499,8 @@ static void handleTick(long long now, bool *sync_rtx)
         kbd_msg_t msg;
         msg.value = raw.payload;
         const bool key = (raw.type == EVENT_KBD);
+        if (key)
+            followMonitor(msg);
 #if !defined(PLATFORM_TTWRPLUS)
         if (key && lowBatteryShown) {
             lowBatteryKey(msg, now);
