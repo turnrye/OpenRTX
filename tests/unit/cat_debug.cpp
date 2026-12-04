@@ -557,3 +557,18 @@ TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
     REQUIRE(answers("ZZRP;", "ZZRP 0 000000 000000 000 0 00 0;"));
     REQUIRE(answers("ZZRP1;", "?;"));
 }
+
+TEST_CASE("CAT debug reports the P25 control channel", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // No control channel received yet
+    REQUIRE(answers("ZZPK;", "ZZPK 0 00000 000 000 00 00 0 0 -;"));
+    REQUIRE(answers("ZZPG;", "ZZPG 0 0 0 0 000000 00000000;"));
+    REQUIRE(answers("ZZPO;", "ZZPO 00000000;"));
+    REQUIRE(answers("ZZPK1;", "?;"));
+    REQUIRE(answers("ZZPG1;", "?;"));
+    REQUIRE(answers("ZZPO1;", "?;"));
+}

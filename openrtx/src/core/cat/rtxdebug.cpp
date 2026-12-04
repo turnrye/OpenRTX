@@ -15,7 +15,8 @@
  * - ZZRA<n>: chunk n of the DMR talker alias, below;
  * - ZZRG: DMR position valid, latitude, longitude, position error;
  * - ZZRP: P25 call valid, source and destination IDs, NAC, group call,
- *   ALGID and emergency.
+ *   ALGID and emergency;
+ * - ZZPK, ZZPG, ZZPO: what the P25 control channel tells, below.
  *
  * DMR packet data, read and sent:
  *
@@ -56,6 +57,20 @@
  * a chunk past its end. The DMR position is ZZRG <valid> <latitude>
  * <longitude> <error>: the coordinates in millionths of a degree, as 32-bit
  * two's complement values, and the error an enum dmrPositionError.
+ *
+ * The P25 control channel is read with three commands, the CAT answers
+ * being short:
+ *
+ * - ZZPK <valid> <WACN> <system> <NAC> <RFSS> <site> <identifiers>
+ *   <alternates> <time>: the site identity, valid once both status
+ *   broadcasts came, the channel identifiers and secondary control
+ *   channels known, and the network time as YYMMDDhhmmss in decimal, '-'
+ *   until known;
+ * - ZZPG <blocks> <grants> <group> <encrypted> <target> <frequency>: the
+ *   signalling blocks and voice grants received, then the last grant: group
+ *   call, encrypted, talkgroup or unit, frequency in Hz;
+ * - ZZPO <offset>: the receive frequency offset, in Hz, as a 32-bit two's
+ *   complement value.
  */
 
 #include "core/cat/debug.hpp"
@@ -724,6 +739,145 @@ static int catDebugP25(const CatRequest &req, CatAnswer &answer)
 }
 
 #ifdef CONFIG_P25
+// Hexadecimal digits of a WACN, 20 bits wide
+static constexpr size_t WACN_DIGITS = 5;
+
+// Hexadecimal digits of an RFSS or site ID
+static constexpr size_t SITE_DIGITS = 2;
+
+// Hexadecimal digits of a 32-bit value
+static constexpr size_t WORD_DIGITS = 8;
+
+/**
+ * Append a date and time as YYMMDDhhmmss, in decimal.
+ *
+ * @param answer: answer to append to.
+ * @param t: date and time.
+ */
+static void appendTime(CatAnswer &answer, const datetime_t &t)
+{
+    const uint32_t fields[] = {
+        t.year,
+        static_cast<uint32_t>(t.month),
+        static_cast<uint32_t>(t.date),
+        static_cast<uint32_t>(t.hour),
+        static_cast<uint32_t>(t.minute),
+        static_cast<uint32_t>(t.second),
+    };
+
+    answer.append(' ');
+    for (const uint32_t field : fields)
+        answer.appendNumber(field, 2);
+}
+
+/**
+ * Append a hexadecimal field after a space.
+ *
+ * @param answer: answer to append to.
+ * @param value: value.
+ * @param digits: least number of digits.
+ */
+static void appendHex(CatAnswer &answer, const uint32_t value,
+                      const size_t digits)
+{
+    answer.append(' ');
+    answer.appendNumber(value, digits, 16);
+}
+
+/**
+ * Take the RTX status for a P25 control channel command without parameters.
+ *
+ * @param req: request.
+ * @param snap: copy taken.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int trunkSnapshot(const CatRequest &req, RtxSnapshot &snap)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    return snapshot(snap);
+}
+
+/**
+ * ZZPK: the site of the P25 control channel: identity, channel plan and
+ * network time.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Site(const CatRequest &req, CatAnswer &answer)
+{
+    RtxSnapshot snap;
+    int ret = trunkSnapshot(req, snap);
+    if (ret < 0)
+        return ret;
+
+    const auto &t = snap.status.p25Trunk;
+    answer.append("ZZPK", 4);
+    appendFlag(answer, t.siteValid);
+    appendHex(answer, t.wacn, WACN_DIGITS);
+    appendHex(answer, t.sysId, NAC_DIGITS);
+    appendHex(answer, t.nac, NAC_DIGITS);
+    appendHex(answer, t.rfss, SITE_DIGITS);
+    appendHex(answer, t.site, SITE_DIGITS);
+    appendHex(answer, t.idens, 1);
+    appendHex(answer, t.alternates, 1);
+    if (t.timeValid)
+        appendTime(answer, t.time);
+    else
+        answer.append(" -", 2);
+
+    return 0;
+}
+
+/**
+ * ZZPG: the activity on the P25 control channel: blocks and grants
+ * received, and the last grant.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Grants(const CatRequest &req, CatAnswer &answer)
+{
+    RtxSnapshot snap;
+    int ret = trunkSnapshot(req, snap);
+    if (ret < 0)
+        return ret;
+
+    const auto &t = snap.status.p25Trunk;
+    answer.append("ZZPG", 4);
+    appendHex(answer, t.blocks, 1);
+    appendHex(answer, t.grants, 1);
+    appendFlag(answer, t.grantGroup);
+    appendFlag(answer, t.grantCrypt);
+    appendId(answer, t.grantTarget);
+    appendHex(answer, t.grantFrequency, WORD_DIGITS);
+    return 0;
+}
+
+/**
+ * ZZPO: the receive frequency offset measured on P25.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Offset(const CatRequest &req, CatAnswer &answer)
+{
+    RtxSnapshot snap;
+    int ret = trunkSnapshot(req, snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZPO", 4);
+    appendHex(answer, static_cast<uint32_t>(snap.status.p25Trunk.freqOffset),
+              WORD_DIGITS);
+    return 0;
+}
+
 // Lowest and highest TX level of the P25 tuning
 static constexpr uint32_t TX_LEVEL_MIN = 1;
 static constexpr uint32_t TX_LEVEL_MAX = 255;
@@ -850,6 +1004,9 @@ static CatDebugCommand rtxCommands[] = {
 #ifdef CONFIG_P25
     { { 'P', 'T' }, catDebugP25Tuning, nullptr },
     { { 'P', 'A' }, catDebugP25Audio, nullptr },
+    { { 'P', 'K' }, catDebugP25Site, nullptr },
+    { { 'P', 'G' }, catDebugP25Grants, nullptr },
+    { { 'P', 'O' }, catDebugP25Offset, nullptr },
 #endif
 };
 
