@@ -630,9 +630,12 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
         // A group call to the talkgroup, or a unit-to-unit call to the
         // unit ID: a factory radio shows the call type it is sent, and its
-        // screening mutes a talkgroup called as a unit.
+        // screening mutes a talkgroup called as a unit. In the emergency
+        // state a group call is an emergency call, the E bit set in its link
+        // control (TIA-102.BAAD-B 6.2.1).
         txData.setVoiceCall(status->p25SrcId, status->p25DstId,
                             status->p25PrivateCall != 0);
+        txData.setEmergency(status->p25Emergency != 0);
         lsd.setLSD1(0x00);
         lsd.setLSD2(0x00);
 

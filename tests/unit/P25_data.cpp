@@ -247,6 +247,49 @@ TEST_CASE("P25 LDU1 link control is read only under a standard MFID",
     CHECK_FALSE(rx.decodeLDU1(unit));
 }
 
+TEST_CASE("P25 LDU1 link control carries the emergency bit", "[p25][ldu1]")
+{
+    CP25Data tx;
+    tx.reset();
+    tx.setLCF(P25_LCF_GROUP);
+    tx.setSrcId(1234567);
+    tx.setDstId(1);
+
+    uint8_t unit[P25_LDU_FRAME_LENGTH_BYTES] = {};
+    CP25Data rx;
+    rx.reset();
+
+    SECTION("A routine group call has it clear")
+    {
+        tx.encodeLDU1(unit);
+        REQUIRE(rx.decodeLDU1(unit));
+        CHECK_FALSE(rx.getEmergency());
+    }
+
+    SECTION("An emergency group call has it set")
+    {
+        tx.setEmergency(true);
+        tx.encodeLDU1(unit);
+        REQUIRE(rx.decodeLDU1(unit));
+        CHECK(rx.getEmergency());
+        CHECK(rx.getLCF() == P25_LCF_GROUP);
+        CHECK(rx.getSrcId() == 1234567U);
+        CHECK(rx.getDstId() == 1U);
+    }
+
+    SECTION("A unit-to-unit call never carries it")
+    {
+        // Its service options are reserved on a conventional channel
+        // (TIA-102.BAAD-B 6.4.1.1)
+        uint8_t routine[P25_LDU_FRAME_LENGTH_BYTES] = {};
+        tx.setLCF(P25_LCF_PRIVATE);
+        tx.encodeLDU1(routine);
+        tx.setEmergency(true);
+        tx.encodeLDU1(unit);
+        CHECK(memcmp(unit, routine, sizeof(unit)) == 0);
+    }
+}
+
 TEST_CASE("P25 voice plays only once known to be clear", "[p25][encryption]")
 {
     CP25Data tx;
