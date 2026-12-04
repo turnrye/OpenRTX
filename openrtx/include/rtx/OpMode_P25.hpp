@@ -10,6 +10,7 @@
 #include "core/audio_path.h"
 #include "protocols/P25/P25Data.h"
 #include "protocols/P25/P25Audio.h"
+#include "protocols/P25/ImbeConcealment.hpp"
 #include "protocols/P25/P25LowSpeedData.h"
 #include "protocols/P25/PacketFramer.hpp"
 #include "protocols/P25/PacketDeframer.hpp"
@@ -198,6 +199,15 @@ private:
     void stopRxAudio();
 
     /**
+     * Queue one voice frame of the received LDU for playback, or what the
+     * concealment puts in its place.
+     *
+     * @param n: index of the frame in the LDU, repaired in txUnit.
+     * @param errors: bits the FEC corrected in each codeword of the frame.
+     */
+    void playVoiceFrame(const size_t n, const uint8_t *errors);
+
+    /**
      * Decide whether the call described by the received link control is
      * for us, according to the destination ID check setting.
      *
@@ -355,6 +365,11 @@ private:
     std::atomic<struct pktDesc *>
         currTxPkt;                ///< Pending TX descriptor (single-slot)
     std::vector<uint8_t> pktUnit; ///< Raw bytes of the packet unit being sent
+
+    /// Repeat and mute decisions for the received voice.
+    P25::ImbeConcealment concealment;
+    /// Last received voice frame played, to repeat.
+    uint8_t lastVoiceFrame[P25::ImbeConcealment::FRAME_BYTES];
 };
 
 #endif /* OPMODE_P25_H */

@@ -66,30 +66,15 @@ static OpMode_P25::Tuning modemTuning = {
 namespace
 {
 
-constexpr size_t IMBE_PER_LDU = 9;
+static_assert(ImbeConcealment::CODEWORDS == CAMBEFEC::IMBE_CODEWORDS,
+              "IMBE codeword count mismatch");
+static_assert(ImbeConcealment::FRAME_BYTES == AudioCodec::FRAME_BYTES,
+              "IMBE frame size mismatch");
 
-/// Voice frames of an LDU whose FEC needed more than this many bit
-/// corrections are muted as erased: they decode to loud noise. A clean
-/// unit typically needs a handful; a faded one hundreds.
-// Concealment gate: LDUs whose FEC repair touched more voice bits than
-// this are muted instead of played. Raised 20 -> 24 with the erasure
-// decoders (line 7c): provably-exact rescues legitimately change more
-// bits than blind correction did, and on the field captures T=24 restores
-// the delivered-frame count to at least the pre-erasure level at T=20
-// (walkA 418 vs 415, walkB 485 vs 468) while still concealing the
-// deepest fades (worst LDU touches 163 bits). Bench-listen confirmation
-// pending; see FOD-ROADMAP.md line 7c.
-constexpr unsigned int VOICE_ERASURE_THRESHOLD = 24;
-
-/// Erasure concealment: the last good frame is repeated with the
-/// output gain halved every frame, then silence. The ramp prevents the
-/// speaker pop of an abrupt cut and the synthesizer ring-up of a frozen
-/// frame played at full level.
-constexpr uint8_t ERASURE_GAIN[] = { 50, 25, 13, 6, 3 };
-constexpr size_t ERASURE_GAIN_N = 5;
-uint8_t lastGoodFrame[AudioCodec::FRAME_BYTES];
-bool lastGoodValid = false;
-size_t erasureStep = 0;
+/// A low-level IMBE frame, sent or played when there is no voice.
+constexpr uint8_t QUIET_FRAME[AudioCodec::FRAME_BYTES] = {
+    0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45,
+};
 
 /*
  * Status symbols, one dibit every 70 bits of a unit, of a value a subscriber
@@ -424,12 +409,11 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
 
         case Nid::DUID_LDU1:
         case Nid::DUID_LDU2: {
-            // Working copy: the FEC repair modifies the unit in place.
-            // The return value counts the voice bits the FEC had to
-            // change: a quality metric for the frames below.
+            // Working copy: the FEC repair modifies the unit in place and
+            // counts the bits it corrected in every voice codeword.
             memcpy(txUnit, unit.data(), 216);
-            const unsigned int voiceErrs =
-                audio.process(txUnit, demodulator.getFrameSoft().data());
+            uint8_t voiceErrs[CP25Audio::IMBE_FRAMES][CAMBEFEC::IMBE_CODEWORDS];
+            audio.process(txUnit, demodulator.getFrameSoft().data(), voiceErrs);
 
             if (duid == Nid::DUID_LDU1) {
                 // The link control carries the call's addresses: the
@@ -468,43 +452,13 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             }
 
             if (pthSts == PATH_OPEN) {
-                if (AudioCodec::running() == false)
+                if (AudioCodec::running() == false) {
                     AudioCodec::startDecode(rxAudioPath);
-
-                uint8_t imbe[AudioCodec::FRAME_BYTES];
-                if (voiceErrs <= VOICE_ERASURE_THRESHOLD) {
-                    for (unsigned n = 0; n < IMBE_PER_LDU; n++) {
-                        audio.decode(txUnit, imbe, n);
-                        AudioCodec::pushFrame(imbe, false);
-                        if (n == IMBE_PER_LDU - 1) {
-                            memcpy(lastGoodFrame, imbe,
-                                   AudioCodec::FRAME_BYTES);
-                            lastGoodValid = true;
-                        }
-                    }
-                    erasureStep = 0;
-                } else {
-                    // Frame erasure: a unit whose voice FEC needed this
-                    // many corrections decodes to loud garbage. Repeat
-                    // the last good frame with the gain halved every
-                    // frame - the ramp prevents both the pop of an
-                    // abrupt cut and the ring-up of a frozen frame -
-                    // then continue with silence frames, keeping the
-                    // queue fed so the playback timing is unaffected.
-                    static const uint8_t quiet[AudioCodec::FRAME_BYTES] = {
-                        0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D,
-                        0xF2, 0x7B, 0x3D, 0x9E, 0x45
-                    };
-                    for (unsigned n = 0; n < IMBE_PER_LDU; n++) {
-                        if (lastGoodValid && erasureStep < ERASURE_GAIN_N) {
-                            AudioCodec::pushFrame(lastGoodFrame, false,
-                                                  ERASURE_GAIN[erasureStep]);
-                            erasureStep += 1;
-                        } else {
-                            AudioCodec::pushFrame(quiet, false);
-                        }
-                    }
+                    concealment.reset();
                 }
+
+                for (size_t n = 0; n < CP25Audio::IMBE_FRAMES; n++)
+                    playVoiceFrame(n, voiceErrs[n]);
             }
         } break;
 
@@ -560,6 +514,30 @@ void OpMode_P25::stopRxAudio()
     rxAudioPath = -1;
 }
 
+void OpMode_P25::playVoiceFrame(const size_t n, const uint8_t *errors)
+{
+    uint8_t imbe[AudioCodec::FRAME_BYTES];
+    audio.decode(txUnit, imbe, n);
+
+    switch (concealment.update(imbe, errors)) {
+        case ImbeConcealment::Action::PLAY:
+            memcpy(lastVoiceFrame, imbe, sizeof(lastVoiceFrame));
+            AudioCodec::pushFrame(imbe, false);
+            break;
+
+        case ImbeConcealment::Action::REPEAT:
+            // Resending the last played bits repeats its model parameters
+            // the way the vocoder's own repeat on an invalid b0 does.
+            AudioCodec::pushFrame(lastVoiceFrame, false);
+            break;
+
+        case ImbeConcealment::Action::MUTE:
+            // A quiet frame rather than none keeps the playback timing.
+            AudioCodec::pushFrame(QUIET_FRAME, false);
+            break;
+    }
+}
+
 void OpMode_P25::sendVoiceUnit(const bool ldu2)
 {
     memset(txUnit, 0x00, sizeof(txUnit));
@@ -570,14 +548,11 @@ void OpMode_P25::sendVoiceUnit(const bool ldu2)
     else
         txData.encodeLDU1(txUnit);
 
-    // Nine 20 ms IMBE frames; silence if the codec has nothing (path lost)
-    static const uint8_t silence[AudioCodec::FRAME_BYTES] = {
-        0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45
-    };
-    for (unsigned n = 0; n < IMBE_PER_LDU; n++) {
+    // Nine 20 ms IMBE frames; quiet if the codec has nothing (path lost)
+    for (unsigned n = 0; n < CP25Audio::IMBE_FRAMES; n++) {
         uint8_t imbe[AudioCodec::FRAME_BYTES];
         if (AudioCodec::popFrame(imbe, true) != 0)
-            memcpy(imbe, silence, sizeof(imbe));
+            memcpy(imbe, QUIET_FRAME, sizeof(imbe));
         audio.encode(txUnit, imbe, n);
     }
 
