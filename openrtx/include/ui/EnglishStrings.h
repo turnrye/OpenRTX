@@ -260,5 +260,8 @@ const stringsTable_t englishStrings =
     .emergencyShort    = N_("EMRG"),
     // i18n: P25 emergency state: our calls go out as emergency calls
     .emergency         = N_("Emergency"),
+    // i18n: a P25 trunking system is received, shown before its system
+    // and site IDs; keep it short
+    .trunkSystemShort  = N_("SYS"),
 };
 #endif  // ENGLISHSTRINGS_H

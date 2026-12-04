@@ -530,12 +530,19 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
                   static_cast<unsigned>(s.settings.dmr_colorcode));
     } else if (ch.mode == OPMODE_P25) {
         /* An encrypted call being received, muted, shows its ALGID in place
-         * of the NAC. */
+         * of the NAC; a trunking control channel its system and site. */
         const rtxStatus_t *rs = rtx_getStatus();
         if (!txing && rs->lsfOk && (rs->p25RxEncrypted != 0u)) {
             t.detailTag = STR(encryptedShort).str();
             sniprintf(t.detail, sizeof(t.detail), "%02X",
                       static_cast<unsigned>(rs->p25RxAlgId));
+#ifdef CONFIG_P25
+        } else if (!txing && (rs->p25Trunk.siteValid != 0u)) {
+            t.detailTag = STR(trunkSystemShort).str();
+            sniprintf(t.detail, sizeof(t.detail), "%03X-%u",
+                      static_cast<unsigned>(rs->p25Trunk.sysId & 0xFFFu),
+                      static_cast<unsigned>(rs->p25Trunk.site));
+#endif
         } else {
             t.detailTag = STR(NAC).str();
             sniprintf(t.detail, sizeof(t.detail), "%03X",

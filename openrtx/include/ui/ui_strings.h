@@ -202,6 +202,7 @@ typedef struct
     const char* talkerAlias;
     const char* emergencyShort;
     const char* emergency;
+    const char* trunkSystemShort;
 }
 stringsTable_t;
 
