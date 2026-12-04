@@ -34,6 +34,17 @@ constexpr unsigned FIELD_POLY = 0x61; // x^6 + x^5 + 1
 // minimal polynomials of alpha^1 .. alpha^22 over the field above.
 constexpr uint64_t GENERATOR = 0xD4DCBBD0C9B3ULL;
 
+/*
+ * The all-ones word is a codeword: alpha^0 is not a root of g(x), so the
+ * all-ones polynomial, which vanishes at every other power of alpha, is a
+ * multiple of it. It decodes as NAC $FFF with DUID $F (TDULC), and a run of
+ * -3 symbols forms it: discriminator clicks on a CQPSK signal, or squelch
+ * tail noise, produce it after a frame sync. No system is expected to
+ * transmit it, so the decoder rejects it.
+ */
+constexpr uint16_t ALL_ONES_NAC = 0xFFF;
+constexpr uint8_t ALL_ONES_DUID = 0xF;
+
 struct Field {
     uint8_t exp[126];
     uint8_t log[64];
@@ -93,6 +104,11 @@ inline void flipBit(uint8_t *data, const unsigned pos)
 inline unsigned bitOfDegree(const unsigned degree)
 {
     return (degree >= 47) ? (degree - 47) : (degree + 16);
+}
+
+inline bool isAllOnes(const uint16_t nac, const uint8_t duid)
+{
+    return (nac == ALL_ONES_NAC) && (duid == ALL_ONES_DUID);
 }
 
 } // namespace
@@ -251,7 +267,7 @@ bool Nid::decode(const uint8_t *in, uint16_t &nac, uint8_t &duid,
                  const uint8_t *reliability)
 {
     if (decodeHard(in, nac, duid))
-        return true;
+        return isAllOnes(nac, duid) == false;
     if (reliability == nullptr)
         return false;
 
@@ -290,7 +306,7 @@ bool Nid::decode(const uint8_t *in, uint16_t &nac, uint8_t &duid,
     auto consider = [&](const uint8_t *cand, unsigned extraFlips) {
         uint16_t n;
         uint8_t d;
-        if (!decodeHard(cand, n, d))
+        if (!decodeHard(cand, n, d) || isAllOnes(n, d))
             return;
         // Reliability-weighted distance between the received word and the
         // codeword this candidate decodes to.
