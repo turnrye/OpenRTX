@@ -67,6 +67,9 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_OVERSAMPLE 8
 #define CONFIG_MIC_AGC
 
+/* Decoded voice gain, as M17 audio is quite low on this radio */
+#define CONFIG_CODEC_DECODE_GAIN 2
+
 #ifdef __cplusplus
 }
 #endif

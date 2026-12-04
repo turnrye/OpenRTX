@@ -19,11 +19,12 @@
  */
 enum class FmConfig : uint8_t
 {
-    BPF_EN     = 1 << 7,    ///< Enable band-pass filter.
-    COMP_EN    = 1 << 6,    ///< Enable compression.
-    PREEMPH_EN = 1 << 5,    ///< Enable preemphasis.
-    BW_25kHz   = 1 << 4,    ///< 25kHz TX bandwidth.
-    BW_12p5kHz = 0          ///< 12.5kHz TX bandwidth.
+    BPF_EN      = 1 << 7,   ///< Enable band-pass filter.
+    COMP_EN     = 1 << 6,   ///< Enable compression.
+    PREEMPH_EN  = 1 << 5,   ///< Enable preemphasis on TX, de-emphasis on RX.
+    BW_25kHz    = 1 << 4,   ///< 25kHz TX bandwidth.
+    RX_BW_25kHz = 1 << 2,   ///< 25kHz RX bandwidth (HR_C6000), else 12.5kHz.
+    BW_12p5kHz  = 0,        ///< 12.5kHz TX bandwidth.
 };
 
 /**
@@ -188,6 +189,21 @@ public:
      * Stop analog FM transmission.
      */
     void stopAnalogTx();
+
+    /**
+     * Set the FM TX soft limiter, which caps the peak deviation, for the
+     * channel bandwidth.
+     *
+     * @param bandwidth: FmConfig::BW_12p5kHz or FmConfig::BW_25kHz.
+     */
+    void setModLimit(const FmConfig bandwidth);
+
+    /**
+     * Configure analog FM reception.
+     *
+     * @param cfg: RX configuration parameters, e.g. bandwidth.
+     */
+    void setAnalogRxConfig(const FmConfig cfg);
 
     /**
      * Set the value of a configuration register.

@@ -545,7 +545,7 @@ void vp_tick()
         vpStartTime = 0;
         voicePromptActive = true;
         enableSpkOutput();
-        codec_startDecode(vpAudioPath);
+        codec_startDecode(vpAudioPath, 1);
     }
 
     if (voicePromptActive == false)

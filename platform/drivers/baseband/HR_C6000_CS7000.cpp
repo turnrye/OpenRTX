@@ -9,6 +9,16 @@
 #include "hwconfig.h"
 #include "drivers/baseband/HR_C6000.h"
 
+/*
+ * FM TX limiter values, register 0x3F (HR_C6000 datasheet, pages 54 and 73).
+ * The datasheet gives no units; measured on a CS7000-PLUS, the peak deviation
+ * is capped at 2.24kHz with 0x04 and 4.26kHz with 0x08, and 0x08 keeps a 25kHz
+ * channel within 16kHz occupied bandwidth even when overdriven. Datasheet:
+ * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+ */
+static constexpr uint8_t FM_LIMIT_12P5 = 0x04;
+static constexpr uint8_t FM_LIMIT_25   = 0x08;
+
 static const uint8_t initSeq1[] =
 {
     0x04, 0x00, 0xFF, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x21, 0x0B, 0xB8, 0x00
@@ -225,7 +235,11 @@ void HR_Cx000< M >::fmMode()
     writeReg(M::CONFIG, 0x00, 0x3F);  // Reset DMR and physical layer
     writeReg(M::CONFIG, 0x10, 0x80);  // Modulator mode FM
     writeReg(M::CONFIG, 0x35, 0x20);  // FM deviation coefficient
-    writeReg(M::CONFIG, 0x3E, 0x06);  // FM receiving end modulation frequency offset coefficient
+    // FM_dev_coef_r sets the RX audio gain, as 1/value, ahead of a fixed limit
+    // in the chip; 0x0A leaves headroom for full deviation. HR_C6000 datasheet,
+    // page 73:
+    // https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+    writeReg(M::CONFIG, 0x3E, 0x0A);  // FM RX deviation coefficient
     writeReg(M::CONFIG, 0x81, 0x00);  // InterClass1Mask, all interrupts masked
     writeReg(M::CONFIG, 0x60, 0x00);  // TransControl, all off
     writeReg(M::CONFIG, 0x34, 0xBC);  // Band pass filter on, pre-emphasis on, wide bandwidth, 25kHz bandiwdth, RX bandwidth 25kHz
@@ -263,7 +277,29 @@ void HR_Cx000< M >::stopAnalogTx()
 {
     writeReg(M::CONFIG, 0x60, 0x00);    // Stop analog transmission
     writeReg(M::CONFIG, 0xE0, 0xC9);    // Codec enabled, LineIn1, LineOut2, I2S slave mode
-    writeReg(M::CONFIG, 0x34, 0x98);    // FM bpf enabled, 25kHz bandwidth
+    writeReg(M::CONFIG, 0x34, 0xBC);    // Back to the RX setting of fmMode(), de-emphasis on
+}
+
+template< class M >
+void HR_Cx000< M >::setModLimit(const FmConfig bandwidth)
+{
+    uint8_t limit = FM_LIMIT_12P5;
+    if(bandwidth == FmConfig::BW_25kHz)
+        limit = FM_LIMIT_25;
+
+    writeReg(M::CONFIG, 0x3F, limit);
+}
+
+/*
+ * Register 0x34 bit 2 selects the RX low pass filter, 2.55kHz for 12.5kHz
+ * channels or 3kHz for 25kHz ones, and bit 5 the de-emphasis. HR_C6000
+ * datasheet, pages 56 and 71-72:
+ * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+ */
+template< class M >
+void HR_Cx000< M >::setAnalogRxConfig(const FmConfig cfg)
+{
+    writeReg(M::CONFIG, 0x34, static_cast< uint8_t >(cfg));
 }
 
 void HR_C6000::dmrDirectMode()

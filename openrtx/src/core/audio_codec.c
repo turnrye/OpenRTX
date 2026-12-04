@@ -32,6 +32,7 @@
 #endif
 
 static pathId audioPath;
+static uint8_t decodeGain;
 
 static uint8_t initCnt = 0;
 static bool running;
@@ -50,7 +51,8 @@ static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
 static void *decodeFunc(void *arg);
-static bool startThread(const pathId path, void *(*func)(void *));
+static bool startThread(const pathId path, void *(*func)(void *),
+                        const uint8_t gain);
 static void stopThread();
 static void threadStopped();
 
@@ -84,12 +86,12 @@ void codec_terminate()
 
 bool codec_startEncode(const pathId path)
 {
-    return startThread(path, encodeFunc);
+    return startThread(path, encodeFunc, 1);
 }
 
-bool codec_startDecode(const pathId path)
+bool codec_startDecode(const pathId path, const uint8_t gain)
 {
-    return startThread(path, decodeFunc);
+    return startThread(path, decodeFunc, gain);
 }
 
 void codec_stop(const pathId path)
@@ -197,21 +199,21 @@ static void *encodeFunc(void *arg)
 
     // Set up first: the exit path releases it
     if (micFrame_init(&mic) < 0)
-        goto exit;
+        goto exit_free;
 
     // Allocate on the heap, as the stack isn't big enough for oversampling
     // above 2 or so.
     adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
                     * sizeof(stream_sample_t));
     if (adcBuf == NULL)
-        goto exit;
+        goto exit_free;
 
     iStream = audioStream_start(iPath, adcBuf,
                                 DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE,
                                 8000 * CONFIG_MIC_OVERSAMPLE,
                                 STREAM_INPUT | BUF_CIRC_DOUBLE);
     if (iStream < 0)
-        goto exit;
+        goto exit_free;
 
     codec2 = codec2_create(CODEC2_MODE_3200);
 
@@ -266,7 +268,7 @@ static void *encodeFunc(void *arg)
     audioStream_terminate(iStream);
     codec2_destroy(codec2);
 
-exit:
+exit_free:
     free(adcBuf);
     micFrame_terminate(&mic);
 
@@ -334,11 +336,10 @@ static void *decodeFunc(void *arg)
         if (newData) {
             codec2_decode(codec2, audioBuf, ((uint8_t *)&frame));
 
-#ifdef PLATFORM_MD3x0
-            // Bump up volume a little bit, as on MD3x0 is quite low
-            for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)
-                audioBuf[i] *= 2;
-#endif
+            if (decodeGain > 1) {
+                for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)
+                    audioBuf[i] = s16_mulSat(audioBuf[i], decodeGain);
+            }
 
         } else {
             memset(audioBuf, 0x00, CODEC2_FRAME_SAMPLES * sizeof(int16_t));
@@ -360,7 +361,8 @@ static void *decodeFunc(void *arg)
     return NULL;
 }
 
-static bool startThread(const pathId path, void *(*func)(void *))
+static bool startThread(const pathId path, void *(*func)(void *),
+                        const uint8_t gain)
 {
     // Bad incoming path
     if (audioPath_getStatus(path) != PATH_OPEN)
@@ -390,6 +392,7 @@ static bool startThread(const pathId path, void *(*func)(void *))
 
     running = true;
     audioPath = path;
+    decodeGain = gain;
     pthread_mutex_unlock(&init_mutex);
 
     readPos = 0;

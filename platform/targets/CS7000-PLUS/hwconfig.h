@@ -86,7 +86,7 @@ extern const struct gpsDevice gps;
 #define CONFIG_VIBRATION
 
 /* Microphone audio input */
-#define CONFIG_MIC_GAIN 32
+#define CONFIG_MIC_GAIN 45
 #define CONFIG_MIC_OVERSAMPLE 6
 #define CONFIG_MIC_AGC
 /* Its usual talker arrives about 15 dB under the AGC's target at gain 32 */
@@ -95,6 +95,9 @@ extern const struct gpsDevice gps;
 /* CAT control over the USB virtual COM port */
 #define CONFIG_CAT
 extern const struct chardev_ops cat_chardev;
+
+/* Decoded voice gain, so M17 plays as loud as FM */
+#define CONFIG_CODEC_DECODE_GAIN 2
 
 #ifdef __cplusplus
 }
