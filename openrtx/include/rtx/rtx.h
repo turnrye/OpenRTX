@@ -282,6 +282,21 @@ int rtx_holdPtt(const long long until);
  */
 void rtx_releasePtt();
 
+/**
+ * Turn the monitor on or off: while it is on, the operating mode plays any
+ * signal it can decode, whatever its addressing, as a monitor switch does.
+ * Only P25 has a monitor squelch for now. This function can be called from
+ * any thread.
+ * @param on: true to monitor.
+ */
+void rtx_setMonitor(const bool on);
+
+/**
+ * Get whether the monitor is on. This function can be called from any thread.
+ * @return true while monitoring.
+ */
+bool rtx_monitorActive();
+
 #ifdef __cplusplus
 }
 #endif

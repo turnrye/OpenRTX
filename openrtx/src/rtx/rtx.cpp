@@ -47,6 +47,7 @@ static std::atomic<uint32_t> pttHeldUntil(0); // End of the hold, from getTick()
 
 static TxTimeout txTimeout;                   // Transmit timeout of every mode
 static std::atomic<bool> txTimedOut(false);   // The timeout withdrew the PTT
+static std::atomic<bool> monitor(false);      // Monitor squelch asked for
 
 static bool pttHoldRunning();
 
@@ -331,6 +332,16 @@ int rtx_holdPtt(const long long until)
 void rtx_releasePtt()
 {
     pttHeld = false;
+}
+
+void rtx_setMonitor(const bool on)
+{
+    monitor = on;
+}
+
+bool rtx_monitorActive()
+{
+    return monitor;
 }
 
 int rtx_addPacketRx(struct pktDesc *packet)

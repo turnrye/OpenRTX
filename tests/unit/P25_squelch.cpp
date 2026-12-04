@@ -69,3 +69,26 @@ TEST_CASE("P25 receive NAC $F7E accepts any NAC", "[p25][squelch]")
     CHECK(sq.nacPasses(OTHER_NAC));
     CHECK_FALSE(sq.callPasses(false, OTHER_TG));
 }
+
+TEST_CASE("P25 monitor squelch plays any NAC and any destination",
+          "[p25][squelch]")
+{
+    P25Squelch sq;
+    sq.configure(P25Squelch::MODE_MONITOR, OUR_NAC, OUR_ID, OUR_TG);
+
+    CHECK(sq.nacPasses(OUR_NAC));
+    CHECK(sq.nacPasses(OTHER_NAC));
+    CHECK(sq.callPasses(false, OTHER_TG));
+    CHECK(sq.callPasses(true, OTHER_ID));
+}
+
+TEST_CASE("P25 squelch leaves Monitor for the configured mode",
+          "[p25][squelch]")
+{
+    P25Squelch sq;
+    sq.configure(P25Squelch::MODE_MONITOR, OUR_NAC, OUR_ID, OUR_TG);
+    sq.configure(P25Squelch::MODE_SELECTIVE, OUR_NAC, OUR_ID, OUR_TG);
+
+    CHECK_FALSE(sq.nacPasses(OTHER_NAC));
+    CHECK_FALSE(sq.callPasses(false, OTHER_TG));
+}

@@ -14,9 +14,10 @@
 #include <cstdint>
 
 /**
- * Squelch of a P25 subscriber: which received calls are played, in the
- * Normal or Selective mode (TIA-102.BAAD-B 6.1.1.3 for group calls, 6.4.1.3
- * for unit-to-unit calls).
+ * Squelch of a P25 subscriber: which received calls are played, in one of
+ * the three modes a subscriber shall support, Normal, Selective and Monitor
+ * (TIA-102.BAAD-B 6.1.1.3 for group calls, 6.4.1.3 for unit-to-unit calls).
+ * Encrypted voice stays muted in every mode, as Monitor allows.
  */
 class P25Squelch
 {
@@ -27,6 +28,7 @@ public:
     enum Mode : uint8_t {
         MODE_NORMAL,    ///< Our NAC, any destination.
         MODE_SELECTIVE, ///< Our NAC, to one of our talkgroups or our ID.
+        MODE_MONITOR,   ///< Any NAC, any destination.
     };
 
     /// Receive NAC that accepts any NAC.

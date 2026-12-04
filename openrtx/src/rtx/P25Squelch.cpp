@@ -26,7 +26,7 @@ void P25Squelch::configure(const Mode mode, const uint16_t nac,
 
 bool P25Squelch::nacPasses(const uint16_t nac) const
 {
-    if (this->nac == NAC_ANY)
+    if ((mode == MODE_MONITOR) || (this->nac == NAC_ANY))
         return true;
 
     return nac == this->nac;

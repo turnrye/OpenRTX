@@ -186,6 +186,7 @@ void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
 {
     (void)newCfg;
 
+    // The monitor switch can change at any time, not only with the config
     configureSquelch(status);
 
 #if defined(PLATFORM_MOD17)
@@ -501,7 +502,9 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
 void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
 {
     P25Squelch::Mode mode = P25Squelch::MODE_NORMAL;
-    if (status->p25DstCheck)
+    if (rtx_monitorActive())
+        mode = P25Squelch::MODE_MONITOR;
+    else if (status->p25DstCheck)
         mode = P25Squelch::MODE_SELECTIVE;
 
     squelch.configure(mode, status->p25Nac, status->p25SrcId, status->p25DstId);
