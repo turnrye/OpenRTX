@@ -49,6 +49,15 @@ class Demodulator
 {
 public:
     /**
+     * Modulation of the received signal (TIA-102.BAAA-A 9.1, page 41). Both
+     * are received through the FM discriminator.
+     */
+    enum class Modulation {
+        C4FM,  ///< Constant envelope 4-level FM
+        CQPSK, ///< Linear simulcast (LSM), amplitude and phase modulated
+    };
+
+    /**
      * Constructor.
      */
     Demodulator();
@@ -165,6 +174,21 @@ public:
      */
     bool isLocked();
 
+    /**
+     * Set the modulation of the received signal. It can be changed between
+     * two update() calls: the lock is dropped and the stream acquired
+     * afresh.
+     *
+     * CQPSK through a discriminator puts most of a symbol's phase change
+     * into a few samples where the envelope dips, and a phase step beyond
+     * 180 degrees comes out of the discriminator a whole turn off. With
+     * CQPSK selected, the filtered baseband is folded back into one turn
+     * of carrier phase, which the integrate and dump filter makes exact.
+     *
+     * @param modulation: modulation of the received signal.
+     */
+    void setModulation(const Modulation modulation);
+
 private:
     /**
      * Quantize a given sample to its corresponding symbol and append it to
@@ -231,6 +255,32 @@ private:
      * fractional value.
      */
     void setTiming(const float centre);
+
+    /**
+     * Fold a filtered sample into one turn of carrier phase centred on
+     * zero, when a fold period is set.
+     *
+     * @param value: filtered baseband sample.
+     * @return the folded sample.
+     */
+    float foldPhase(const float value) const;
+
+    /**
+     * Set the fold period, caching its reciprocal.
+     *
+     * @param period: one turn of carrier phase in sample units, 0 for no
+     * folding.
+     */
+    void setFoldPeriod(const float period);
+
+    /**
+     * Fold with the period given by the outer symbol level, when receiving
+     * CQPSK.
+     *
+     * @param verified: the level comes from a validated frame sync, keep
+     * the period for when the lock is lost.
+     */
+    void foldFromLevels(const bool verified);
 
     /**
      * Baseband sampled at 24 kHz, half of an LDU per buffer.
@@ -308,6 +358,25 @@ private:
      */
     static constexpr float SOFT_FULL = 1.0f;
 
+    /*
+     * One turn of carrier phase in units of the outer symbol level: the
+     * outer symbols step the phase by +-135 degrees (TIA-102.BAAA-A Table
+     * 9-1, page 41), so 360 degrees is 8/3 of the outer level. On an
+     * off-air simulcast capture the decode rate plateaus between 2.6 and
+     * 2.67 and drops by a sixth at 2.4 or 3.0.
+     */
+    static constexpr float FOLD_TURN = 8.0f / 3.0f;
+
+    Modulation modulation; ///< Modulation received
+    float foldPeriod;      ///< One turn, 0 when not folding
+    float foldInverse;     ///< 1 / foldPeriod, 0 likewise
+    /*
+     * Fold period learnt at the last validated frame sync, 0 when none
+     * since the reception started. The first acquisition is made unfolded,
+     * so no per-target discriminator gain needs calibrating, and a lost
+     * lock is hunted for again with the learnt period.
+     */
+    float learntFoldPeriod;
     DemodState demodState;               ///< Demodulator state
     Modem::BasebandInput input;          ///< Baseband on its way in.
     std::unique_ptr<frame_t> demodFrame; ///< Frame being demodulated.

@@ -49,6 +49,13 @@ static Channel simulcastChannel()
  */
 static constexpr size_t MAX_BIT_ERRORS = 8;
 
+/*
+ * Frames of NUM_FRAMES the CQPSK receiver must recover on the simulcast
+ * channel: it recovers 23 with the ideal discriminator and 22 through the
+ * audio low pass, against 2 received as C4FM.
+ */
+static constexpr size_t MIN_RECOVERED = 20;
+
 static size_t bitErrors(const frame_t &a, const frame_t &b)
 {
     size_t errors = 0;
@@ -59,10 +66,12 @@ static size_t bitErrors(const frame_t &a, const frame_t &b)
 }
 
 static size_t framesRecovered(const std::vector<int16_t> &baseband,
-                              const std::vector<frame_t> &frames)
+                              const std::vector<frame_t> &frames,
+                              const Demodulator::Modulation modulation)
 {
     Demodulator dem;
     dem.init();
+    dem.setModulation(modulation);
 
     size_t recovered = 0;
     size_t next = 0;
@@ -132,6 +141,23 @@ TEST_CASE("P25 CQPSK signal: the discriminator integrates to the symbol "
     REQUIRE(wrapped > 0);
 }
 
+/*
+ * Frames recovered on the simulcast channel, received as C4FM (no fold) and
+ * as CQPSK, printed for the record.
+ */
+static size_t receive(const char *name, const std::vector<int16_t> &baseband,
+                      const std::vector<frame_t> &frames)
+{
+    const size_t c4fm = framesRecovered(baseband, frames,
+                                        Demodulator::Modulation::C4FM);
+    const size_t cqpsk = framesRecovered(baseband, frames,
+                                         Demodulator::Modulation::CQPSK);
+    printf("CQPSK simulcast, %s: %zu of %zu frames as C4FM, %zu as CQPSK\n",
+           name, c4fm, frames.size(), cqpsk);
+
+    return cqpsk;
+}
+
 TEST_CASE("P25 CQPSK receive, simulcast channel", "[p25][cqpsk]")
 {
     const auto frames = lduFrames(NUM_FRAMES, FRAME_SEED);
@@ -140,17 +166,27 @@ TEST_CASE("P25 CQPSK receive, simulcast channel", "[p25][cqpsk]")
     SECTION("Ideal discriminator")
     {
         Receiver receiver;
-        const size_t got = framesRecovered(discriminate(iq, receiver), frames);
-        printf("CQPSK simulcast, ideal discriminator: %zu of %zu frames\n", got,
-               frames.size());
+        const auto rx = discriminate(iq, receiver);
+        REQUIRE(receive("ideal discriminator", rx, frames) >= MIN_RECOVERED);
     }
 
     SECTION("Discriminator with a 3.5 kHz audio low pass")
     {
         Receiver receiver;
         receiver.audioLowPass = true;
-        const size_t got = framesRecovered(discriminate(iq, receiver), frames);
-        printf("CQPSK simulcast, 3.5 kHz audio: %zu of %zu frames\n", got,
-               frames.size());
+        const auto rx = discriminate(iq, receiver);
+        REQUIRE(receive("3.5 kHz audio", rx, frames) >= MIN_RECOVERED);
+    }
+
+    /*
+     * Clipping before the integrate and dump loses the area of the clicks,
+     * which the fold needs: this case is known to fail, and only has to
+     * run through.
+     */
+    SECTION("Discriminator clipped at 4 kHz")
+    {
+        Receiver receiver;
+        receiver.clip = 4000.0f;
+        receive("clipped", discriminate(iq, receiver), frames);
     }
 }

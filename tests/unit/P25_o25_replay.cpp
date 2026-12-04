@@ -51,7 +51,7 @@ static void printHelp()
     puts("Usage: p25_o25_replay [OPTIONS] <baseband.s16>");
     puts("Options:");
     puts("--invert\t Invert the baseband polarity");
-    puts("--mod <m>\t Modulation, c4fm (default) or cqpsk");
+    puts("--mod <m>\t Modulation received, c4fm (default) or cqpsk");
     puts("--quiet\t\t Print the summary only");
     puts("--softhist\t Print soft decision statistics");
     puts("--nosoft\t Decode with hard decisions only");
@@ -135,6 +135,8 @@ int main(int argc, char **argv)
 
     Demodulator dem;
     dem.init();
+    if (strcmp(mod, "cqpsk") == 0)
+        dem.setModulation(Demodulator::Modulation::CQPSK);
     CP25Data data;
     CP25Audio audio;
 
