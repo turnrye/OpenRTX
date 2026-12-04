@@ -238,7 +238,8 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
 
 /**
  * ZF: P25 settings, one record: source and destination IDs (8 digits each),
- * NAC (3 hexadecimal digits) and the destination check (0 or 1).
+ * NAC (3 hexadecimal digits), the destination check and unit-to-unit calls
+ * (0 or 1 each). A record set without the last flag sets a group call.
  */
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer);
 

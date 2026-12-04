@@ -35,8 +35,11 @@ static constexpr size_t NAC_DIGITS = 3;
 // then the optional talker alias flag
 static constexpr size_t ZE_LENGTH = (2 * ID_DIGITS) + 2 + 3;
 
-// ZF record: source ID, destination ID, NAC, destination check
-static constexpr size_t ZF_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
+// ZF record: source ID, destination ID, NAC, destination check, then the
+// unit-to-unit flag, optional when setting: a record without it, as hosts
+// sent before it existed, sets a group call
+static constexpr size_t ZF_GROUP_LENGTH = (2 * ID_DIGITS) + NAC_DIGITS + 1;
+static constexpr size_t ZF_LENGTH = ZF_GROUP_LENGTH + 1;
 
 /**
  * Read a field of digits from a record.
@@ -156,22 +159,30 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
         answer.appendNumber(st.p25_dstId, ID_DIGITS);
         answer.appendNumber(st.p25_nac, NAC_DIGITS, 16);
         answer.appendNumber(st.p25_dst_check, 1);
+        answer.appendNumber(st.p25_private_call, 1);
         return 0;
     }
 
-    if (req.len != ZF_LENGTH)
+    if ((req.len != ZF_LENGTH) && (req.len != ZF_GROUP_LENGTH))
         return -EINVAL;
 
     const char *f = req.args;
     uint32_t src, dst, nac;
     bool dstCheck;
+    bool privateCall = false;
     // A P25 talkgroup is 16 bits and never 0, a unit ID at most 9,999,999:
     // refuse what the air interface cannot carry rather than truncate it.
     bool valid = readField(f, ID_DIGITS, P25_UNIT_ID_MAX, src)
-              && readField(f + ID_DIGITS, ID_DIGITS, P25_TALKGROUP_MAX, dst)
+              && readField(f + ID_DIGITS, ID_DIGITS, P25_UNIT_ID_MAX, dst)
               && (dst != 0) && readHex(f + (2 * ID_DIGITS), NAC_DIGITS, nac)
-              && (nac <= NAC_MAX) && readFlag(f[ZF_LENGTH - 1], dstCheck);
+              && (nac <= NAC_MAX) && readFlag(f[ZF_GROUP_LENGTH - 1], dstCheck);
+    if (req.len == ZF_LENGTH)
+        valid = valid && readFlag(f[ZF_LENGTH - 1], privateCall);
     if (valid == false)
+        return -EINVAL;
+
+    // Only a unit-to-unit call goes to a destination above 16 bits
+    if ((privateCall == false) && (dst > P25_TALKGROUP_MAX))
         return -EINVAL;
 
     cat_editSettings([=](settings_t &st) {
@@ -179,6 +190,7 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
         st.p25_dstId = dst;
         st.p25_nac = nac;
         st.p25_dst_check = dstCheck;
+        st.p25_private_call = privateCall;
     });
     return 0;
 }

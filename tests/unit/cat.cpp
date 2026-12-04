@@ -470,23 +470,47 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
     SECTION("ZF carries the P25 settings in one record")
     {
         REQUIRE(
-            answers("ZF0310612300000001F7E1;ZF;", "ZF0310612300000001F7E1;"));
+            answers("ZF0310612300000001F7E10;ZF;", "ZF0310612300000001F7E10;"));
         REQUIRE(state.settings.p25_srcId == 3106123);
         REQUIRE(state.settings.p25_dstId == 1);
         REQUIRE(state.settings.p25_nac == 0xF7E);
         REQUIRE(state.settings.p25_dst_check == 1);
+        REQUIRE(state.settings.p25_private_call == 0);
 
         // A talkgroup above 16 bits or of 0, a unit ID above 9,999,999
-        REQUIRE(answers("ZF0310612300065536F7E1;", "?;"));
-        REQUIRE(answers("ZF0310612300000000F7E1;", "?;"));
-        REQUIRE(answers("ZF1000000000000001F7E1;", "?;"));
+        REQUIRE(answers("ZF0310612300065536F7E10;", "?;"));
+        REQUIRE(answers("ZF0310612300000000F7E10;", "?;"));
+        REQUIRE(answers("ZF1000000000000001F7E10;", "?;"));
         REQUIRE(
-            answers("ZF0999999900065535F7E1;ZF;", "ZF0999999900065535F7E1;"));
+            answers("ZF0999999900065535F7E10;ZF;", "ZF0999999900065535F7E10;"));
 
-        // A lower-case or non-hex NAC, a flag of 2
-        REQUIRE(answers("ZF0310612300000001f7e1;", "?;"));
-        REQUIRE(answers("ZF0310612300000001G7E1;", "?;"));
+        // A unit-to-unit call goes to a unit ID, 1 to 9,999,999
+        REQUIRE(
+            answers("ZF0310612309999999F7E11;ZF;", "ZF0310612309999999F7E11;"));
+        REQUIRE(state.settings.p25_dstId == 9999999);
+        REQUIRE(state.settings.p25_private_call == 1);
+        REQUIRE(answers("ZF0310612310000000F7E11;", "?;"));
+        REQUIRE(answers("ZF0310612300000000F7E11;", "?;"));
+
+        // The record of hosts that predate the unit-to-unit flag, as the
+        // acceptance tests send it: a group call, read back in full
+        REQUIRE(answers("ZF0310612309999999F7E11;", "")); // unit-to-unit
+        REQUIRE(
+            answers("ZF03106123000001012930;ZF;", "ZF031061230000010129300;"));
+        REQUIRE(state.settings.p25_dstId == 101);
+        REQUIRE(state.settings.p25_nac == 0x293);
+        REQUIRE(state.settings.p25_dst_check == 0);
+        REQUIRE(state.settings.p25_private_call == 0);
+        // ... and only to a talkgroup
+        REQUIRE(answers("ZF0310612300065536F7E1;", "?;"));
+
+        // A lower-case or non-hex NAC, a flag of 2, a short record
+        REQUIRE(answers("ZF0310612300000001f7e10;", "?;"));
+        REQUIRE(answers("ZF0310612300000001G7E10;", "?;"));
+        REQUIRE(answers("ZF0310612300000001F7E20;", "?;"));
+        REQUIRE(answers("ZF0310612300000001F7E12;", "?;"));
         REQUIRE(answers("ZF0310612300000001F7E2;", "?;"));
+        REQUIRE(answers("ZF0310612300000001F7E;", "?;"));
     }
 }
 
