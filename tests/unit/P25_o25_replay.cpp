@@ -8,19 +8,24 @@
  * Replay a 24 kHz s16le discriminator capture through the o25 demodulator
  * and report what it framed: data units by type, NACs seen, link control
  * (source, destination, LCF) from the LDU1s, and the IMBE FEC error count
- * per LDU, which measures symbol-decision quality on a real signal.
+ * per LDU, which measures symbol-decision quality on a real signal. A
+ * summary line gives the rates the receive work is measured with: units
+ * and lock events per minute, the units with the all-ones NID (NAC $FFF,
+ * click artefacts) counted apart.
+ *
+ * The capture is streamed one second at a time, so hour-long dumps take no
+ * more memory than short ones.
  *
  * Captures come from HackRF IQ via
  * ham-digital-modes/scripts/cs8_to_discriminator.py.
- *
- * usage: p25_o25_replay <baseband.s16> [--invert]
  */
 
+#include <getopt.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
-#include <vector>
+#include <array>
 #include <map>
 #include "protocols/P25/modem/Demodulator.hpp"
 #include "protocols/P25/modem/Nid.hpp"
@@ -28,6 +33,29 @@
 #include "protocols/P25/P25Audio.h"
 
 using namespace P25;
+
+static constexpr size_t SAMPLE_RATE = 24000;
+static constexpr size_t CHUNK_SAMPLES = SAMPLE_RATE;
+static constexpr uint16_t NAC_ALL_ONES = 0xFFF;
+
+static bool softHist = false;
+static bool noSoft = false;
+static bool quiet = false;
+static unsigned long softHistB[32];
+static unsigned good20 = 0, good24 = 0, good28 = 0, good32 = 0;
+
+static void printHelp()
+{
+    puts("Replay a 24 kHz s16le P25 discriminator capture through the o25");
+    puts("demodulator and report the data units it frames.");
+    puts("Usage: p25_o25_replay [OPTIONS] <baseband.s16>");
+    puts("Options:");
+    puts("--invert\t Invert the baseband polarity");
+    puts("--mod <m>\t Modulation, c4fm (default) or cqpsk");
+    puts("--quiet\t\t Print the summary only");
+    puts("--softhist\t Print soft decision statistics");
+    puts("--nosoft\t Decode with hard decisions only");
+}
 
 static const char *duidName(uint8_t duid)
 {
@@ -38,8 +66,12 @@ static const char *duidName(uint8_t duid)
             return "TDU";
         case Nid::DUID_LDU1:
             return "LDU1";
+        case Nid::DUID_TSDU:
+            return "TSDU";
         case Nid::DUID_LDU2:
             return "LDU2";
+        case Nid::DUID_PDU:
+            return "PDU";
         case Nid::DUID_TDULC:
             return "TDULC";
         default:
@@ -47,40 +79,59 @@ static const char *duidName(uint8_t duid)
     }
 }
 
-static bool softHist = false;
-static bool noSoft = false;
-static unsigned long softHistB[32];
-static unsigned good20 = 0, good24 = 0, good28 = 0, good32 = 0;
-
 int main(int argc, char **argv)
 {
-    for (int ai = 1; ai < argc; ai++) {
-        if (strcmp(argv[ai], "--softhist") == 0)
-            softHist = true;
-        if (strcmp(argv[ai], "--nosoft") == 0)
-            noSoft = true;
-    }
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s <baseband.s16> [--invert]\n", argv[0]);
-        return 1;
+    static const struct option options[] = {
+        { "invert", no_argument, nullptr, 'i' },
+        { "mod", required_argument, nullptr, 'm' },
+        { "quiet", no_argument, nullptr, 'q' },
+        { "softhist", no_argument, nullptr, 's' },
+        { "nosoft", no_argument, nullptr, 'n' },
+        { "help", no_argument, nullptr, 'h' },
+        { nullptr, 0, nullptr, 0 },
+    };
+
+    bool invert = false;
+    const char *mod = "c4fm";
+    int opt;
+    while ((opt = getopt_long(argc, argv, "im:qsnh", options, nullptr)) != -1) {
+        switch (opt) {
+            case 'i':
+                invert = true;
+                break;
+            case 'm':
+                mod = optarg;
+                break;
+            case 'q':
+                quiet = true;
+                break;
+            case 's':
+                softHist = true;
+                break;
+            case 'n':
+                noSoft = true;
+                break;
+            default:
+                printHelp();
+                return -1;
+        }
     }
 
-    bool invert = (argc > 2) && (strcmp(argv[2], "--invert") == 0);
+    if ((strcmp(mod, "c4fm") != 0) && (strcmp(mod, "cqpsk") != 0)) {
+        puts("Error: unknown modulation");
+        return -1;
+    }
 
-    FILE *f = fopen(argv[1], "rb");
+    if (optind >= argc) {
+        printHelp();
+        return -1;
+    }
+
+    FILE *f = fopen(argv[optind], "rb");
     if (f == NULL) {
-        fprintf(stderr, "cannot open %s\n", argv[1]);
-        return 1;
+        puts("Error: cannot open the capture");
+        return -1;
     }
-
-    std::vector<int16_t> bb;
-    int16_t buf[4096];
-    size_t n;
-    while ((n = fread(buf, sizeof(int16_t), 4096, f)) > 0)
-        bb.insert(bb.end(), buf, buf + n);
-    fclose(f);
-    printf("%zu samples (%.2f s at 24 kHz), polarity %s\n", bb.size(),
-           bb.size() / 24000.0, invert ? "inverted" : "normal");
 
     Demodulator dem;
     dem.init();
@@ -96,17 +147,44 @@ int main(int argc, char **argv)
     unsigned lcBad = 0;
     unsigned lastSrc = 0, lastDst = 0;
     unsigned lastLcf = 0;
+    unsigned totalUnits = 0;
+    unsigned allOnes = 0;
+    unsigned locks = 0;
+    bool wasLocked = false;
 
-    for (size_t i = 0; i < bb.size(); i++) {
-        if (dem.sample(bb[i], invert) == false)
-            continue;
+    std::array<int16_t, CHUNK_SAMPLES> chunk;
+    size_t total = 0;
+    size_t n;
+    while ((n = fread(chunk.data(), sizeof(int16_t), chunk.size(), f)) > 0) {
+        for (size_t c = 0; c < n; c++) {
+            const size_t i = total + c;
+            const bool got = dem.sample(chunk[c], invert);
 
-        uint8_t duid = dem.getDuid();
-        units[duid] += 1;
-        nacs[dem.getNac()] += 1;
+            if (dem.isLocked() != wasLocked) {
+                wasLocked = dem.isLocked();
+                if (wasLocked)
+                    locks += 1;
+            }
 
-        const frame_t &frame = dem.getFrame();
-        if ((duid == Nid::DUID_LDU1) || (duid == Nid::DUID_LDU2)) {
+            if (got == false)
+                continue;
+
+            uint8_t duid = dem.getDuid();
+            units[duid] += 1;
+            nacs[dem.getNac()] += 1;
+            totalUnits += 1;
+            if (dem.getNac() == NAC_ALL_ONES)
+                allOnes += 1;
+
+            const frame_t &frame = dem.getFrame();
+            if ((duid != Nid::DUID_LDU1) && (duid != Nid::DUID_LDU2)) {
+                if (quiet == false)
+                    printf("  t=%7.3f s  %-5s nac $%03X\n",
+                           i / static_cast<double>(SAMPLE_RATE), duidName(duid),
+                           dem.getNac());
+                continue;
+            }
+
             if (softHist) {
                 const soft_t &sf = dem.getFrameSoft();
                 for (unsigned q = 0; q < 1728; q++)
@@ -141,18 +219,24 @@ int main(int argc, char **argv)
                 }
             }
 
-            printf("  t=%7.3f s  %-5s nac $%03X  imbe fec errs %3u%s\n",
-                   i / 24000.0, duidName(duid), dem.getNac(), errs,
-                   (duid == Nid::DUID_LDU1) ?
-                       (data.getSrcId() ? "  LC ok" : "  LC ?") :
-                       "");
-        } else {
-            printf("  t=%7.3f s  %-5s nac $%03X\n", i / 24000.0, duidName(duid),
-                   dem.getNac());
+            if (quiet == false)
+                printf("  t=%7.3f s  %-5s nac $%03X  imbe fec errs %3u%s\n",
+                       i / static_cast<double>(SAMPLE_RATE), duidName(duid),
+                       dem.getNac(), errs,
+                       (duid == Nid::DUID_LDU1) ?
+                           (data.getSrcId() ? "  LC ok" : "  LC ?") :
+                           "");
         }
+        total += n;
     }
+    fclose(f);
 
-    printf("\nunits:");
+    const double seconds = total / static_cast<double>(SAMPLE_RATE);
+    const double minutes = (seconds > 0.0) ? (seconds / 60.0) : 1.0;
+
+    printf("\n%zu samples (%.2f s at 24 kHz), polarity %s, modulation %s\n",
+           total, seconds, invert ? "inverted" : "normal", mod);
+    printf("units:");
     for (auto &u : units)
         printf(" %s x%u", duidName(u.first), u.second);
     printf("\nNACs:");
@@ -165,6 +249,10 @@ int main(int argc, char **argv)
     printf("LDU1 link control: %u decoded, %u failed; last src %u dst %u "
            "lcf 0x%02X\n",
            lcOk, lcBad, lastSrc, lastDst, lastLcf);
+    printf("rate: %.1f units/min, %.1f locks/min, plus %.1f NAC $FFF "
+           "units/min\n",
+           (totalUnits - allOnes) / minutes, locks / minutes,
+           allOnes / minutes);
 
     if (softHist) {
         extern unsigned long softStats[8];
@@ -187,5 +275,5 @@ int main(int argc, char **argv)
                        softHistB[q], 100.0 * softHistB[q] / tot);
     }
 
-    return (ldus > 0) ? 0 : 2;
+    return (totalUnits > 0) ? 0 : 2;
 }
