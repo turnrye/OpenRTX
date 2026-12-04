@@ -136,6 +136,24 @@ bool Demodulator::isLocked()
     return (demodState == DemodState::LOCKED);
 }
 
+int32_t Demodulator::frequencyOffset()
+{
+    auto dev = devEstimator.outerDeviation();
+    const float span = static_cast<float>(dev.first - dev.second) / 2.0f;
+    if (span <= 0.0f)
+        return 0;
+
+    // The DC is removed ahead of the receive filter: carry it through the
+    // filter gain, the sum of its taps.
+    float gain = 0.0f;
+    for (const float tap : rx_filter_24k)
+        gain += tap;
+
+    const float dc = inverted ? -dcEstimate : dcEstimate;
+    const float zero = (dc * gain) + devEstimator.zeroOffset();
+    return static_cast<int32_t>(lrintf((zero / span) * OUTER_DEVIATION_HZ));
+}
+
 bool Demodulator::sample(int16_t rawSample, bool invertPhase)
 {
     // Discriminator DC removal, see DC_FAST_SAMPLES.
@@ -147,6 +165,7 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
     }
 
     float elem = static_cast<float>(rawSample) - dcEstimate;
+    inverted = invertPhase;
     if (invertPhase)
         elem = 0.0f - elem;
 
@@ -307,6 +326,7 @@ void Demodulator::reset()
     newFrame = false;
     dcEstimate = 0.0f;
     dcCount = 0;
+    inverted = false;
     demodState = DemodState::INIT;
     initCount = RX_SAMPLE_RATE / 50; // 50ms of init time
 

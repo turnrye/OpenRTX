@@ -1615,6 +1615,10 @@ p25_tsbk_test = executable('p25_tsbk_test',
                            sources : unit_test_src + ['tests/unit/P25_tsbk.cpp'],
                            kwargs  : unit_test_opts)
 
+p25_frequency_offset_test = executable('p25_frequency_offset_test',
+                                       sources : unit_test_src + ['tests/unit/P25_frequency_offset.cpp'],
+                                       kwargs  : unit_test_opts)
+
 p25_trunk_site_test = executable('p25_trunk_site_test',
                                  sources : unit_test_src + ['tests/unit/P25_trunk_site.cpp'],
                                  kwargs  : unit_test_opts)
@@ -2210,6 +2214,7 @@ test('P25 Squelch Unit Test', p25_squelch_test)
 test('P25 TSBK Unit Test', p25_tsbk_test)
 test('P25 Channel Plan Unit Test', p25_channel_plan_test)
 test('P25 Trunk Site Unit Test', p25_trunk_site_test)
+test('P25 Frequency Offset Unit Test', p25_frequency_offset_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)
