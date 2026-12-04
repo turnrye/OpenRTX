@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # variants: default smallscreen
 
-# Menu > Settings > P25: the NAC typed in hex, then the destination check.
+# Menu > Settings > P25: the NAC typed in hex, the destination check, then
+# unit-to-unit calls.
 wait_stable 5000 3
 key ENTER
 wait_stable
@@ -31,4 +32,12 @@ wait_stable
 key ENTER
 wait_stable
 screenshot_sync p25_tg_check.bmp
+# Call type: group -> private.
+key DOWN ENTER
+wait_stable
+key UP
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync p25_call_type.bmp
 quit

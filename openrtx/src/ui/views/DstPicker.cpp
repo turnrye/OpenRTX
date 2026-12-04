@@ -191,7 +191,9 @@ void DstPicker::suggest(Suggestions &s, uint8_t mode)
 
         case OPMODE_P25:
             if (st.p25_dstId != 0u)
-                addId(s, st.p25_dstId, nullptr, Kind::Group);
+                addId(s, st.p25_dstId, nullptr,
+                      (st.p25_private_call != 0u) ? Kind::Individual :
+                                                    Kind::Group);
             addId(s, P25_ALL_CALL, STR(allShort).str(), Kind::Group);
             break;
 
@@ -244,19 +246,28 @@ static bool storeDmr(const char *text, const Suggestions::Entry *picked)
 }
 
 /**
- * Store a P25 destination, a talkgroup of 1 to 65535.
+ * Store a P25 destination, and the call type of a talkgroup or unit picked:
+ * a talkgroup of 1 to 65535, or a unit ID of 1 to 9,999,999 in a
+ * unit-to-unit call.
  *
  * @param text: text typed.
  * @param picked: suggestion picked, or nullptr.
- * @return false for a talkgroup out of range.
+ * @return false for a destination out of range.
  */
 static bool storeP25(const char *text, const Suggestions::Entry *picked)
 {
-    const uint32_t tg = parseId(pickedValue(text, picked), 10, UINT32_MAX);
-    if ((tg == 0u) || (tg > P25_TALKGROUP_MAX))
+    settings_t &st = state.settings;
+    uint8_t privateCall = st.p25_private_call;
+    if ((picked != nullptr) && (picked->kind != Kind::Plain))
+        privateCall = (picked->kind == Kind::Individual) ? 1 : 0;
+
+    const uint32_t max = privateCall ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
+    const uint32_t dst = parseId(pickedValue(text, picked), 10, UINT32_MAX);
+    if ((dst == 0u) || (dst > max))
         return false;
 
-    state.settings.p25_dstId = tg;
+    st.p25_dstId = dst;
+    st.p25_private_call = privateCall;
     return true;
 }
 
