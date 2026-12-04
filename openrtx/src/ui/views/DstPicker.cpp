@@ -330,14 +330,17 @@ bool DstPicker::open(uint8_t mode)
 
 bool DstPicker::openRecipient()
 {
-    Suggestions *s = TextInputView::openPick(STR(to), uiMemory.draft->recipient,
-                                             sizeof(ComposeDraft::recipient),
-                                             CHARSET_CALLSIGN, MTAP_CALLSIGN,
-                                             storeRecipient, /*rtx=*/false);
+    /* An M17 recipient is a callsign; a DMR or P25 one is an ID. */
+    const uint8_t mode = state.channel.mode;
+    const bool callsign = (mode == OPMODE_M17);
+    Suggestions *s = TextInputView::openPick(
+        STR(to), uiMemory.draft->recipient, sizeof(ComposeDraft::recipient),
+        callsign ? CHARSET_CALLSIGN : CHARSET_DIGITS,
+        callsign ? MTAP_CALLSIGN : MTAP_DIGITS, storeRecipient,
+        /*rtx=*/false);
     if (s == nullptr)
         return false;
 
-    const uint8_t mode = state.channel.mode;
     if (mode == OPMODE_P25) {
         /* P25 text goes to a unit, or to every unit: no talkgroups. */
         s->clear();
