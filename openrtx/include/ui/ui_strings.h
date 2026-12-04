@@ -205,6 +205,8 @@ typedef struct
     const char* privateCallTitle;
     const char* privateCallEnded;
     const char* privateShort;
+    const char* callHang;
+    const char* autoAnswer;
 }
 stringsTable_t;
 

@@ -268,5 +268,9 @@ const stringsTable_t englishStrings =
     // i18n: a private call session is up, shown before the other
     // station's ID; keep it short
     .privateShort      = N_("PVT"),
+    // i18n: how long a private call stays up after the last transmission
+    .callHang          = N_("Call Hang"),
+    // i18n: a private call to us starts a private call session
+    .autoAnswer        = N_("Auto Answer"),
 };
 #endif  // ENGLISHSTRINGS_H

@@ -4,7 +4,8 @@
 # variants: default smallscreen
 
 wait_stable 5000 3
-# Menu > Settings > Radio: callsign, offset, direction, step
+# Menu > Settings > Radio: callsign, offset, direction, step, call hang,
+# auto answer
 key ENTER
 wait_stable
 key DOWN DOWN DOWN DOWN DOWN ENTER
@@ -18,4 +19,18 @@ screenshot_sync radio_direction.bmp
 key DOWN
 wait_stable
 screenshot_sync radio_step.bmp
+# Call Hang: 10 s, stepped up to 15 s
+key DOWN DOWN
+wait_stable
+screenshot_sync radio_call_hang.bmp
+key ENTER UP ENTER
+wait_stable
+screenshot_sync radio_call_hang_15.bmp
+# Auto Answer, on by default, turned off
+key DOWN
+wait_stable
+screenshot_sync radio_auto_answer.bmp
+key ENTER
+wait_stable
+screenshot_sync radio_auto_answer_off.bmp
 quit
