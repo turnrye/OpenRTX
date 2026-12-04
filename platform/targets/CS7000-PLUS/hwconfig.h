@@ -67,7 +67,7 @@ extern const struct gpsDevice gps;
 
 /* P25 modem tuning, measured on the bench */
 #define CONFIG_P25_TX_PREAMBLE OpMode_P25::PREAMBLE_KENWOOD_SHORT
-#define CONFIG_P25_TX_LEVEL 138
+#define CONFIG_P25_TX_LEVEL 162
 #define CONFIG_P25_TX_INVERT true
 #define CONFIG_P25_RX_INVERT false
 
