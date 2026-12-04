@@ -1616,6 +1616,10 @@ p25_tsbk_test = executable('p25_tsbk_test',
                            sources : unit_test_src + ['tests/unit/P25_tsbk.cpp'],
                            kwargs  : unit_test_opts)
 
+p25_trunk_follow_test = executable('p25_trunk_follow_test',
+                                   sources : unit_test_src + ['tests/unit/P25_trunk_follow.cpp'],
+                                   kwargs  : unit_test_opts)
+
 p25_link_control_test = executable('p25_link_control_test',
                                    sources : unit_test_src + ['tests/unit/P25_link_control.cpp'],
                                    kwargs  : unit_test_opts)
@@ -2224,6 +2228,7 @@ test('P25 TSBK Unit Test', p25_tsbk_test)
 test('P25 Channel Plan Unit Test', p25_channel_plan_test)
 test('P25 Trunk Site Unit Test', p25_trunk_site_test)
 test('P25 Trunk Control Channel Loopback Test', p25_trunk_loopback_test)
+test('P25 Trunk Follow Unit Test', p25_trunk_follow_test)
 test('P25 Link Control Unit Test', p25_link_control_test)
 test('P25 Frequency Offset Unit Test', p25_frequency_offset_test)
 test('CAT Test',              cat_test)
