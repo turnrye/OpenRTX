@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-04 09:40-0600\n"
+"POT-Creation-Date: 2026-12-04 09:45-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -812,4 +812,10 @@ msgstr ""
 #. i18n: spoken when a private call session ends
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Private Call Ended"
+msgstr ""
+
+#. i18n: a private call session is up, shown before the other
+#. station's ID; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "PVT"
 msgstr ""

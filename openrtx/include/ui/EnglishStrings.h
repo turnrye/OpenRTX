@@ -265,5 +265,8 @@ const stringsTable_t englishStrings =
     .privateCallTitle  = N_("Private Call"),
     // i18n: spoken when a private call session ends
     .privateCallEnded  = N_("Private Call Ended"),
+    // i18n: a private call session is up, shown before the other
+    // station's ID; keep it short
+    .privateShort      = N_("PVT"),
 };
 #endif  // ENGLISHSTRINGS_H

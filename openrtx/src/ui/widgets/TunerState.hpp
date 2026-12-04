@@ -37,6 +37,7 @@ struct TunerState {
     bool receiving = false;     ///< The squelch is open on this tuner
     bool transmitting = false;  ///< The radio transmits on this tuner
     bool placeholder = false;   ///< No receiver behind it yet
+    bool badge = false;         ///< The name is a private call session
 };
 
 } // namespace ortxui

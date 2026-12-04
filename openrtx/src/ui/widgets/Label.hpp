@@ -89,6 +89,19 @@ public:
         overflow = o;
     }
 
+    /**
+     * Draw the text on a block of colour as wide as the text, a badge: for
+     * left-aligned text.
+     *
+     * @param on: draw the block.
+     * @param c: its colour role.
+     */
+    void setFill(bool on, Sem c = Sem::Primary)
+    {
+        filled = on;
+        fill = c;
+    }
+
     /** Get the text's width by the font's line height. */
     Size natural() const override;
 
@@ -96,11 +109,16 @@ public:
     void draw(DrawCtx &d) override;
 
 private:
+    /// Space between the edge of a fill and the text, in pixels.
+    static constexpr uint16_t FILL_PAD = 2;
+
     UiText labelText;                    ///< Text shown
     Sem color = Sem::OnSurface;          ///< Text colour role
+    Sem fill = Sem::Primary;             ///< Fill colour role
     fontSize_t textFont = FONT_SIZE_8PT; ///< Text font
     textAlign_t align = TEXT_ALIGN_LEFT; ///< Horizontal alignment
     Overflow overflow = Overflow::Clip;  ///< Handling of wide text
+    bool filled = false;                 ///< The text is on a fill
 };
 
 } // namespace ortxui

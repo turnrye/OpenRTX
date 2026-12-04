@@ -27,6 +27,7 @@ extern "C" {
 #include "rtx/rtx.h"
 }
 
+#include "views/TunerView.hpp"
 #include "views/UiMemory.hpp"
 
 static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER; ///< For rtx_init()
@@ -180,4 +181,32 @@ TEST_CASE("ESC on the home screen ends a call session", "[ui][call]")
     pressKeys(KEY_ESC);
     pressKeys(0);
     REQUIRE_FALSE(callSession_active(&state.call));
+}
+
+TEST_CASE("The tuner shows a call session as a badge", "[ui][call]")
+{
+    setup();
+    callSession_begin(&state.call, OPMODE_P25, FREQ, CALLER,
+                      CALL_ORIGIN_DIALLED, getTick());
+
+    ortxui::TunerState t;
+    ortxui::TunerView::describe(0, state, RX, false, t);
+    REQUIRE(t.badge);
+    REQUIRE(strcmp(t.name, "PVT 7654321") == 0);
+
+    SECTION("not on another mode")
+    {
+        state.channel.mode = OPMODE_DMR;
+        ortxui::TunerState other;
+        ortxui::TunerView::describe(0, state, RX, false, other);
+        REQUIRE_FALSE(other.badge);
+    }
+
+    SECTION("nor once it ended")
+    {
+        callSession_end(&state.call);
+        ortxui::TunerState ended;
+        ortxui::TunerView::describe(0, state, RX, false, ended);
+        REQUIRE_FALSE(ended.badge);
+    }
 }

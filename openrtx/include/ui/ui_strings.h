@@ -204,6 +204,7 @@ typedef struct
     const char* emergency;
     const char* privateCallTitle;
     const char* privateCallEnded;
+    const char* privateShort;
 }
 stringsTable_t;
 
