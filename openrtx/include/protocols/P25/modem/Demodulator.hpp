@@ -26,6 +26,7 @@
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/Synchronizer.hpp"
 #include "protocols/modem/DevEstimator.hpp"
+#include "protocols/modem/GardnerTed.hpp"
 
 namespace P25
 {
@@ -249,6 +250,17 @@ private:
     void refineTiming();
 
     /**
+     * Track the symbol timing between frame syncs with a Gardner detector
+     * on the symbol just read: the "stochastic gradient clock recovery" of
+     * the TIA-102.BAAA-A QPSK demodulator (9.6, page 44). Simulcast
+     * multipath and the CQPSK envelope move the best sampling instant
+     * within a frame, faster than the frame sync re-timing follows.
+     *
+     * @param value: filtered sample at the symbol centre.
+     */
+    void trackTiming(const float value);
+
+    /**
      * Set the symbol timing from an estimated symbol centre.
      *
      * @param centre: absolute sample count of a symbol centre, as a
@@ -367,6 +379,25 @@ private:
      */
     static constexpr float FOLD_TURN = 8.0f / 3.0f;
 
+    /*
+     * Symbol timing correction, in samples, for a unit Gardner error; the
+     * sign moves the sampling instant against the error. Simulcast moves
+     * the best instant faster than noise does: on the off-air simulcast
+     * capture gains from 0.05 to 0.2 all work and 0.15 does best, while on
+     * C4FM in white noise 0.05 does best and 0.15 costs a quarter more
+     * symbol errors near the decoding limit.
+     */
+    static constexpr float C4FM_TIMING_GAIN = -0.05f;
+    static constexpr float CQPSK_TIMING_GAIN = -0.15f;
+
+    /*
+     * Filtered samples kept, and the first of the four samples around the
+     * symbol centre among them: the four before those hold the half-way
+     * sample of the timing detector.
+     */
+    static constexpr size_t HISTORY_SAMPLES = 8;
+    static constexpr size_t CENTRE_WINDOW = 4;
+
     Modulation modulation; ///< Modulation received
     float foldPeriod;      ///< One turn, 0 when not folding
     float foldInverse;     ///< 1 / foldPeriod, 0 likewise
@@ -415,7 +446,8 @@ private:
     float corrThreshold;   ///< Correlation threshold
     float dcEstimate;      ///< Discriminator DC estimate
     uint32_t dcCount;      ///< Samples seen by the DC estimate since reset
-    std::array<int16_t, 4> history; ///< Last filtered samples, newest last
+    std::array<int16_t, HISTORY_SAMPLES> history; ///< Filtered, newest last
+    float lastSymbol; ///< Filtered sample at the last symbol centre
     std::array<int32_t, SAMPLES_PER_SYMBOL> fsCorr; ///< FS correlations
 
     Modem::Correlator<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> correlator;
@@ -424,6 +456,7 @@ private:
     };
     Iir<3> sampleFilter{ sfNum, sfDen };
     Modem::DevEstimator devEstimator;
+    Modem::GardnerTed timingDetector{ C4FM_TIMING_GAIN };
 };
 
 } /* P25 */

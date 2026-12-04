@@ -51,10 +51,11 @@ static constexpr size_t MAX_BIT_ERRORS = 8;
 
 /*
  * Frames of NUM_FRAMES the CQPSK receiver must recover on the simulcast
- * channel: it recovers 23 with the ideal discriminator and 22 through the
- * audio low pass, against 2 received as C4FM.
+ * channel: it recovers 24 with the ideal discriminator and through the
+ * audio low pass, 23 with a 100 ppm clock error, against 4 or fewer
+ * received as C4FM.
  */
-static constexpr size_t MIN_RECOVERED = 20;
+static constexpr size_t MIN_RECOVERED = 22;
 
 static size_t bitErrors(const frame_t &a, const frame_t &b)
 {
@@ -176,6 +177,15 @@ TEST_CASE("P25 CQPSK receive, simulcast channel", "[p25][cqpsk]")
         receiver.audioLowPass = true;
         const auto rx = discriminate(iq, receiver);
         REQUIRE(receive("3.5 kHz audio", rx, frames) >= MIN_RECOVERED);
+    }
+
+    SECTION("Transmitter symbol clock 100 ppm fast")
+    {
+        Channel channel = simulcastChannel();
+        Receiver receiver;
+        const auto fast = transmit(modulate(symbols(frames), 100.0f), channel);
+        const auto rx = discriminate(fast, receiver);
+        REQUIRE(receive("100 ppm clock", rx, frames) >= MIN_RECOVERED);
     }
 
     /*

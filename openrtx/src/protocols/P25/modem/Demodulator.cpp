@@ -161,10 +161,8 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
         elem = -32768.0f;
     int16_t sample = static_cast<int16_t>(elem);
 
-    history[0] = history[1];
-    history[1] = history[2];
-    history[2] = history[3];
-    history[3] = sample;
+    std::copy(history.begin() + 1, history.end(), history.begin());
+    history.back() = sample;
 
     correlator.sample(sample);
     corrThreshold = sampleFilter(std::abs(sample));
@@ -210,6 +208,11 @@ void Demodulator::setModulation(const Modulation modulation)
     this->modulation = modulation;
     learntFoldPeriod = 0.0f;
     setFoldPeriod(0.0f);
+
+    float gain = C4FM_TIMING_GAIN;
+    if (modulation == Modulation::CQPSK)
+        gain = CQPSK_TIMING_GAIN;
+    timingDetector = Modem::GardnerTed(gain);
 
     if (demodState == DemodState::LOCKED)
         unlock();
@@ -355,6 +358,7 @@ void Demodulator::reset()
     initCount = RX_SAMPLE_RATE / 50; // 50ms of init time
 
     history.fill(0);
+    lastSymbol = 0.0f;
     fsCorr.fill(0);
     rxf_24k.reset();
     correlator.reset();
@@ -451,10 +455,11 @@ void Demodulator::lockedState()
     if (sampleCount != (symbolBase + 2))
         return;
 
-    float value = Modem::cubicInterpolate(history.data(), symbolFrac);
+    float value = Modem::cubicInterpolate(&history[CENTRE_WINDOW], symbolFrac);
     quantize(value);
     devEstimator.sample(static_cast<int16_t>(value));
     symbolBase += SAMPLES_PER_SYMBOL;
+    trackTiming(value);
 
     if (frameIndex == SYNCWORD_SYMBOLS) {
         bool valid = checkFrameSync(demodFrame->data(), FS_SYNC_BYTES,
@@ -642,6 +647,37 @@ bool Demodulator::frameDataUnit()
     dataBlocks += 1;
     frameSymbols = DataUnit::symbols(dataBlocks);
     return true;
+}
+
+void Demodulator::trackTiming(const float value)
+{
+    const float previous = lastSymbol;
+    lastSymbol = value;
+
+    // refineTiming() owns the timing while the frame sync is received
+    if (frameIndex <= (SYNCWORD_SYMBOLS + 1))
+        return;
+
+    /*
+     * The symbol centre lies symbolFrac after history[CENTRE_WINDOW + 1];
+     * half a symbol (two and a half samples) earlier is in the window two
+     * or three samples before.
+     */
+    float middle;
+    if (symbolFrac >= 0.5f)
+        middle = Modem::cubicInterpolate(&history[CENTRE_WINDOW - 2],
+                                         symbolFrac - 0.5f);
+    else
+        middle = Modem::cubicInterpolate(&history[CENTRE_WINDOW - 3],
+                                         symbolFrac + 0.5f);
+
+    auto outer = devEstimator.outerDeviation();
+    const float level = 0.5f * static_cast<float>(outer.first - outer.second);
+    const float zero = static_cast<float>(devEstimator.zeroOffset());
+    const float shift = timingDetector.correction(value, middle, previous, zero,
+                                                  level);
+
+    setTiming(static_cast<float>(symbolBase) + symbolFrac + shift);
 }
 
 void Demodulator::refineTiming()
