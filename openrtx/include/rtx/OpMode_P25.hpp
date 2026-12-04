@@ -274,6 +274,27 @@ private:
     bool refuseTx(const rtxStatus_t *const status);
 
     /**
+     * Get the destination of a call: the peer of the private call session,
+     * in a unit-to-unit call, or else the talkgroup.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @param unitToUnit: set for a unit-to-unit call.
+     * @return the unit ID or talkgroup, 0 if the peer is not a unit ID.
+     */
+    static uint32_t txDestination(const rtxStatus_t *const status,
+                                  bool &unitToUnit);
+
+    /**
+     * Note in the directed call record whether the call whose LDU1 was just
+     * decoded is a unit-to-unit call to our unit ID, a new one if its
+     * caller changed or the record was idle.
+     *
+     * @param unitId: our unit ID, 0 when unset.
+     */
+    void noteDirectedCall(const uint32_t unitId);
+
+    /**
      * Tell whether a channel is a talk-around one, until channels carry
      * the setting: the same frequency to receive and transmit.
      *
@@ -386,6 +407,8 @@ private:
     CP25LowSpeedData lsd;            ///< Low speed data of our call.
     P25::InboundStatus inbound;      ///< Repeater inbound channel state.
     P25Squelch squelch;              ///< Which received calls play.
+    struct callRx callRx;            ///< Directed call to us, published.
+    uint32_t callRxSrc;              ///< Its caller.
     uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX
