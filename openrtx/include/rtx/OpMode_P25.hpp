@@ -221,11 +221,8 @@ private:
     /**
      * Handle a received trunking signalling data unit: hand its blocks to
      * the trunk tracker. A control channel plays no audio.
-     *
-     * @param status: pointer to the rtxStatus_t structure containing the
-     * current RTX status.
      */
-    void handleTsdu(rtxStatus_t *const status);
+    void handleTsdu();
 
     /**
      * Copy what the trunk tracker learned into the RTX status.
@@ -234,6 +231,53 @@ private:
      * current RTX status.
      */
     void reportTrunk(rtxStatus_t *const status);
+
+    /**
+     * Configure the trunk tracker from the RTX status: the control channel
+     * is the frequency of the channel, the policy follows the squelch mode.
+     * A new configuration retunes the radio to the channel: if a call is
+     * being followed, go back to its voice channel.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @param newCfg: the configuration has just changed.
+     */
+    void configureTrunk(rtxStatus_t *const status, const bool newCfg);
+
+    /**
+     * Run the timeouts of the trunk tracker and carry out the retune it
+     * asks for, dropping the call data of the channel left.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void followTrunk(rtxStatus_t *const status);
+
+    /**
+     * Hand a received voice channel unit to the trunk tracker: its type
+     * and the link control of a TDULC.
+     *
+     * @param duid: data unit ID.
+     */
+    void trunkVoiceUnit(const uint8_t duid);
+
+    /**
+     * Hand what the call data of a voice unit tells to the trunk tracker:
+     * its encryption, and the link control of an LDU1.
+     *
+     * @param duid: data unit ID of the unit just decoded.
+     */
+    void trunkCallData(const uint8_t duid);
+
+    /**
+     * Tell whether P25 trunking is on: a trunked site is never transmitted
+     * on from here, there is no registration nor any request to send.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @return true if it is on.
+     */
+    static bool trunking(const rtxStatus_t *const status);
 
     /**
      * Close the RX audio path and stop the codec, if open.
@@ -404,6 +448,7 @@ private:
     P25::InboundStatus inbound;      ///< Repeater inbound channel state.
     P25Squelch squelch;              ///< Which received calls play.
     P25::TrunkTracker trunk;         ///< What the control channel says.
+    freq_t controlFrequency;         ///< Frequency of the channel.
     uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX

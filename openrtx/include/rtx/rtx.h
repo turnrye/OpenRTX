@@ -140,6 +140,14 @@ typedef struct {
         uint32_t grantSource;   /**< Last grant, source, 0 if unknown  */
         freq_t grantFrequency;  /**< Last grant, frequency, 0 unknown  */
         int32_t freqOffset;     /**< Receive frequency offset, in Hz   */
+        uint16_t follows;       /**< Voice channels tuned to           */
+        uint16_t acquired;      /**< ... where the call came up        */
+        uint16_t timeouts;      /**< ... where it never did            */
+        uint16_t terminated;    /**< Calls ended by a call termination */
+        uint16_t lost;          /**< Calls ended by a silent channel   */
+        uint16_t overs;         /**< Calls left between overs          */
+        uint16_t preempted;     /**< Calls the selected group took     */
+        uint16_t encrypted;     /**< Encrypted calls skipped or left   */
         uint16_t sysId;         /**< System ID                         */
         uint16_t nac;           /**< NAC of the control channel        */
         uint8_t rfss;           /**< RFSS ID                           */
@@ -151,7 +159,8 @@ typedef struct {
         uint8_t grantGroup : 1; /**< Last grant is a group call        */
         uint8_t grantCrypt : 1; /**< Last grant is encrypted           */
         uint8_t timeValid  : 1; /**< The network time is known         */
-        uint8_t            : 4;
+        uint8_t follow     : 2; /**< Control, voice wait, voice        */
+        uint8_t            : 2;
     } p25Trunk;
 #endif
 
