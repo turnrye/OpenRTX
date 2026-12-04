@@ -43,6 +43,16 @@ enum txTimeout {
     TX_TIMEOUT_MAX     = 40, ///< 600 s
 };
 
+/**
+ * Modulation of the received P25 signal (TIA-102.BAAA-A 9.1, page 41).
+ * Settings saved before the field existed read back as C4FM.
+ */
+enum p25Modulation {
+    P25_MOD_C4FM  = 0, ///< Constant envelope 4-level FM
+    P25_MOD_CQPSK = 1, ///< Linear simulcast (LSM)
+    P25_MOD_MAX   = 1, ///< Largest valid value, 2 and 3 are reserved
+};
+
 typedef struct
 {
     uint8_t brightness;           // Display brightness
@@ -78,7 +88,8 @@ typedef struct
     uint8_t  p25_dst_check    : 1,  // Check the P25 destination ID on RX
              p25_private_call : 1,  // Transmit unit-to-unit calls
              p25_emergency    : 1,  // P25 emergency state, off at power-on
-             _p25_reserved    : 5;
+             p25_mod          : 2,  // P25 receive modulation, enum p25Modulation
+             _p25_reserved    : 3;
     uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
 }
 __attribute__((packed)) settings_t;
@@ -147,6 +158,7 @@ static const settings_t default_settings =
     0,                            // P25 destination check off
     0,                            // P25 group calls
     0,                            // P25 emergency state off
+    P25_MOD_C4FM,                 // P25 receive modulation C4FM
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
 };

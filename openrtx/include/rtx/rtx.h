@@ -122,7 +122,7 @@ typedef struct {
     uint8_t p25RxEmergency : 1; /**< P25 received emergency call */
     uint8_t p25PrivateCall : 1; /**< P25 TX unit-to-unit call    */
     uint8_t p25Emergency   : 1; /**< P25 send emergency calls    */
-    uint8_t                : 2;
+    uint8_t p25Mod         : 2; /**< P25 RX, enum p25Modulation  */
     uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
 
     struct {

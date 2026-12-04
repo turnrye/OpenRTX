@@ -175,6 +175,7 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.p25DstCheck = state.settings.p25_dst_check;
             rtx_cfg.p25PrivateCall = state.settings.p25_private_call;
             rtx_cfg.p25Emergency = state.settings.p25_emergency;
+            rtx_cfg.p25Mod = state.settings.p25_mod;
 
             pthread_mutex_unlock(&rtx_mutex);
 

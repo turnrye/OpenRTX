@@ -168,6 +168,10 @@ void state_init()
     if (state.settings.p25_srcId > P25_UNIT_ID_MAX)
         state.settings.p25_srcId = default_settings.p25_srcId;
 
+    // The reserved P25 modulation values fall back to C4FM
+    if (state.settings.p25_mod > P25_MOD_MAX)
+        state.settings.p25_mod = default_settings.p25_mod;
+
     /*
      * The P25 emergency state lasts until the user clears it
      * (TIA-102.BAAD-B 6.2.1.3); powering off clears it too, so a radio is
