@@ -27,6 +27,9 @@ void P25View::build()
     items[RowDstCheck].checkbox = true;
     items[RowDstCheck].checked = state.settings.p25_dst_check;
     items[RowCallType].label = STR(callType);
+    items[RowEmergency].label = STR(emergency);
+    items[RowEmergency].checkbox = true;
+    items[RowEmergency].checked = state.settings.p25_emergency;
 
     buildList(STR(p25), items.data(), RowCount);
 }
@@ -37,6 +40,7 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
         case RowTalkgroup:
             return RowKind::Action;
         case RowDstCheck:
+        case RowEmergency:
             return RowKind::Checkbox;
         case RowCallType:
             return RowKind::Stepper;
@@ -77,9 +81,10 @@ void P25View::onAdjust(uint8_t row, int8_t dir)
 
 void P25View::onToggle(uint8_t row, bool on)
 {
-    /* The destination check is the only Checkbox row. */
-    (void)row;
-    state.settings.p25_dst_check = on;
+    if (row == RowEmergency)
+        state.settings.p25_emergency = on;
+    else
+        state.settings.p25_dst_check = on;
     requestSyncRtx();
 }
 

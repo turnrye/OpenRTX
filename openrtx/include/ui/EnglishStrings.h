@@ -258,5 +258,7 @@ const stringsTable_t englishStrings =
     // i18n: a P25 emergency call, shown before its addresses; keep it
     // short
     .emergencyShort    = N_("EMRG"),
+    // i18n: P25 emergency state: our calls go out as emergency calls
+    .emergency         = N_("Emergency"),
 };
 #endif  // ENGLISHSTRINGS_H

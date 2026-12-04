@@ -444,6 +444,19 @@ static bool emergencyLabel(char *out, uint16_t sz)
     return true;
 }
 
+/**
+ * Put "EMRG" ahead of the channel line, for our P25 emergency state.
+ *
+ * @param name: channel line, rewritten in place.
+ * @param sz: its buffer size.
+ */
+static void prefixEmergency(char *name, uint16_t sz)
+{
+    char line[sizeof(TunerState::name)];
+    sniprintf(line, sizeof(line), "%s", name);
+    sniprintf(name, sz, "%s %s", STR(emergencyShort).str(), line);
+}
+
 bool TunerView::selectedLive()
 {
     return uiMemory.selectedTuner < LIVE_TUNERS;
@@ -547,19 +560,25 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
                   (ch.name[0] != '\0') ? ch.name : "---");
     }
 
-    if (txing)
-        return;
+    bool callShown = false;
+    if (!txing) {
+        callShown = callLabel(ch.mode, t.name, sizeof(t.name));
+        if (ch.mode == OPMODE_DMR)
+            serviceLabel(t.name, sizeof(t.name));
+        if (ch.mode == OPMODE_P25)
+            callShown = emergencyLabel(t.name, sizeof(t.name)) || callShown;
 
-    callLabel(ch.mode, t.name, sizeof(t.name));
-    if (ch.mode == OPMODE_DMR)
-        serviceLabel(t.name, sizeof(t.name));
-    if (ch.mode == OPMODE_P25)
-        emergencyLabel(t.name, sizeof(t.name));
+        /* The locator of the station talking, if it sent its position, in
+         * place of the timeslot and colour code. */
+        if ((ch.mode == OPMODE_DMR) && callLocator(t.detail, sizeof(t.detail)))
+            t.detailTag = STR(locator).str();
+    }
 
-    /* The locator of the station talking, if it sent its position, in place
-     * of the timeslot and colour code. */
-    if ((ch.mode == OPMODE_DMR) && callLocator(t.detail, sizeof(t.detail)))
-        t.detailTag = STR(locator).str();
+    /* Our emergency state shows ahead of the channel, but not of a call
+     * being received, which would read as an emergency call. */
+    if ((ch.mode == OPMODE_P25) && !callShown
+        && (s.settings.p25_emergency != 0u))
+        prefixEmergency(t.name, sizeof(t.name));
 }
 
 void TunerView::syncFromState(const state_t &s)
