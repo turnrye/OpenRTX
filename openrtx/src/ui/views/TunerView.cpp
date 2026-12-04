@@ -274,8 +274,7 @@ static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
 {
     const settings_t &st = state.settings;
     const bool dmr = (mode == OPMODE_DMR);
-    const bool individual = dmr ? (st.dmr_private_call != 0u) :
-                                  (st.p25_private_call != 0u);
+    const bool individual = dmr && (st.dmr_private_call != 0u);
     const uint32_t dst = dmr ? st.dmr_talkgroup : st.p25_dstId;
     sniprintf(out, sz, "%s%lu",
               (individual ? STR(idShort) : STR(talkgroupShort)).str(),

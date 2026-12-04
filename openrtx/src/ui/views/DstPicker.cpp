@@ -254,9 +254,7 @@ void DstPicker::suggest(Suggestions &s, uint8_t mode)
 
         case OPMODE_P25:
             if (st.p25_dstId != 0u)
-                addId(s, st.p25_dstId, nullptr,
-                      (st.p25_private_call != 0u) ? Kind::Individual :
-                                                    Kind::Group);
+                addId(s, st.p25_dstId, nullptr, Kind::Group);
             addId(s, P25_ALL_CALL, STR(allShort).str(), Kind::Group);
             break;
 
@@ -351,7 +349,6 @@ static bool storeP25(const char *text, const Suggestions::Entry *picked)
 
     settings_t &st = state.settings;
     st.p25_dstId = dst;
-    st.p25_private_call = 0;
     if (state.call.mode == OPMODE_P25)
         callSession_end(&state.call);
     return true;

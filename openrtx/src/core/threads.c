@@ -173,7 +173,6 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.p25SrcId    = state.settings.p25_srcId;
             rtx_cfg.p25DstId    = state.settings.p25_dstId;
             rtx_cfg.p25DstCheck = state.settings.p25_dst_check;
-            rtx_cfg.p25PrivateCall = state.settings.p25_private_call;
             rtx_cfg.p25Emergency = state.settings.p25_emergency;
 
             // The private call session of the mode the radio is on

@@ -26,7 +26,6 @@ void P25View::build()
     items[RowDstCheck].label = STR(tgRxCheck);
     items[RowDstCheck].checkbox = true;
     items[RowDstCheck].checked = state.settings.p25_dst_check;
-    items[RowCallType].label = STR(callType);
     items[RowEmergency].label = STR(emergency);
     items[RowEmergency].checkbox = true;
     items[RowEmergency].checked = state.settings.p25_emergency;
@@ -42,8 +41,6 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
         case RowDstCheck:
         case RowEmergency:
             return RowKind::Checkbox;
-        case RowCallType:
-            return RowKind::Stepper;
         default:
             return RowKind::Custom;
     }
@@ -51,13 +48,10 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 
 void P25View::formatValue(uint8_t row, char *out, size_t cap)
 {
-    const settings_t &st = state.settings;
-    if (row == RowTalkgroup)
-        sniprintf(out, cap, "%lu", static_cast<unsigned long>(st.p25_dstId));
-    else
-        sniprintf(
-            out, cap, "%s",
-            (st.p25_private_call ? STR(privateCall) : STR(groupCall)).str());
+    /* The talkgroup is the only row the base formats. */
+    (void)row;
+    sniprintf(out, cap, "%lu",
+              static_cast<unsigned long>(state.settings.p25_dstId));
 }
 
 NavIntent P25View::onActivate(uint8_t row)
@@ -67,16 +61,6 @@ NavIntent P25View::onActivate(uint8_t row)
     if (DstPicker::open(OPMODE_P25))
         return NavIntent::push(ViewId::TextInput);
     return NavIntent::none();
-}
-
-void P25View::onAdjust(uint8_t row, int8_t dir)
-{
-    /* The call type is the only Stepper row. */
-    (void)row;
-    (void)dir;
-    settings_t &st = state.settings;
-    st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
-    requestSyncRtx();
 }
 
 void P25View::onToggle(uint8_t row, bool on)

@@ -406,7 +406,7 @@ uint32_t OpMode_P25::txDestination(const rtxStatus_t *const status,
                                    bool &unitToUnit)
 {
     if (status->callActive == 0) {
-        unitToUnit = (status->p25PrivateCall != 0);
+        unitToUnit = false;
         return status->p25DstId;
     }
 

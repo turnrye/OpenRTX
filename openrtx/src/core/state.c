@@ -168,10 +168,11 @@ void state_init()
     /*
      * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
      * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults
-     * for values an older firmware let through.
+     * for values an older firmware let through, such as the unit ID of a
+     * unit-to-unit call, now made in a private call session.
      */
     if ((state.settings.p25_dstId == 0)
-        || (state.settings.p25_dstId > settings_p25DstMax(&state.settings))) {
+        || (state.settings.p25_dstId > P25_TALKGROUP_MAX)) {
         state.settings.p25_dstId = default_settings.p25_dstId;
     }
 

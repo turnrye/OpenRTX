@@ -4,7 +4,7 @@
 # variants: default smallscreen
 
 # Menu > Settings > P25: the NAC typed in hex, the destination check, then
-# unit-to-unit calls.
+# the emergency state.
 wait_stable 5000 3
 key ENTER
 wait_stable
@@ -32,12 +32,7 @@ wait_stable
 key ENTER
 wait_stable
 screenshot_sync p25_tg_check.bmp
-# Call type: group -> private.
-key DOWN ENTER
+key DOWN
 wait_stable
-key UP
-wait_stable
-key ENTER
-wait_stable
-screenshot_sync p25_call_type.bmp
+screenshot_sync p25_emergency.bmp
 quit

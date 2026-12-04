@@ -12,9 +12,13 @@
 
 #include "core/cat/cat.h"
 #include "core/cat/commands.hpp"
+#include "core/call_session.h"
+#include "interfaces/delays.h"
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 // Digits of a DMR or P25 ID or talkgroup
 static constexpr size_t ID_DIGITS = 8;
@@ -148,18 +152,35 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
     return 0;
 }
 
+/**
+ * Get the P25 private call session peer as a unit ID.
+ *
+ * @param s: radio state.
+ * @return the peer of the P25 session up, 0 for none.
+ */
+static uint32_t p25SessionPeer(const state_t &s)
+{
+    if ((callSession_active(&s.call) == false) || (s.call.mode != OPMODE_P25))
+        return 0;
+
+    return strtoul(s.call.peer, nullptr, 10);
+}
+
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
 {
     if (req.len == 0) {
-        settings_t st =
-            cat_lockState([](const state_t &s) { return s.settings; });
+        uint32_t peer = 0;
+        settings_t st = cat_lockState([&peer](const state_t &s) {
+            peer = p25SessionPeer(s);
+            return s.settings;
+        });
 
         answer.append("ZF", 2);
         answer.appendNumber(st.p25_srcId, ID_DIGITS);
-        answer.appendNumber(st.p25_dstId, ID_DIGITS);
+        answer.appendNumber((peer != 0) ? peer : st.p25_dstId, ID_DIGITS);
         answer.appendNumber(st.p25_nac, NAC_DIGITS, 16);
         answer.appendNumber(st.p25_dst_check, 1);
-        answer.appendNumber(st.p25_private_call, 1);
+        answer.appendNumber((peer != 0) ? 1 : 0, 1);
         return 0;
     }
 
@@ -185,12 +206,33 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
     if ((privateCall == false) && (dst > P25_TALKGROUP_MAX))
         return -EINVAL;
 
-    cat_editSettings([=](settings_t &st) {
+    // A unit-to-unit call is a private call session with the unit, which
+    // needs our unit ID, a P25 channel and no emergency, and leaves the
+    // talkgroup as it is; a group call ends the session.
+    return cat_lockState([=](state_t &s) {
+        settings_t &st = s.settings;
+        if (privateCall
+            && ((src == 0) || (dst == src) || (st.p25_emergency != 0)
+                || (s.channel.mode != OPMODE_P25)))
+            return -EINVAL;
+
         st.p25_srcId = src;
-        st.p25_dstId = dst;
         st.p25_nac = nac;
         st.p25_dst_check = dstCheck;
-        st.p25_private_call = privateCall;
+        if (privateCall) {
+            // A unit ID fits 24 bits: the mask tells the compiler so
+            char peer[CALL_PEER_LEN];
+            snprintf(peer, sizeof(peer), "%lu",
+                     static_cast<unsigned long>(dst & 0xFFFFFFu));
+            callSession_begin(&s.call, OPMODE_P25, s.channel.rx_frequency, peer,
+                              CALL_ORIGIN_DIALLED, getTick());
+        } else {
+            st.p25_dstId = dst;
+            if (s.call.mode == OPMODE_P25)
+                callSession_end(&s.call);
+        }
+
+        cat_stateChanged();
+        return 0;
     });
-    return 0;
 }
