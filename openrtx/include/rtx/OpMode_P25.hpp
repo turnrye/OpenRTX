@@ -14,6 +14,7 @@
 #include "protocols/P25/P25LowSpeedData.h"
 #include "protocols/P25/PacketFramer.hpp"
 #include "protocols/P25/PacketDeframer.hpp"
+#include "protocols/P25/InboundStatus.hpp"
 #include "protocols/P25/modem/Modulator.hpp"
 #include "protocols/P25/modem/Demodulator.hpp"
 #include "core/ringbuf.hpp"
@@ -321,31 +322,26 @@ private:
     /// The default NAC, transmitted in place of the two above.
     static constexpr uint16_t NAC_DEFAULT = 0x293;
 
-    /// Status symbol of a subscriber on a simplex channel.
-    static constexpr uint8_t STATUS_TALKAROUND = 0x00;
-
-    /// Status symbol of a subscriber transmitting to a repeater.
-    static constexpr uint8_t STATUS_INBOUND = 0x02;
-
     /// Talkgroup addressed to every unit.
     static constexpr uint32_t TGID_ALL_CALL = 0xFFFF;
 
-    bool startRx;             ///< Flag for RX management.
-    bool startTx;             ///< Flag for TX management.
-    bool locked;              ///< Flag for modem lock.
-    bool dataValid;           ///< A voice unit with our NAC is being received.
-    bool invertTxPhase;       ///< TX signal phase inversion setting.
-    bool invertRxPhase;       ///< RX signal phase inversion setting.
-    bool ldu2Next;            ///< Next voice unit to send is an LDU2.
-    bool callForUs;           ///< The call being received passed the ID check.
-    bool txRefused;           ///< A key-up was refused, the PTT still held.
-    bool rejectTone;          ///< The talk reject tone plays.
-    uint16_t txNac;           ///< NAC of the transmission in progress.
-    uint8_t txStatusSymbol;   ///< Status symbol of the transmission.
-    pathId rxAudioPath;       ///< Audio path ID for RX.
-    pathId txAudioPath;       ///< Audio path ID for TX.
+    bool startRx;       ///< Flag for RX management.
+    bool startTx;       ///< Flag for TX management.
+    bool locked;        ///< Flag for modem lock.
+    bool dataValid;     ///< A voice unit with our NAC is being received.
+    bool invertTxPhase; ///< TX signal phase inversion setting.
+    bool invertRxPhase; ///< RX signal phase inversion setting.
+    bool ldu2Next;      ///< Next voice unit to send is an LDU2.
+    bool callForUs;     ///< The call being received passed the ID check.
+    bool txRefused;     ///< A key-up was refused, the PTT still held.
+    bool rejectTone;    ///< The talk reject tone plays.
+    uint16_t txNac;     ///< NAC of the transmission in progress.
+    pathId rxAudioPath; ///< Audio path ID for RX.
+    pathId txAudioPath; ///< Audio path ID for TX.
+    /// Status symbol of the transmission.
+    P25::InboundStatus::Symbol txStatusSymbol;
 
-    P25::Modulator modulator; ///< C4FM modulator.
+    P25::Modulator modulator;        ///< C4FM modulator.
     P25::Demodulator demodulator;    ///< C4FM demodulator.
     CP25Data rxData;                 ///< Link control of the received call.
     CP25Data txData;                 ///< Link control of our call.

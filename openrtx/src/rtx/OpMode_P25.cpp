@@ -76,24 +76,6 @@ constexpr uint8_t QUIET_FRAME[AudioCodec::FRAME_BYTES] = {
     0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45,
 };
 
-/*
- * Status symbols, one dibit every 70 bits of a unit, of a value a subscriber
- * may send (TIA-102.BAAA-B 7.4, table 16, page 43).
- */
-void addStatusSymbols(uint8_t *data, const size_t bits, const uint8_t symbol)
-{
-    for (size_t pos = P25_SS0_START; pos < bits; pos += P25_SS_INCREMENT) {
-        for (size_t b = 0; b < 2; b++) {
-            const size_t bit = pos + b;
-            const uint8_t mask = 0x80 >> (bit & 7);
-            if ((symbol & (0x02 >> b)) != 0)
-                data[bit >> 3] |= mask;
-            else
-                data[bit >> 3] &= ~mask;
-        }
-    }
-}
-
 void addSyncAndNid(uint8_t *data, const uint8_t duid, const uint16_t nac)
 {
     for (size_t i = 0; i < FS_SYNC_BYTES.size(); i++)
@@ -133,8 +115,8 @@ OpMode_P25::OpMode_P25() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
     callForUs(false), txRefused(false), rejectTone(false), txNac(0),
-    txStatusSymbol(STATUS_TALKAROUND), rxAudioPath(-1), txAudioPath(-1),
-    currRxPkt(nullptr)
+    rxAudioPath(-1), txAudioPath(-1),
+    txStatusSymbol(InboundStatus::UNKNOWN_TALKAROUND), currRxPkt(nullptr)
 {
 }
 
@@ -557,7 +539,7 @@ void OpMode_P25::sendVoiceUnit(const bool ldu2)
     }
 
     lsd.encode(txUnit);
-    addStatusSymbols(txUnit, P25_LDU_FRAME_LENGTH_BITS, txStatusSymbol);
+    InboundStatus::fill(txUnit, P25_LDU_FRAME_LENGTH_BITS, txStatusSymbol);
     modulator.sendFrame(txUnit, P25_LDU_FRAME_LENGTH_BYTES);
 }
 
@@ -600,9 +582,9 @@ void OpMode_P25::setTxChannel(const rtxStatus_t *const status)
     // "unknown, inbound" towards a repeater, which listens on another
     // frequency (TIA-102.BAAA-B 7.4, table 16, page 43).
     if (status->txFrequency == status->rxFrequency)
-        txStatusSymbol = STATUS_TALKAROUND;
+        txStatusSymbol = InboundStatus::UNKNOWN_TALKAROUND;
     else
-        txStatusSymbol = STATUS_INBOUND;
+        txStatusSymbol = InboundStatus::UNKNOWN_INBOUND;
 }
 
 void OpMode_P25::txState(rtxStatus_t *const status)
@@ -643,7 +625,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         memset(txUnit, 0x00, sizeof(txUnit));
         addSyncAndNid(txUnit, Nid::DUID_HDU, txNac);
         txData.encodeHeader(txUnit);
-        addStatusSymbols(txUnit, P25_HDR_FRAME_LENGTH_BITS, txStatusSymbol);
+        InboundStatus::fill(txUnit, P25_HDR_FRAME_LENGTH_BITS, txStatusSymbol);
         modulator.sendFrame(txUnit, P25_HDR_FRAME_LENGTH_BYTES);
 
         ldu2Next = false;
@@ -662,7 +644,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
         memset(txUnit, 0x00, sizeof(txUnit));
         addSyncAndNid(txUnit, Nid::DUID_TDU, txNac);
-        addStatusSymbols(txUnit, P25_TERM_FRAME_LENGTH_BITS, txStatusSymbol);
+        InboundStatus::fill(txUnit, P25_TERM_FRAME_LENGTH_BITS, txStatusSymbol);
         modulator.sendFrame(txUnit, P25_TERM_FRAME_LENGTH_BYTES);
         modulator.stop();
 
@@ -761,7 +743,7 @@ void OpMode_P25::txPacketState(rtxStatus_t *const status)
     pktUnit.assign(unitLen, 0);
     setTxChannel(status);
     addSyncAndNid(pktUnit.data(), Nid::DUID_PDU, txNac);
-    addStatusSymbols(pktUnit.data(), unitLen * 8, txStatusSymbol);
+    InboundStatus::fill(pktUnit.data(), unitLen * 8, txStatusSymbol);
 
     uint8_t block[12];
     uint8_t coded[PDU_CODED_BYTES];
