@@ -11,6 +11,9 @@
 
 #include "core/ui.h"
 #include "core/beeps.h"
+#include "core/call_session.h"
+#include "core/tones.h"
+#include "core/utils.h"
 #include "core/state.h"
 #include "core/event.h"
 #include "core/input.h"
@@ -35,6 +38,7 @@
 #include "views/VolumeOverlayView.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 using namespace ortxui;
 
@@ -73,6 +77,38 @@ static LowBatteryScreen lowBattery;
 /** The low-battery warning is shown. */
 static bool lowBatteryShown = false;
 #endif
+
+/**
+ * Tone of a private call session beginning, a rising fifth, and of one
+ * ending, a falling fifth: unlike the boot melody, the talk permit and reject
+ * tones and the message beep.
+ */
+static const struct rtttl_note CALL_BEGIN_TONE[] = {
+    { 880, 70 },
+    { 0, 40 },
+    { 1320, 90 },
+};
+static const struct rtttl_note CALL_END_TONE[] = {
+    { 1320, 70 },
+    { 0, 40 },
+    { 880, 110 },
+};
+
+/** Longest an end tone waits for the speaker, so it never comes late. */
+static constexpr long long CALL_END_TONE_MS = 2000;
+
+/** What a private call session owes the user: a tone, then a prompt. */
+enum class CallNotice : uint8_t {
+    None,  ///< Nothing
+    Begin, ///< The session began or moved to another peer
+    End,   ///< The session ended
+};
+
+static CallNotice callTone = CallNotice::None;   ///< Tone waiting to play
+static CallNotice callPrompt = CallNotice::None; ///< Prompt after the tone
+static long long callToneAt = 0;                 ///< When the tone was owed
+static bool callWasActive = false;               ///< Session seen last tick
+static char callWasPeer[CALL_PEER_LEN] = {};     ///< Its peer
 
 /** How long the volume HUD stays after the knob stops, in ms. */
 static constexpr uint32_t VOLUME_HUD_MS = 500;
@@ -222,6 +258,10 @@ extern "C" void ui_init()
 #if !defined(PLATFORM_TTWRPLUS)
     lowBatteryShown = false;
 #endif
+    callTone = CallNotice::None;
+    callPrompt = CallNotice::None;
+    callWasActive = callSession_active(&state.call);
+    memcpy(callWasPeer, state.call.peer, sizeof(callWasPeer));
 }
 
 extern "C" void ui_drawSplashScreen()
@@ -547,9 +587,142 @@ static void updatePttGate(bool *sync_rtx)
     }
 }
 
+/**
+ * Tell whether a private call received may begin a session: auto-answer is
+ * on, and our calls are not emergency calls, which go to the talkgroup.
+ *
+ * @return true if it may.
+ */
+static bool callLatchAllowed()
+{
+    return (state.settings.call_answer_off == 0u)
+        && (state.settings.p25_emergency == 0u);
+}
+
+/**
+ * Owe the tone, and the prompt after it, of a session that began or ended.
+ * They follow the voice prompt level: none with the prompts off.
+ *
+ * @param began: the session began or moved to another peer.
+ * @param now: current tick.
+ */
+static void noticeCall(bool began, long long now)
+{
+    callPrompt = CallNotice::None;
+    callTone = CallNotice::None;
+    if (state.settings.vpLevel < vpBeep)
+        return;
+
+    callTone = began ? CallNotice::Begin : CallNotice::End;
+    callToneAt = now;
+}
+
+/**
+ * Speak a private call session beginning, with its peer, or ending.
+ *
+ * @param notice: what to speak.
+ */
+static void speakCall(CallNotice notice)
+{
+    vp_flush();
+    if (notice == CallNotice::Begin) {
+        vp_queueStringTableEntry(&currentLanguage->privateCallTitle);
+        vp_queueString(state.call.peer, vpDefault);
+    } else {
+        vp_queueStringTableEntry(&currentLanguage->privateCallEnded);
+    }
+    vp_play();
+}
+
+/**
+ * Play the tone a private call session owes once the speaker is free, then
+ * its prompt. A begin tone waits for the end of the over that began the
+ * session and is dropped if the session ended; an end tone is dropped if a
+ * session began again or the speaker stayed busy too long.
+ *
+ * @param now: current tick.
+ */
+static void playCallNotice(long long now)
+{
+    if ((callPrompt != CallNotice::None) && !tones_playing()) {
+        speakCall(callPrompt);
+        callPrompt = CallNotice::None;
+    }
+
+    if (callTone == CallNotice::None)
+        return;
+
+    const bool active = callSession_active(&state.call);
+    const bool begin = (callTone == CallNotice::Begin);
+    if ((begin != active)
+        || (!begin && ((now - callToneAt) >= CALL_END_TONE_MS))) {
+        callTone = CallNotice::None;
+        return;
+    }
+
+    /* Not into the mic, nor over the peer, a beep or a prompt; the tone
+     * fails to start while the speaker plays received audio. */
+    if ((rtx_getStatus()->opStatus == TX) || (active && state.call.busy)
+        || tones_playing() || vp_beepBusy() || vp_isPlaying())
+        return;
+
+    const bool played =
+        begin ? tones_playNotes(CALL_BEGIN_TONE, ARRAY_SIZE(CALL_BEGIN_TONE)) :
+                tones_playNotes(CALL_END_TONE, ARRAY_SIZE(CALL_END_TONE));
+    if (!played)
+        return;
+
+    if (state.settings.vpLevel >= vpLow)
+        callPrompt = callTone;
+    callTone = CallNotice::None;
+}
+
+/**
+ * Drive the private call session from what the operating mode hears, and
+ * notice it beginning, moving or ending, whoever changed it: a view, CAT or
+ * the session itself.
+ *
+ * @param now: current tick.
+ * @param sync_rtx: set when the session changed, so rtx follows it.
+ */
+static void followCallSession(long long now, bool *sync_rtx)
+{
+    struct callSession &call = state.call;
+    const rtxStatus_t *rs = rtx_getStatus();
+
+    /* An emergency call is a group call (TIA-102.BAAD-B 6.4.1.1 defines no
+     * conventional emergency unit-to-unit call): it ends the session. */
+    if ((state.settings.p25_emergency != 0u) && (call.mode == OPMODE_P25))
+        callSession_end(&call);
+
+    struct callActivity a;
+    a.rxPeer = rs->callRx.peer;
+    a.rxSeq = rs->callRx.seq;
+    a.rxActive = (rs->callRx.active != 0u);
+    a.txActive = (rs->opStatus == TX);
+    const uint32_t hangMs = static_cast<uint32_t>(state.settings.call_hang)
+                          * CALL_HANG_STEP_S * 1000u;
+    callSession_update(&call, state.channel.mode, state.channel.rx_frequency,
+                       hangMs, callLatchAllowed(), &a, now);
+
+    const bool active = callSession_active(&call);
+    const bool moved = active && callWasActive
+                    && (strncmp(call.peer, callWasPeer, CALL_PEER_LEN) != 0);
+    if ((active != callWasActive) || moved) {
+        callWasActive = active;
+        memcpy(callWasPeer, call.peer, sizeof(callWasPeer));
+        noticeCall(active, now);
+        *sync_rtx = true;
+    }
+
+    playCallNotice(now);
+}
+
 extern "C" void ui_updateFSM(bool *sync_rtx)
 {
-    handleTick(getTick(), sync_rtx);
+    const long long now = getTick();
+    handleTick(now, sync_rtx);
+    followCallSession(now, sync_rtx);
     updatePttGate(sync_rtx);
 }
 

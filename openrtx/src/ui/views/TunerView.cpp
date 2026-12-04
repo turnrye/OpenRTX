@@ -654,7 +654,13 @@ NavIntent TunerView::onEvent(const Event &e)
         if ((k & KEY_ENTER) != 0u) {
             return NavIntent::push(ViewId::MainMenu);
         } else if ((k & KEY_ESC) != 0u) {
-            toggleVfoMem();
+            /* ESC ends a private call session, while one shows, rather
+             * than switching between VFO and memory. */
+            if (callSession_active(&state.call)
+                && (state.call.mode == state.channel.mode))
+                callSession_end(&state.call);
+            else
+                toggleVfoMem();
         } else if ((k & KEY_HASH) != 0u) {
             /* # opens the M17, DMR or P25 destination picker, or keys the FM
              * tone burst. */

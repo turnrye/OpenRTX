@@ -260,5 +260,10 @@ const stringsTable_t englishStrings =
     .emergencyShort    = N_("EMRG"),
     // i18n: P25 emergency state: our calls go out as emergency calls
     .emergency         = N_("Emergency"),
+    // i18n: a private call session, to one station for a while: title of
+    // the destination picker starting one, and spoken when one begins
+    .privateCallTitle  = N_("Private Call"),
+    // i18n: spoken when a private call session ends
+    .privateCallEnded  = N_("Private Call Ended"),
 };
 #endif  // ENGLISHSTRINGS_H

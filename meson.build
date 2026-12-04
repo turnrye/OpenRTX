@@ -1625,6 +1625,10 @@ ui_p25_emergency_test = executable('ui_p25_emergency_test',
                                    sources : unit_test_src + ['tests/unit/ui_p25_emergency.cpp'],
                                    kwargs  : unit_test_opts)
 
+ui_call_session_test = executable('ui_call_session_test',
+                                 sources : unit_test_src + ['tests/unit/ui_call_session.cpp'],
+                                 kwargs  : unit_test_opts)
+
 ui_monitor_test = executable('ui_monitor_test',
                              sources : unit_test_src + ['tests/unit/ui_monitor.cpp'],
                              kwargs  : unit_test_opts)
@@ -2207,6 +2211,7 @@ test('UI Check Standby Test', ui_check_standby_test)
 test('UI PTT Gate Test', ui_ptt_gate_test)
 test('UI Monitor Test', ui_monitor_test)
 test('UI P25 Emergency Test', ui_p25_emergency_test)
+test('UI Call Session Test', ui_call_session_test)
 test('UI Event Queue Test', ui_event_queue_test)
 test('UI Strings Test', ui_strings_test)
 test('UI View Slot Test', ui_view_slot_test)
