@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstring>
+#include <initializer_list>
 #include <pthread.h>
 
 extern "C" {
@@ -208,5 +209,48 @@ TEST_CASE("The tuner shows a call session as a badge", "[ui][call]")
         ortxui::TunerState ended;
         ortxui::TunerView::describe(0, state, RX, false, ended);
         REQUIRE_FALSE(ended.badge);
+    }
+}
+
+/**
+ * Press and release keys one after the other.
+ *
+ * @param keys: keys, pressed in turn.
+ */
+static void typeKeys(std::initializer_list<uint32_t> keys)
+{
+    for (uint32_t k : keys) {
+        pressKeys(k);
+        pressKeys(0);
+    }
+}
+
+TEST_CASE("The destination picker starts a P25 private call", "[ui][call]")
+{
+    setup();
+    state.settings.p25_srcId = 3106123;
+
+    /* # opens the picker on the talkgroup; # again switches to a unit. */
+    typeKeys({ KEY_HASH, KEY_HASH });
+    REQUIRE(ortxui::uiMemory.edit.alt);
+    typeKeys({ KEY_7, KEY_6, KEY_5, KEY_4, KEY_3, KEY_2, KEY_1, KEY_ENTER });
+    REQUIRE(callSession_active(&state.call));
+    REQUIRE(state.call.origin == CALL_ORIGIN_DIALLED);
+    REQUIRE(strcmp(state.call.peer, CALLER) == 0);
+    REQUIRE(state.settings.p25_dstId == default_settings.p25_dstId);
+
+    SECTION("# # ENTER goes back to the talkgroup")
+    {
+        typeKeys({ KEY_HASH, KEY_HASH, KEY_ENTER });
+        REQUIRE_FALSE(callSession_active(&state.call));
+    }
+
+    SECTION("our own unit ID is refused")
+    {
+        callSession_end(&state.call);
+        typeKeys({ KEY_HASH, KEY_HASH, KEY_3, KEY_1, KEY_0, KEY_6, KEY_1, KEY_2,
+                   KEY_3, KEY_ENTER });
+        REQUIRE_FALSE(callSession_active(&state.call));
+        typeKeys({ KEY_ESC });
     }
 }

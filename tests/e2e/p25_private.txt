@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen mduv3x0
+
+# A P25 private call session, started from the destination picker. Pin a
+# strong signal so the saturated S-meter is deterministic (see tuner_tune).
+rssi 0
+wait_stable 5000 3
+# Menu > Settings > P25 > Radio ID: 3106123, as a private call needs our
+# unit ID.
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key ENTER
+wait_stable
+key 3 1 0 6 1 2 3
+wait_stable
+key ENTER
+wait_stable
+key ESC
+wait_stable
+key ESC
+wait_stable
+key ESC
+wait_stable
+# MONI+5 three times switches the VFO from FM to P25; # opens the picker on
+# the talkgroup.
+keycombo MONI 5
+wait_stable
+keycombo MONI 5
+wait_stable
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync group.bmp
+# # again switches to a private call; the typed text stays.
+key HASH
+wait_stable
+screenshot_sync private.bmp
+# A unit ID typed, then ENTER: the session shows as a badge on the tuner.
+key 7 6 5 4 3 2 1
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync session.bmp
+# PTT calls the unit; the badge stays while transmitting.
+ptt
+wait_rtx TX
+wait_stable
+screenshot_sync session_tx.bmp
+ptt
+wait_rtx RX
+wait_stable
+# ESC ends the session: the talkgroup is back.
+key ESC
+wait_stable
+screenshot_sync ended.bmp
+# # # opens on the talkgroup and switches to a private call: the last unit
+# called is offered first. DOWN selects it, ENTER calls it again.
+key HASH
+wait_stable
+key HASH
+wait_stable
+key DOWN
+wait_stable
+screenshot_sync last_peer.bmp
+key ENTER
+wait_stable
+# With the session up, # opens on its peer, in a private call; # ENTER
+# goes back to the talkgroup.
+key HASH
+wait_stable
+screenshot_sync reopened.bmp
+key HASH
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync group_again.bmp
+# A session left alone ends after its hang time, 10 s by default.
+key HASH
+wait_stable
+key HASH
+wait_stable
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+sleep 11000
+wait_stable
+screenshot_sync timed_out.bmp
+quit

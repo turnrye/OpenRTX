@@ -22,11 +22,15 @@
 namespace ortxui
 {
 
+/** Largest text of a picker over two kinds of value, with the NUL. */
+static constexpr uint16_t KIND_TEXT_CAP = 16;
+
 void TextInputView::build()
 {
     const bool regular = (sizeClass() >= SizeClass::Regular);
     const bool pick = (uiMemory.edit.suggest != nullptr);
 
+    kindHeld = false;
     root.setArea(screenArea());
     root.setAxis(Axis::Column);
     root.setPadding(regular ? 4 : 2);
@@ -232,9 +236,60 @@ void TextInputView::refilter()
     showSuggestion(false);
 }
 
+bool TextInputView::switchesKind(const Event &e, bool &swallow)
+{
+    swallow = false;
+    if (uiMemory.edit.toggle == nullptr)
+        return false;
+
+    if (kbdHasNumeric())
+        return (e.kind == EvKind::Key) && ((e.keys & KEY_HASH) != 0u);
+
+    /* The press moved the cursor; the long press switches, its repeats do
+     * nothing until LEFT is released. */
+    if (e.kind == EvKind::Key)
+        kindHeld = false;
+    if ((e.kind == EvKind::KeyLong) && ((e.keys & KEY_LEFT) != 0u)) {
+        kindHeld = true;
+        return true;
+    }
+    swallow = kindHeld && (e.kind == EvKind::KeyRepeat);
+    return false;
+}
+
+void TextInputView::switchKind()
+{
+    /* Text typed stays; the value the editor opened on is not of the other
+     * kind, so it gives way to the one that kind starts on. */
+    EditRequest &r = uiMemory.edit;
+    r.alt = !r.alt;
+    r.title = r.toggle(r.alt, *r.suggest, r.typed ? nullptr : r.work, r.cap);
+    titleLabel.setText(r.title);
+    titleLabel.invalidate();
+    if (r.typed) {
+        refilter();
+    } else {
+        r.cursor = 0;
+        r.topRow = 0;
+        r.suggestSelected = -1;
+        r.suggestTop = 0;
+        configureField();
+        field.invalidate();
+    }
+    announce();
+}
+
 NavIntent TextInputView::onEvent(const Event &e)
 {
     const bool pick = (uiMemory.edit.suggest != nullptr);
+
+    bool swallow = false;
+    if (pick && switchesKind(e, swallow)) {
+        switchKind();
+        return NavIntent::none();
+    }
+    if (swallow)
+        return NavIntent::none();
 
     /* A long press of a digit opens the character picker, whose choice then
      * replaces the letter the press typed. A picker's value is a callsign or
@@ -253,6 +308,15 @@ NavIntent TextInputView::onEvent(const Event &e)
         }
     }
 
+    /* In a picker over two kinds, note whether the text was typed: a move
+     * of the cursor is no typing. */
+    EditRequest &r = uiMemory.edit;
+    char before[KIND_TEXT_CAP];
+    const bool track = (r.toggle != nullptr) && !r.typed
+                    && (r.cap <= sizeof(before));
+    if (track)
+        memcpy(before, r.work, r.cap);
+
     switch (field.handleEvent(e, getTick())) {
         case TextInput::KeyResult::Committed:
             if (!commit()) {
@@ -268,6 +332,8 @@ NavIntent TextInputView::onEvent(const Event &e)
             return NavIntent::pop();
 
         case TextInput::KeyResult::Editing:
+            if (track && (strncmp(before, r.work, r.cap) != 0))
+                r.typed = true;
             if (pick)
                 refilter();
             afterEdit();

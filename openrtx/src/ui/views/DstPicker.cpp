@@ -14,6 +14,7 @@
 #include "core/state.h"
 #include "core/stations.h"
 #include "interfaces/cps_io.h"
+#include "interfaces/delays.h"
 #include "protocols/M17/Callsign.hpp"
 #include "protocols/M17/m17.h"
 #include "protocols/P25/p25.h"
@@ -163,6 +164,68 @@ static void addStations(Suggestions &s, uint8_t carrier, Kind kind)
     }
 }
 
+/**
+ * Offer the units a P25 private call may go to: the peer of the session, or
+ * the last one, the caller of the last private call to us, and the peers of
+ * recent messages.
+ *
+ * @param s: suggestions.
+ */
+static void addP25Units(Suggestions &s)
+{
+    const struct callSession &call = state.call;
+    if ((call.mode == OPMODE_P25) && (call.peer[0] != '\0'))
+        s.add(call.peer, nullptr, Kind::Individual);
+
+    const struct callRx &heard = rtx_getStatus()->callRx;
+    if ((state.channel.mode == OPMODE_P25) && (heard.peer[0] != '\0'))
+        s.add(heard.peer, nullptr, Kind::Individual);
+
+    uint8_t added = 0;
+    for (size_t i = 0; (i < messages_count()) && (added < PEERS_MAX); i++) {
+        const struct message *m = messages_get(i);
+        if (m->mode != OPMODE_P25)
+            continue;
+
+        /* The broadcast address is no unit to call. */
+        const char *peer = (m->direction == MSG_DIR_TX) ? m->recipient :
+                                                          m->sender;
+        const uint32_t id = parseId(peer, 10, UINT32_MAX);
+        if ((id != 0u) && (id <= P25_UNIT_ID_MAX)
+            && s.add(peer, nullptr, Kind::Individual))
+            added++;
+    }
+}
+
+/**
+ * Switch the P25 picker between a talkgroup and a private call, which start
+ * on the talkgroup set and on the peer of the session, or the last one.
+ *
+ * @param alt: a private call.
+ * @param s: suggestions, refilled.
+ * @param text: text to put the starting value in, or nullptr.
+ * @param cap: capacity of text, including the NUL.
+ * @return the title.
+ */
+static UiText switchP25(bool alt, Suggestions &s, char *text, uint16_t cap)
+{
+    const bool peer = (state.call.mode == OPMODE_P25);
+    if (alt && (text != nullptr))
+        sniprintf(text, cap, "%s", peer ? state.call.peer : "");
+    else if (text != nullptr)
+        sniprintf(text, cap, "%lu",
+                  static_cast<unsigned long>(state.settings.p25_dstId));
+
+    if (!alt) {
+        DstPicker::suggest(s, OPMODE_P25);
+        return STR(talkgroup);
+    }
+
+    s.clear();
+    addP25Units(s);
+    return STR(privateCallTitle);
+}
+
 void DstPicker::suggest(Suggestions &s, uint8_t mode)
 {
     const settings_t &st = state.settings;
@@ -246,28 +309,51 @@ static bool storeDmr(const char *text, const Suggestions::Entry *picked)
 }
 
 /**
- * Store a P25 destination, and the call type of a talkgroup or unit picked:
- * a talkgroup of 1 to 65535, or a unit ID of 1 to 9,999,999 in a
- * unit-to-unit call.
+ * Begin a P25 private call session with a unit: one of 1 to 9,999,999 but
+ * ours, on a P25 channel, with our unit ID set and the emergency state off,
+ * as there is no conventional emergency unit-to-unit call (TIA-102.BAAD-B
+ * 6.4.1.1).
+ *
+ * @param unit: unit ID.
+ * @return false if the call cannot be made.
+ */
+static bool beginP25Call(uint32_t unit)
+{
+    const settings_t &st = state.settings;
+    if ((unit == 0u) || (unit > P25_UNIT_ID_MAX) || (st.p25_srcId == 0u)
+        || (unit == st.p25_srcId) || (st.p25_emergency != 0u)
+        || (state.channel.mode != OPMODE_P25))
+        return false;
+
+    char peer[CALL_PEER_LEN];
+    sniprintf(peer, sizeof(peer), "%lu", static_cast<unsigned long>(unit));
+    callSession_begin(&state.call, OPMODE_P25, state.channel.rx_frequency, peer,
+                      CALL_ORIGIN_DIALLED, getTick());
+    return true;
+}
+
+/**
+ * Store a P25 talkgroup, of 1 to 65535, which ends a private call session,
+ * or begin a private call to a unit.
  *
  * @param text: text typed.
  * @param picked: suggestion picked, or nullptr.
- * @return false for a destination out of range.
+ * @return false for a destination out of range, or a call refused.
  */
 static bool storeP25(const char *text, const Suggestions::Entry *picked)
 {
-    settings_t &st = state.settings;
-    uint8_t privateCall = st.p25_private_call;
-    if ((picked != nullptr) && (picked->kind != Kind::Plain))
-        privateCall = (picked->kind == Kind::Individual) ? 1 : 0;
-
-    const uint32_t max = privateCall ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
     const uint32_t dst = parseId(pickedValue(text, picked), 10, UINT32_MAX);
-    if ((dst == 0u) || (dst > max))
+    if (uiMemory.edit.alt)
+        return beginP25Call(dst);
+
+    if ((dst == 0u) || (dst > P25_TALKGROUP_MAX))
         return false;
 
+    settings_t &st = state.settings;
     st.p25_dstId = dst;
-    st.p25_private_call = privateCall;
+    st.p25_private_call = 0;
+    if (state.call.mode == OPMODE_P25)
+        callSession_end(&state.call);
     return true;
 }
 
@@ -310,12 +396,7 @@ bool DstPicker::open(uint8_t mode)
             break;
 
         case OPMODE_P25:
-            sniprintf(id, sizeof(id), "%lu",
-                      static_cast<unsigned long>(st.p25_dstId));
-            s = TextInputView::openPick(STR(talkgroup), id, sizeof(id),
-                                        CHARSET_DIGITS, MTAP_DIGITS, storeP25,
-                                        /*rtx=*/true);
-            break;
+            return openP25();
 
         default:
             break;
@@ -325,6 +406,24 @@ bool DstPicker::open(uint8_t mode)
         return false;
 
     suggest(*s, mode);
+    return true;
+}
+
+bool DstPicker::openP25()
+{
+    /* With a session up, on its peer, so # # ENTER is back to the group. */
+    const bool alt = callSession_active(&state.call)
+                  && (state.call.mode == OPMODE_P25);
+    Suggestions *s = TextInputView::openPick(STR(talkgroup), "", ID_CAP,
+                                             CHARSET_DIGITS, MTAP_DIGITS,
+                                             storeP25, /*rtx=*/true);
+    if (s == nullptr)
+        return false;
+
+    EditRequest &r = uiMemory.edit;
+    r.toggle = switchP25;
+    r.alt = alt;
+    r.title = switchP25(alt, *s, r.work, r.cap);
     return true;
 }
 

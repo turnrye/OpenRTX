@@ -36,6 +36,20 @@ namespace ortxui
 using EditStore = bool (*)(const char *text, const Suggestions::Entry *picked);
 
 /**
+ * Switch an edit that offers suggestions between its two kinds of value,
+ * such as a talkgroup and a unit ID.
+ *
+ * @param alt: the second kind is now edited.
+ * @param s: suggestions, to refill for that kind.
+ * @param text: text to put the value of that kind the edit starts on in,
+ * or nullptr to keep the text typed.
+ * @param cap: capacity of text, including the NUL.
+ * @return the editor title for that kind.
+ */
+using EditSwitch = UiText (*)(bool alt, Suggestions &s, char *text,
+                              uint16_t cap);
+
+/**
  * A text field the modal editor is working on. The target outlives the views
  * on both sides of the edit: it is a settings field or a buffer owned here.
  */
@@ -47,6 +61,7 @@ struct EditRequest {
     const MultiTapTable *tap; ///< Keypad multi-tap table
     Suggestions *suggest;     ///< Values offered, on the heap, or nullptr
     EditStore store;          ///< Stores a commit in place of dst, or nullptr
+    EditSwitch toggle;        ///< Switches the kind of value, or nullptr
     uint32_t picked;          ///< Code point from the picker, 0 if none
     uint16_t cap;             ///< Capacity of dst and work, with the NUL
     uint16_t cursor;          ///< Cursor position in work
@@ -57,6 +72,8 @@ struct EditRequest {
     uint8_t pickerTop;        ///< Picker scroll row
     bool multiline;           ///< Field wraps over several lines
     bool rtx;                 ///< Commit reconfigures the radio
+    bool alt;                 ///< The second kind of value is edited
+    bool typed;               ///< The text was edited since it was opened
 };
 
 /**

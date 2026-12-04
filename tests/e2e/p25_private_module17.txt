@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The P25 destination picker on a keypad without '#': a long press of LEFT
+# switches between a talkgroup and a private call.
+wait_stable 5000 3
+# Menu > Settings > P25 > Talkgroup
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN ENTER
+wait_stable
+screenshot_sync group.bmp
+keyhold LEFT
+sleep 1000
+keyrelease
+wait_stable
+screenshot_sync private.bmp
+keyhold LEFT
+sleep 1000
+keyrelease
+wait_stable
+screenshot_sync group_again.bmp
+key ESC
+wait_stable
+quit
