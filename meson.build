@@ -1644,6 +1644,10 @@ p25_o25_replay = executable('p25_o25_replay',
                             sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
                             kwargs  : unit_test_opts + {'cpp_args' : linux_cpp_args + ['-DP25_SOFT_STATS']})
 
+p25_trunk_replay = executable('p25_trunk_replay',
+                              sources : unit_test_src + ['tests/unit/P25_trunk_replay.cpp'],
+                              kwargs  : unit_test_opts)
+
 minmea_conversion_test = executable('minmea_conversion_test',
                                      sources : unit_test_src + ['tests/unit/convert_minmea_coord.cpp'],
                                      kwargs  : unit_test_opts)
