@@ -161,7 +161,7 @@ void state_init()
      * for values an older firmware let through.
      */
     if ((state.settings.p25_dstId == 0)
-        || (state.settings.p25_dstId > P25_TALKGROUP_MAX)) {
+        || (state.settings.p25_dstId > settings_p25DstMax(&state.settings))) {
         state.settings.p25_dstId = default_settings.p25_dstId;
     }
 

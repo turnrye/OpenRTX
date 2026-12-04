@@ -75,9 +75,10 @@ typedef struct
     uint32_t p25_srcId;           // P25 source ID
     uint32_t p25_dstId;           // P25 destination ID or talkgroup
     uint16_t p25_nac;             // P25 network access code, 12 bits
-    uint8_t  p25_dst_check  : 1,  // Check the P25 destination ID on RX
-             _p25_reserved  : 7;
-    uint8_t  tx_timeout;          // Transmit timeout, enum txTimeout steps
+    uint8_t  p25_dst_check    : 1,  // Check the P25 destination ID on RX
+             p25_private_call : 1,  // Transmit unit-to-unit calls
+             _p25_reserved    : 6;
+    uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
 }
 __attribute__((packed)) settings_t;
 
@@ -93,6 +94,18 @@ __attribute__((packed)) settings_t;
  * (TIA-102.BAAD-B 6.1.1.1, page 24); 0 leaves the ID unset.
  */
 #define P25_UNIT_ID_MAX 9999999u
+
+/**
+ * Largest P25 destination the settings can call: a unit ID for a
+ * unit-to-unit call, a talkgroup for a group call.
+ *
+ * @param settings: the settings.
+ * @return the largest destination ID.
+ */
+static inline uint32_t settings_p25DstMax(const settings_t *settings)
+{
+    return settings->p25_private_call ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
+}
 
 static const settings_t default_settings =
 {
@@ -131,6 +144,7 @@ static const settings_t default_settings =
     1,                            // P25 talkgroup 1, the TIA default
     0x293,                        // P25 NAC, the default $293
     0,                            // P25 destination check off
+    0,                            // P25 group calls
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
 };
