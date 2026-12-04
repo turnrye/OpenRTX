@@ -1558,6 +1558,12 @@ p25_o25_loopback_test = executable('p25_o25_loopback_test',
                                    sources : unit_test_src + ['tests/unit/P25_o25_loopback.cpp'],
                                    kwargs  : unit_test_opts)
 
+p25_cqpsk_signal_src = ['tests/platform/P25CqpskSignal.cpp']
+p25_cqpsk_signal_inc = linux_inc + ['tests/platform']
+p25_cqpsk_test = executable('p25_cqpsk_test',
+                            sources : unit_test_src + p25_cqpsk_signal_src + ['tests/unit/P25_cqpsk.cpp'],
+                            kwargs  : unit_test_opts + {'include_directories' : p25_cqpsk_signal_inc})
+
 p25_o25_sweep = executable('p25_o25_sweep',
                            sources : unit_test_src + ['tests/unit/P25_o25_sweep.cpp'],
                            kwargs  : unit_test_opts)
@@ -2179,6 +2185,7 @@ test('Modulator Test',        modulator_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
+test('P25 CQPSK Receive Test', p25_cqpsk_test)
 test('P25 Audio Queue Test', p25_audio_queue_test)
 test('P25 o25 NID Unit Test', p25_o25_nid_test)
 test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
