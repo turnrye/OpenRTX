@@ -53,9 +53,17 @@ public:
      *               erasure-capable Golay decoders, which recover cases the
      *               error-only decoder misses. NULL keeps the historical
      *               behaviour exactly.
+     * @param codewordErrors: optional, IMBE_CODEWORDS entries: the bits
+     *               corrected in each codeword, c0 first (the error
+     *               measures of TIA-102.BABA-A 7.6).
+     * @return the bits corrected in the whole half-frame.
      */
     unsigned int regenerateIMBE(unsigned char *bytes,
-                                const uint8_t *soft = NULL) const;
+                                const uint8_t *soft = NULL,
+                                uint8_t *codewordErrors = NULL) const;
+
+    /// FEC codewords of an IMBE frame: Golay(23,12) x4, Hamming(15,11) x3.
+    static constexpr size_t IMBE_CODEWORDS = 7;
 
 private:
     unsigned int regenerate(unsigned int &a, unsigned int &b, unsigned int &c,

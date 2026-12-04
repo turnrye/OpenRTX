@@ -920,8 +920,8 @@ static void imbeHamming(bool *bit, const uint8_t *soft, unsigned int base)
 #endif
 }
 
-unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
-                                      const uint8_t *soft) const
+unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes, const uint8_t *soft,
+                                      uint8_t *codewordErrors) const
 {
     bool orig[144U];
     bool temp[144U];
@@ -1114,10 +1114,24 @@ unsigned int CAMBEFEC::regenerateIMBE(unsigned char *bytes,
     for (unsigned int i = 0U; i < 114U; i++)
         temp[i + 23U] ^= prn[i];
 
+    // Where each codeword ends; the seven bits of u7 after them are
+    // uncoded and never change.
+    static const unsigned int CODEWORD_END[IMBE_CODEWORDS] = {
+        23U, 46U, 69U, 92U, 107U, 122U, 137U,
+    };
+
     unsigned int errors = 0U;
-    for (unsigned int i = 0U; i < 144U; i++) {
-        if (orig[i] != temp[i])
-            errors++;
+    unsigned int start = 0U;
+    for (unsigned int cw = 0U; cw < IMBE_CODEWORDS; cw++) {
+        uint8_t n = 0U;
+        for (unsigned int i = start; i < CODEWORD_END[cw]; i++) {
+            if (orig[i] != temp[i])
+                n++;
+        }
+        if (codewordErrors != NULL)
+            codewordErrors[cw] = n;
+        errors += n;
+        start = CODEWORD_END[cw];
     }
 
     // Interleave

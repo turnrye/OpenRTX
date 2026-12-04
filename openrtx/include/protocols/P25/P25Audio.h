@@ -36,12 +36,18 @@ public:
      * @param soft: optional per-bit reliabilities of the LDU (one byte per
      *              bit, demodulator order); forwarded to the IMBE FEC.
      *              NULL keeps the historical behaviour exactly.
+     * @param errors: optional, one entry per IMBE frame of the LDU: the
+     *                bits the FEC corrected in each codeword of the frame.
+     * @return the bits corrected in the whole LDU.
      */
-    unsigned int process(unsigned char *data, const uint8_t *soft = NULL);
+    unsigned int process(unsigned char *data, const uint8_t *soft = NULL,
+                         uint8_t (*errors)[CAMBEFEC::IMBE_CODEWORDS] = NULL);
 
     void encode(unsigned char *data, const unsigned char *imbe, unsigned int n);
 
     void decode(const unsigned char *data, unsigned char *imbe, unsigned int n);
+
+    static constexpr size_t IMBE_FRAMES = 9; ///< IMBE frames in an LDU.
 
 private:
     CAMBEFEC m_fec;

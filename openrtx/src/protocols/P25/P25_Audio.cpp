@@ -41,7 +41,8 @@ CP25Audio::~CP25Audio()
 {
 }
 
-unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft)
+unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft,
+                                uint8_t (*errors)[CAMBEFEC::IMBE_CODEWORDS])
 {
     unsigned int errs = 0U;
 
@@ -52,15 +53,19 @@ unsigned int CP25Audio::process(unsigned char *data, const uint8_t *soft)
     static const struct {
         unsigned int start;
         unsigned int stop;
-    } fields[] = { { 114U, 262U },   { 262U, 410U },   { 452U, 600U },
-                   { 640U, 788U },   { 830U, 978U },   { 1020U, 1168U },
-                   { 1208U, 1356U }, { 1398U, 1546U }, { 1578U, 1726U } };
+    } fields[IMBE_FRAMES] = { { 114U, 262U },   { 262U, 410U },
+                              { 452U, 600U },   { 640U, 788U },
+                              { 830U, 978U },   { 1020U, 1168U },
+                              { 1208U, 1356U }, { 1398U, 1546U },
+                              { 1578U, 1726U } };
 
-    for (const auto &f : fields) {
+    for (size_t n = 0; n < IMBE_FRAMES; n++) {
+        const auto &f = fields[n];
         CP25Utils::decode(data, imbe, f.start, f.stop);
         if (soft != NULL)
             CP25Utils::softSlice(soft, imbeSoft, f.start, f.stop);
-        errs += m_fec.regenerateIMBE(imbe, soft != NULL ? imbeSoft : NULL);
+        errs += m_fec.regenerateIMBE(imbe, soft != NULL ? imbeSoft : NULL,
+                                     errors != NULL ? errors[n] : NULL);
         CP25Utils::encode(imbe, data, f.start, f.stop);
     }
 
