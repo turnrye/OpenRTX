@@ -5,6 +5,7 @@
  */
 
 #include "protocols/P25/PacketDeframer.hpp"
+#include "protocols/P25/DataTrellis.hpp"
 #include "protocols/P25/PduHeader.hpp"
 #include "protocols/P25/p25.h"
 #include <cerrno>
@@ -61,8 +62,15 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         if (hdr.confirmed() || hdr.btf == 0)
             return DeframerResult::ERR_INVALID_FRAME;
 
-        const size_t plen = 12UL * hdr.btf - hdr.poc - 4UL;
-        if ((hdr.poc >= 12UL * hdr.btf - 4UL) || (plen > capacity))
+        // With enhanced addressing the second header is the first data
+        // block (BAAA-A 6.7): counted in blocks to follow, not payload.
+        const bool ea = (hdr.sap == PduHeader::SAP_EA);
+        const size_t region = 12UL * hdr.btf;
+        const size_t overhead = (ea ? PDU_INFO_BYTES : 0UL) + 4UL + hdr.poc;
+        if (region <= overhead)
+            return DeframerResult::ERR_OVERFLOW;
+        const size_t plen = region - overhead;
+        if (plen > capacity)
             return DeframerResult::ERR_OVERFLOW;
 
         if (hdr.sap == PduHeader::SAP_ENCRYPTED)
@@ -72,21 +80,22 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         pad = hdr.poc;
         blocksLeft = hdr.btf;
         dst = hdr.llid;
-        state = (hdr.sap == PduHeader::SAP_EA) ? State::SECOND_HEADER :
-                                                 State::DATA;
+        state = ea ? State::SECOND_HEADER : State::DATA;
         return blocksLeft ? DeframerResult::IN_PROGRESS :
                             DeframerResult::ERR_INVALID_FRAME;
     }
 
     if (state == State::SECOND_HEADER) {
-        // The second header is not part of the CRC region and not payload:
-        // it only carries the source address, then the data blocks start.
+        // The second header carries the source address. It is data octets
+        // 0-11, inside the packet CRC, but not payload (BAAA-A 6.7).
         PduHeader sh;
         if (!PduHeader::decode(info, sh) || sh.outbound)
             return DeframerResult::ERR_INVALID_FRAME;
         if (sh.sap == PduHeader::SAP_ENCRYPTED)
             return DeframerResult::ERR_ENCRYPTED;
         src = sh.llid;
+        crcState = crc32Update(crcState, info, PDU_INFO_BYTES);
+        blocksLeft -= 1;
         state = State::DATA;
         return DeframerResult::IN_PROGRESS;
     }

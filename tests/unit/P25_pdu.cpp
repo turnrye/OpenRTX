@@ -214,8 +214,8 @@ TEST_CASE("P25 framer/deframer round trip over the raw unit", "[p25][packet]")
         uint8_t poc;
     };
     const Case cases[] = {
-        { 1, 1, 7 },  { 8, 1, 0 },    { 9, 2, 11 },    { 12, 2, 8 },
-        { 13, 2, 7 }, { 120, 11, 2 }, { 825, 70, 10 },
+        { 1, 2, 7 },  { 8, 2, 0 },    { 9, 3, 11 },    { 12, 3, 8 },
+        { 13, 3, 7 }, { 120, 12, 2 }, { 825, 71, 10 },
     };
 
     for (const auto &c : cases) {
@@ -227,15 +227,15 @@ TEST_CASE("P25 framer/deframer round trip over the raw unit", "[p25][packet]")
         PacketFramer framer;
         REQUIRE(framer.init(reinterpret_cast<const uint8_t *>(text.data()),
                             c.len, 0x654321, 0x123456));
-        CHECK(framer.totalBlocks() == 2 + c.btf);
+        CHECK(framer.totalBlocks() == 1 + c.btf);
 
         std::vector<uint8_t> unit = buildUnit(framer);
-        REQUIRE(unit.size() == pduUnitBytes(2 + c.btf));
+        REQUIRE(unit.size() == pduUnitBytes(1 + c.btf));
 
         uint8_t buffer[825];
         PacketDeframer deframer;
         REQUIRE(deframer.init(buffer, sizeof(buffer)) == 0);
-        REQUIRE(runUnit(deframer, unit.data(), 2 + c.btf)
+        REQUIRE(runUnit(deframer, unit.data(), 1 + c.btf)
                 == DeframerResult::COMPLETE);
         CHECK(deframer.length() == c.len);
         CHECK(deframer.sourceId() == 0x654321);

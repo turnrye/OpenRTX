@@ -5,12 +5,30 @@
  */
 
 #include "protocols/P25/PacketFramer.hpp"
+#include "protocols/P25/DataTrellis.hpp"
 #include "protocols/P25/PduHeader.hpp"
 #include <cstring>
 
 #ifdef CONFIG_P25
 
 using namespace P25;
+
+/**
+ * Encode the second header (BAAA-A 6.7): source address, message SAP, I/O
+ * cleared, octets 6-9 unused.
+ *
+ * @param out: 12-octet block.
+ * @param srcId: source address.
+ */
+static void encodeSecondHeader(uint8_t *out, uint32_t srcId)
+{
+    PduHeader hdr;
+    hdr.sap = P25_PACKET_DATA_SAP;
+    hdr.llid = srcId;
+    hdr.outbound = false;
+    hdr.fmf = false;
+    hdr.encode(out);
+}
 
 bool PacketFramer::init(const uint8_t *buffer, size_t len, uint32_t srcId,
                         uint32_t dstId, uint8_t dho)
@@ -19,8 +37,10 @@ bool PacketFramer::init(const uint8_t *buffer, size_t len, uint32_t srcId,
         || (dho > 63))
         return false;
 
-    // Data region: payload, pad to the next block boundary, packet CRC.
-    const size_t region = len + 4;
+    // Data region (BAAA-A 6.7, figure 6-9): the second header is data
+    // octets 0-11, then the payload, pad to the next block boundary and the
+    // packet CRC. Blocks to follow counts every block after the header.
+    const size_t region = PDU_INFO_BYTES + len + 4;
     const size_t blocks = (region + 11) / 12;
     if (blocks > 0x7FU)
         return false;
@@ -34,10 +54,14 @@ bool PacketFramer::init(const uint8_t *buffer, size_t len, uint32_t srcId,
     pad = static_cast<uint8_t>(blocks * 12 - region);
     index = 0;
 
-    // CRC over "all of the data octets ... and pad": pad before CRC, CRC
-    // itself excluded (5.3.3).  The transmitted field is the complemented
-    // remainder (p25craft crc_32 applies the same ^0xFFFFFFFF).
-    crc = crc32Update(crc32Init(), data, dataLen);
+    // CRC over "all of the data octets ... and pad", the second header
+    // included: pad before CRC, CRC itself excluded (5.3.3).  The
+    // transmitted field is the complemented remainder (p25craft crc_32
+    // applies the same ^0xFFFFFFFF).
+    uint8_t second[PDU_INFO_BYTES];
+    encodeSecondHeader(second, src);
+    crc = crc32Update(crc32Init(), second, sizeof(second));
+    crc = crc32Update(crc, data, dataLen);
     if (pad != 0) {
         const uint8_t zeros[11] = { 0 };
         crc = crc32Update(crc, zeros, pad);
@@ -62,13 +86,7 @@ bool PacketFramer::nextBlock(uint8_t *out)
         hdr.dho = dataHdrOffset;
         hdr.encode(out);
     } else if (index == 1) {
-        // Second header (5.7): source address, message SAP, I/O cleared,
-        // octets 6-9 unused.
-        hdr.sap = P25_PACKET_DATA_SAP;
-        hdr.llid = src;
-        hdr.outbound = false;
-        hdr.fmf = false;
-        hdr.encode(out);
+        encodeSecondHeader(out, src);
     } else {
         // Data block k out of the region data || pad(zeros) || CRC32.
         size_t off = (static_cast<size_t>(index) - 2) * 12;

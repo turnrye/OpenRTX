@@ -51,12 +51,12 @@ public:
               uint8_t dho = 14);
 
     /**
-     * @return Number of blocks in the packet: header + second header +
-     *         data blocks.
+     * @return Number of blocks in the packet: the header and the blocks
+     *         to follow, second header included.
      */
     size_t totalBlocks() const
     {
-        return 2 + btf;
+        return 1 + btf;
     }
 
     /**
@@ -74,7 +74,7 @@ private:
     uint32_t src = 0;              ///< Source radio ID
     uint32_t dst = 0;              ///< Destination radio ID
     uint8_t dataHdrOffset = 14;    ///< Data header offset
-    uint8_t btf = 0;               ///< Data blocks (blocks to follow)
+    uint8_t btf = 0;               ///< Blocks to follow the header
     uint8_t pad = 0;               ///< Pad octets before the packet CRC
     uint8_t index = 0;             ///< Blocks handed out so far
     uint32_t crc = crc32Init();    ///< Packet CRC over data and pad
