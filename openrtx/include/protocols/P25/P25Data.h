@@ -118,6 +118,18 @@ public:
     void setDstId(unsigned int id);
     unsigned int getDstId() const;
 
+    /**
+     * Start the link control of a clear voice call from scratch: a group
+     * call (LCF $00) to a talkgroup, or a unit-to-unit call (LCF $03) to a
+     * unit ID, whose header then carries the null TGID (TIA-102.BAAD-B
+     * 6.1.1.1 and 6.4.1.1).
+     *
+     * @param srcId: our unit ID.
+     * @param dstId: the talkgroup, or the unit ID called.
+     * @param unitToUnit: make a unit-to-unit call, else a group call.
+     */
+    void setVoiceCall(unsigned int srcId, unsigned int dstId, bool unitToUnit);
+
     void reset();
 
 private:

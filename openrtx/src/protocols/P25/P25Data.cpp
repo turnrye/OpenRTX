@@ -378,6 +378,15 @@ unsigned int CP25Data::getDstId() const
     return m_dstId;
 }
 
+void CP25Data::setVoiceCall(unsigned int srcId, unsigned int dstId,
+                            bool unitToUnit)
+{
+    reset();
+    m_lcf = unitToUnit ? P25_LCF_PRIVATE : P25_LCF_GROUP;
+    m_srcId = srcId;
+    m_dstId = dstId;
+}
+
 void CP25Data::reset()
 {
     ::memset(m_mi, 0x00U, P25_MI_LENGTH_BYTES);

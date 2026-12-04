@@ -346,3 +346,66 @@ TEST_CASE("P25 low speed data round trip with an error", "[p25][lsd]")
         REQUIRE(rx.getLSD2() == static_cast<uint8_t>(~octet));
     }
 }
+
+TEST_CASE("P25 unit-to-unit call: LCF $03 link control and null TGID header",
+          "[p25][ldu1][hdu]")
+{
+    // The largest unit IDs on the air, both ways (TIA-102.BAAD-B 6.1.1.1)
+    static constexpr unsigned int SRC = 9999999U;
+    static constexpr unsigned int DST = 1U;
+
+    // A group call set up before: the new call replaces all of it
+    CP25Data tx;
+    tx.setVoiceCall(DST, 1234, false);
+    tx.setEmergency(true);
+    tx.setVoiceCall(SRC, DST, true);
+
+    uint8_t ldu1[P25_LDU_FRAME_LENGTH_BYTES] = {};
+    tx.encodeLDU1(ldu1);
+    uint8_t hdu[P25_HDR_FRAME_LENGTH_BYTES] = {};
+    tx.encodeHeader(hdu);
+
+    CP25Data rx;
+    rx.reset();
+    REQUIRE(rx.decodeLDU1(ldu1));
+    CHECK(rx.getLCF() == P25_LCF_PRIVATE);
+    CHECK(rx.getMFId() == P25_MFID_STANDARD);
+    CHECK(rx.getSrcId() == SRC);
+    CHECK(rx.getDstId() == DST);
+    CHECK(rx.getEmergency() == false);
+
+    CP25Data hdr;
+    hdr.reset();
+    REQUIRE(hdr.decodeHeader(hdu));
+    CHECK(hdr.getLCF() == P25_LCF_PRIVATE);
+    CHECK(hdr.getDstId() == 0U);
+    CHECK(hdr.isClear());
+}
+
+TEST_CASE("P25 group call: LCF $00 link control and the TGID in the header",
+          "[p25][ldu1][hdu]")
+{
+    CP25Data tx;
+    tx.setVoiceCall(1234567U, 9999999U, true);
+    tx.setVoiceCall(1234567U, 0xFFFEU, false);
+
+    uint8_t ldu1[P25_LDU_FRAME_LENGTH_BYTES] = {};
+    tx.encodeLDU1(ldu1);
+    uint8_t hdu[P25_HDR_FRAME_LENGTH_BYTES] = {};
+    tx.encodeHeader(hdu);
+
+    CP25Data rx;
+    rx.reset();
+    REQUIRE(rx.decodeLDU1(ldu1));
+    CHECK(rx.getLCF() == P25_LCF_GROUP);
+    CHECK(rx.getSrcId() == 1234567U);
+    CHECK(rx.getDstId() == 0xFFFEU);
+
+    // The header TGID equals the link control's (TIA-102.BAAD-B 6.1.1.1)
+    CP25Data hdr;
+    hdr.reset();
+    REQUIRE(hdr.decodeHeader(hdu));
+    CHECK(hdr.getLCF() == P25_LCF_GROUP);
+    CHECK(hdr.getDstId() == rx.getDstId());
+    CHECK(hdr.isClear());
+}
