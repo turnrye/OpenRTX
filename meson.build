@@ -61,6 +61,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/mic_frame.c',
                'openrtx/src/core/rtttl.c',
                'openrtx/src/core/tones.c',
+               'openrtx/src/core/call_session.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -1758,6 +1759,10 @@ dmr_voice_sequence_test = executable('dmr_voice_sequence_test',
                                      sources : unit_test_src + ['tests/unit/DMR_voiceSequence.cpp'],
                                      kwargs  : unit_test_opts)
 
+call_session_test = executable('call_session_test',
+                               sources : unit_test_src + ['tests/unit/call_session.cpp'],
+                               kwargs  : unit_test_opts)
+
 settings_layout_test = executable('settings_layout_test',
                                   sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
                                   kwargs  : unit_test_opts)
@@ -2244,6 +2249,7 @@ test('DMR Receiver Test', dmr_receiver_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('Call Session Test', call_session_test)
 test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
 test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
 test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
