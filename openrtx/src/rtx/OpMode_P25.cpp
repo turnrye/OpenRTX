@@ -341,6 +341,10 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
 bool OpMode_P25::pttAsksTx(const rtxStatus_t *const status)
 {
     if (rtx_pttActive() == false) {
+        // The PTT the transmit timeout withdrew is still held down
+        if (rtx_txTimedOut())
+            return false;
+
         txRefused = false;
         if (rejectTone) {
             tones_stop();
@@ -658,6 +662,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
     sendVoiceUnit(ldu2Next);
     ldu2Next = !ldu2Next;
 
+    // A release, or the transmit timeout withdrawing the PTT
     if (rtx_pttActive() == false) {
         // Complete the LDU pair, then terminate the call
         if (ldu2Next) {
@@ -674,6 +679,12 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         AudioCodec::stop(txAudioPath);
         audioPath_release(txAudioPath);
         txAudioPath = -1;
+
+        // Timed out: no new transmission until the PTT is pressed again
+        if (rtx_txTimedOut()) {
+            txRefused = true;
+            rejectTone = tones_playNotes(TALK_REJECT_TONE, 1);
+        }
 
         startRx = true;
         status->opStatus = OFF;
