@@ -16,8 +16,9 @@
 /**
  * Squelch of a P25 subscriber: which received calls are played, in one of
  * the three modes a subscriber shall support, Normal, Selective and Monitor
- * (TIA-102.BAAD-B 6.1.1.3 for group calls, 6.4.1.3 for unit-to-unit calls).
- * Encrypted voice stays muted in every mode, as Monitor allows.
+ * (TIA-102.BAAD-B 6.1.1.3 for group calls, 6.4.1.3 for unit-to-unit calls),
+ * and a fourth for a private call session. Encrypted voice stays muted in
+ * every mode, as Monitor allows.
  */
 class P25Squelch
 {
@@ -29,6 +30,7 @@ public:
         MODE_NORMAL,    ///< Our NAC, any destination.
         MODE_SELECTIVE, ///< Our NAC, to one of our talkgroups or our ID.
         MODE_MONITOR,   ///< Any NAC, any destination.
+        MODE_PRIVATE,   ///< Our NAC, to our ID, or an emergency group call.
     };
 
     /// Receive NAC that accepts any NAC.
@@ -68,9 +70,13 @@ public:
      *
      * @param unitToUnit: the call is a unit-to-unit call, not a group call.
      * @param dst: destination unit ID or talkgroup.
+     * @param emergency: the call is an emergency call, which a subscriber
+     * shall indicate (TIA-102.BAAD-B 6.2.1.2): it plays through a private
+     * call session.
      * @return true if the call is to be played.
      */
-    bool callPasses(const bool unitToUnit, const uint32_t dst) const;
+    bool callPasses(const bool unitToUnit, const uint32_t dst,
+                    const bool emergency = false) const;
 
 private:
     /// Talkgroup every unit is a member of (TIA-102.BAAD-B 6.3).

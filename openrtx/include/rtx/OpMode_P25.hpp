@@ -232,8 +232,9 @@ private:
     void playVoiceFrame(const size_t n, const uint8_t *errors);
 
     /**
-     * Set the squelch: Monitor while the monitor is on, otherwise
-     * Selective with the destination check on, else Normal.
+     * Set the squelch: Monitor while the monitor is on, otherwise Private
+     * during a private call session, Selective with the destination check
+     * on, else Normal.
      *
      * @param status: pointer to the rtxStatus_t structure containing the
      * current RTX status.

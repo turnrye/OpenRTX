@@ -452,8 +452,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                     status->p25RxEmergency = rxData.getEmergency() ? 1 : 0;
                     const bool unitToUnit = (rxData.getLCF()
                                              == P25_LCF_PRIVATE);
-                    callForUs = squelch.callPasses(unitToUnit,
-                                                   rxData.getDstId());
+                    callForUs = squelch.callPasses(
+                        unitToUnit, rxData.getDstId(), rxData.getEmergency());
                 }
             } else {
                 rxData.decodeLDU2(txUnit, demodulator.getFrameSoft().data());
@@ -527,6 +527,8 @@ void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
     P25Squelch::Mode mode = P25Squelch::MODE_NORMAL;
     if (rtx_monitorActive())
         mode = P25Squelch::MODE_MONITOR;
+    else if (status->callActive)
+        mode = P25Squelch::MODE_PRIVATE;
     else if (status->p25DstCheck)
         mode = P25Squelch::MODE_SELECTIVE;
 
