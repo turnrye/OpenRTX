@@ -77,7 +77,8 @@ typedef struct
     uint16_t p25_nac;             // P25 network access code, 12 bits
     uint8_t  p25_dst_check    : 1,  // Check the P25 destination ID on RX
              p25_private_call : 1,  // Transmit unit-to-unit calls
-             _p25_reserved    : 6;
+             p25_emergency    : 1,  // P25 emergency state, off at power-on
+             _p25_reserved    : 5;
     uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
 }
 __attribute__((packed)) settings_t;
@@ -145,6 +146,7 @@ static const settings_t default_settings =
     0x293,                        // P25 NAC, the default $293
     0,                            // P25 destination check off
     0,                            // P25 group calls
+    0,                            // P25 emergency state off
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
 };

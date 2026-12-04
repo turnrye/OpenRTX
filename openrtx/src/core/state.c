@@ -168,6 +168,13 @@ void state_init()
     if (state.settings.p25_srcId > P25_UNIT_ID_MAX)
         state.settings.p25_srcId = default_settings.p25_srcId;
 
+    /*
+     * The P25 emergency state lasts until the user clears it
+     * (TIA-102.BAAD-B 6.2.1.3); powering off clears it too, so a radio is
+     * never switched on into emergency calls.
+     */
+    state.settings.p25_emergency = 0;
+
     debouncer_init(&settingsDb, &state.settings, sizeof(settings_t));
     debouncer_init(&vfoDb, &state.channel, sizeof(channel_t));
 }
