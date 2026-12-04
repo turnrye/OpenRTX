@@ -402,6 +402,14 @@ TEST_CASE("BAAB-B vectors decode: LDU1 link control", "[p25][baab]")
             CHECK(data.getDstId() == v.dst);
         else
             CHECK(data.getDstId() == v.tgid);
+
+        // The word itself, for the trunking link control
+        uint8_t lc[CP25Data::LC_BYTES];
+        REQUIRE(data.getLinkControl(lc));
+        CHECK(lc[0] == v.lcf);
+        CHECK(lc[1] == v.mfid);
+        data.reset();
+        CHECK(data.getLinkControl(lc) == false);
     }
 }
 
