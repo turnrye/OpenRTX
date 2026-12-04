@@ -118,6 +118,7 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/P25_Audio.cpp',
                'openrtx/src/protocols/P25/Hamming.cpp',
                'openrtx/src/protocols/P25/Golay24128.cpp',
+               'openrtx/src/protocols/P25/ImbeConcealment.cpp',
                'openrtx/src/protocols/P25/PduHeader.cpp',
                'openrtx/src/protocols/P25/DataTrellis.cpp',
                'openrtx/src/protocols/P25/PacketFramer.cpp',
@@ -1594,6 +1595,10 @@ p25_imbe_fec_test = executable('p25_imbe_fec_test',
                                sources : unit_test_src + ['tests/unit/P25_imbe_fec.cpp'],
                                kwargs  : unit_test_opts)
 
+p25_imbe_concealment_test = executable('p25_imbe_concealment_test',
+                                       sources : unit_test_src + ['tests/unit/P25_imbe_concealment.cpp'],
+                                       kwargs  : unit_test_opts)
+
 p25_o25_replay = executable('p25_o25_replay',
                             sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
                             kwargs  : unit_test_opts + {'cpp_args' : linux_cpp_args + ['-DP25_SOFT_STATS']})
@@ -2167,6 +2172,7 @@ test('P25 Trellis Unit Test', p25_trellis_test)
 test('P25 Header and Link Data Unit Test', p25_data_test)
 test('P25 BAAB-B Annex B Vector Test', p25_baab_test)
 test('P25 IMBE FEC Unit Test', p25_imbe_fec_test)
+test('P25 IMBE Concealment Unit Test', p25_imbe_concealment_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)
