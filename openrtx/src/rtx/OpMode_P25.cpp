@@ -363,9 +363,11 @@ bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
 {
     const bool unitValid = (status->p25SrcId != 0)
                         && (status->p25SrcId <= P25_UNIT_ID_MAX);
-    const bool groupValid = (status->p25DstId != 0)
-                         && (status->p25DstId <= P25_TALKGROUP_MAX);
-    if (unitValid && groupValid && (channelBusy(status) == false))
+    const uint32_t dstMax = status->p25PrivateCall ? P25_UNIT_ID_MAX :
+                                                     P25_TALKGROUP_MAX;
+    const bool dstValid = (status->p25DstId != 0)
+                       && (status->p25DstId <= dstMax);
+    if (unitValid && dstValid && (channelBusy(status) == false))
         return false;
 
     txRefused = true;
@@ -620,12 +622,11 @@ void OpMode_P25::txState(rtxStatus_t *const status)
 
         setTxChannel(status);
 
-        // Group voice call: an individual call to a talkgroup ID is shown
-        // as such by factory radios and their screening mutes the audio.
-        txData.reset();
-        txData.setLCF(P25_LCF_GROUP);
-        txData.setSrcId(status->p25SrcId);
-        txData.setDstId(status->p25DstId);
+        // A group call to the talkgroup, or a unit-to-unit call to the
+        // unit ID: a factory radio shows the call type it is sent, and its
+        // screening mutes a talkgroup called as a unit.
+        txData.setVoiceCall(status->p25SrcId, status->p25DstId,
+                            status->p25PrivateCall != 0);
         lsd.setLSD1(0x00);
         lsd.setLSD2(0x00);
 

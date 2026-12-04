@@ -240,8 +240,8 @@ private:
     /**
      * Refuse a key-up for as long as the PTT is held, with the talk reject
      * tone, if the call cannot be put on the air: a unit ID out of 1 to
-     * 9,999,999 or a talkgroup out of 1 to 65535 (TIA-102.BAAD-B 6.1.1.1,
-     * page 24), or a repeater whose inbound channel is busy: voice is
+     * 9,999,999, for us or as the destination, or a talkgroup out of 1 to
+     * 65535 (TIA-102.BAAD-B 6.1.1.1, page 24), or a repeater whose inbound channel is busy: voice is
      * polite (TIA-102.BAAD-B 4.1).
      *
      * @param status: pointer to the rtxStatus_t structure containing the
