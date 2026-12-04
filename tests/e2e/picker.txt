@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+
+# UTF-8 character picker: a long-press in the Meta modal opens a grid of
+# accented Latin + symbols (from the custom icon/fallback font); ENTER
+# inserts the chosen code point.
+wait_stable 5000 3
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+# Open the Meta Txt modal (the first row).
+key ENTER
+wait_stable
+# Long-press opens the picker.
+keyhold 1
+sleep 1000
+keyrelease
+wait_stable
+screenshot_sync picker_open.bmp
+# Navigate the grid and pick a character.
+key RIGHT RIGHT RIGHT DOWN
+wait_stable
+screenshot_sync picker_sel.bmp
+# ENTER selects and returns to the field with the code point inserted.
+key ENTER
+wait_stable
+screenshot_sync picker_inserted.bmp
+quit

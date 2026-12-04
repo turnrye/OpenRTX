@@ -15,6 +15,8 @@
 #include "drivers/baseband/SKY72310.h"
 #include "drivers/baseband/AK2365A.h"
 #include "core/gps.h"
+#include "interfaces/vcom.h"
+#include "interfaces/chardev.h"
 
 /**
  * SPI bitbang function for SN74HC595 gpio extender.
@@ -41,19 +43,19 @@ static uint8_t spiSr_func(const void *priv, uint8_t value)
 
         // ~70ns delay
         asm volatile("           mov   r1, #5     \n"
-                     "___loop_2: cmp   r1, #0     \n"
+                     "1:         cmp   r1, #0     \n"
                      "           itt   ne         \n"
                      "           subne r1, r1, #1 \n"
-                     "           bne   ___loop_2  \n":::"r1");
+                     "           bne   1b         \n":::"r1");
 
         GPIOE->BSRR = (1 << 7);                 // Set PE7 (CLK)
 
         // ~70ns delay
         asm volatile("           mov   r1, #6     \n"
-                     "___loop_3: cmp   r1, #0     \n"
+                     "1:         cmp   r1, #0     \n"
                      "           itt   ne         \n"
                      "           subne r1, r1, #1 \n"
-                     "           bne   ___loop_3  \n":::"r1");
+                     "           bne   1b         \n":::"r1");
     }
 
     return 0;
@@ -86,6 +88,7 @@ SPI_BITBANG_DEVICE_DEFINE(det_spi, spiDetCfg, NULL)
 SPI_BITBANG_DEVICE_DEFINE(pll_spi, spiPllCfg, NULL)
 SPI_STM32_DEVICE_DEFINE(flash_spi, SPI4, NULL)
 SPI_STM32_DEVICE_DEFINE(c6000_spi, SPI2, &c6000_mutex)
+SPI_STM32_DEVICE_DEFINE(voc_spi, SPI1, NULL)
 GPIO_SHIFTREG_DEVICE_DEFINE(extGpio, (const struct spiDevice *) &spiSr, shiftRegStrobe, 24)
 ADC_STM32_DEVICE_DEFINE(adc1, ADC1, &adc1Mutex, ADC_COUNTS_TO_UV(3300000, 16))
 
@@ -108,4 +111,11 @@ const struct gpsDevice gps =
     .enable = gpsStm32_enable,
     .disable = gpsStm32_disable,
     .getSentence = gpsStm32_getNmeaSentence
+};
+
+/* CAT runs on the USB virtual COM port, which the platform starts at boot */
+const struct chardev_ops cat_chardev = {
+    .init  = NULL,
+    .read  = vcom_readBlock,
+    .write = vcom_writeBlock,
 };

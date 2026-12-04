@@ -7,12 +7,10 @@
 #ifndef GRAPHICS_H
 #define GRAPHICS_H
 
-#include "core/datatypes.h"
-#include "fonts/symbols/symbols.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "core/gps.h"
+#include "hwconfig.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,7 +41,26 @@ extern "C" {
  * then to set the value of the pixel having coordinates (X,Y), framebuffer has
  * to be indexed in this way: buf[X + Y*CONFIG_SCREEN_WIDTH].
  *
+ * Colour targets can instead draw the screen a band of rows at a time, to save
+ * the RAM of a full framebuffer: with CONFIG_GFX_BAND_ROWS set, the buffer
+ * holds that many rows and the screen is drawn by repeating, for each band,
+ * gfx_beginBand(), the drawing of the whole screen, and gfx_render(). Drawing
+ * outside the band is clipped away.
  */
+
+#ifndef CONFIG_GFX_BAND_ROWS
+#define CONFIG_GFX_BAND_ROWS 0
+#endif
+
+/**
+ * Rows drawn and sent at a time: the band height on targets drawing in bands,
+ * the whole screen on the others.
+ */
+#if CONFIG_GFX_BAND_ROWS > 0
+#define GFX_BAND_ROWS CONFIG_GFX_BAND_ROWS
+#else
+#define GFX_BAND_ROWS CONFIG_SCREEN_HEIGHT
+#endif
 
 /**
  * Structure that represents the X,Y coordinates of a single point
@@ -76,12 +93,6 @@ typedef enum {
 } fontSize_t;
 
 typedef enum {
-    SYMBOLS_SIZE_5PT,
-    SYMBOLS_SIZE_6PT,
-    SYMBOLS_SIZE_8PT
-} symbolSize_t;
-
-typedef enum {
     TEXT_ALIGN_LEFT = 0,
     TEXT_ALIGN_CENTER,
     TEXT_ALIGN_RIGHT
@@ -100,39 +111,43 @@ void gfx_init();
 void gfx_terminate();
 
 /**
+ * Start drawing the band of GFX_BAND_ROWS rows from a screen row: until the
+ * next band starts, drawing lands in the band and is clipped to its rows, and
+ * gfx_render() sends it. Does nothing on targets drawing in a framebuffer.
+ *
+ * @param startRow: first screen row of the band.
+ */
+void gfx_beginBand(uint16_t startRow);
+
+/**
  * This function calls the correspondent method of the low level interface display.h
  * Copy a given section, between two given rows, of framebuffer content to the
- * display.
+ * display. On targets drawing in bands, only the rows of the current band are
+ * copied.
  * @param startRow: first row of the framebuffer section to be copied
  * @param endRow: last row of the framebuffer section to be copied
  */
-void gfx_renderRows(uint8_t startRow, uint8_t endRow);
+void gfx_renderRows(uint16_t startRow, uint16_t endRow);
 
 /**
  * This function calls the correspondent method of the low level interface display.h
  * Copy framebuffer content to the display internal buffer. To be called
- * whenever there is need to update the display.
+ * whenever there is need to update the display. On targets drawing in bands,
+ * this sends the current band.
  */
 void gfx_render();
-
-/**
- * Clears a portion of the screen content
- * This results in a black screen on color displays
- * And a white screen on B/W displays
- * @param startRow: first row of the framebuffer section to be cleared
- * @param endRow: last row of the framebuffer section to be cleared
- */
-void gfx_clearRows(uint8_t startRow, uint8_t endRow);
 
 /**
  * Clears the content of the screen
  * This results in a black screen on color displays
  * And a white screen on B/W displays
+ * On targets drawing in bands, this clears the current band.
  */
 void gfx_clearScreen();
 
 /**
- * Fills screen with the specified color.
+ * Fills screen with the specified color, within the clip rectangle and, on
+ * targets drawing in bands, the current band.
  * @param color: border and fill color, in color_t format.
  */
 void gfx_fillScreen(color_t color);
@@ -145,28 +160,62 @@ void gfx_fillScreen(color_t color);
 void gfx_setPixel(point_t pos, color_t color);
 
 /**
+ * Restrict all subsequent drawing to a rectangle (screen space). Pixels outside
+ * it are suppressed by gfx_setPixel, so text, fills, lines and circles are all
+ * clipped.
+ * @param x,y: top-left corner.
+ * @param width,height: rectangle size (a zero dimension clips out everything).
+ */
+void gfx_setClipRect(int16_t x, int16_t y, uint16_t width, uint16_t height);
+
+/**
+ * Remove the clip rectangle (drawing is bounded only by the screen again).
+ */
+void gfx_resetClipRect(void);
+
+/**
+ * Select crisp text, drawn with the 1bpp font set, or the default smooth text.
+ * On colour targets both sets are embedded and this switches the font returned
+ * for all subsequent text. No effect on monochrome targets, whose text is
+ * always crisp. Defaults to off (smooth).
+ * @param on: true for crisp text, false for smooth text.
+ */
+void gfx_setFontCrisp(bool on);
+
+/**
+ * Font sets: each holds one font per fontSize_t.
+ */
+enum fontSet {
+    FONT_SET_TEXT = 0, ///< Default text font
+    FONT_SET_CRISP,    ///< Crisp text font, see gfx_setFontCrisp(); the text
+                       ///< font itself on monochrome targets
+    FONT_SET_ICONS,    ///< App icon glyphs, fallback of the text fonts
+    FONT_SET_NUM       ///< Number of font sets
+};
+
+/**
+ * Use a font from outside the firmware instead of the built-in one: the hook
+ * for installable font packs. The data is borrowed and must stay valid while
+ * installed. The first font installed allocates the table of installed fonts
+ * on the heap.
+ *
+ * @param set: font set.
+ * @param size: font size.
+ * @param data: LVGL binary font, or NULL to restore the built-in font.
+ * @param len: data length in bytes.
+ * @return false, leaving the font unchanged, if the data is not a valid font
+ * or the table cannot be allocated.
+ */
+bool gfx_setFontSource(enum fontSet set, fontSize_t size, const uint8_t *data,
+                       uint32_t len);
+
+/**
  * Draw a line from start to end coordinates, ends included.
  * @param start: line start point, in pixel coordinates.
  * @param end: line end point, in pixel coordinates.
  * @param color: line color, in color_t format.
  */
 void gfx_drawLine(point_t start, point_t end, color_t color);
-
-/**
- * Draw a horizontal line with specified vertical position and width.
- * @param y: vertical position, in pixel coordinates.
- * @param height: line height, in pixel coordinates.
- * @param color: line color, in color_t format.
- */
-void gfx_drawHLine(int16_t y, uint16_t height, color_t color);
-
-/**
- * Draw a vertical line with specified horizontal position and width.
- * @param x: horizontal position, in pixel coordinates.
- * @param width: line width, in pixel coordinates.
- * @param color: line color, in color_t format.
- */
-void gfx_drawVLine(int16_t x, uint16_t width, color_t color);
 
 /**
  * Draw a rectangle of specified width, height and color.
@@ -193,6 +242,22 @@ void gfx_drawCircle(point_t start, uint16_t r, color_t color);
  * @return font height
  */
 uint8_t gfx_getFontHeight(fontSize_t size);
+
+/**
+ * Get the ascent of a font, from the font's own header.
+ *
+ * @param size: text font size, defined as enum.
+ * @return pixels above the baseline.
+ */
+uint8_t gfx_getFontAscent(fontSize_t size);
+
+/**
+ * Get the line height of a font, from the font's own header.
+ *
+ * @param size: text font size, defined as enum.
+ * @return ascent minus descent, in pixels.
+ */
+uint8_t gfx_getFontLineHeight(fontSize_t size);
 
 /**
  * Prints text on the screen at the specified coordinates.
@@ -307,143 +372,6 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
  */
 point_t gfx_print(point_t start, fontSize_t size, textAlign_t alignment,
                   color_t color, const char *fmt, ...);
-
-/**
- * Prints text on the screen, calculating the print position.
- * The print position is calculated to fit the desired number of lines in the vertical space
- * @param cur: current line number over total (1-based)
- * @param tot: number of lines to fit in screen
- * @param startY: starting Y coordinate to leave space at the top, use 0 to leave no space
- * @param endY: ending Y coordinate to leave space at the bottom, use 0 to leave no space
- * @param startX: starting X coordinate to leave space on the screen sides
- * @param size: text font size, defined as enum.
- * @param alignment: text alignment type, defined as enum.
- * @param color: text color, in color_t format.
- * @param fmt: printf style format string
- * @return text width and height as point_t coordinates
- */
-point_t gfx_printLine(uint8_t cur, uint8_t tot, int16_t startY, int16_t endY,
-                      int16_t startX, fontSize_t size, textAlign_t alignment,
-                      color_t color, const char *fmt, ...);
-
-/**
- * Prints an error message surrounded by a red box on the screen.
- * @param text: text to print.
- * @param size: text font size, defined as enum.
- */
-void gfx_printError(const char *text, fontSize_t size);
-
-/**
- * Prints text on the screen at the specified coordinates.
- * @param start: text line start point, in pixel coordinates.
- * @param size: icon font size, defined as enum.
- * @param alignment: text alignment type, defined as enum. DEPRECATED: in the
- *                   future this will be always LEFT.
- * @param color: text color, in color_t format.
- * @param symbol: symbol to be printed.
- * @return position immediately to the right of the drawn symbol, suitable
- *         for chaining consecutive symbol draws.
- */
-point_t gfx_drawSymbol(point_t start, symbolSize_t size, textAlign_t alignment,
-                       color_t color, symbol_t symbol);
-
-/**
- * Function to draw battery of arbitrary size.
- * Starting coordinates are relative to the top left point.
- * @param start: battery icon start point, in pixel coordinates.
- * @param width: battery icon width
- * @param height: battery icon height
- * @param percentage: battery charge percentage
- */
-void gfx_drawBattery(point_t start, uint16_t width, uint16_t height,
-                     uint8_t percentage);
-
-/**
- * Function to draw Smeter of arbitrary size.
- * Starting coordinates are relative to the top left point.
- * @param start: Smeter start point, in pixel coordinates.
- * @param width: Smeter width
- * @param height: Smeter height
- * @param rssi: rssi level in dBm
- * @param squelch: squelch level in range {0, 15}
- * @param volume: speaker volume level in range {0, 255}
- * @param drawVolume: whether the volume bar should be drawn
- * @param color: color of the squelch bar
- */
-void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
-                    uint8_t squelch, uint8_t volume, bool drawVolume,
-                    color_t color);
-
-/**
- * Function to draw Smeter + level meter of arbitrary size.
- * Version without squelch bar for digital protocols
- * Starting coordinates are relative to the top left point.
- * @param start: Smeter start point, in pixel coordinates.
- * @param width: Smeter width
- * @param height: Smeter height
- * @param rssi: rssi level in dBm
- * @param level: level in range {0, 255}
- * @param volume: speaker volume level in range {0, 255}
- * @param drawVolume: whether the volume bar should be drawn
- */
-void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
-                         rssi_t rssi, uint8_t level, uint8_t volume,
-                         bool drawVolume);
-
-/**
- * Function to draw GPS SNR bar graph of arbitrary size.
- * Starting coordinates are relative to the top left point.
- * @param start: Bar graph start point, in pixel coordinates.
- * @param width: Bar graph width
- * @param height: Bar graph height
- * @param sats: pointer to the array of satellites data
- * @param active_sats: bitset representing which sats are part of the fix
- */
-void gfx_drawGPSgraph(point_t start, uint16_t width, uint16_t height,
-                      gpssat_t *sats, uint32_t active_sats);
-
-/**
- * Function to draw a compass of arbitrary size.
- * Starting coordinates are relative to the top left point.
- * @param start: Compass start point, in pixel coordinates.
- * @param width: Compass radius
- * @param deg: degrees marked by the compass needle
- * @param active: whether the needle is to be drawn or not
- */
-void gfx_drawGPScompass(point_t start, uint16_t radius, float deg, bool active);
-
-/**
- * Function to plot a collection of data on the screen.
- * Starting coordinates are relative to the top left point.
- * @param start: Plot start point, in pixel coordinates.
- * @param width: Plot width
- * @param height: Plot height
- * @param data: pointer to data buffer
- * @param len: data length, in elements
- */
-void gfx_plotData(point_t start, uint16_t width, uint16_t height,
-                  const int16_t *data, size_t len);
-
-/**
- * Draw a qr code containing string
- * in the specified rectangle with color and background color.
- * @param color: qr code color, in color_t format.
- * @param background_color: background color, in color_t format.
- * @param data the string to encode in the qr code
- */
-void gfx_drawQrCodeString(color_t color, color_t background_color,
-                          const char *data);
-
-/**
- * Draw a qr code containing string
- * in the specified rectangle with color and background color.
- * @param color: qr code color, in color_t format.
- * @param background_color: background color, in color_t format.
- * @param data the bytes to encode in the qr code
- * @param length the length of the data array
- */
-void gfx_drawQrCodeBytes(color_t color, color_t background_color, uint8_t *data,
-                         uint16_t length);
 
 #ifdef __cplusplus
 }

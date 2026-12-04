@@ -25,12 +25,15 @@ void openrtx_init()
 {
     state.devStatus = STARTUP;
 
+    #ifdef TARGET_C62
+    platform_init_csk6();    // Initialize low-level platform drivers for CSK6 (platform_init() name collision)
+    #else
     platform_init();    // Initialize low-level platform drivers
+    #endif
     state_init();       // Initialize radio state
 
     gfx_init();         // Initialize display and graphics driver
     kbd_init();         // Initialize keyboard driver
-    ui_init();          // Initialize user interface
     vp_init();          // Initialize voice prompts
     #ifdef CONFIG_SCREEN_CONTRAST
     display_setContrast(state.settings.contrast);
@@ -52,10 +55,12 @@ void openrtx_init()
         }
     }
 
+    // The home screen reads the codeplug and speaks through voice prompts
+    ui_init();
+
     // Display splash screen, turn on backlight after a suitable time to
     // hide random pixels during render process
     ui_drawSplashScreen();
-    gfx_render();
     sleepFor(0u, 30u);
     display_setBacklightLevel(state.settings.brightness);
 }

@@ -20,6 +20,7 @@
 #include "protocols/M17/Datatypes.hpp"
 #include "protocols/M17/LinkSetupFrame.hpp"
 #include "protocols/M17/Utils.hpp"
+#include "protocols/modem/Fsk4.hpp"
 
 using namespace M17;
 
@@ -120,7 +121,7 @@ static void demodulate(std::mt19937 &rng, const double sigma,
     static constexpr int32_t UNIT = 1000;
 
     for (size_t i = 0; i < FRAME_SYMBOLS; i++) {
-        float level = byteToSymbols(frame[i / 4])[i % 4];
+        float level = Modem::byteToSymbols(frame[i / 4])[i % 4];
         if ((i >= SYNCWORD_SYMBOLS) && (sigma > 0.0))
             level += static_cast<float>(sigma * gaussian(rng));
         float x = std::max(-32768.0f, std::min(32767.0f, level * UNIT));

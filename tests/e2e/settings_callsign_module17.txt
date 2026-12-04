@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+wait_stable 5000 3
+# Menu > Settings > Radio: Radio is Settings row idx 1 without Time & Date
+# and GPS
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+key DOWN ENTER
+wait_stable
+screenshot_sync radio_settings.bmp
+# Edit the callsign, which is selected
+key ENTER
+wait_stable
+screenshot_sync callsign_edit_open.bmp
+# Type a character: UP cycles through the symbols
+key UP
+wait_stable
+screenshot_sync callsign_edit_typing.bmp
+key ENTER
+wait_stable
+screenshot_sync callsign_confirmed.bmp
+quit

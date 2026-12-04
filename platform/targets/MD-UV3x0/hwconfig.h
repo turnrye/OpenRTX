@@ -29,6 +29,7 @@ enum AdcChannel {
 extern const struct gpsDevice gps;
 extern const struct spiCustomDevice c6000_spi;
 extern const struct spiDevice nvm_spi;
+extern const struct spiDevice payload_spi;
 extern const struct Adc adc1;
 
 /* Device has a working real time clock */
@@ -46,6 +47,12 @@ extern const struct Adc adc1;
 /* Screen pixel format */
 #define CONFIG_PIX_FMT_RGB565
 
+/* Draw the screen 16 rows at a time instead of keeping a framebuffer */
+#define CONFIG_GFX_BAND_ROWS 16
+
+/* Draw text with the anti-aliased fonts */
+#define CONFIG_FONT_AA
+
 /* Battery type */
 #define CONFIG_BAT_LIION
 #define CONFIG_BAT_NCELLS 2
@@ -53,9 +60,29 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/*
+ * P25 modem tuning, not yet measured on the bench. P25 runs the same baseband
+ * path as M17 and both map dibit 01 to +3, so the inversions are those M17
+ * uses on this radio, as they turned out on the CS7000-PLUS. Level 166 is
+ * about 1800 Hz outer deviation from the MD-UV390 IQ captures behind the MDx
+ * TX level step in OpMode_P25.hpp.
+ */
+#define CONFIG_P25_TX_PREAMBLE OpMode_P25::PREAMBLE_KENWOOD_SHORT
+#define CONFIG_P25_TX_LEVEL 166
+#define CONFIG_P25_TX_INVERT true
+#define CONFIG_P25_RX_INVERT true
+
+/* Device supports DMR mode */
+#define CONFIG_DMR
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8
+#define CONFIG_MIC_AGC
+
+/* CAT control over the USB virtual COM port */
+#define CONFIG_CAT
+extern const struct chardev_ops cat_chardev;
 
 /*
  * To enable pwm for display backlight dimming uncomment this directive.
@@ -83,8 +110,15 @@ extern const struct Adc adc1;
 }
 #endif
 
-/* Message inbox and M17 SMS. */
+/* Message inbox, M17 SMS and DMR text messages. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
+#define CONFIG_DMR_TEXT
+
+/* Station list: stations heard on any carrier, in RAM. */
+#define CONFIG_STATIONS
+
+/* Keypad keys */
+#define CONFIG_KBD_HAS_NUMERIC
 
 #endif /* HWCONFIG_H */

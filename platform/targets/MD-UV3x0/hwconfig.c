@@ -13,6 +13,8 @@
 #include "drivers/ADC/adc_stm32.h"
 #include "drivers/GPS/gps_stm32.h"
 #include "core/gps.h"
+#include "interfaces/vcom.h"
+#include "interfaces/chardev.h"
 
 static pthread_mutex_t c6000_mutex;
 static pthread_mutex_t adcMutex;
@@ -20,12 +22,12 @@ static pthread_mutex_t adcMutex;
 /**
  * SPI bitbang function for HR_C6000 command interface (U_SPI).
  *
- * Hand-tuned to be as fast as possible, gives the following clock performance
- * when compiled with -Os and run on STM32F405 at 168MHz:
- *
- * - Freq 6.46MHz
- * - Pos. width 71ns
- * - Neg. with 83ns
+ * The chip drives MISO on the rising edge of the clock and the bit is read
+ * just after the falling one, so the high phase is how long the chip has to
+ * drive it. At the hand-tuned 71ns the first bit of a register read, bit 7,
+ * often came back wrong; the HR_C6000 also corrupts reads at 12.5MHz on the
+ * CS7000 Plus, which runs its bus at 1.6MHz. The high phase is now about
+ * 330ns, the same as there; the low phase is unchanged at about 83ns.
  */
 static uint8_t spiC6000_func(const void *priv, uint8_t value)
 {
@@ -43,12 +45,12 @@ static uint8_t spiC6000_func(const void *priv, uint8_t value)
         else
             GPIOE->BSRR = 1 << 20;  // Clear PE4 (MOSI)
 
-        // ~70ns delay
-        asm volatile("           mov   r1, #1     \n"
-                     "___loop_1: cmp   r1, #0     \n"
+        // ~330ns delay
+        asm volatile("           mov   r1, #9     \n"
+                     "1:         cmp   r1, #0     \n"
                      "           itt   ne         \n"
                      "           subne r1, r1, #1 \n"
-                     "           bne   ___loop_1  \n":::"r1");
+                     "           bne   1b         \n":::"r1");
 
         incoming <<= 1;
         GPIOE->BSRR = (1 << 19);                // Clear PE3 (CLK)
@@ -74,6 +76,7 @@ static void gpsDisable(void *priv)
 
 SPI_CUSTOM_DEVICE_DEFINE(c6000_spi, spiC6000_func, NULL, &c6000_mutex)
 SPI_STM32_DEVICE_DEFINE(nvm_spi, SPI1, NULL)
+SPI_STM32_DEVICE_DEFINE(payload_spi, SPI2, NULL)
 ADC_STM32_DEVICE_DEFINE(adc1, ADC1, &adcMutex, ADC_COUNTS_TO_UV(3300000, 12))
 
 const struct gpsDevice gps =
@@ -82,4 +85,11 @@ const struct gpsDevice gps =
     .enable = gpsEnable,
     .disable = gpsDisable,
     .getSentence = gpsStm32_getNmeaSentence
+};
+
+/* CAT runs on the USB virtual COM port, which the platform starts at boot */
+const struct chardev_ops cat_chardev = {
+    .init  = NULL,
+    .read  = vcom_readBlock,
+    .write = vcom_writeBlock,
 };

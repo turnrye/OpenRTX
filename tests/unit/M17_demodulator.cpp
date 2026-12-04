@@ -12,14 +12,14 @@
 #include <random>
 #include <vector>
 
-#include "protocols/M17/Correlator.hpp"
+#include "protocols/modem/Correlator.hpp"
 #include "protocols/M17/Constants.hpp"
 #include "protocols/M17/Demodulator.hpp"
-#include "protocols/M17/DevEstimator.hpp"
+#include "protocols/modem/DevEstimator.hpp"
 #include "protocols/M17/Utils.hpp"
 #include "protocols/M17/DSP.hpp"
 #include "protocols/M17/FrameDecoder.hpp"
-#include "protocols/M17/Synchronizer.hpp"
+#include "protocols/modem/Synchronizer.hpp"
 #include "core/fir.hpp"
 #include "M17Signal.hpp"
 
@@ -33,14 +33,14 @@ static constexpr std::array<int8_t, N> STREAM_SYNC = { -3, -3, -3, -3,
                                                        +3, +3, -3, +3 };
 
 // Prime the correlator with zeros to fill its internal history
-static void primeCorrelator(Correlator<N, SAMPLES_PER_SYM> &corr)
+static void primeCorrelator(Modem::Correlator<N, SAMPLES_PER_SYM> &corr)
 {
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++)
         corr.sample(0);
 }
 
 // Feed one full syncword pattern (each symbol repeated SAMPLES_PER_SYM times)
-static void feedSyncword(Correlator<N, SAMPLES_PER_SYM> &corr,
+static void feedSyncword(Modem::Correlator<N, SAMPLES_PER_SYM> &corr,
                          const std::array<int8_t, N> &syncword)
 {
     for (auto sym : syncword)
@@ -55,7 +55,7 @@ TEST_CASE("Correlator peaks at maximum for matching M17 stream syncword",
     // symbol amplitude is 3, so 8 * 9 * 1000 = 72000
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
     primeCorrelator(corr);
     feedSyncword(corr, STREAM_SYNC);
 
@@ -72,7 +72,7 @@ TEST_CASE("Correlator convolution is proportional to syncword sum for DC signal"
     static constexpr int32_t SYNC_SUM = -6;
     static constexpr int32_t EXPECTED = SYNC_SUM * SCALE;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
 
     // Fill with constant positive value
     for (size_t i = 0; i < N * SAMPLES_PER_SYM * 2; i++)
@@ -89,8 +89,8 @@ TEST_CASE(
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
     static constexpr int32_t THRESHOLD = PEAK_CORR / 2;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
-    Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
         -3, -3, -3, -3, +3, +3, -3, +3 } };
 
     primeCorrelator(corr);
@@ -122,8 +122,8 @@ TEST_CASE(
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
     static constexpr int32_t HIGH_THRESHOLD = PEAK_CORR + 1;
 
-    Correlator<N, SAMPLES_PER_SYM> corr;
-    Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
+    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
+    Modem::Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
         -3, -3, -3, -3, +3, +3, -3, +3 } };
 
     primeCorrelator(corr);
@@ -562,7 +562,7 @@ TEST_CASE("Soft bit confidence grows from the boundary to the full scale",
  * @param scale: level of a +1 symbol.
  * @param offset: offset added to every sample.
  */
-static void feedLevels(DevEstimator &est, const int32_t scale,
+static void feedLevels(Modem::DevEstimator &est, const int32_t scale,
                        const int32_t offset = 0)
 {
     static constexpr std::array<int8_t, 4> SYMBOLS = { +3, +1, -1, -3 };
@@ -575,7 +575,7 @@ TEST_CASE("DevEstimator updates the outer deviation from a frame",
           "[m17][demodulator]")
 {
     // Initial estimate 20% low, as from a noisy syncword
-    DevEstimator est;
+    Modem::DevEstimator est;
     est.init({ 2400, -2400 });
 
     feedLevels(est, SCALE);
@@ -587,7 +587,7 @@ TEST_CASE("DevEstimator updates the outer deviation from a frame",
 TEST_CASE("DevEstimator measures a negative outer deviation",
           "[m17][demodulator]")
 {
-    DevEstimator est;
+    Modem::DevEstimator est;
     est.init({ 2400, -2400 });
 
     feedLevels(est, SCALE);
@@ -603,7 +603,7 @@ TEST_CASE("DevEstimator keeps the absolute levels of a signal with an offset",
     // Levels relative to this offset would read the +1 symbols as +3
     static constexpr int32_t OFFSET = 1100;
 
-    DevEstimator est;
+    Modem::DevEstimator est;
     est.init({ 3 * SCALE + OFFSET, -3 * SCALE + OFFSET });
 
     for (int frame = 0; frame < 2; frame++) {

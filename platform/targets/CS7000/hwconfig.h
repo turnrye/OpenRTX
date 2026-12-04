@@ -47,6 +47,12 @@ extern const struct gpsDevice gps;
 /* Screen pixel format */
 #define CONFIG_PIX_FMT_RGB565
 
+/* Draw the screen 16 rows at a time instead of keeping a framebuffer */
+#define CONFIG_GFX_BAND_ROWS 16
+
+/* Draw text with the anti-aliased fonts */
+#define CONFIG_FONT_AA
+
 /* Screen has adjustable brightness */
 #define CONFIG_SCREEN_BRIGHTNESS
 
@@ -65,13 +71,19 @@ extern const struct gpsDevice gps;
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8
+#define CONFIG_MIC_AGC
 
 #ifdef __cplusplus
 }
 #endif
 
-/* Message inbox and M17 SMS. */
+/* Message inbox, M17 and P25 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
+#define CONFIG_P25_SMS
+
+/* Keypad keys */
+#define CONFIG_KBD_HAS_NUMERIC
+#define CONFIG_KBD_SPACE_ON_HASH
 
 #endif /* HWCONFIG_H */

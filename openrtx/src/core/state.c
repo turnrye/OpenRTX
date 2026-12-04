@@ -11,19 +11,97 @@
 #include "core/event.h"
 #include "core/state.h"
 #include "core/battery.h"
+#include "core/volume.h"
+#include "core/crc.h"
+#include "rtx/rtx.h"
 #include "hwconfig.h"
 #include "interfaces/platform.h"
 #include "interfaces/nvmem.h"
 #include "interfaces/delays.h"
 
+#define STATE_UPDATE_TICK_MS 100
+#define NVM_WRITE_DEBOUNCE_MS 3000
+#define NVM_WRITE_DEBOUNCE_TICKS (NVM_WRITE_DEBOUNCE_MS / STATE_UPDATE_TICK_MS)
+
+struct debouncer {
+    uint16_t timeout;
+    uint16_t crc;
+};
+
 state_t state;
 pthread_mutex_t state_mutex;
 static long long int lastUpdate = 0;
+static struct volumeFilter volume;
+static struct debouncer settingsDb;
+static struct debouncer vfoDb;
 
 // Commonly used frequency steps, expressed in Hz
 const uint32_t freq_steps[] = { 1000,  5000,  6250,  10000, 12500,
                                 15000, 20000, 25000, 50000, 100000 };
 const size_t n_freq_steps = sizeof(freq_steps) / sizeof(freq_steps[0]);
+
+static void debouncer_init(struct debouncer *db, const void *data,
+                           const size_t len)
+{
+    db->crc = crc_ccitt(data, len);
+    db->timeout = 0;
+}
+
+static bool debouncer_update(struct debouncer *db, const void *data,
+                             const size_t len)
+{
+    uint16_t crc = crc_ccitt(data, len);
+    if (crc != db->crc) {
+        db->crc = crc;
+        db->timeout = NVM_WRITE_DEBOUNCE_TICKS;
+    } else if (db->timeout > 0) {
+        db->timeout -= 1;
+        return (db->timeout == 0);
+    }
+
+    return false;
+}
+
+/*
+ * The VFO to store: in memory mode state.channel holds the memory channel, and
+ * the VFO waits in state.vfo_channel.
+ */
+static const channel_t *vfoToStore()
+{
+    if (state.tuner_mode == VFO)
+        return &state.channel;
+
+    return &state.vfo_channel;
+}
+
+static void updatePersistentStorage()
+{
+    settings_t settings;
+    channel_t vfo;
+
+    // A write to the nonvolatile memory can stall the system: never during a
+    // transmission
+    if (rtx_getStatus()->opStatus == TX)
+        return;
+
+    pthread_mutex_lock(&state_mutex);
+    settings = state.settings;
+    vfo = *vfoToStore();
+    pthread_mutex_unlock(&state_mutex);
+
+    // Both are updated at every call, to keep their timeouts running
+    bool save = debouncer_update(&settingsDb, &settings, sizeof(settings));
+    save |= debouncer_update(&vfoDb, &vfo, sizeof(vfo));
+    if (!save)
+        return;
+
+    // The write skips the data which did not change. On failure, try again
+    // after another debounce time
+    if (nvm_writeSettingsAndVfo(&settings, &vfo) < 0) {
+        settingsDb.timeout = NVM_WRITE_DEBOUNCE_TICKS;
+        vfoDb.timeout = NVM_WRITE_DEBOUNCE_TICKS;
+    }
+}
 
 void state_init()
 {
@@ -45,6 +123,10 @@ void state_init()
         state.channel = cps_getDefaultChannel();
     }
 
+    // Seed the saved VFO channel so a memory-mode -> VFO switch restores a
+    // valid channel even before the user has tuned the VFO once.
+    state.vfo_channel = state.channel;
+
 /*
      * Initialise remaining fields
      */
@@ -54,7 +136,8 @@ void state_init()
     state.v_bat = platform_getVbat();
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = -127.0f;
-    state.volume = platform_getVolumeLevel();
+    volume_init(&volume, platform_getVolumeLevel());
+    state.volume = volume.level;
 
     state.channel_index = 0; // Set default channel index (it is 0-based)
     state.bank_enabled = false;
@@ -67,6 +150,33 @@ void state_init()
     if (state.settings.brightness > 100) {
         state.settings.brightness = 100;
     }
+
+    // Settings saved before the transmit timeout existed carry any value
+    if (state.settings.tx_timeout > TX_TIMEOUT_MAX)
+        state.settings.tx_timeout = TX_TIMEOUT_DEFAULT;
+
+    /*
+     * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
+     * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults
+     * for values an older firmware let through.
+     */
+    if ((state.settings.p25_dstId == 0)
+        || (state.settings.p25_dstId > settings_p25DstMax(&state.settings))) {
+        state.settings.p25_dstId = default_settings.p25_dstId;
+    }
+
+    if (state.settings.p25_srcId > P25_UNIT_ID_MAX)
+        state.settings.p25_srcId = default_settings.p25_srcId;
+
+    /*
+     * The P25 emergency state lasts until the user clears it
+     * (TIA-102.BAAD-B 6.2.1.3); powering off clears it too, so a radio is
+     * never switched on into emergency calls.
+     */
+    state.settings.p25_emergency = 0;
+
+    debouncer_init(&settingsDb, &state.settings, sizeof(settings_t));
+    debouncer_init(&vfoDb, &state.channel, sizeof(channel_t));
 }
 
 void state_terminate()
@@ -76,14 +186,14 @@ void state_terminate()
         state.settings.brightness = 5;
     }
 
-    nvm_writeSettingsAndVfo(&state.settings, &state.channel);
+    nvm_writeSettingsAndVfo(&state.settings, vfoToStore());
     pthread_mutex_destroy(&state_mutex);
 }
 
 void state_task()
 {
     // Update radio state once every 100ms
-    if ((getTick() - lastUpdate) < 100)
+    if ((getTick() - lastUpdate) < STATE_UPDATE_TICK_MS)
         return;
 
     lastUpdate = getTick();
@@ -108,12 +218,15 @@ void state_task()
 #endif
 
     /*
-     * Update volume level, as a 50% average between previous value and a new
-     * read of the knob position. This gives a good reactivity while preventing
-     * the volume level to jitter when the knob is not being moved.
+     * Update the volume level from the knob, averaged and with hysteresis so
+     * that the level does not jitter when the knob is not being moved. The
+     * knob is not read while transmitting: on some radios the TX current
+     * draw and RF pickup shift the reading of a knob nobody is touching.
      */
-    uint16_t vol = platform_getVolumeLevel() + state.volume;
-    state.volume = vol / 2;
+    if (rtx_getStatus()->opStatus != TX) {
+        volume_update(&volume, platform_getVolumeLevel());
+        state.volume = volume.level;
+    }
 
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = rtx_getRssi();
@@ -122,13 +235,16 @@ void state_task()
     state.time = platform_getCurrentTime();
 #endif
 
+    ui_pushEvent(EVENT_STATUS, 0);
+
     pthread_mutex_unlock(&state_mutex);
 
-    ui_pushEvent(EVENT_STATUS, 0);
+    updatePersistentStorage();
 }
 
 void state_resetSettingsAndVfo()
 {
     state.settings = default_settings;
     state.channel = cps_getDefaultChannel();
+    state.vfo_channel = state.channel;
 }

@@ -26,6 +26,14 @@
 extern mod17Calib_t mod17CalData;
 #endif
 
+/*
+ * Gain on the decoded voice of received M17 calls. Voice prompts play at unity
+ * gain, as they are recorded close to full scale.
+ */
+#ifndef CONFIG_CODEC_DECODE_GAIN
+#define CONFIG_CODEC_DECODE_GAIN 1
+#endif
+
 using namespace std;
 using namespace M17;
 
@@ -70,8 +78,17 @@ void OpMode_M17::disable()
     startTx = false;
     platform_ledOff(GREEN);
     platform_ledOff(RED);
+
+    /*
+     * Stop the codec before its path goes: the voice prompts keep the codec
+     * initialised, so codec_terminate() leaves a running codec thread alone.
+     */
+    codec_stop(rxAudioPath);
+    codec_stop(txAudioPath);
     audioPath_release(rxAudioPath);
     audioPath_release(txAudioPath);
+    rxAudioPath = -1;
+    txAudioPath = -1;
     codec_terminate();
     radio_disableRtx();
     modulator.terminate();
@@ -99,7 +116,8 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
     //
     invertTxPhase = (mod17CalData.bb_tx_invert == 1) ? true : false;
     invertRxPhase = (mod17CalData.bb_rx_invert == 1) ? true : false;
-#elif defined(PLATFORM_CS7000) || defined(PLATFORM_CS7000P)
+#elif defined(PLATFORM_CS7000) || defined(PLATFORM_CS7000P) \
+    || defined(PLATFORM_C62)
     invertTxPhase = true;
 #elif defined(PLATFORM_DM1701)
     invertTxPhase = true;
@@ -185,7 +203,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (platform_getPttStatus() && (status->pttDisable == 0)) {
+    if (rtx_pttActive() && (status->pttDisable == 0)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -279,6 +297,22 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                                         sizeof(status->M17_meta_text) - 1);
                             break;
                         }
+                        case META_GNSS: {
+                            // Published for the UI thread's station table
+                            struct gnssPosition pos;
+                            if (lsf.getGnssData(&pos)) {
+                                status->M17_gnss.latitude = pos.latitude;
+                                status->M17_gnss.longitude = pos.longitude;
+                                status->M17_gnss.altitude = pos.altitude;
+                                status->M17_gnss.speed = pos.speed;
+                                status->M17_gnss.bearing = pos.bearing;
+                                status->M17_gnss.valid =
+                                    1 | (pos.altValid ? 2 : 0)
+                                    | (pos.velocityValid ? 4 : 0);
+                                status->M17_gnss.seq++;
+                            }
+                            break;
+                        }
                         default:
                             // M17_src already set above
                             break;
@@ -309,7 +343,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
                     // (re)start codec2 module if not already up
                     if (codec_running() == false)
-                        codec_startDecode(rxAudioPath);
+                        codec_startDecode(rxAudioPath,
+                                          CONFIG_CODEC_DECODE_GAIN);
 
                     StreamFrame sf = decoder.getStreamFrame();
                     codec_pushFrame(sf.data(), false);
@@ -364,7 +399,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     locked = lock;
 
-    bool shouldExit = platform_getPttStatus() || (currTxPkt != nullptr);
+    bool shouldExit = rtx_pttActive() || (currTxPkt != nullptr);
     if (shouldExit) {
         demodulator.stopBasebandSampling();
         locked = false;
@@ -448,7 +483,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data(), true);
     codec_popFrame(dataFrame.data() + 8, true);
 
-    if (platform_getPttStatus() == false) {
+    if (rtx_pttActive() == false) {
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;

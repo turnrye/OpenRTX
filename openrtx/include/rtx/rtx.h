@@ -12,6 +12,19 @@
 #include "core/cps.h"
 #include <pthread.h>
 #include <sys/types.h>
+#include "hwconfig.h"
+#ifdef CONFIG_DMR
+#include "protocols/DMR/TalkerAlias.h"
+#endif
+
+/**
+ * TX powers the radio offers, in mW and rising, for the UI and a remote
+ * controller to choose from: the elements of a list. A target with other
+ * ones than these lists them in its hwconfig.h.
+ */
+#ifndef CONFIG_TX_POWER_STEPS_MW
+#define CONFIG_TX_POWER_STEPS_MW 1000, 2500, 5000
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +45,7 @@ typedef struct {
 
     uint32_t txPower;       /**< TX power, in mW               */
     uint8_t sqlLevel;       /**< Squelch opening level         */
+    uint16_t txTimeout;     /**< Transmit timeout, in s, 0=off */
 
     uint16_t rxToneEn : 1;  /**< RX CTC/DCS tone enable        */
     uint16_t rxTone   : 15; /**< RX CTC/DCS tone               */
@@ -54,6 +68,72 @@ typedef struct {
     char M17_link[10];            /**  M17 LSF traffic originator */
     char M17_refl[10];            /**  M17 LSF reflector module   */
     char M17_meta_text[53];       /**< M17 Meta Text              */
+
+    uint32_t dmrId;               /**< DMR radio ID               */
+    uint32_t dmrTalkgroup;        /**< DMR TX destination ID      */
+
+    uint8_t dmrColorCode   : 4;   /**< DMR color code             */
+    uint8_t dmrTimeslot    : 1;   /**< DMR timeslot, 0=TS1 1=TS2  */
+    uint8_t dmrRxPromisc   : 1;   /**< Accept any TG on RX        */
+    uint8_t dmrPrivateCall : 1;   /**< TX private, not group call */
+    uint8_t dmrTalkerAlias : 1;   /**< TX the callsign as alias   */
+
+    uint32_t dmrRxSrcId;          /**< DMR last heard source ID   */
+    uint32_t dmrRxDstId;          /**< DMR last heard destination */
+
+    uint8_t dmrRxColorCode : 4;   /**< DMR color code of last LC  */
+    uint8_t dmrRxGroupCall : 1;   /**< Last LC is a group call    */
+    uint8_t dmrLcValid     : 1;   /**< DMR link control is valid  */
+    uint8_t                : 2;
+
+#ifdef CONFIG_DMR
+    uint8_t dmrRxPosError   : 3; /**< Last heard position accuracy   */
+    uint8_t dmrRxGpsValid   : 1; /**< Last heard position is valid   */
+    uint8_t dmrRxAliasDone  : 1; /**< Last heard alias is complete   */
+    uint8_t dmrDataPosValid : 1; /**< A position report came         */
+    uint8_t _reserved       : 2;
+
+    char dmrRxAlias[DMR_TA_TEXT_SIZE]; /**< Last heard alias, UTF-8 */
+    int32_t dmrRxLatitude;      /**< Last heard latitude, microdegrees    */
+    int32_t dmrRxLongitude;     /**< Last heard longitude, microdegrees   */
+    int32_t dmrDataLatitude;    /**< Last reported latitude, microdegrees */
+    int32_t dmrDataLongitude;   /**< Last reported longitude, microdegrees */
+    uint32_t dmrDataSrcId;      /**< Station that reported it             */
+
+    uint32_t dmrSvcRxSrcId;     /**< Last alert or alarm, its sender      */
+    uint32_t dmrSvcRxDstId;     /**< Last alert or alarm, its target      */
+    uint32_t dmrSvcTxDstId;     /**< Last service sent, its target        */
+    uint8_t dmrSvcRxSeq;        /**< Bumped per alert or alarm, 0=none    */
+    uint8_t dmrSvcRxKind   : 2; /**< Last heard, enum dmrService          */
+    uint8_t dmrSvcTxKind   : 2; /**< Last sent, enum dmrService           */
+    uint8_t dmrSvcTxResult : 3; /**< enum dmrServiceResult                */
+    uint8_t                : 1;
+#endif
+
+    uint32_t P25_SrcId;         /**< P25 received call source ID    */
+    uint32_t P25_DstId;         /**< P25 received call destination  */
+    uint32_t p25SrcId;          /**< P25 own ID                     */
+    uint32_t p25DstId;          /**< P25 destination ID (talkgroup) */
+    uint16_t p25Nac;            /**< P25 network access code        */
+    uint16_t p25RxNac;          /**< P25 received call NAC          */
+    uint8_t p25DstCheck    : 1; /**< P25 play only calls to us   */
+    uint8_t p25RxEncrypted : 1; /**< P25 received call encrypted */
+    uint8_t p25RxGroupCall : 1; /**< P25 received call to a group */
+    uint8_t p25RxEmergency : 1; /**< P25 received emergency call */
+    uint8_t p25PrivateCall : 1; /**< P25 TX unit-to-unit call    */
+    uint8_t p25Emergency   : 1; /**< P25 send emergency calls    */
+    uint8_t                : 2;
+    uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
+
+    struct {
+        uint8_t seq;      /**< Bumped for each GNSS metadata received   */
+        uint8_t valid;    /**< Bit 0 coordinates, 1 altitude, 2 velocity */
+        int32_t latitude; /**< Millionths of a degree, positive north   */
+        int32_t longitude;
+        int16_t altitude; /**< Metres                                   */
+        uint16_t speed;   /**< km/h                                     */
+        uint16_t bearing; /**< Degrees                                  */
+    } M17_gnss;           /**< Last M17 GNSS metadata, from M17_src     */
 } rtxStatus_t;
 
 /**
@@ -71,7 +151,8 @@ enum opmode {
     OPMODE_NONE = 0, /**< No opMode selected */
     OPMODE_FM = 1,   /**< Analog FM          */
     OPMODE_DMR = 2,  /**< DMR                */
-    OPMODE_M17 = 3   /**< M17                */
+    OPMODE_M17 = 3,  /**< M17                */
+    OPMODE_P25 = 4   /**< P25                */
 };
 
 /**
@@ -170,6 +251,52 @@ int rtx_addPacketRx(struct pktDesc *packet);
  * @return zero on success a negative error code otherwise.
  */
 int rtx_addPacketTx(struct pktDesc *packet);
+
+/**
+ * Get the PTT: the radio's own, or one a remote controller holds, unless the
+ * transmit timeout withdrew it. This function can be called from any thread.
+ * @return true if the radio is asked to transmit.
+ */
+bool rtx_pttActive();
+
+/**
+ * Get whether the transmit timeout withdrew the PTT: from the moment a
+ * transmission runs into it until the PTT is released. This function can be
+ * called from any thread.
+ * @return true while the PTT is withdrawn.
+ */
+bool rtx_txTimedOut();
+
+/**
+ * Hold the PTT on behalf of a remote controller, such as CAT, until a time
+ * limit. Holding again while a hold is running does not extend it. This
+ * function can be called from any thread.
+ * @param until: time in milliseconds, from getTick(), when the hold ends.
+ * @return 0 on success, -EPERM where the radio's own PTT may not transmit
+ * either (TX disabled, RX-only channel).
+ */
+int rtx_holdPtt(const long long until);
+
+/**
+ * Release the PTT held by a remote controller. This function can be called
+ * from any thread.
+ */
+void rtx_releasePtt();
+
+/**
+ * Turn the monitor on or off: while it is on, the operating mode plays any
+ * signal it can decode, whatever its addressing, as a monitor switch does.
+ * Only P25 has a monitor squelch for now. This function can be called from
+ * any thread.
+ * @param on: true to monitor.
+ */
+void rtx_setMonitor(const bool on);
+
+/**
+ * Get whether the monitor is on. This function can be called from any thread.
+ * @return true while monitoring.
+ */
+bool rtx_monitorActive();
 
 #ifdef __cplusplus
 }

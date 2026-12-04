@@ -15,68 +15,261 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdarg.h>
-#include <limits.h>
 #include <stdio.h>
-#include <math.h>
-#include "core/utils.h"
 
-#include "qrcode.h"
+#include "fonts/lv_font_bin.h"
 
-#include "fonts/adafruit/gfxfont.h"
-#include "fonts/adafruit/TomThumb.h"
-#include "fonts/adafruit/FreeSans6pt7b.h"
-#include "fonts/adafruit/FreeSans8pt7b.h"
-#include "fonts/adafruit/FreeSans9pt7b.h"
-#include "fonts/adafruit/FreeSans10pt7b.h"
-#include "fonts/adafruit/FreeSans12pt7b.h"
-#include "fonts/adafruit/FreeSans16pt7b.h"
-#include "fonts/adafruit/FreeSans18pt7b.h"
-#include "fonts/adafruit/FreeSans24pt7b.h"
-#include "fonts/adafruit/UbuntuRegular6pt7b.h"
-#include "fonts/adafruit/UbuntuRegular8pt7b.h"
-#include "fonts/adafruit/UbuntuRegular9pt7b.h"
-#include "fonts/adafruit/UbuntuRegular10pt7b.h"
-#include "fonts/adafruit/UbuntuRegular12pt7b.h"
-#include "fonts/adafruit/UbuntuRegular16pt7b.h"
-#include "fonts/adafruit/UbuntuRegular18pt7b.h"
-#include "fonts/adafruit/UbuntuRegular24pt7b.h"
+/* Pixel type and size of the framebuffer, or of the band on targets drawing
+ * in bands, for each pixel format. */
+#if defined(CONFIG_PIX_FMT_RGB565)
+#define PIXEL_T rgb565_t
+#define FB_SIZE (GFX_BAND_ROWS * CONFIG_SCREEN_WIDTH)
+#elif defined(CONFIG_PIX_FMT_BW)
+#define PIXEL_T uint8_t
+#define FB_SIZE (((CONFIG_SCREEN_HEIGHT * CONFIG_SCREEN_WIDTH) / 8) + 1)
+#endif
 
-#include "fonts/symbols/Symbols5pt7b.h"
-#include "fonts/symbols/Symbols6pt7b.h"
-#include "fonts/symbols/Symbols8pt7b.h"
+/*
+ * Fonts are LVGL binary blobs embedded by fontData.c, one per fontSize_t,
+ * decoded on demand by fonts/lv_font_bin.c.
+ */
+#define DECL_FONT_BLOB(pt)                      \
+    extern const uint8_t _font_##pt##_start[];  \
+    extern const uint8_t _font_##pt##_end[];    \
+    extern const uint8_t _icons_##pt##_start[]; \
+    extern const uint8_t _icons_##pt##_end[]
+DECL_FONT_BLOB(5);
+DECL_FONT_BLOB(6);
+DECL_FONT_BLOB(8);
+DECL_FONT_BLOB(9);
+DECL_FONT_BLOB(10);
+DECL_FONT_BLOB(12);
+DECL_FONT_BLOB(16);
 
-// Variable swap macro
-#define DEG_RAD 0.017453292519943295769236907684886
-#define SIN(x) sinf((x) * DEG_RAD)
-#define COS(x) cosf((x) * DEG_RAD)
-#define MIN(X, Y) (((X) < (Y)) ? (X) : (Y))
+#ifdef CONFIG_FONT_AA
+/* Colour targets also embed the crisp text set, selected at run time;
+ * monochrome targets ship only that set. */
+#define DECL_FONT_CRISP_BLOB(pt)                     \
+    extern const uint8_t _font_crisp_##pt##_start[]; \
+    extern const uint8_t _font_crisp_##pt##_end[]
+DECL_FONT_CRISP_BLOB(5);
+DECL_FONT_CRISP_BLOB(6);
+DECL_FONT_CRISP_BLOB(8);
+DECL_FONT_CRISP_BLOB(9);
+DECL_FONT_CRISP_BLOB(10);
+DECL_FONT_CRISP_BLOB(12);
+DECL_FONT_CRISP_BLOB(16);
+#endif
+
+/** Bounds of an embedded font. */
+struct fontBlob {
+    const uint8_t *start; ///< First byte
+    const uint8_t *end;   ///< Byte after the last
+};
+
+/** Text font blobs, in fontSize_t order. */
+static const struct fontBlob fontBlobs[FONT_SIZE_NUM] = {
+    { _font_5_start, _font_5_end },   // FONT_SIZE_5PT
+    { _font_6_start, _font_6_end },   // FONT_SIZE_6PT
+    { _font_8_start, _font_8_end },   // FONT_SIZE_8PT
+    { _font_9_start, _font_9_end },   // FONT_SIZE_9PT
+    { _font_10_start, _font_10_end }, // FONT_SIZE_10PT
+    { _font_12_start, _font_12_end }, // FONT_SIZE_12PT
+    { _font_16_start, _font_16_end }, // FONT_SIZE_16PT
+};
+
+/** Icon font blobs, parallel to fontBlobs: the fallback of each text font. */
+static const struct fontBlob iconBlobs[FONT_SIZE_NUM] = {
+    { _icons_5_start, _icons_5_end },   // FONT_SIZE_5PT
+    { _icons_6_start, _icons_6_end },   // FONT_SIZE_6PT
+    { _icons_8_start, _icons_8_end },   // FONT_SIZE_8PT
+    { _icons_9_start, _icons_9_end },   // FONT_SIZE_9PT
+    { _icons_10_start, _icons_10_end }, // FONT_SIZE_10PT
+    { _icons_12_start, _icons_12_end }, // FONT_SIZE_12PT
+    { _icons_16_start, _icons_16_end }, // FONT_SIZE_16PT
+};
+
+#ifdef CONFIG_FONT_AA
+/** Crisp text font blobs, parallel to fontBlobs. */
+static const struct fontBlob crispFontBlobs[FONT_SIZE_NUM] = {
+    { _font_crisp_5_start, _font_crisp_5_end },   // FONT_SIZE_5PT
+    { _font_crisp_6_start, _font_crisp_6_end },   // FONT_SIZE_6PT
+    { _font_crisp_8_start, _font_crisp_8_end },   // FONT_SIZE_8PT
+    { _font_crisp_9_start, _font_crisp_9_end },   // FONT_SIZE_9PT
+    { _font_crisp_10_start, _font_crisp_10_end }, // FONT_SIZE_10PT
+    { _font_crisp_12_start, _font_crisp_12_end }, // FONT_SIZE_12PT
+    { _font_crisp_16_start, _font_crisp_16_end }, // FONT_SIZE_16PT
+};
+#endif
 
 /**
- * Fonts, ordered by the fontSize_t enum.
+ * Font sets the target has. Monochrome targets ship only the crisp set, so
+ * there it is the text set and gets no slot of its own.
  */
-static const GFXfont fonts[] = {
-    TomThumb,       // 5pt
-#if defined FONT_FREE_SANS
-    FreeSans6pt7b,  // 6pt
-    FreeSans8pt7b,  // 8pt
-    FreeSans9pt7b,  // 9pt
-    FreeSans10pt7b, // 10pt
-    FreeSans12pt7b, // 12pt
-    FreeSans16pt7b, // 16pt
-#elif defined FONT_UBUNTU_REGULAR
-    UbuntuRegular6pt7b,  // 6pt
-    UbuntuRegular8pt7b,  // 8pt
-    UbuntuRegular9pt7b,  // 9pt
-    UbuntuRegular10pt7b, // 10pt
-    UbuntuRegular12pt7b, // 12pt
-    UbuntuRegular16pt7b, // 16pt
-#else
-#error Unsupported font family!
+enum fontSlot {
+    FONT_SLOT_TEXT = 0, ///< Text fonts
+#ifdef CONFIG_FONT_AA
+    FONT_SLOT_CRISP,    ///< Crisp text fonts
 #endif
-    Symbols5pt7b, // 5pt
-    Symbols6pt7b, // 6pt
-    Symbols8pt7b  // 8pt
+    FONT_SLOT_ICONS,    ///< Icon fonts
+    FONT_SLOT_NUM,      ///< Number of slots
 };
+
+/** Built-in blobs of each font slot, the default source of every font. */
+static const struct fontBlob *const builtinBlobs[FONT_SLOT_NUM] = {
+    fontBlobs,      // FONT_SLOT_TEXT
+#ifdef CONFIG_FONT_AA
+    crispFontBlobs, // FONT_SLOT_CRISP
+#endif
+    iconBlobs,      // FONT_SLOT_ICONS
+};
+
+/**
+ * Fonts installed with gfx_setFontSource(), a NULL start meaning built-in;
+ * allocated on the first install, so firmware installing none pays nothing.
+ */
+static struct fontBlob (*fontSources)[FONT_SIZE_NUM] = NULL;
+
+/** What a decoded font is used for. */
+enum fontRole {
+    FONT_ROLE_TEXT = 0, ///< Drawing text
+    FONT_ROLE_ICONS,    ///< Icon fallback of the text font
+    FONT_ROLE_NUM,      ///< Number of roles
+};
+
+/**
+ * Decoded font of each role, for the slot and size last asked for. Decoding
+ * is a header parse, so sizes share one font per role instead of one each.
+ */
+static struct lvFont roleFonts[FONT_ROLE_NUM];
+
+/** Slot and size each role holds, 1 + slot * FONT_SIZE_NUM + size; 0: none. */
+static uint8_t roleFontKeys[FONT_ROLE_NUM];
+
+/** Text is drawn with the crisp set, as set by gfx_setFontCrisp(). */
+static bool useCrispFont = false;
+
+/**
+ * Decode a font from its blob.
+ *
+ * @param font: font to initialise.
+ * @param blob: blob to decode.
+ */
+static void decode_blob(struct lvFont *font, const struct fontBlob *blob)
+{
+    lvFont_init(font, blob->start, (uint32_t)(blob->end - blob->start));
+}
+
+/**
+ * Get the slot holding a font set.
+ *
+ * @param set: font set.
+ * @return the slot.
+ */
+static enum fontSlot font_slot(enum fontSet set)
+{
+    switch (set) {
+#ifdef CONFIG_FONT_AA
+        case FONT_SET_CRISP:
+            return FONT_SLOT_CRISP;
+#endif
+        case FONT_SET_ICONS:
+            return FONT_SLOT_ICONS;
+        default:
+            return FONT_SLOT_TEXT;
+    }
+}
+
+/**
+ * Get a font, decoding it unless its role already holds it: from its
+ * installed source, or from the built-in blob if there is none or it is not
+ * a valid font. The font stays valid until its role is asked for another.
+ *
+ * @param set: font set.
+ * @param size: font size.
+ * @return the font, possibly invalid if the built-in blob is.
+ */
+static struct lvFont *load_font(enum fontSet set, fontSize_t size)
+{
+    const enum fontSlot slot = font_slot(set);
+    const enum fontRole role = (slot == FONT_SLOT_ICONS) ? FONT_ROLE_ICONS :
+                                                           FONT_ROLE_TEXT;
+    const uint8_t key = (uint8_t)(1 + slot * FONT_SIZE_NUM + size);
+    struct lvFont *font = &roleFonts[role];
+
+    if (roleFontKeys[role] != key) {
+        const bool installed = (fontSources != NULL)
+                            && (fontSources[slot][size].start != NULL);
+        if (installed)
+            decode_blob(font, &fontSources[slot][size]);
+        if (!installed || !font->valid)
+            decode_blob(font, &builtinBlobs[slot][size]);
+        roleFontKeys[role] = key;
+    }
+
+    return font;
+}
+
+/**
+ * Get the text font for a size, with the same-size icon font as its
+ * fallback so app glyphs (e.g. the M17 logo) resolve. Uses the crisp set
+ * when selected with gfx_setFontCrisp(); a bad size gets the smallest font.
+ *
+ * @param size: font size.
+ * @return the font.
+ */
+static const struct lvFont *get_font(fontSize_t size)
+{
+    if ((unsigned)size >= FONT_SIZE_NUM)
+        size = FONT_SIZE_5PT;
+
+    enum fontSet set = FONT_SET_TEXT;
+#ifdef CONFIG_FONT_AA
+    // Monochrome targets ship only the crisp set, the text font there
+    if (useCrispFont)
+        set = FONT_SET_CRISP;
+#endif
+    struct lvFont *font = load_font(set, size);
+    struct lvFont *icons = load_font(FONT_SET_ICONS, size);
+    font->fallback = icons->valid ? icons : NULL;
+
+    return font;
+}
+
+void gfx_setFontCrisp(bool on)
+{
+    useCrispFont = on;
+}
+
+bool gfx_setFontSource(enum fontSet set, fontSize_t size, const uint8_t *data,
+                       uint32_t len)
+{
+    if (((unsigned)set >= FONT_SET_NUM) || ((unsigned)size >= FONT_SIZE_NUM))
+        return false;
+
+    if (data != NULL) {
+        struct lvFont probe;
+        if (!lvFont_init(&probe, data, len) || !lvFont_check(&probe))
+            return false;
+    }
+
+    /* With no table, every font is already the built-in one. */
+    if ((fontSources == NULL) && (data == NULL))
+        return true;
+
+    if (fontSources == NULL) {
+        fontSources = calloc(FONT_SLOT_NUM, sizeof(*fontSources));
+        if (fontSources == NULL)
+            return false;
+    }
+
+    const enum fontSlot slot = font_slot(set);
+    fontSources[slot][size].start = data;
+    fontSources[slot][size].end = (data != NULL) ? (data + len) : NULL;
+    memset(roleFontKeys, 0, sizeof(roleFontKeys));
+
+    return true;
+}
 
 #ifdef CONFIG_PIX_FMT_RGB565
 
@@ -87,9 +280,6 @@ static const GFXfont fonts[] = {
  * For more details about endianness and bitfield structs see the following web
  * page: http://mjfrazer.org/mjfrazer/bitfields/
  */
-
-#define PIXEL_T rgb565_t
-#define FB_SIZE (CONFIG_SCREEN_HEIGHT * CONFIG_SCREEN_WIDTH)
 
 typedef struct {
     uint16_t b : 5;
@@ -115,9 +305,6 @@ static rgb565_t _true2highColor(color_t true_color)
  * it will have RGB and grayscale counterparts
  */
 
-#define PIXEL_T uint8_t
-#define FB_SIZE (((CONFIG_SCREEN_HEIGHT * CONFIG_SCREEN_WIDTH) / 8) + 1)
-
 typedef enum {
     WHITE = 0,
     BLACK = 1,
@@ -135,12 +322,65 @@ static bw_t _color2bw(color_t true_color)
 #error Please define a pixel format type into hwconfig.h or meson.build
 #endif
 
+#if (CONFIG_GFX_BAND_ROWS > 0) && !defined(CONFIG_PIX_FMT_RGB565)
+#error Drawing in bands is supported only on RGB565 displays
+#endif
+
+/**
+ * The framebuffer, or the band being drawn on targets drawing in bands. It
+ * goes in a section of its own, which the linker scripts place where the
+ * display DMA can reach it.
+ */
 #if defined(PLATFORM_LINUX)
 static PIXEL_T framebuffer[FB_SIZE];
 #else
 static PIXEL_T __attribute__((section(".bss.fb"))) framebuffer[FB_SIZE];
 #endif
+
+/** Formatted text of gfx_print(). */
 static char text[32];
+
+#if CONFIG_GFX_BAND_ROWS > 0
+/** First screen row held by the band buffer. */
+static int16_t band_y0 = 0;
+
+/* Rows of the clip rectangle as set, before narrowing them to the band. */
+static int16_t user_clip_y0 = 0;                        ///< First row
+static int16_t user_clip_y1 = CONFIG_SCREEN_HEIGHT - 1; ///< Last row
+#else
+/** The framebuffer holds the screen from its first row. */
+static const int16_t band_y0 = 0;
+#endif
+
+/* Clip rectangle in screen space, corners inclusive and narrowed to the band;
+ * gfx_setPixel(), which every primitive uses, drops pixels outside it. */
+static int16_t clip_x0 = 0;                       ///< First column
+static int16_t clip_y0 = 0;                       ///< First row
+static int16_t clip_x1 = CONFIG_SCREEN_WIDTH - 1; ///< Last column
+static int16_t clip_y1 = GFX_BAND_ROWS - 1;       ///< Last row
+
+/**
+ * Set the rows of the clip rectangle, narrowed to the rows of the band being
+ * drawn.
+ *
+ * @param y0: first row.
+ * @param y1: last row.
+ */
+static void set_clip_rows(int16_t y0, int16_t y1)
+{
+#if CONFIG_GFX_BAND_ROWS > 0
+    const int16_t band_y1 = (int16_t)(band_y0 + CONFIG_GFX_BAND_ROWS - 1);
+
+    user_clip_y0 = y0;
+    user_clip_y1 = y1;
+    if (y0 < band_y0)
+        y0 = band_y0;
+    if (y1 > band_y1)
+        y1 = band_y1;
+#endif
+    clip_y0 = y0;
+    clip_y1 = y1;
+}
 
 void gfx_init()
 {
@@ -155,25 +395,42 @@ void gfx_terminate()
     display_terminate();
 }
 
-void gfx_renderRows(uint8_t startRow, uint8_t endRow)
+void gfx_beginBand(uint16_t startRow)
 {
-    display_renderRows(startRow, endRow, framebuffer);
+#if CONFIG_GFX_BAND_ROWS > 0
+    band_y0 = startRow;
+    set_clip_rows(user_clip_y0, user_clip_y1);
+#else
+    (void)startRow;
+#endif
+}
+
+void gfx_renderRows(uint16_t startRow, uint16_t endRow)
+{
+#if CONFIG_GFX_BAND_ROWS > 0
+    int16_t first = (startRow > band_y0) ? startRow : band_y0;
+    int16_t end = (int16_t)(band_y0 + CONFIG_GFX_BAND_ROWS);
+    if (end > endRow)
+        end = endRow;
+    if (end > CONFIG_SCREEN_HEIGHT)
+        end = CONFIG_SCREEN_HEIGHT;
+    if (first >= end)
+        return;
+
+    display_renderBand((uint16_t)first, (uint16_t)end,
+                       &framebuffer[(first - band_y0) * CONFIG_SCREEN_WIDTH]);
+#else
+    display_renderRows((uint8_t)startRow, (uint8_t)endRow, framebuffer);
+#endif
 }
 
 void gfx_render()
 {
+#if CONFIG_GFX_BAND_ROWS > 0
+    gfx_renderRows(0, CONFIG_SCREEN_HEIGHT);
+#else
     display_render(framebuffer);
-}
-
-void gfx_clearRows(uint8_t startRow, uint8_t endRow)
-{
-    if (endRow < startRow)
-        return;
-
-    uint16_t start = startRow * CONFIG_SCREEN_WIDTH * sizeof(PIXEL_T);
-    uint16_t height = endRow - startRow * CONFIG_SCREEN_WIDTH * sizeof(PIXEL_T);
-    // Set the specified rows to 0x00 = make the screen black
-    memset(framebuffer + start, 0x00, height);
+#endif
 }
 
 void gfx_clearScreen()
@@ -184,12 +441,23 @@ void gfx_clearScreen()
 
 void gfx_fillScreen(color_t color)
 {
-    for (int16_t y = 0; y < CONFIG_SCREEN_HEIGHT; y++) {
-        for (int16_t x = 0; x < CONFIG_SCREEN_WIDTH; x++) {
-            point_t pos = { x, y };
-            gfx_setPixel(pos, color);
-        }
-    }
+    point_t origin = { 0, 0 };
+    gfx_drawRect(origin, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, color,
+                 true);
+}
+
+void gfx_setClipRect(int16_t x, int16_t y, uint16_t width, uint16_t height)
+{
+    clip_x0 = x;
+    clip_x1 = (int16_t)(x + (int16_t)width - 1);
+    set_clip_rows(y, (int16_t)(y + (int16_t)height - 1));
+}
+
+void gfx_resetClipRect(void)
+{
+    clip_x0 = 0;
+    clip_x1 = CONFIG_SCREEN_WIDTH - 1;
+    set_clip_rows(0, CONFIG_SCREEN_HEIGHT - 1);
 }
 
 inline void gfx_setPixel(point_t pos, color_t color)
@@ -198,26 +466,32 @@ inline void gfx_setPixel(point_t pos, color_t color)
         || pos.x < 0 || pos.y < 0)
         return; // off the screen
 
+    if ((pos.x < clip_x0) || (pos.x > clip_x1) || (pos.y < clip_y0)
+        || (pos.y > clip_y1))
+        return; // outside the active clip rectangle
+
+    // The clip keeps pos.y inside the rows the buffer holds
+    const size_t idx = pos.x + (pos.y - band_y0) * CONFIG_SCREEN_WIDTH;
+
 #ifdef CONFIG_PIX_FMT_RGB565
     // Blend old pixel value and new one
     if (color.alpha < 255) {
         uint8_t alpha = color.alpha;
         rgb565_t new_pixel = _true2highColor(color);
-        rgb565_t old_pixel = framebuffer[pos.x + pos.y * CONFIG_SCREEN_WIDTH];
+        rgb565_t old_pixel = framebuffer[idx];
         rgb565_t pixel;
         pixel.r = ((255 - alpha) * old_pixel.r + alpha * new_pixel.r) / 255;
         pixel.g = ((255 - alpha) * old_pixel.g + alpha * new_pixel.g) / 255;
         pixel.b = ((255 - alpha) * old_pixel.b + alpha * new_pixel.b) / 255;
-        framebuffer[pos.x + pos.y * CONFIG_SCREEN_WIDTH] = pixel;
+        framebuffer[idx] = pixel;
     } else {
-        framebuffer[pos.x + pos.y * CONFIG_SCREEN_WIDTH] =
-            _true2highColor(color);
+        framebuffer[idx] = _true2highColor(color);
     }
 #elif defined CONFIG_PIX_FMT_BW
     // Ignore more than half transparent pixels
     if (color.alpha >= 128) {
-        uint16_t cell = (pos.x + pos.y * CONFIG_SCREEN_WIDTH) / 8;
-        uint16_t elem = (pos.x + pos.y * CONFIG_SCREEN_WIDTH) % 8;
+        const size_t cell = idx / 8;
+        const uint8_t elem = idx % 8;
         framebuffer[cell] &= ~(1 << elem);
         framebuffer[cell] |= (_color2bw(color) << elem);
     }
@@ -293,8 +567,15 @@ void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
         x_max = CONFIG_SCREEN_WIDTH - 1;
     if (y_max > (CONFIG_SCREEN_HEIGHT - 1))
         y_max = CONFIG_SCREEN_HEIGHT - 1;
-    for (int16_t y = start.y; y <= y_max; y++) {
-        for (int16_t x = start.x; x <= x_max; x++) {
+
+    // Visit only the pixels inside the clip, which in a band is a few rows
+    int16_t x_from = (start.x > clip_x0) ? start.x : clip_x0;
+    int16_t y_from = (start.y > clip_y0) ? start.y : clip_y0;
+    int16_t x_to = ((int16_t)x_max < clip_x1) ? (int16_t)x_max : clip_x1;
+    int16_t y_to = ((int16_t)y_max < clip_y1) ? (int16_t)y_max : clip_y1;
+
+    for (int16_t y = y_from; y <= y_to; y++) {
+        for (int16_t x = x_from; x <= x_to; x++) {
             if (y == start.y || y == y_max || x == start.x || x == x_max)
                 perimeter = 1;
             else
@@ -365,16 +646,39 @@ void gfx_drawCircle(point_t start, uint16_t r, color_t color)
     }
 }
 
-void gfx_drawHLine(int16_t y, uint16_t height, color_t color)
+/**
+ * Decode one UTF-8 code point, never reading past a NUL; a malformed sequence
+ * decodes as its first byte.
+ *
+ * @param s: text.
+ * @param cp: decoded code point.
+ * @return bytes consumed, at least 1.
+ */
+static uint8_t utf8_decode(const char *s, uint32_t *cp)
 {
-    point_t start = { 0, y };
-    gfx_drawRect(start, CONFIG_SCREEN_WIDTH, height, color, 1);
-}
-
-void gfx_drawVLine(int16_t x, uint16_t width, color_t color)
-{
-    point_t start = { x, 0 };
-    gfx_drawRect(start, width, CONFIG_SCREEN_HEIGHT, color, 1);
+    uint8_t b0 = (uint8_t)s[0];
+    if (b0 < 0x80u) {
+        *cp = b0;
+        return 1;
+    }
+    if (((b0 & 0xE0u) == 0xC0u) && ((s[1] & 0xC0) == 0x80)) {
+        *cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint8_t)(s[1] & 0x3F);
+        return 2;
+    }
+    if (((b0 & 0xF0u) == 0xE0u) && ((s[1] & 0xC0) == 0x80)
+        && ((s[2] & 0xC0) == 0x80)) {
+        *cp = ((uint32_t)(b0 & 0x0Fu) << 12) | ((uint32_t)(s[1] & 0x3F) << 6)
+            | (uint8_t)(s[2] & 0x3F);
+        return 3;
+    }
+    if (((b0 & 0xF8u) == 0xF0u) && ((s[1] & 0xC0) == 0x80)
+        && ((s[2] & 0xC0) == 0x80) && ((s[3] & 0xC0) == 0x80)) {
+        *cp = ((uint32_t)(b0 & 0x07u) << 18) | ((uint32_t)(s[1] & 0x3F) << 12)
+            | ((uint32_t)(s[2] & 0x3F) << 6) | (uint8_t)(s[3] & 0x3F);
+        return 4;
+    }
+    *cp = b0;
+    return 1;
 }
 
 /**
@@ -383,18 +687,21 @@ void gfx_drawVLine(int16_t x, uint16_t width, color_t color)
  * @param text: the input text
  * @param length: the length of the input text, used for boundary checking
  * @param max_width: right-edge pixel limit for line measurement
+ * @return the line width in pixels
  */
-static inline uint16_t get_line_size(GFXfont f, const char *text,
+static inline uint16_t get_line_size(const struct lvFont *f, const char *text,
                                      uint16_t length, uint16_t max_width)
 {
     uint16_t line_size = 0;
-    for (unsigned i = 0; i < length && text[i] != '\n' && text[i] != '\r';
-         i++) {
-        if (text[i] < f.first || text[i] > f.last)
+    struct lvGlyph glyph;
+    uint16_t i = 0;
+    while ((i < length) && (text[i] != '\n') && (text[i] != '\r')) {
+        uint32_t cp;
+        i += utf8_decode(&text[i], &cp);
+        if (!lvFont_getGlyph(f, cp, &glyph))
             continue;
-        GFXglyph glyph = f.glyph[text[i] - f.first];
-        if (line_size + glyph.xAdvance <= max_width)
-            line_size += glyph.xAdvance;
+        if (line_size + glyph.adv_w <= max_width)
+            line_size += glyph.adv_w;
         else
             break;
     }
@@ -426,15 +733,27 @@ static inline uint16_t get_reset_x(textAlign_t alignment, uint16_t line_size,
 
 uint8_t gfx_getFontHeight(fontSize_t size)
 {
-    GFXfont f = fonts[size];
-    GFXglyph glyph = f.glyph['|' - f.first];
-    return glyph.height;
+    /* The cap height, proxied by the '|' glyph box. */
+    const struct lvFont *f = get_font(size);
+    struct lvGlyph glyph;
+    if (lvFont_getGlyph(f, '|', &glyph))
+        return (uint8_t)glyph.box_h;
+    return (uint8_t)f->ascent;
+}
+
+uint8_t gfx_getFontAscent(fontSize_t size)
+{
+    return (uint8_t)get_font(size)->ascent;
+}
+
+uint8_t gfx_getFontLineHeight(fontSize_t size)
+{
+    return (uint8_t)get_font(size)->line_height;
 }
 
 uint16_t gfx_getTextWidth(fontSize_t size, const char *buf)
 {
-    GFXfont f = fonts[size];
-    return get_line_size(f, buf, strlen(buf), CONFIG_SCREEN_WIDTH);
+    return get_line_size(get_font(size), buf, strlen(buf), CONFIG_SCREEN_WIDTH);
 }
 
 point_t gfx_printBuffer(point_t start, fontSize_t size, textAlign_t alignment,
@@ -448,36 +767,41 @@ point_t gfx_printBuffer(point_t start, fontSize_t size, textAlign_t alignment,
 uint16_t gfx_measureText(fontSize_t size, const char *buf, uint16_t start_x,
                          uint16_t max_x, size_t char_count)
 {
-    GFXfont f = fonts[size];
+    const struct lvFont *f = get_font(size);
     size_t len = strlen(buf);
     if (char_count < len)
         len = char_count;
 
     uint16_t cur_x = start_x;
-    uint16_t cur_y = (uint16_t)f.yAdvance;
+    uint16_t cur_y = f->line_height;
+    struct lvGlyph glyph;
 
-    for (unsigned i = 0; i < len; i++) {
+    unsigned i = 0;
+    while (i < len) {
         char c = buf[i];
 
         if (c == '\n') {
             cur_x = start_x;
-            cur_y += (uint16_t)f.yAdvance;
+            cur_y += f->line_height;
+            i++;
             continue;
         } else if (c == '\r') {
             cur_x = start_x;
+            i++;
             continue;
         }
 
-        if (c < f.first || c > f.last)
+        uint32_t cp;
+        i += utf8_decode(&buf[i], &cp);
+        if (!lvFont_getGlyph(f, cp, &glyph))
             continue;
-        GFXglyph glyph = f.glyph[c - f.first];
 
-        if (cur_x + glyph.xAdvance > max_x) {
+        if (cur_x + glyph.adv_w > max_x) {
             cur_x = start_x;
-            cur_y += (uint16_t)f.yAdvance;
+            cur_y += f->line_height;
         }
 
-        cur_x += glyph.xAdvance;
+        cur_x += glyph.adv_w;
     }
 
     return cur_y;
@@ -503,7 +827,7 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
                                const char *buf, uint16_t max_x,
                                int16_t clip_top_y, int16_t clip_bot_y)
 {
-    GFXfont f = fonts[size];
+    const struct lvFont *f = get_font(size);
 
     size_t len = strlen(buf);
 
@@ -514,15 +838,17 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
     start.x = reset_x;
     int16_t saved_start_y = start.y;
     uint16_t line_h = 0;
+    struct lvGlyph glyph;
 
-    for (unsigned i = 0; i < len; i++) {
+    unsigned i = 0;
+    while (i < len) {
         /* Even the topmost pixel of the next glyph falls below clip_bot_y. */
-        if ((int16_t)(start.y - (int16_t)f.yAdvance) > clip_bot_y)
+        if ((int16_t)(start.y - (int16_t)f->line_height) > clip_bot_y)
             break;
 
         char c = buf[i];
 
-        /* Handle control characters before accessing the glyph table. */
+        /* Handle control characters before looking up the glyph. */
         if (c == '\n') {
             if (line_size > max_line_size)
                 max_line_size = line_size;
@@ -535,56 +861,102 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
             } else {
                 start.x = reset_x;
             }
-            start.y += f.yAdvance;
+            start.y += f->line_height;
+            i++;
             continue;
         } else if (c == '\r') {
             start.x = reset_x;
+            i++;
             continue;
         }
 
-        if (c < f.first || c > f.last)
+        uint32_t cp;
+        uint8_t clen = utf8_decode(&buf[i], &cp);
+        if (!lvFont_getGlyph(f, cp, &glyph)) {
+            i += clen;
             continue;
-        GFXglyph glyph = f.glyph[c - f.first];
-        uint8_t *bitmap = f.bitmap;
+        }
 
-        uint16_t bo = glyph.bitmapOffset;
-        uint8_t w = glyph.width, h = glyph.height;
-        int8_t xo = glyph.xOffset, yo = glyph.yOffset;
-        uint8_t xx, yy, bits = 0, bit = 0;
+        uint16_t w = glyph.box_w, h = glyph.box_h;
+        int16_t xo = glyph.ofs_x;
+        /* Lines are anchored at the baseline, while ofs_y is the baseline to
+         * the bottom of the glyph box. */
+        int16_t top = -(int16_t)(glyph.ofs_y + (int16_t)h);
         line_h = h;
 
         /* Wrap when the glyph would exceed the right-edge limit. */
-        if (start.x + glyph.xAdvance > max_x) {
+        if (start.x + glyph.adv_w > max_x) {
             if (line_size > max_line_size)
                 max_line_size = line_size;
             line_size = get_line_size(f, &buf[i], (uint16_t)(len - i), max_x);
             start.x = reset_x = get_reset_x(alignment, line_size, origin_x,
                                             max_x);
-            start.y += f.yAdvance;
+            start.y += f->line_height;
         }
 
-        /* Draw pixels, suppressing those outside the clip window. */
-        for (yy = 0; yy < h; yy++) {
-            for (xx = 0; xx < w; xx++) {
-                if (!(bit++ & 7))
-                    bits = bitmap[bo++];
+        /* A glyph wholly outside the clip rectangle, as most are when
+         * drawing a band, draws nothing: skip decoding it. */
+        const int16_t glyph_x0 = (int16_t)(start.x + xo);
+        const int16_t glyph_y0 = (int16_t)(start.y + top);
+        if ((glyph_y0 > clip_y1) || ((glyph_y0 + (int16_t)h) <= clip_y0)
+            || (glyph_x0 > clip_x1) || ((glyph_x0 + (int16_t)w) <= clip_x0)) {
+            start.x += glyph.adv_w;
+            i += clen;
+            continue;
+        }
 
-                if (bits & 0x80) {
-                    int16_t px = (int16_t)(start.x + xo + xx);
-                    int16_t py = (int16_t)(start.y + yo + yy);
+        /* Colour displays blend each row's decoded coverage; a glyph too wide
+         * to decode is read pixel by pixel (uncompressed fonts only). 1bpp
+         * displays threshold the coverage. */
+#ifdef CONFIG_PIX_FMT_RGB565
+        struct lvGlyphRows rows;
+        uint8_t cov[LV_GLYPH_MAX_WIDTH];
+        const bool decoded = lvGlyph_beginRows(&glyph, &rows);
+#endif
+        for (uint16_t yy = 0; yy < h; yy++) {
+            /* Rows are decoded in order: decode those above the clip without
+             * drawing them, and stop below it. */
+            const int16_t row = (int16_t)(glyph_y0 + yy);
+            if (row > clip_y1)
+                break;
+#ifdef CONFIG_PIX_FMT_RGB565
+            if (decoded)
+                lvGlyph_nextRow(&rows, cov);
+#endif
+            if (row < clip_y0)
+                continue;
+            for (uint16_t xx = 0; xx < w; xx++) {
+#ifdef CONFIG_PIX_FMT_RGB565
+                uint8_t a = decoded ? cov[xx] :
+                                      lvGlyph_pixelRaw(&glyph, xx, yy);
+                if (a == 0)
+                    continue;
+#else
+                if (lvGlyph_pixelRaw(&glyph, xx, yy) < 128)
+                    continue;
+#endif
+                int16_t px = (int16_t)(start.x + xo + xx);
+                int16_t py = (int16_t)(start.y + top + yy);
 
-                    if (py >= clip_top_y && py <= clip_bot_y && py >= 0
-                        && px >= 0 && px < (int16_t)max_x) {
-                        point_t pos = { (uint16_t)px, (uint16_t)py };
-                        gfx_setPixel(pos, color);
-                    }
+                if (py >= clip_top_y && py <= clip_bot_y && py >= 0 && px >= 0
+                    && px < (int16_t)max_x) {
+                    point_t pos = { (uint16_t)px, (uint16_t)py };
+#ifdef CONFIG_PIX_FMT_RGB565
+                    /* Modulate the text colour's alpha by the glyph coverage;
+                     * gfx_setPixel blends over the framebuffer. */
+                    color_t c = color;
+                    c.alpha =
+                        (uint8_t)(((uint16_t)color.alpha * a + 127) / 255);
+                    gfx_setPixel(pos, c);
+#else
+                    gfx_setPixel(pos, color);
+#endif
                 }
-
-                bits <<= 1;
             }
         }
 
-        start.x += glyph.xAdvance;
+        start.x += glyph.adv_w;
+        i += clen;
     }
 
     if (line_size > max_line_size)
@@ -605,499 +977,4 @@ point_t gfx_print(point_t start, fontSize_t size, textAlign_t alignment,
     va_end(ap);
 
     return gfx_printBuffer(start, size, alignment, color, text);
-}
-
-point_t gfx_printLine(uint8_t cur, uint8_t tot, int16_t startY, int16_t endY,
-                      int16_t startX, fontSize_t size, textAlign_t alignment,
-                      color_t color, const char *fmt, ...)
-{
-    // Get format string and arguments from var char
-    va_list ap;
-    va_start(ap, fmt);
-    vsniprintf(text, sizeof(text) - 1, fmt, ap);
-    va_end(ap);
-
-    // Estimate font height by reading the gliph | height
-    uint8_t fontH = gfx_getFontHeight(size);
-
-    // If endY is 0 set it to default value = CONFIG_SCREEN_HEIGHT
-    if (endY == 0)
-        endY = CONFIG_SCREEN_HEIGHT;
-
-    // Calculate print coordinates
-    int16_t height = endY - startY;
-    // to print 2 lines we need 3 padding spaces
-    int16_t gap = (height - (fontH * tot)) / (tot + 1);
-    // We need a gap and a line height for each line
-    int16_t printY = startY + (cur * (gap + fontH));
-
-    point_t start = { startX, printY };
-    return gfx_printBuffer(start, size, alignment, color, text);
-}
-
-// Print an error message to the center of the screen, surronded by a red (when possible) box
-void gfx_printError(const char *text, fontSize_t size)
-{
-    // 3 px box padding
-    uint16_t box_padding = 16;
-    color_t white = { 255, 255, 255, 255 };
-    color_t red = { 255, 0, 0, 255 };
-    point_t start = { 0, CONFIG_SCREEN_HEIGHT / 2 + 5 };
-
-    // Print the error message
-    point_t text_size = gfx_print(start, size, TEXT_ALIGN_CENTER, white, text);
-    text_size.x += box_padding;
-    text_size.y += box_padding;
-    point_t box_start = { 0, 0 };
-    box_start.x = (CONFIG_SCREEN_WIDTH / 2) - (text_size.x / 2);
-    box_start.y = (CONFIG_SCREEN_HEIGHT / 2) - (text_size.y / 2);
-    // Draw the error box
-    gfx_drawRect(box_start, text_size.x, text_size.y, red, false);
-}
-
-point_t gfx_drawSymbol(point_t start, symbolSize_t size, textAlign_t alignment,
-                       color_t color, symbol_t symbol)
-{
-    /*
-     * Symbol tables come immediately after fonts in the general font table.
-     * But, to prevent errors where symbol size is used instead of font size and
-     * vice-versa, their enums are separate. The trickery below is used to put
-     * together again the two enums in a single consecutive index.
-     *
-     * TODO: improve this.
-     */
-    int symSize = size + FONT_SIZE_NUM;
-    char buffer[2] = { 0 };
-    uint16_t origin_x = start.x;
-
-    buffer[0] = (char)symbol;
-    point_t adv = gfx_printBuffer(start, symSize, alignment, color, buffer);
-    return (point_t){ origin_x + adv.x, start.y };
-}
-
-/*
- * Function to draw battery of arbitrary size
- * starting coordinates are relative to the top left point.
- *
- *  ****************       |
- * *                *      |
- * *  *******       *      |
- * *  *******       **     |
- * *  *******       **     | <-- Height (px)
- * *  *******       *      |
- * *                *      |
- *  ****************       |
- *
- * __________________
- *
- * ^
- * |
- *
- * Width (px)
- *
- */
-void gfx_drawBattery(point_t start, uint16_t width, uint16_t height,
-                     uint8_t percentage)
-{
-    color_t white = { 255, 255, 255, 255 };
-    color_t black = { 0, 0, 0, 255 };
-
-    // Cap percentage to 1
-    percentage = (percentage > 100) ? 100 : percentage;
-
-#ifdef CONFIG_PIX_FMT_RGB565
-    color_t green = { 0, 255, 0, 255 };
-    color_t yellow = { 250, 180, 19, 255 };
-    color_t red = { 255, 0, 0, 255 };
-
-    // Select color according to percentage
-    color_t bat_color = yellow;
-    if (percentage < 30)
-        bat_color = red;
-    else if (percentage > 60)
-        bat_color = green;
-#elif defined CONFIG_PIX_FMT_BW
-    color_t bat_color = white;
-#endif
-
-    // Draw the battery outline
-    gfx_drawRect(start, width, height, white, false);
-
-    // Draw the battery fill
-    point_t fill_start;
-    fill_start.x = start.x + 2;
-    fill_start.y = start.y + 2;
-    int fillWidth = ((width - 4) * percentage) / 100;
-    gfx_drawRect(fill_start, fillWidth, height - 4, bat_color, true);
-
-    // Round corners
-    point_t top_left = start;
-    point_t top_right = start;
-    point_t bottom_left = start;
-    point_t bottom_right = start;
-
-    top_right.x += width - 1;
-    bottom_left.y += height - 1;
-    bottom_right.x += width - 1;
-    bottom_right.y += height - 1;
-
-    gfx_setPixel(top_left, black);
-    gfx_setPixel(top_right, black);
-    gfx_setPixel(bottom_left, black);
-    gfx_setPixel(bottom_right, black);
-
-    // Draw the button
-    point_t button_start;
-    point_t button_end;
-
-    button_start.x = start.x + width;
-    button_start.y = start.y + height / 2 - (height / 8) - 1 + (height % 2);
-    button_end.x = start.x + width;
-    button_end.y = start.y + height / 2 + (height / 8);
-    gfx_drawLine(button_start, button_end, white);
-}
-
-/*
- * Function to draw RSSI-meter of arbitrary size
- * starting coordinates are relative to the top left point.
- *
- * *     *     *     *     *     *     *     *      *      *      *|
- * ***********                 <-- Volume (optional)               |
- * ***************             <-- Squelch                         |
- * ***************                                                 |
- * ******************************************                      |
- * ******************************************    <- RSSI           |
- * ******************************************                      |  <-- Height (px)
- * ******************************************                      |
- * 1     2     3     4     5     6     7     8     9     +10    +20|
- * _________________________________________________________________
- *
- * ^
- * |
- *
- * Width (px)
- *
- */
-void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
-                    uint8_t squelch, uint8_t volume, bool drawVolume,
-                    color_t color)
-{
-    color_t white = { 255, 255, 255, 255 };
-    color_t yellow = { 250, 180, 19, 255 };
-    color_t red = { 255, 0, 0, 255 };
-
-    fontSize_t font = FONT_SIZE_5PT;
-    uint8_t font_height = gfx_getFontHeight(font);
-    uint16_t bar_height = (height - 3 - font_height);
-
-    uint16_t bar_height_divider = drawVolume ? 7 : 6;
-
-    // S-level marks and numbers
-    for (int i = 0; i < 12; i++) {
-        color_t color = (i % 3 == 0) ? yellow : white;
-        color = (i > 9) ? red : color;
-        point_t pixel_pos = start;
-        pixel_pos.x += i * (width - 1) / 11;
-        gfx_setPixel(pixel_pos, color);
-        pixel_pos.y += height;
-        if (i == 10) {
-            pixel_pos.x -= 8;
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, color, "+%d", i);
-        } else if (i == 11) {
-            pixel_pos.x -= 10;
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, red, "+20");
-        } else
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, color, "%d", i);
-        if (i == 10) {
-            pixel_pos.x += 8;
-        }
-    }
-
-    uint16_t volume_height = drawVolume ? bar_height / bar_height_divider : 0;
-    if (drawVolume) {
-        // Speaker Volume Bar
-        uint16_t volume_width = (width * volume) / 255;
-        point_t volume_pos = { start.x, (uint8_t)(start.y + 2) };
-        gfx_drawRect(volume_pos, volume_width, volume_height, white, true);
-    }
-
-    // Squelch bar
-    uint16_t squelch_height = bar_height * 2 / bar_height_divider;
-    if (squelch > SLEVEL_MAX)
-        squelch = SLEVEL_MAX;
-    uint16_t squelch_width = (squelch * (width - 1)) / SLEVEL_MAX;
-    point_t squelch_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
-    gfx_drawRect(squelch_pos, squelch_width, squelch_height, color, true);
-
-    // RSSI bar
-    uint16_t rssi_height = bar_height * 4 / bar_height_divider;
-    uint16_t rssi_width = (rssiToSlevel(rssi) * (width - 1) / 11);
-    point_t rssi_pos = { start.x, (uint8_t)(start.y + 2 + squelch_height
-                                            + volume_height) };
-    gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
-}
-
-/*
- * Function to draw RSSI-meter with level-meter of arbitrary size
- * Version without squelch bar for digital protocols
- * starting coordinates are relative to the top left point.
- *
- * ******************************************    <- volume         |
- * *             *                *               *               *|
- * ******************************************                      |
- * ******************************************    <- level          |
- * ******************************************                      |
- * ******************************************                      |
- * *             *                *               *               *|
- * ******************************************                      |  <-- Height (px)
- * ******************************************    <- RSSI           |
- * ******************************************                      |
- * ******************************************                      |
- * 1     2     3     4     5     6     7     8     9     +10    +20|
- * _________________________________________________________________
- *
- * ^
- * |
- *
- * Width (px)
- *
- */
-void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
-                         rssi_t rssi, uint8_t level, uint8_t volume,
-                         bool drawVolume)
-{
-    color_t red = { 255, 0, 0, 255 };
-    color_t green = { 0, 255, 0, 255 };
-    color_t white = { 255, 255, 255, 255 };
-    color_t yellow = { 250, 180, 19, 255 };
-
-    fontSize_t font = FONT_SIZE_5PT;
-    uint8_t font_height = gfx_getFontHeight(font);
-    uint16_t bar_height = (height - 6 - font_height);
-    uint16_t bar_height_divider = drawVolume ? 7 : 6;
-
-    uint16_t volume_height = drawVolume ? bar_height / bar_height_divider : 0;
-    if (drawVolume) {
-        // Speaker Volume Bar
-        uint16_t volume_width = (width * volume) / 255;
-        point_t volume_pos = start;
-        gfx_drawRect(volume_pos, volume_width, volume_height, white, true);
-    }
-
-    // Level meter marks
-    for (int i = 0; i <= 4; i++) {
-        point_t pixel_pos = { start.x, (uint8_t)(start.y + volume_height) };
-        pixel_pos.x += i * (width - 1) / 4;
-        gfx_setPixel(pixel_pos, white);
-        pixel_pos.y += ((bar_height / bar_height_divider * 3) + 3);
-        gfx_setPixel(pixel_pos, white);
-    }
-    // Level bar
-    uint16_t level_height = bar_height * 3 / bar_height_divider;
-    uint16_t level_width = (width * level) / 255;
-    point_t level_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
-    gfx_drawRect(level_pos, level_width, level_height, green, true);
-
-    // RSSI bar
-    uint16_t rssi_height = bar_height * 3 / bar_height_divider;
-    uint16_t rssi_width = (rssiToSlevel(rssi) * (width - 1) / 11);
-    point_t rssi_pos = { start.x, (uint8_t)(start.y + 5 + level_height
-                                            + volume_height) };
-    gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
-    // S-level marks and numbers
-    for (int i = 0; i < 12; i++) {
-        color_t color = (i % 3 == 0) ? yellow : white;
-        color = (i > 9) ? red : color;
-        point_t pixel_pos = start;
-        pixel_pos.x += i * (width - 1) / 11;
-        pixel_pos.y += height;
-
-        if (i == 10) {
-            pixel_pos.x -= 8;
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, color, "+%d", i);
-        } else if (i == 11) {
-            pixel_pos.x -= 10;
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, red, "+20");
-        } else
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, color, "%d", i);
-        if (i == 10) {
-            pixel_pos.x += 8;
-        }
-    }
-}
-
-/*
- * Function to draw GPS satellites snr bar graph of arbitrary size
- * starting coordinates are relative to the top left point.
- *
- * ****            |
- * ****      ****  |
- * **** **** ****  |  <-- Height (px)
- * **** **** ****  |
- * **** **** ****  |
- * **** **** ****  |
- *                 |
- *  N    N+1  N+2  |
- * __________________
- *
- * ^
- * |
- *
- * Width (px)
- *
- */
-void gfx_drawGPSgraph(point_t start, uint16_t width, uint16_t height,
-                      gpssat_t *sats, uint32_t active_sats)
-{
-    color_t white = { 255, 255, 255, 255 };
-    color_t yellow = { 250, 180, 19, 255 };
-
-    // SNR Bars and satellite identifiers
-    uint8_t bar_width = (width - 26) / 12;
-    uint8_t bar_height = 1;
-    for (int i = 0; i < 12; i++) {
-        bar_height = (height - 8) * sats[i].snr / 100 + 1;
-        point_t bar_pos = start;
-        bar_pos.x += 2 + i * (bar_width + 2);
-        bar_pos.y += (height - 8) - bar_height;
-        color_t bar_color = (active_sats & 1 << (sats[i].id - 1)) ? yellow :
-                                                                    white;
-        gfx_drawRect(bar_pos, bar_width, bar_height, bar_color, true);
-        point_t id_pos = { bar_pos.x, (uint8_t)(start.y + height) };
-        gfx_print(id_pos, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, bar_color, "%2d ",
-                  sats[i].id);
-    }
-    uint8_t bars_width = 9 + 11 * (bar_width + 2);
-    point_t left_line_end = start;
-    point_t right_line_start = start;
-    point_t right_line_end = start;
-
-    left_line_end.y += height - 9;
-    right_line_start.x += bars_width;
-    right_line_end.x += bars_width;
-    right_line_end.y += height - 9;
-
-    gfx_drawLine(start, left_line_end, white);
-    gfx_drawLine(right_line_start, right_line_end, white);
-}
-
-void gfx_drawGPScompass(point_t start, uint16_t radius, float deg, bool active)
-{
-    color_t white = { 255, 255, 255, 255 };
-    color_t black = { 0, 0, 0, 255 };
-    color_t yellow = { 250, 180, 19, 255 };
-
-    // Compass circle
-    point_t circle_pos = start;
-    circle_pos.x += radius + 1;
-    circle_pos.y += radius + 3;
-    gfx_drawCircle(circle_pos, radius, white);
-    point_t n_box = { (uint8_t)(start.x + radius - 5), start.y };
-    gfx_drawRect(n_box, 13, 13, black, true);
-    float needle_radius = radius - 4;
-    if (active) {
-        // Needle
-        deg -= 90.0f;
-        point_t p1 = { (uint8_t)(circle_pos.x + needle_radius * COS(deg)),
-                       (uint8_t)(circle_pos.y + needle_radius * SIN(deg)) };
-        point_t p2 = {
-            (uint8_t)(circle_pos.x + needle_radius * COS(deg + 145.0f)),
-            (uint8_t)(circle_pos.y + needle_radius * SIN(deg + 145.0f))
-        };
-        point_t p3 = {
-            (uint8_t)(circle_pos.x + needle_radius / 2 * COS(deg + 180.0f)),
-            (uint8_t)(circle_pos.y + needle_radius / 2 * SIN(deg + 180.0f))
-        };
-        point_t p4 = {
-            (uint8_t)(circle_pos.x + needle_radius * COS(deg - 145.0f)),
-            (uint8_t)(circle_pos.y + needle_radius * SIN(deg - 145.0f))
-        };
-        gfx_drawLine(p1, p2, yellow);
-        gfx_drawLine(p2, p3, yellow);
-        gfx_drawLine(p3, p4, yellow);
-        gfx_drawLine(p4, p1, yellow);
-    }
-    // North indicator
-    point_t n_pos = { (uint8_t)(start.x + radius - 3), (uint8_t)(start.y + 7) };
-    gfx_print(n_pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, white, "N");
-}
-
-void gfx_plotData(point_t start, uint16_t width, uint16_t height,
-                  const int16_t *data, size_t len)
-{
-    uint16_t horizontal_pos = start.x;
-    color_t white = { 255, 255, 255, 255 };
-    point_t prev_pos = { 0, 0 };
-    point_t pos = { 0, 0 };
-    bool first_iteration = true;
-    for (size_t i = 0; i < len; i++) {
-        horizontal_pos++;
-        if (horizontal_pos > (start.x + width))
-            break;
-        pos.x = horizontal_pos;
-        pos.y = start.y + (height / 2)
-              + ((data[i] * 4) / (2 * SHRT_MAX) * height);
-        if (pos.y > CONFIG_SCREEN_HEIGHT)
-            pos.y = CONFIG_SCREEN_HEIGHT;
-        if (!first_iteration)
-            gfx_drawLine(prev_pos, pos, white);
-        prev_pos = pos;
-        if (first_iteration)
-            first_iteration = false;
-    }
-}
-
-void gfx_drawQrCodeString(color_t color, color_t background_color,
-                          const char *data)
-{
-    gfx_drawQrCodeBytes(color, background_color, (uint8_t *)data, strlen(data));
-}
-
-static inline uint8_t computeQrCodeVersion()
-{
-    /*
-     * Calculate the maximum qr code version based on screen size
-     * A qr code is square, thus we first determine the smallest screen side
-     * Then we divide this size by two to get two screen pixels per qr code pixel
-     * Then we subtract 4 from this for a border araund the qr code
-     * We then subtract 17 which is based on the minimum qr code size of 21
-     * But because every version increases the size by 4, we want to get 1
-     * from version 1, thus (21 - 17) /4 = 1
-     */
-    size_t minSize = MIN(CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT);
-    return ((minSize / 2) - 4 - 17) / 4;
-}
-
-void gfx_drawQrCodeBytes(color_t color, color_t background_color, uint8_t *data,
-                         uint16_t length)
-{
-    uint8_t qrcode_version = computeQrCodeVersion();
-    uint8_t qrcodeData[qrcode_getBufferSize(qrcode_version)];
-    QRCode qrcode;
-
-    qrcode_initBytes(&qrcode, qrcodeData, qrcode_version, 0, data, length);
-
-    point_t start = { .x = 0, .y = 0 };
-    uint16_t qrcode_length = qrcode.size;
-    uint16_t pixel_size = MIN(CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT)
-                        / (qrcode_length + 2);
-    uint16_t offset_left = (CONFIG_SCREEN_WIDTH - (pixel_size * qrcode_length))
-                         / 2;
-    uint16_t offset_top = (CONFIG_SCREEN_HEIGHT - (pixel_size * qrcode_length))
-                        / 2;
-
-    gfx_drawRect(start, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT,
-                 background_color, true);
-
-    for (int i = 0; i < qrcode_length; i++) {
-        for (int j = 0; j < qrcode_length; j++) {
-            point_t origin = { offset_left + i * pixel_size,
-                               offset_top + j * pixel_size };
-
-            color_t pixel_color = qrcode_getModule(&qrcode, i, j) ?
-                                      color :
-                                      background_color;
-            gfx_drawRect(origin, pixel_size, pixel_size, pixel_color, 1);
-        }
-    }
 }

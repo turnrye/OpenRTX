@@ -42,10 +42,10 @@ The main directories for the project are described below:
 
 ```text
 openrtx           # The core program, including its UI, common utilities, and features
+├── fonts         # Font blobs embedded in the firmware; see docs/fonts.md
 ├── include       # Public header files used throughout the project; details are only given where there are special cases
 | ├── calibration # Headers for calibration data used in platform code
 | ├── core        # Headers for core
-| ├── fonts       # Definitions for symbol and font tables
 | ├── interfaces  # Headers for interfaces
 | ├── peripherals # Headers for peripherals
 | ├── protocols   # Headers for protocols
@@ -55,7 +55,14 @@ openrtx           # The core program, including its UI, common utilities, and fe
   ├── core        # Features used across the entire app, such as state, graphics, voice prompts, etc
   ├── protocols   # Protocol implementations that are hardware agnostic; focusing on things like frame structures, encoding, and signal processing
   ├── rtx         # Operational adapters that integrate a protocol, such as handling audio routing, PTT, squelch, etc
-  └── ui          # The user interfaces, which are divided into a default and a module17 implementation
+  └── ui          # The user interface toolkit, shared by every target
+    ├── app       # Navigation and the entry points of ui.h
+    ├── base      # Object tree, screens, events, UI text, and keypad capabilities
+    ├── layout    # Flex layout
+    ├── render    # Rectangles and theme-aware drawing on top of core/graphics.h
+    ├── style     # Colour themes and glyph names
+    ├── views     # The base View, the UI memory, and the screens
+    └── widgets   # Objects that paint themselves, such as labels, lists, tables, and text input with its character sets
 platform          # Hardware specific implementations, including things like drivers for specific components, details of specific hardware targets, and low-level implementations of hardware specific needs
 ├── drivers       # Drivers for specific hardware platforms, organized by the type of device
 ├── mcu           # Micro-controller specific handlings such as drivers and abstractions
@@ -67,6 +74,8 @@ meta              # Meta scripts for use with the emulator to automate running a
 scripts           # Build and utility scripts
 subprojects       # Git submodules of other projects that are needed to either build, develop, or test OpenRTX
 ```
+
+Within the UI toolkit, includes go one way: `style` ← `render` ← `base` ← `layout` ← `widgets` ← `views` ← `app`, and a directory includes only the ones before it.
 
 Within protocol code, care should be given to structure it according to the OSI Model's layers 1-3. For example, single frame features like LSF, packet, and stream are all layer 2. Audio streams or blocks of packets are layer 3. Each module of protocol code should fit within a clear OSI layer and appropriately serve or be served by the adjacent layers.
 
@@ -133,6 +142,18 @@ has asked for changes on a block of commits, hold off pushing unrelated new work
 it makes the diff very hard to review. Open a second PR instead.
 
 When a maintainer rebases or mainlines a branch underneath yours, re-sync your fork and force-push.
+
+## Translations
+
+English is the only language built into the firmware; its text lives in
+`openrtx/include/ui/EnglishStrings.h`. To add a UI string, append a field at
+the end of `stringsTable_t` and its English text at the same position in
+`EnglishStrings.h`, wrapped in `N_()`, with an `// i18n:` comment above it if
+translators need context. Then run `scripts/update_pot.sh` (needs GNU gettext)
+and commit `openrtx/src/locale/OpenRTX.pot` with your change.
+
+Translations are made on [Weblate](https://hosted.weblate.org/projects/openrtx/)
+in the `.po` files under `openrtx/src/locale/`. Don't edit them by hand.
 
 ## Pull Request Process
 
