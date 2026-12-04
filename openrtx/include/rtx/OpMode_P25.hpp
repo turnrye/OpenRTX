@@ -228,6 +228,14 @@ private:
     void handleTsdu(rtxStatus_t *const status);
 
     /**
+     * Copy what the trunk tracker learned into the RTX status.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void reportTrunk(rtxStatus_t *const status);
+
+    /**
      * Close the RX audio path and stop the codec, if open.
      */
     void stopRxAudio();

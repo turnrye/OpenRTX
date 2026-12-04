@@ -113,8 +113,10 @@ void TrunkTracker::learnSite(const Tsbk &tsbk)
         } break;
 
         case Tsbk::Kind::SYNC:
-            if (tsbk.sync().valid)
+            if (tsbk.sync().valid) {
                 siteInfo.time = tsbk.sync();
+                count.syncs += 1;
+            }
             break;
 
         default:

@@ -8,6 +8,7 @@
 #define RTX_H
 
 #include "core/datatypes.h"
+#include "core/datetime.h"
 #include <stdint.h>
 #include "core/cps.h"
 #include <pthread.h>
@@ -124,6 +125,35 @@ typedef struct {
     uint8_t p25Emergency   : 1; /**< P25 send emergency calls    */
     uint8_t                : 2;
     uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
+
+#ifdef CONFIG_P25
+    /**
+     * What the P25 control channel received tells, kept by the OpMode for
+     * the UI and the CAT to read.
+     */
+    struct {
+        datetime_t time;        /**< Network time, UTC, if timeValid   */
+        uint32_t wacn;          /**< WACN of the system                */
+        uint32_t blocks;        /**< Signalling blocks received        */
+        uint32_t grants;        /**< Voice grants and updates seen     */
+        uint32_t grantTarget;   /**< Last grant, talkgroup or unit     */
+        uint32_t grantSource;   /**< Last grant, source, 0 if unknown  */
+        freq_t grantFrequency;  /**< Last grant, frequency, 0 unknown  */
+        int32_t freqOffset;     /**< Receive frequency offset, in Hz   */
+        uint16_t sysId;         /**< System ID                         */
+        uint16_t nac;           /**< NAC of the control channel        */
+        uint8_t rfss;           /**< RFSS ID                           */
+        uint8_t site;           /**< Site ID                           */
+        uint8_t idens;          /**< Channel identifiers known         */
+        uint8_t alternates;     /**< Secondary control channels known  */
+        uint8_t timeSeq;        /**< Bumped with each network time     */
+        uint8_t siteValid  : 1; /**< The site identity is known        */
+        uint8_t grantGroup : 1; /**< Last grant is a group call        */
+        uint8_t grantCrypt : 1; /**< Last grant is encrypted           */
+        uint8_t timeValid  : 1; /**< The network time is known         */
+        uint8_t            : 4;
+    } p25Trunk;
+#endif
 
     struct {
         uint8_t seq;      /**< Bumped for each GNSS metadata received   */

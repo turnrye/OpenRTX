@@ -528,8 +528,6 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
 
 void OpMode_P25::handleTsdu(rtxStatus_t *const status)
 {
-    (void)status;
-
     // The demodulator framed the unit block by block, checking each CRC:
     // every block it holds is valid, the last one flagged.
     const uint8_t *unit = demodulator.getRawUnit();
@@ -547,6 +545,47 @@ void OpMode_P25::handleTsdu(rtxStatus_t *const status)
         trunk.controlBlock(block, demodulator.getNac(), now);
         if (DataUnit::lastBlock(block))
             break;
+    }
+
+    reportTrunk(status);
+}
+
+void OpMode_P25::reportTrunk(rtxStatus_t *const status)
+{
+    const SiteInfo &site = trunk.site();
+    const TrunkTracker::Call &grant = trunk.lastGrant();
+    const TrunkTracker::Counters &counters = trunk.counters();
+    auto &t = status->p25Trunk;
+
+    t.wacn = site.wacn;
+    t.sysId = site.sysId;
+    t.nac = site.nac;
+    t.rfss = site.rfss;
+    t.site = site.site;
+    t.siteValid = (site.networkKnown && site.siteKnown) ? 1 : 0;
+    t.idens = static_cast<uint8_t>(trunk.plan().count());
+    t.alternates = site.alternateCount;
+    t.freqOffset = demodulator.frequencyOffset();
+
+    t.blocks = counters.blocks;
+    t.grants = counters.grants;
+    t.grantTarget = grant.target;
+    t.grantSource = grant.source;
+    t.grantFrequency = grant.frequency;
+    t.grantGroup = grant.group ? 1 : 0;
+    t.grantCrypt = grant.options.encrypted;
+
+    // The day of the week is left out, as the GPS leaves it
+    t.timeSeq = static_cast<uint8_t>(counters.syncs);
+    t.timeValid = site.time.valid ? 1 : 0;
+    if (site.time.valid) {
+        t.time.year = static_cast<uint8_t>(site.time.year % 100);
+        t.time.month = static_cast<int8_t>(site.time.month);
+        t.time.date = static_cast<int8_t>(site.time.day);
+        t.time.day = 0;
+        t.time.hour = static_cast<int8_t>(site.time.hour);
+        t.time.minute = static_cast<int8_t>(site.time.minute);
+        t.time.second = static_cast<int8_t>(site.time.second);
     }
 }
 

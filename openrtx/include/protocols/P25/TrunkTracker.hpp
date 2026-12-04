@@ -51,6 +51,7 @@ public:
         uint32_t blocks;  ///< Signalling blocks received, CRC valid.
         uint32_t decoded; ///< ... of a message decoded.
         uint32_t grants;  ///< Voice grants and grant updates.
+        uint32_t syncs;   ///< Network times received.
     };
 
     /**

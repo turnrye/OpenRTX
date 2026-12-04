@@ -51,6 +51,7 @@ TEST_CASE("P25 trunk tracker learns the site from a control channel",
     REQUIRE(tt.counters().blocks == 5);
     REQUIRE(tt.counters().decoded == 5);
     REQUIRE(tt.counters().grants == 0);
+    REQUIRE(tt.counters().syncs == 1);
 
     // The alternate repeated is kept once
     tt.controlBlock(secondary().data(), NAC, now);
