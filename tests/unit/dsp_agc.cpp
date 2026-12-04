@@ -8,6 +8,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "core/dsp.h"
@@ -21,6 +22,28 @@ static constexpr float PI = 3.14159265f;
 // Base gain of the samples, +18 dB: the levels below are after it, so the
 // range from -40 to +10 dBFS fits in int16 samples
 static constexpr float BASE = 8.0f / 32768.0f;
+
+/** Words of the quiet-to-loud talker, 25 blocks each: 15 spoken, 10 gap. */
+static constexpr size_t WORDS = 60;
+static constexpr size_t BLOCKS_PER_WORD = 25;
+
+/** Output level of each word, dBFS^2 of the int16 samples, recorded. */
+static constexpr std::array<double, WORDS> WORD_LEVEL_DB = {
+    49.0774, 56.2605, 64.9380, 70.2065, 72.1764, 72.1813, 72.1896, 72.1950,
+    72.1646, 72.1572, 72.1896, 72.1758, 72.2119, 22.0805, 26.9744, 31.8260,
+    36.6418, 41.4669, 46.2688, 51.0943, 55.8375, 60.7064, 65.5083, 70.1205,
+    72.2960, 72.1813, 22.0396, 26.9569, 31.8015, 36.6258, 41.4503, 46.2480,
+    51.0393, 55.8795, 60.6854, 65.4924, 70.0835, 72.2163, 72.2270, 22.1537,
+    27.0320, 31.8340, 36.7199, 41.5071, 46.3265, 51.1488, 55.9405, 60.7285,
+    65.5284, 70.1333, 72.2099, 72.2270, 22.0438, 26.9889, 31.8091, 36.6327,
+    41.4534, 46.2745, 51.0696, 55.8746,
+};
+
+/**
+ * A change to the AGC's arithmetic moves a word's level by far more than
+ * this; a toolchain's last-bit difference in sin, pow or log, well under.
+ */
+static constexpr double WORD_LEVEL_TOLERANCE_DB = 0.01;
 
 /**
  * RMS level of output samples.
@@ -285,19 +308,21 @@ TEST_CASE("AGC holds a starting gain until speech says otherwise", "[dsp][agc]")
 
 TEST_CASE("AGC output is unchanged, limiter included", "[dsp][agc]")
 {
-    // Every output sample of a talker who goes from quiet to over full
-    // scale, hashed: the limiter works hard, and any change to the AGC's
-    // arithmetic changes the hash. Recorded before the limiter was shared
-    // with other users, so that M17 and P25 keep their exact audio.
+    // A talker who goes from quiet to over full scale, the limiter working
+    // hard: the output level of every word, against the levels recorded
+    // before the limiter was shared with other users, so that M17 and P25
+    // keep their audio. A level, not a hash of every sample: the input and
+    // the AGC use the C library's sin, pow and log, whose last bit differs
+    // between toolchains, and that moves single samples by one step.
     struct agc agc;
     dsp_agcInit(&agc, TARGET, BASE, 0.0f);
 
-    uint32_t hash = 2166136261u; // FNV-1a
+    std::array<double, WORDS> energy = {};
     uint32_t seed = 23;
     size_t phase = 0;
-    for (size_t blk = 0; blk < 1500; blk++) {
-        const size_t word = blk / 25;
-        const bool gap = (blk % 25) >= 15;
+    for (size_t blk = 0; blk < WORDS * BLOCKS_PER_WORD; blk++) {
+        const size_t word = blk / BLOCKS_PER_WORD;
+        const bool gap = (blk % BLOCKS_PER_WORD) >= 15;
         const float level = gap ? -70.0f : -40.0f + 4.0f * (float)(word % 13);
         const float amp = std::sqrt(2.0f) * std::pow(10.0f, level / 20.0f)
                         / BASE;
@@ -312,13 +337,16 @@ TEST_CASE("AGC output is unchanged, limiter included", "[dsp][agc]")
                 std::max(-32768.0f, std::min(32767.0f, amp * s)));
         }
         dsp_agcProcess(&agc, buf, BLK);
-        for (size_t i = 0; i < BLK; i++) {
-            hash ^= (uint16_t)buf[i];
-            hash *= 16777619u;
-        }
+        for (size_t i = 0; i < BLK; i++)
+            energy[word] += (double)buf[i] * (double)buf[i];
     }
 
-    REQUIRE(hash == 0xc2cfcf14u);
+    for (size_t w = 0; w < WORDS; w++) {
+        CAPTURE(w);
+        const double samples = (double)BLOCKS_PER_WORD * BLK;
+        const double db = 10.0 * std::log10((energy[w] / samples) + 1e-12);
+        CHECK(std::fabs(db - WORD_LEVEL_DB[w]) < WORD_LEVEL_TOLERANCE_DB);
+    }
 }
 
 TEST_CASE("Limiter applies its gain below the knee", "[dsp][limiter]")
