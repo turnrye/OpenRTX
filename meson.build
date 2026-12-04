@@ -128,7 +128,8 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/InboundStatus.cpp']
 
 # Operating mode
-p25_src = ['openrtx/src/rtx/OpMode_P25.cpp']
+p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
+           'openrtx/src/rtx/P25Squelch.cpp']
 
 # C4FM modem, IMBE codec glue
 p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
@@ -1585,6 +1586,10 @@ p25_reed_solomon_test = executable('p25_reed_solomon_test',
                                    sources : unit_test_src + ['tests/unit/P25_reed_solomon.cpp'],
                                    kwargs  : unit_test_opts)
 
+p25_squelch_test = executable('p25_squelch_test',
+                              sources : unit_test_src + ['tests/unit/P25_squelch.cpp'],
+                              kwargs  : unit_test_opts)
+
 p25_data_test = executable('p25_data_test',
                            sources : unit_test_src + ['tests/unit/P25_data.cpp'],
                            kwargs  : unit_test_opts)
@@ -2178,6 +2183,7 @@ test('P25 BAAB-B Annex B Vector Test', p25_baab_test)
 test('P25 IMBE FEC Unit Test', p25_imbe_fec_test)
 test('P25 IMBE Concealment Unit Test', p25_imbe_concealment_test)
 test('P25 Inbound Status Unit Test', p25_inbound_status_test)
+test('P25 Squelch Unit Test', p25_squelch_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)

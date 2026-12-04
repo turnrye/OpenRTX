@@ -18,6 +18,7 @@
 #include "protocols/P25/modem/Modulator.hpp"
 #include "protocols/P25/modem/Demodulator.hpp"
 #include "core/ringbuf.hpp"
+#include "rtx/P25Squelch.hpp"
 #include "OpMode.hpp"
 #include <atomic>
 #include <vector>
@@ -209,14 +210,13 @@ private:
     void playVoiceFrame(const size_t n, const uint8_t *errors);
 
     /**
-     * Decide whether the call described by the received link control is
-     * for us, according to the destination ID check setting.
+     * Set the squelch: Selective with the destination check on, else
+     * Normal.
      *
      * @param status: pointer to the rtxStatus_t structure containing the
      * current RTX status.
-     * @return true if the call's audio is to be played.
      */
-    bool callAccepted(const rtxStatus_t *const status);
+    void configureSquelch(const rtxStatus_t *const status);
 
     /**
      * Report the ALGID of the call being received in the RTX status, once
@@ -333,17 +333,11 @@ private:
     static constexpr float LEVEL_COUNTS_PER_STEP = 96.0f;
 #endif
 
-    /// Receive any NAC when the NAC setting is this value.
-    static constexpr uint16_t NAC_ANY = 0xF7E;
-
     /// Repeat any NAC: a repeater's setting, never transmitted either.
     static constexpr uint16_t NAC_REPEAT_ANY = 0xF7F;
 
     /// The default NAC, transmitted in place of the two above.
     static constexpr uint16_t NAC_DEFAULT = 0x293;
-
-    /// Talkgroup addressed to every unit.
-    static constexpr uint32_t TGID_ALL_CALL = 0xFFFF;
 
     bool startRx;       ///< Flag for RX management.
     bool startTx;       ///< Flag for TX management.
@@ -368,6 +362,7 @@ private:
     CP25Audio audio;                 ///< IMBE frame placement and FEC.
     CP25LowSpeedData lsd;            ///< Low speed data of our call.
     P25::InboundStatus inbound;      ///< Repeater inbound channel state.
+    P25Squelch squelch;              ///< Which received calls play.
     uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX

@@ -186,6 +186,8 @@ void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
 {
     (void)newCfg;
 
+    configureSquelch(status);
+
 #if defined(PLATFORM_MOD17)
     invertTxPhase = (mod17CalData.bb_tx_invert == 1) ? false : true;
     invertRxPhase = (mod17CalData.bb_rx_invert == 1) ? false : true;
@@ -404,7 +406,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                    static_cast<uint32_t>(getTick()));
 
     // NAC screening
-    if ((status->p25Nac != NAC_ANY) && (nac != status->p25Nac))
+    if (squelch.nacPasses(nac) == false)
         return;
 
     status->p25RxNac = nac;
@@ -435,7 +437,10 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                     status->p25RxGroupCall =
                         (rxData.getLCF() == P25_LCF_GROUP) ? 1 : 0;
                     status->p25RxEmergency = rxData.getEmergency() ? 1 : 0;
-                    callForUs = callAccepted(status);
+                    const bool unitToUnit = (rxData.getLCF()
+                                             == P25_LCF_PRIVATE);
+                    callForUs = squelch.callPasses(unitToUnit,
+                                                   rxData.getDstId());
                 }
             } else {
                 rxData.decodeLDU2(txUnit, demodulator.getFrameSoft().data());
@@ -493,19 +498,13 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
     }
 }
 
-bool OpMode_P25::callAccepted(const rtxStatus_t *const status)
+void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
 {
-    // Destination check disabled: every call is played, like M17 with the
-    // CAN check off.
-    if (status->p25DstCheck == 0)
-        return true;
+    P25Squelch::Mode mode = P25Squelch::MODE_NORMAL;
+    if (status->p25DstCheck)
+        mode = P25Squelch::MODE_SELECTIVE;
 
-    uint32_t dst = rxData.getDstId();
-
-    if (rxData.getLCF() == P25_LCF_PRIVATE)
-        return (dst == status->p25SrcId);
-
-    return (dst == status->p25DstId) || (dst == TGID_ALL_CALL);
+    squelch.configure(mode, status->p25Nac, status->p25SrcId, status->p25DstId);
 }
 
 void OpMode_P25::reportEncryption(rtxStatus_t *const status)
@@ -603,7 +602,7 @@ void OpMode_P25::setTxChannel(const rtxStatus_t *const status)
     // receivers; with "receive any" it sends the default $293
     // (TIA-102.BAAD-B 2.5, page 10).
     txNac = status->p25Nac;
-    if ((txNac == NAC_ANY) || (txNac == NAC_REPEAT_ANY))
+    if ((txNac == P25Squelch::NAC_ANY) || (txNac == NAC_REPEAT_ANY))
         txNac = NAC_DEFAULT;
 
     // Status symbols: "unknown, talk-around" on a simplex channel,
