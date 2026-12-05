@@ -104,6 +104,26 @@ public:
     static void getRxAudioStats(RxAudioStats &stats);
 
     /**
+     * Receive counters of the data units the demodulator framed, counted
+     * in builds with CONFIG_CAT_DEBUG only.
+     */
+    struct RxUnitStats {
+        uint32_t units;       ///< Units framed, every NAC.
+        uint32_t nacRejected; ///< Units dropped by the NAC screening.
+        uint32_t tsdu;        ///< Trunking signalling units passed on.
+        uint32_t blocks;      ///< Signalling blocks handed to the tracker.
+        uint32_t noBlock;     ///< Signalling units with no readable block.
+        uint16_t lastNac;     ///< NAC of the last unit framed.
+    };
+
+    /**
+     * Read the receive unit counters.
+     *
+     * @param stats: counters, filled in.
+     */
+    static void getRxUnitStats(RxUnitStats &stats);
+
+    /**
      * Destructor.
      */
     ~OpMode_P25();

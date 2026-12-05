@@ -1053,6 +1053,45 @@ static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
 
     return 0;
 }
+
+/**
+ * ZZPU: the P25 data units received since boot, in hexadecimal, modulo
+ * 65536: units the demodulator framed, those the NAC screening dropped,
+ * trunking signalling units passed on, signalling blocks handed to the trunk
+ * tracker, signalling units with no readable block, then the NAC of the last
+ * unit.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Units(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    OpMode_P25::RxUnitStats rx;
+    int ret = cat_debugOnRtx([&rx]() {
+        OpMode_P25::getRxUnitStats(rx);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    const uint32_t values[] = {
+        rx.units, rx.nacRejected, rx.tsdu, rx.blocks, rx.noBlock,
+    };
+
+    answer.append("ZZPU", 4);
+    for (const uint32_t value : values) {
+        answer.append(' ');
+        answer.appendNumber(value, COUNT_DIGITS, 16);
+    }
+    answer.append(' ');
+    answer.appendNumber(rx.lastNac, NAC_DIGITS, 16);
+
+    return 0;
+}
 #endif
 
 #ifdef CONFIG_DSTAR
@@ -1277,6 +1316,7 @@ static CatDebugCommand rtxCommands[] = {
 #ifdef CONFIG_P25
     { { 'P', 'T' }, catDebugP25Tuning, nullptr },
     { { 'P', 'A' }, catDebugP25Audio, nullptr },
+    { { 'P', 'U' }, catDebugP25Units, nullptr },
     { { 'P', 'K' }, catDebugP25Site, nullptr },
     { { 'P', 'G' }, catDebugP25Grants, nullptr },
     { { 'P', 'O' }, catDebugP25Offset, nullptr },

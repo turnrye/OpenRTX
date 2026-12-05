@@ -74,6 +74,7 @@ static_assert(ImbeConcealment::FRAME_BYTES == AudioCodec::FRAME_BYTES,
               "IMBE frame size mismatch");
 
 OpMode_P25::RxAudioStats rxStats;
+OpMode_P25::RxUnitStats rxUnits;
 
 /// A low-level IMBE frame, sent or played when there is no voice.
 constexpr uint8_t QUIET_FRAME[AudioCodec::FRAME_BYTES] = {
@@ -467,6 +468,10 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
     const frame_t &unit = demodulator.getFrame();
     uint8_t duid = demodulator.getDuid();
     uint16_t nac = demodulator.getNac();
+#ifdef CONFIG_CAT_DEBUG
+    rxUnits.units += 1;
+    rxUnits.lastNac = nac;
+#endif
 
     // The repeater's inbound channel is busy whatever NAC its traffic
     // carries: keying up would collide with it all the same.
@@ -474,8 +479,12 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                    static_cast<uint32_t>(getTick()));
 
     // NAC screening
-    if (squelch.nacPasses(nac) == false)
+    if (squelch.nacPasses(nac) == false) {
+#ifdef CONFIG_CAT_DEBUG
+        rxUnits.nacRejected += 1;
+#endif
         return;
+    }
 
     status->p25RxNac = nac;
     trunkVoiceUnit(duid);
@@ -577,6 +586,9 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             break;
 
         case Nid::DUID_TSDU:
+#ifdef CONFIG_CAT_DEBUG
+            rxUnits.tsdu += 1;
+#endif
             handleTsdu();
             break;
 
@@ -598,9 +610,17 @@ void OpMode_P25::handleTsdu()
             break;
 
         uint8_t block[Trellis::DATA_BYTES];
-        if (DataUnit::readBlock(unit, i, block) == false)
+        if (DataUnit::readBlock(unit, i, block) == false) {
+#ifdef CONFIG_CAT_DEBUG
+            if (i == 0)
+                rxUnits.noBlock += 1;
+#endif
             break;
+        }
 
+#ifdef CONFIG_CAT_DEBUG
+        rxUnits.blocks += 1;
+#endif
         trunk.controlBlock(block, demodulator.getNac(), now);
         if (DataUnit::lastBlock(block))
             break;
@@ -744,6 +764,11 @@ bool OpMode_P25::trunking(const rtxStatus_t *const status)
 void OpMode_P25::getRxAudioStats(RxAudioStats &stats)
 {
     stats = rxStats;
+}
+
+void OpMode_P25::getRxUnitStats(RxUnitStats &stats)
+{
+    stats = rxUnits;
 }
 
 void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
