@@ -41,8 +41,12 @@ static OpMode_DSTAR::Tuning modemTuning = {
 
 static OpMode_DSTAR::Stats rxStats;
 
+// Departure repeater of a transmission that goes through none
+static constexpr char DIRECT[] = "DIRECT";
+
 OpMode_DSTAR::OpMode_DSTAR() :
-    startRx(false), locked(false), invertTxPhase(false), invertRxPhase(false)
+    startRx(false), startTx(false), locked(false), invertTxPhase(false),
+    invertRxPhase(false)
 {
 }
 
@@ -68,6 +72,7 @@ void OpMode_DSTAR::getStats(Stats &stats)
 
 void OpMode_DSTAR::enable()
 {
+    modulator.init();
     demodulator.init();
     decoder.reset();
     locked = false;
@@ -77,8 +82,10 @@ void OpMode_DSTAR::enable()
 void OpMode_DSTAR::disable()
 {
     startRx = false;
+    startTx = false;
     locked = false;
     radio_disableRtx();
+    modulator.terminate();
     demodulator.terminate();
 }
 
@@ -97,6 +104,10 @@ void OpMode_DSTAR::update(rtxStatus_t *const status, const bool newCfg)
             rxState(status);
             break;
 
+        case TX:
+            txState(status);
+            break;
+
         default:
             break;
     }
@@ -108,6 +119,12 @@ void OpMode_DSTAR::offState(rtxStatus_t *const status)
 
     if (startRx) {
         status->opStatus = RX;
+        return;
+    }
+
+    if (rtx_pttActive() && (status->pttDisable == 0)) {
+        startTx = true;
+        status->opStatus = TX;
         return;
     }
 
@@ -144,10 +161,67 @@ void OpMode_DSTAR::rxState(rtxStatus_t *const status)
         rxStats.losses += 1;
 
     locked = demodulator.isLocked();
+
+    if (rtx_pttActive() && (status->pttDisable == 0)) {
+        demodulator.stopBasebandSampling();
+        locked = false;
+        status->opStatus = OFF;
+    }
+
     if (locked == false) {
         status->lsfOk = false;
         status->dstarRxFastData = 0;
     }
+}
+
+void OpMode_DSTAR::txState(rtxStatus_t *const status)
+{
+    if (startTx) {
+        startTx = false;
+        startTransmission(status);
+    }
+
+    // PTT released, the timeout expired or the transmit lockout came on
+    if ((rtx_pttActive() == false) || (status->txDisable != 0)) {
+        modulator.sendEnd();
+        modulator.stop();
+        startRx = true;
+        status->opStatus = OFF;
+        return;
+    }
+
+    // No vocoder yet: the voice is silence, the slow data the message
+    frame_t frame;
+    encoder.encodeFrame(SILENCE.data(), frame);
+    modulator.sendFrame(frame);
+}
+
+void OpMode_DSTAR::startTransmission(const rtxStatus_t *const status)
+{
+    Header header;
+    header.setMy(status->source_address);
+    header.setSuffix(status->dstarSuffix);
+    header.setUr(status->dstarUr);
+    header.setRpt1(status->dstarRpt1);
+    header.setRpt2(status->dstarRpt2);
+
+    const bool direct = (status->dstarRpt1[0] == '\0')
+                     || (strcmp(status->dstarRpt1, DIRECT) == 0);
+    header.setFlag(0, direct ? 0 : FLAG1_REPEATER);
+    header.updateCrc();
+
+    codedHeader_t coded;
+    encoder.reset();
+    encoder.setMessage(status->dstarMessage);
+    encoder.encodeHeader(header, coded);
+
+    radio_enableTx();
+
+    modulator.setLevel(modemTuning.txLevel);
+    modulator.invertPhase(invertTxPhase);
+    modulator.start();
+    modulator.sendPreamble();
+    modulator.sendHeader(coded);
 }
 
 void OpMode_DSTAR::receiveHeader(rtxStatus_t *const status)

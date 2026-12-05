@@ -135,11 +135,28 @@ private:
     void offState(rtxStatus_t *const status);
 
     /**
-     * Receive.
+     * Receive, until the PTT is pressed.
      *
      * @param status: pointer to the rtxStatus_t structure.
      */
     void rxState(rtxStatus_t *const status);
+
+    /**
+     * Transmit: the preamble and the header first, then a silence frame
+     * carrying the slow data at each call, and the end pattern once PTT is
+     * released.
+     *
+     * @param status: rtx status.
+     */
+    void txState(rtxStatus_t *const status);
+
+    /**
+     * Start a transmission: build the header from the rtx status, turn the
+     * transmitter on and send the preamble and the header.
+     *
+     * @param status: rtx status.
+     */
+    void startTransmission(const rtxStatus_t *const status);
 
     /**
      * Take a header received.
@@ -181,6 +198,7 @@ private:
     DStar::FrameEncoder encoder;    ///< Layer 2 encoder.
     DStar::FrameDecoder decoder;    ///< Layer 2 decoder.
     bool startRx;                   ///< Start the receiver.
+    bool startTx;                   ///< Start a transmission.
     bool locked;                    ///< A transmission is received.
     bool invertTxPhase;             ///< Invert the TX baseband.
     bool invertRxPhase;             ///< Invert the RX baseband.
