@@ -160,6 +160,14 @@ target_sources(app
     openrtx/src/protocols/M17/PacketFramer.cpp
     openrtx/src/protocols/M17/SmsPacket.cpp
     openrtx/src/protocols/M17/MessageSource.cpp
+    openrtx/src/protocols/DSTAR/Header.cpp
+    openrtx/src/protocols/DSTAR/SlowDataEncoder.cpp
+    openrtx/src/protocols/DSTAR/SlowDataDecoder.cpp
+    openrtx/src/protocols/DSTAR/HeaderFec.cpp
+    openrtx/src/protocols/DSTAR/FrameEncoder.cpp
+    openrtx/src/protocols/DSTAR/FrameDecoder.cpp
+    openrtx/src/protocols/DSTAR/Modulator.cpp
+    openrtx/src/protocols/DSTAR/Demodulator.cpp
 
     openrtx/src/ui/app/ui_shim.cpp
     openrtx/src/ui/base/Object.cpp

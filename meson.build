@@ -115,6 +115,12 @@ dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp',
              'openrtx/src/protocols/DSTAR/FrameEncoder.cpp',
              'openrtx/src/protocols/DSTAR/FrameDecoder.cpp']
 
+# GMSK modem, on the baseband streams
+dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',
+                   'openrtx/src/protocols/DSTAR/Demodulator.cpp']
+
+openrtx_src += dstar_src + dstar_modem_src
+
 ##
 ## P25 (TIA-102 Phase 1) sources
 ##
@@ -2213,6 +2219,11 @@ dstar_frame_test = executable('dstar_frame_test',
                                         + dstar_src,
                               kwargs  : unit_test_opts)
 
+dstar_modem_test = executable('dstar_modem_test',
+                              sources : unit_test_src
+                                        + ['tests/unit/DSTAR_modem.cpp'],
+                              kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2331,3 +2342,4 @@ test('GMSK Unit Test', gmsk_test)
 test('D-STAR Header Unit Test', dstar_header_test)
 test('D-STAR Slow Data Unit Test', dstar_slowdata_test)
 test('D-STAR Frame Unit Test', dstar_frame_test)
+test('D-STAR Modem Loopback Test', dstar_modem_test)
