@@ -2175,6 +2175,10 @@ crc_test = executable('crc_test',
                       sources : ['openrtx/src/core/crc.c', 'tests/unit/crc.cpp'],
                       kwargs  : unit_test_opts)
 
+viterbi_test = executable('viterbi_test',
+                          sources : ['tests/unit/viterbi.cpp'],
+                          kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2288,3 +2292,4 @@ test('P25 SMS Packet Test', p25_sms_packet_test)
 test('P25 SMS Source Test', p25_sms_test)
 test('Message Sources Test', messages_sources_test)
 test('CRC Unit Test', crc_test)
+test('Viterbi Unit Test', viterbi_test)
