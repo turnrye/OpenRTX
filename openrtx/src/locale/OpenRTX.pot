@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-03 22:34-0600\n"
+"POT-Creation-Date: 2026-12-04 20:25-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -801,4 +801,9 @@ msgstr ""
 #. i18n: P25 emergency state: our calls go out as emergency calls
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Emergency"
+msgstr ""
+
+#. i18n: the D-STAR digital mode, as JARL names it
+#: openrtx/include/ui/EnglishStrings.h
+msgid "D-STAR"
 msgstr ""

@@ -261,6 +261,44 @@ static void m17DstLabel(char *out, uint16_t sz)
 }
 
 /**
+ * Compose the D-STAR destination label, "@" and the UR callsign.
+ *
+ * @param out: output buffer.
+ * @param sz: size of out.
+ */
+static void dstarDstLabel(char *out, uint16_t sz)
+{
+    sniprintf(out, sz, "@%s", state.settings.dstar_ur);
+}
+
+/**
+ * Compose the D-STAR transmission being received: "MY: message" once its
+ * text message came, "MY>UR" before.
+ *
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if no transmission with a header is being received.
+ */
+static bool dstarCallLabel(char *out, uint16_t sz)
+{
+#ifdef CONFIG_DSTAR
+    const rtxStatus_t *rs = rtx_getStatus();
+    if (!rs->lsfOk || (rs->dstarRxMy[0] == '\0'))
+        return false;
+
+    if (rs->dstarRxText[0] != '\0')
+        sniprintf(out, sz, "%s: %s", rs->dstarRxMy, rs->dstarRxText);
+    else
+        sniprintf(out, sz, "%s>%s", rs->dstarRxMy, rs->dstarRxUr);
+    return true;
+#else
+    (void)out;
+    (void)sz;
+    return false;
+#endif
+}
+
+/**
  * Compose the DMR or P25 destination label, "TG" or "ID" and its number.
  *
  * @param mode: OPMODE_DMR or OPMODE_P25.
@@ -498,6 +536,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         case OPMODE_P25:
             t.mode = STR(p25).str();
             break;
+        case OPMODE_DSTAR:
+            t.mode = STR(dstar).str();
+            break;
         default:
             t.mode = "--";
             break;
@@ -544,14 +585,16 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
     }
 
     /* The channel line: "VFO" or the memory index, and the channel name or
-     * the M17, DMR or P25 destination. An FM VFO has no name. A DMR or P25
-     * call being received shows its addresses instead. */
+     * the M17, DMR, P25 or D-STAR destination. An FM VFO has no name. A
+     * DMR, P25 or D-STAR call being received shows its addresses instead. */
     if (s.tuner_mode == VFO) {
         sniprintf(t.index, sizeof(t.index), "%s", STR(VFO).str());
         if (ch.mode == OPMODE_M17)
             m17DstLabel(t.name, sizeof(t.name));
         else if ((ch.mode == OPMODE_DMR) || (ch.mode == OPMODE_P25))
             idDstLabel(ch.mode, t.name, sizeof(t.name));
+        else if (ch.mode == OPMODE_DSTAR)
+            dstarDstLabel(t.name, sizeof(t.name));
         else
             t.name[0] = '\0';
     } else {
@@ -567,6 +610,8 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
             serviceLabel(t.name, sizeof(t.name));
         if (ch.mode == OPMODE_P25)
             callShown = emergencyLabel(t.name, sizeof(t.name)) || callShown;
+        if (ch.mode == OPMODE_DSTAR)
+            callShown = dstarCallLabel(t.name, sizeof(t.name));
 
         /* The locator of the station talking, if it sent its position, in
          * place of the timeslot and colour code. */
@@ -656,8 +701,8 @@ NavIntent TunerView::onEvent(const Event &e)
         } else if ((k & KEY_ESC) != 0u) {
             toggleVfoMem();
         } else if ((k & KEY_HASH) != 0u) {
-            /* # opens the M17, DMR or P25 destination picker, or keys the FM
-             * tone burst. */
+            /* # opens the M17, DMR, P25 or D-STAR destination picker, or keys
+             * the FM tone burst. */
             if (DstPicker::open(state.channel.mode)) {
                 return NavIntent::push(ViewId::TextInput);
             } else if ((state.channel.mode == OPMODE_FM)

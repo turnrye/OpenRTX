@@ -197,6 +197,12 @@ void DstPicker::suggest(Suggestions &s, uint8_t mode)
             addId(s, P25_ALL_CALL, STR(allShort).str(), Kind::Group);
             break;
 
+        case OPMODE_DSTAR:
+            s.add(st.dstar_ur, nullptr, Kind::Plain);
+            s.add(default_settings.dstar_ur, nullptr, Kind::Plain);
+            addStations(s, STATION_CARRIER_DSTAR, Kind::Plain);
+            break;
+
         default:
             break;
     }
@@ -226,6 +232,20 @@ static bool storeM17(const char *text, const Suggestions::Entry *picked)
     char *dst = state.settings.m17_dest;
     strncpy(dst, pickedValue(text, picked), sizeof(settings_t::m17_dest) - 1);
     dst[sizeof(settings_t::m17_dest) - 1] = '\0';
+    return true;
+}
+
+/**
+ * Store a D-STAR UR, the callsign called.
+ *
+ * @param text: text typed.
+ * @param picked: suggestion picked, or nullptr.
+ */
+static bool storeDstar(const char *text, const Suggestions::Entry *picked)
+{
+    char *ur = state.settings.dstar_ur;
+    strncpy(ur, pickedValue(text, picked), sizeof(settings_t::dstar_ur) - 1);
+    ur[sizeof(settings_t::dstar_ur) - 1] = '\0';
     return true;
 }
 
@@ -315,6 +335,13 @@ bool DstPicker::open(uint8_t mode)
             s = TextInputView::openPick(STR(talkgroup), id, sizeof(id),
                                         CHARSET_DIGITS, MTAP_DIGITS, storeP25,
                                         /*rtx=*/true);
+            break;
+
+        case OPMODE_DSTAR:
+            s = TextInputView::openPick(STR(to), st.dstar_ur,
+                                        sizeof(settings_t::dstar_ur),
+                                        CHARSET_CALLSIGN, MTAP_CALLSIGN,
+                                        storeDstar, /*rtx=*/true);
             break;
 
         default:

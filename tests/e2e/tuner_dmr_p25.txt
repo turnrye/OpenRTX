@@ -25,7 +25,9 @@ screenshot_sync tuner_dmr_tg.bmp
 keycombo MONI 5
 wait_stable
 screenshot_sync tuner_p25.bmp
-# And back to FM.
+# And back to FM, past D-STAR.
+keycombo MONI 5
+wait_stable
 keycombo MONI 5
 wait_stable
 screenshot_sync tuner_fm.bmp

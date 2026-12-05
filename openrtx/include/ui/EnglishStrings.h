@@ -260,5 +260,7 @@ const stringsTable_t englishStrings =
     .emergencyShort    = N_("EMRG"),
     // i18n: P25 emergency state: our calls go out as emergency calls
     .emergency         = N_("Emergency"),
+    // i18n: the D-STAR digital mode, as JARL names it
+    .dstar             = N_("D-STAR"),
 };
 #endif  // ENGLISHSTRINGS_H
