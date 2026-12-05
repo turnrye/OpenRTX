@@ -107,7 +107,9 @@ openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 ##
 ## D-STAR protocol sources, layers 1 to 3
 ##
-dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp']
+dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp',
+             'openrtx/src/protocols/DSTAR/SlowDataEncoder.cpp',
+             'openrtx/src/protocols/DSTAR/SlowDataDecoder.cpp']
 
 ##
 ## P25 (TIA-102 Phase 1) sources
@@ -2194,6 +2196,12 @@ dstar_header_test = executable('dstar_header_test',
                                          + dstar_src,
                                kwargs  : unit_test_opts)
 
+dstar_slowdata_test = executable('dstar_slowdata_test',
+                                 sources : ['openrtx/src/core/crc.c',
+                                            'tests/unit/DSTAR_slowdata.cpp']
+                                           + dstar_src,
+                                 kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2310,3 +2318,4 @@ test('CRC Unit Test', crc_test)
 test('Viterbi Unit Test', viterbi_test)
 test('GMSK Unit Test', gmsk_test)
 test('D-STAR Header Unit Test', dstar_header_test)
+test('D-STAR Slow Data Unit Test', dstar_slowdata_test)
