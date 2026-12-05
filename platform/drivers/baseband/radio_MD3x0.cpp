@@ -167,6 +167,7 @@ void radio_setOpmode(const enum opmode mode)
             break;
 
         case OPMODE_M17:
+        case OPMODE_DSTAR:
             gpio_clearPin(DMR_SW);      // Disconnect analog paths for DMR
             gpio_setPin(FM_SW);         // Enable analog RX stage after superhet
             C5000.fmMode();             // HR_C5000 in FM mode
@@ -265,6 +266,7 @@ void radio_enableTx()
             break;
 
         case OPMODE_M17:
+        case OPMODE_DSTAR:
             C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 

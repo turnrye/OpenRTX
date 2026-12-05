@@ -39,6 +39,9 @@ extern "C" {
 
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
 /* Message inbox and M17 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS

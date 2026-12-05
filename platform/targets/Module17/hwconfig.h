@@ -58,6 +58,9 @@ enum Mod17Flags {
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 12
 

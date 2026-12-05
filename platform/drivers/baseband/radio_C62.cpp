@@ -52,12 +52,13 @@ static struct C62CalPoint txCal; // TX calibration at the TX frequency
 
 /**
  * Digital modes using the flat M17 baseband path, receiving and
- * transmitting: M17 and DMR. Their deviation is set by the modulator level,
- * with the M17 settings of the BK4819.
+ * transmitting: M17, DMR and D-STAR. Their deviation is set by the
+ * modulator level, with the M17 settings of the BK4819.
  */
 static bool basebandMode(enum opmode mode)
 {
-    return (mode == OPMODE_M17) || (mode == OPMODE_DMR);
+    return (mode == OPMODE_M17) || (mode == OPMODE_DMR)
+        || (mode == OPMODE_DSTAR);
 }
 
 /**

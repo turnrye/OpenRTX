@@ -662,6 +662,7 @@ md3x0_inc = ['platform/targets/MD-3x0']
 md3x0_def = {'PLATFORM_MD3x0': '', 'timegm': 'mktime'}
 
 md3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src
+md3x0_src += dstar_rtx_src
 md3x0_inc += openrtx_inc + stm32f405_inc
 md3x0_def += openrtx_def + stm32f405_def
 
@@ -690,6 +691,7 @@ mduv3x0_inc = ['platform/targets/MD-UV3x0']
 mduv3x0_def =  {'PLATFORM_MDUV3x0': '', 'timegm': 'mktime'}
 
 mduv3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src + p25_src + p25_src_com + p25_modem_src
+mduv3x0_src += dstar_rtx_src
 mduv3x0_inc += openrtx_inc + stm32f405_inc
 mduv3x0_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 mduv3x0_src += cat_src
@@ -759,6 +761,7 @@ mod17_inc = ['platform/targets/Module17']
 mod17_def = {'PLATFORM_MOD17': ''}
 
 mod17_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
+mod17_src += dstar_rtx_src
 mod17_inc += openrtx_inc + stm32f405_inc
 mod17_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 
@@ -792,6 +795,7 @@ cs7000_inc = ['platform/targets/CS7000']
 cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
+cs7000_src += dstar_rtx_src
 cs7000_inc += openrtx_inc + stm32f405_inc
 cs7000_def += openrtx_def + stm32f405_def
 
@@ -829,6 +833,7 @@ cs7000p_inc = ['platform/targets/CS7000-PLUS']
 cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
+cs7000p_src += dstar_rtx_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
 cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 cs7000p_src += cat_src
@@ -853,6 +858,7 @@ dm1701_inc = ['platform/targets/DM-1701']
 dm1701_def = {'PLATFORM_DM1701': '', 'timegm': 'mktime'}
 
 dm1701_src += openrtx_src + stm32f405_src + ui_src + mdx_src
+dm1701_src += dstar_rtx_src
 dm1701_inc += openrtx_inc + stm32f405_inc
 dm1701_def += openrtx_def + stm32f405_def
 
