@@ -203,6 +203,10 @@ typedef struct
     const char* emergencyShort;
     const char* emergency;
     const char* trunkSystemShort;
+    const char* trunking;
+    const char* trunkWatch;
+    const char* trunkFollow;
+    const char* networkTime;
 }
 stringsTable_t;
 

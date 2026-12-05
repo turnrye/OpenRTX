@@ -9,7 +9,9 @@
 #include "base/UiFormat.hpp"
 #include "views/UiMemory.hpp"
 #include "core/state.h"
+#include "core/utils.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace ortxui
@@ -18,8 +20,18 @@ namespace ortxui
 /** Largest NAC: twelve bits, three hex digits. */
 static constexpr uint32_t NAC_MAX = 0xFFF;
 
+/** Trunking modes, indexed by enum p25Trunk. */
+static constexpr UiText TRUNK_LABELS[] = {
+    STR(off),
+    STR(trunkWatch),
+    STR(trunkFollow),
+};
+
 void P25View::build()
 {
+    static_assert(ARRAY_SIZE(TRUNK_LABELS) == P25_TRUNK_MAX + 1,
+                  "a trunking mode has no label");
+
     items[RowId].label = STR(radioId);
     items[RowTalkgroup].label = STR(talkgroup);
     items[RowNac].label = STR(NAC);
@@ -30,6 +42,12 @@ void P25View::build()
     items[RowEmergency].label = STR(emergency);
     items[RowEmergency].checkbox = true;
     items[RowEmergency].checked = state.settings.p25_emergency;
+    items[RowTrunking].label = STR(trunking);
+#ifdef CONFIG_RTC
+    items[RowNetTime].label = STR(networkTime);
+    items[RowNetTime].checkbox = true;
+    items[RowNetTime].checked = !state.settings.p25_net_time_off;
+#endif
 
     buildList(STR(p25), items.data(), RowCount);
 }
@@ -41,8 +59,12 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
             return RowKind::Action;
         case RowDstCheck:
         case RowEmergency:
+#ifdef CONFIG_RTC
+        case RowNetTime:
+#endif
             return RowKind::Checkbox;
         case RowCallType:
+        case RowTrunking:
             return RowKind::Stepper;
         default:
             return RowKind::Custom;
@@ -52,12 +74,21 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 void P25View::formatValue(uint8_t row, char *out, size_t cap)
 {
     const settings_t &st = state.settings;
-    if (row == RowTalkgroup)
-        sniprintf(out, cap, "%lu", static_cast<unsigned long>(st.p25_dstId));
-    else
-        sniprintf(
-            out, cap, "%s",
-            (st.p25_private_call ? STR(privateCall) : STR(groupCall)).str());
+    switch (row) {
+        case RowTalkgroup:
+            sniprintf(out, cap, "%lu",
+                      static_cast<unsigned long>(st.p25_dstId));
+            break;
+        case RowTrunking:
+            sniprintf(out, cap, "%s", TRUNK_LABELS[st.p25_trunk].str());
+            break;
+        default: {
+            const UiText type = st.p25_private_call ? STR(privateCall) :
+                                                      STR(groupCall);
+            sniprintf(out, cap, "%s", type.str());
+            break;
+        }
+    }
 }
 
 NavIntent P25View::onActivate(uint8_t row)
@@ -71,20 +102,35 @@ NavIntent P25View::onActivate(uint8_t row)
 
 void P25View::onAdjust(uint8_t row, int8_t dir)
 {
-    /* The call type is the only Stepper row. */
-    (void)row;
-    (void)dir;
     settings_t &st = state.settings;
-    st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
+
+    if (row == RowTrunking) {
+        const int32_t next = st.p25_trunk + dir;
+        const int32_t mode = std::max<int32_t>(next, P25_TRUNK_OFF);
+        st.p25_trunk =
+            static_cast<uint8_t>(std::min<int32_t>(mode, P25_TRUNK_MAX));
+    } else {
+        st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
+    }
     requestSyncRtx();
 }
 
 void P25View::onToggle(uint8_t row, bool on)
 {
-    if (row == RowEmergency)
-        state.settings.p25_emergency = on;
-    else
-        state.settings.p25_dst_check = on;
+    switch (row) {
+        case RowEmergency:
+            state.settings.p25_emergency = on;
+            break;
+#ifdef CONFIG_RTC
+        case RowNetTime:
+            /* The UI thread reads it for the next network time. */
+            state.settings.p25_net_time_off = !on;
+            return;
+#endif
+        default:
+            state.settings.p25_dst_check = on;
+            break;
+    }
     requestSyncRtx();
 }
 

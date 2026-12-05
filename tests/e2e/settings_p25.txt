@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # variants: default smallscreen
 
-# Menu > Settings > P25: the NAC typed in hex, the destination check, then
-# unit-to-unit calls.
+# Menu > Settings > P25: the NAC typed in hex, the destination check,
+# unit-to-unit calls, the trunking mode, then the network time.
 wait_stable 5000 3
 key ENTER
 wait_stable
@@ -40,4 +40,24 @@ wait_stable
 key ENTER
 wait_stable
 screenshot_sync p25_call_type.bmp
+# Trunking: off -> follow, held at follow, then back to watch.
+key DOWN DOWN
+wait_stable
+screenshot_sync p25_trunk_row.bmp
+key ENTER
+wait_stable
+key UP UP UP
+wait_stable
+screenshot_sync p25_trunk_edit.bmp
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync p25_trunk.bmp
+# Network time: on -> off.
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync p25_net_time.bmp
 quit
