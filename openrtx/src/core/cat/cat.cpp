@@ -29,7 +29,7 @@ static constexpr size_t DEBUG_COMMANDS = 0;
 #endif
 
 // Every command the radio executes, in alphabetical order
-static constexpr std::array<CatCommand, 38 + DEBUG_COMMANDS> commands = { {
+static constexpr std::array<CatCommand, 40 + DEBUG_COMMANDS> commands = { {
     { { 'A', 'I' }, cat_cmdAI }, { { 'B', 'S' }, cat_cmdBS },
     { { 'C', 'N' }, cat_cmdCN }, { { 'C', 'T' }, cat_cmdCT },
     { { 'E', 'X' }, cat_cmdEX }, { { 'F', 'A' }, cat_cmdFA },
@@ -42,10 +42,11 @@ static constexpr std::array<CatCommand, 38 + DEBUG_COMMANDS> commands = { {
     { { 'T', 'X' }, cat_cmdTX }, { { 'Z', 'B' }, cat_cmdZB },
     { { 'Z', 'C' }, cat_cmdZC }, { { 'Z', 'D' }, cat_cmdZD },
     { { 'Z', 'E' }, cat_cmdZE }, { { 'Z', 'F' }, cat_cmdZF },
-    { { 'Z', 'H' }, cat_cmdZH }, { { 'Z', 'I' }, cat_cmdZI },
-    { { 'Z', 'L' }, cat_cmdZL }, { { 'Z', 'M' }, cat_cmdZM },
-    { { 'Z', 'N' }, cat_cmdZN }, { { 'Z', 'O' }, cat_cmdZO },
-    { { 'Z', 'P' }, cat_cmdZP }, { { 'Z', 'R' }, cat_cmdZR },
+    { { 'Z', 'G' }, cat_cmdZG }, { { 'Z', 'H' }, cat_cmdZH },
+    { { 'Z', 'I' }, cat_cmdZI }, { { 'Z', 'L' }, cat_cmdZL },
+    { { 'Z', 'M' }, cat_cmdZM }, { { 'Z', 'N' }, cat_cmdZN },
+    { { 'Z', 'O' }, cat_cmdZO }, { { 'Z', 'P' }, cat_cmdZP },
+    { { 'Z', 'Q' }, cat_cmdZQ }, { { 'Z', 'R' }, cat_cmdZR },
     { { 'Z', 'S' }, cat_cmdZS }, { { 'Z', 'T' }, cat_cmdZT },
     { { 'Z', 'V' }, cat_cmdZV }, { { 'Z', 'W' }, cat_cmdZW },
     { { 'Z', 'X' }, cat_cmdZX }, { { 'Z', 'Y' }, cat_cmdZY },

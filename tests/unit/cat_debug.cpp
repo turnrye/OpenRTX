@@ -557,3 +557,26 @@ TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
     REQUIRE(answers("ZZRP;", "ZZRP 0 000000 000000 000 0 00 0;"));
     REQUIRE(answers("ZZRP1;", "?;"));
 }
+
+TEST_CASE("CAT debug reports and tunes D-STAR", "[cat][debug][dstar]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // No D-STAR transmission: the fields are blank, the counters at zero
+    REQUIRE(answers("ZZRX;", "ZZRX 0                       ;"));
+    REQUIRE(answers("ZZRY;", "ZZRY                   000000;"));
+    REQUIRE(
+        answers("ZZRT;", "ZZRT 0 0000000000000000000000000000000000000000;"));
+    REQUIRE(answers("ZZRC;", "ZZRC 0000 0000 0000 0000 0000 0000 0000 0000;"));
+    REQUIRE(answers("ZZRX1;", "?;"));
+
+    // The modem tuning, the level within 1 to 7FFF
+    REQUIRE(answers("ZZXT;", "ZZXT 2AA8 0 0;"));
+    REQUIRE(answers("ZZXT 2000 1 0;ZZXT;", "ZZXT 2000 1 0;"));
+    REQUIRE(answers("ZZXT 0 0 0;", "?;"));
+    REQUIRE(answers("ZZXT 8000 0 0;", "?;"));
+    REQUIRE(answers("ZZXT 2000 2 0;", "?;"));
+    REQUIRE(answers("ZZXT 2AA8 0 0;ZZXT;", "ZZXT 2AA8 0 0;"));
+}

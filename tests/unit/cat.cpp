@@ -422,17 +422,50 @@ TEST_CASE("CAT transmit timeout", "[cat][commands]")
     REQUIRE(state.settings.tx_timeout == TX_TIMEOUT_MAX);
 }
 
-TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
+TEST_CASE("CAT DMR, P25 and D-STAR settings", "[cat][commands]")
 {
     setUp();
 
-    SECTION("ZM selects DMR and P25")
+    SECTION("ZM selects DMR, P25 and D-STAR")
     {
         REQUIRE(answers("ZM03;ZM;", "ZM03;"));
         REQUIRE(state.channel.mode == OPMODE_DMR);
         REQUIRE(answers("ZM04;ZM;", "ZM04;"));
         REQUIRE(state.channel.mode == OPMODE_P25);
-        REQUIRE(answers("ZM05;", "?;"));
+        REQUIRE(answers("ZM05;ZM;", "ZM05;"));
+        REQUIRE(state.channel.mode == OPMODE_DSTAR);
+        REQUIRE(answers("ZM06;", "?;"));
+    }
+
+    SECTION("ZG carries the D-STAR routing in one record")
+    {
+        strcpy(state.settings.dstar_ur, "CQCQCQ");
+        strcpy(state.settings.dstar_rpt1, "DIRECT");
+        strcpy(state.settings.dstar_rpt2, "DIRECT");
+        state.settings.dstar_suffix[0] = '\0';
+        REQUIRE(answers("ZG;", "ZGCQCQCQ  DIRECT  DIRECT      ;"));
+        REQUIRE(answers("ZGcqcqcq  W1ABC  BW1ABC  GRTX ;ZG;",
+                        "ZGCQCQCQ  W1ABC  BW1ABC  GRTX ;"));
+        REQUIRE(strcmp(state.settings.dstar_ur, "CQCQCQ") == 0);
+        REQUIRE(strcmp(state.settings.dstar_rpt1, "W1ABC  B") == 0);
+        REQUIRE(strcmp(state.settings.dstar_rpt2, "W1ABC  G") == 0);
+        REQUIRE(strcmp(state.settings.dstar_suffix, "RTX") == 0);
+
+        // A short record, a character out of the routing set
+        REQUIRE(answers("ZGCQCQCQ  DIRECT  DIRECT  ;", "?;"));
+        REQUIRE(answers("ZGCQCQ-Q  DIRECT  DIRECT      ;", "?;"));
+    }
+
+    SECTION("ZQ carries the D-STAR text message")
+    {
+        strcpy(state.settings.dstar_message, "OpenRTX");
+        REQUIRE(answers("ZQ;", "ZQOpenRTX             ;"));
+        REQUIRE(answers("ZQHello from OpenRTX;ZQ;", "ZQHello from OpenRTX  ;"));
+        REQUIRE(strcmp(state.settings.dstar_message, "Hello from OpenRTX")
+                == 0);
+        REQUIRE(answers("ZQ ;ZQ;", "ZQ                    ;"));
+        REQUIRE(state.settings.dstar_message[0] == '\0');
+        REQUIRE(answers("ZQ123456789012345678901;", "?;"));
     }
 
     SECTION("ZE carries the DMR settings in one record")

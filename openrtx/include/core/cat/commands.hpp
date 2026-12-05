@@ -185,7 +185,8 @@ int cat_cmdOS(const CatRequest &req, CatAnswer &answer);
 int cat_cmdSH(const CatRequest &req, CatAnswer &answer);
 
 /**
- * ZM: mode in OpenRTX's table, 00 FM, 01 FM narrow, 02 M17, 03 DMR, 04 P25.
+ * ZM: mode in OpenRTX's table, 00 FM, 01 FM narrow, 02 M17, 03 DMR, 04 P25,
+ * 05 D-STAR.
  */
 int cat_cmdZM(const CatRequest &req, CatAnswer &answer);
 
@@ -242,6 +243,18 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
  * (0 or 1 each). A record set without the last flag sets a group call.
  */
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZG: D-STAR routing, one record: UR, RPT1 and RPT2 (8 characters each) and
+ * the MY suffix (4), padded with spaces. Letters, digits, spaces and '/'.
+ */
+int cat_cmdZG(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZQ: D-STAR text message sent in the slow data, up to 20 printable ASCII
+ * characters, read back padded with spaces.
+ */
+int cat_cmdZQ(const CatRequest &req, CatAnswer &answer);
 
 /**
  * ZI: message inbox, the number of messages it holds and how many are unread.
