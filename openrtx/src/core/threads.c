@@ -176,6 +176,20 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.p25PrivateCall = state.settings.p25_private_call;
             rtx_cfg.p25Emergency = state.settings.p25_emergency;
 
+            // Copy new D-STAR routing and message
+            #if defined(CONFIG_DSTAR)
+            strncpy(rtx_cfg.dstarSuffix,  state.settings.dstar_suffix,
+                    sizeof(rtx_cfg.dstarSuffix));
+            strncpy(rtx_cfg.dstarUr,      state.settings.dstar_ur,
+                    sizeof(rtx_cfg.dstarUr));
+            strncpy(rtx_cfg.dstarRpt1,    state.settings.dstar_rpt1,
+                    sizeof(rtx_cfg.dstarRpt1));
+            strncpy(rtx_cfg.dstarRpt2,    state.settings.dstar_rpt2,
+                    sizeof(rtx_cfg.dstarRpt2));
+            strncpy(rtx_cfg.dstarMessage, state.settings.dstar_message,
+                    sizeof(rtx_cfg.dstarMessage));
+            #endif
+
             pthread_mutex_unlock(&rtx_mutex);
 
             rtx_configure(&rtx_cfg);

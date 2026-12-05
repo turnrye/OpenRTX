@@ -121,6 +121,9 @@ dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',
 
 openrtx_src += dstar_src + dstar_modem_src
 
+# Operating mode, on the targets with D-STAR
+dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp']
+
 ##
 ## P25 (TIA-102 Phase 1) sources
 ##
@@ -571,6 +574,7 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
+linux_src  += dstar_rtx_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''}
 linux_def  += cat_def

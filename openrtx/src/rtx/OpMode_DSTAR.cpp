@@ -1,0 +1,257 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "rtx/OpMode_DSTAR.hpp"
+#include "interfaces/delays.h"
+#include "interfaces/platform.h"
+#include "interfaces/radio.h"
+#include "rtx/rtx.h"
+#include <cstring>
+
+#ifdef PLATFORM_MOD17
+#include "calibration/calibInfo_Mod17.h"
+
+extern mod17Calib_t mod17CalData;
+#endif
+
+using namespace DStar;
+
+// A target's modem tuning comes from its hwconfig.h. Without one the level
+// is the modulator's default and the polarity M17's.
+#ifndef CONFIG_DSTAR_TX_LEVEL
+#define CONFIG_DSTAR_TX_LEVEL 10920
+#endif
+
+#ifndef CONFIG_DSTAR_TX_INVERT
+#define CONFIG_DSTAR_TX_INVERT false
+#endif
+
+#ifndef CONFIG_DSTAR_RX_INVERT
+#define CONFIG_DSTAR_RX_INVERT false
+#endif
+
+static OpMode_DSTAR::Tuning modemTuning = {
+    CONFIG_DSTAR_TX_LEVEL,
+    CONFIG_DSTAR_TX_INVERT,
+    CONFIG_DSTAR_RX_INVERT,
+};
+
+static OpMode_DSTAR::Stats rxStats;
+
+OpMode_DSTAR::OpMode_DSTAR() :
+    startRx(false), locked(false), invertTxPhase(false), invertRxPhase(false)
+{
+}
+
+OpMode_DSTAR::~OpMode_DSTAR()
+{
+    disable();
+}
+
+const OpMode_DSTAR::Tuning &OpMode_DSTAR::tuning()
+{
+    return modemTuning;
+}
+
+void OpMode_DSTAR::setTuning(const Tuning &tuning)
+{
+    modemTuning = tuning;
+}
+
+void OpMode_DSTAR::getStats(Stats &stats)
+{
+    stats = rxStats;
+}
+
+void OpMode_DSTAR::enable()
+{
+    demodulator.init();
+    decoder.reset();
+    locked = false;
+    startRx = true;
+}
+
+void OpMode_DSTAR::disable()
+{
+    startRx = false;
+    locked = false;
+    radio_disableRtx();
+    demodulator.terminate();
+}
+
+void OpMode_DSTAR::update(rtxStatus_t *const status, const bool newCfg)
+{
+    (void)newCfg;
+
+    updatePolarity();
+
+    switch (status->opStatus) {
+        case OFF:
+            offState(status);
+            break;
+
+        case RX:
+            rxState(status);
+            break;
+
+        default:
+            break;
+    }
+}
+
+void OpMode_DSTAR::offState(rtxStatus_t *const status)
+{
+    radio_disableRtx();
+
+    if (startRx) {
+        status->opStatus = RX;
+        return;
+    }
+
+    // Nothing to do: let the other threads run
+    sleepFor(0, 30);
+}
+
+void OpMode_DSTAR::rxState(rtxStatus_t *const status)
+{
+    if (startRx) {
+        demodulator.startBasebandSampling();
+        radio_enableRx();
+        startRx = false;
+    }
+
+    demodulator.update(invertRxPhase);
+
+    // A new transmission
+    if (demodulator.isLocked() && (locked == false)) {
+        decoder.reset();
+        clearReception(status);
+    }
+
+    if (demodulator.headerReady())
+        receiveHeader(status);
+
+    if (demodulator.frameReady())
+        receiveFrame(status);
+
+    if (demodulator.endReceived())
+        rxStats.ends += 1;
+
+    if (demodulator.lockLost())
+        rxStats.losses += 1;
+
+    locked = demodulator.isLocked();
+    if (locked == false) {
+        status->lsfOk = false;
+        status->dstarRxFastData = 0;
+    }
+}
+
+void OpMode_DSTAR::receiveHeader(rtxStatus_t *const status)
+{
+    // A header starts a transmission, even one already followed
+    decoder.reset();
+    clearReception(status);
+
+    Header header;
+    if (decoder.decodeHeader(demodulator.getHeader(), header) < 0) {
+        rxStats.badHeaders += 1;
+        return;
+    }
+
+    rxStats.headers += 1;
+    publishHeader(header, status);
+}
+
+void OpMode_DSTAR::receiveFrame(rtxStatus_t *const status)
+{
+    const SlowDataEvent event = decoder.decodeFrame(demodulator.getFrame());
+
+    rxStats.frames += 1;
+    if (decoder.syncFrame())
+        rxStats.syncs += 1;
+
+    switch (event) {
+        case SlowDataEvent::TEXT:
+            rxStats.texts += 1;
+            strncpy(status->dstarRxText, decoder.slowData().message(),
+                    sizeof(status->dstarRxText) - 1);
+            status->dstarRxText[sizeof(status->dstarRxText) - 1] = '\0';
+            break;
+
+        case SlowDataEvent::HEADER:
+            // The header resend names a transmission joined late
+            if (status->lsfOk == false) {
+                Header header;
+                decoder.slowData().header(header);
+                publishHeader(header, status);
+            }
+            break;
+
+        case SlowDataEvent::FAST_DATA:
+            rxStats.fastData += 1;
+            break;
+
+        default:
+            break;
+    }
+
+    // Fast data frames carry no voice: they stay muted once there is a
+    // vocoder
+    status->dstarRxFastData = decoder.fastData() ? 1 : 0;
+}
+
+void OpMode_DSTAR::publishHeader(const Header &header,
+                                 rtxStatus_t *const status)
+{
+    header.my(status->dstarRxMy);
+    header.suffix(status->dstarRxSuffix);
+    header.ur(status->dstarRxUr);
+    header.rpt1(status->dstarRxRpt1);
+    header.rpt2(status->dstarRxRpt2);
+    for (size_t i = 0; i < sizeof(status->dstarRxFlags); i++)
+        status->dstarRxFlags[i] = header.flag(i);
+
+    // lsfOk is the digital modes' "a call is being decoded" flag
+    status->lsfOk = true;
+}
+
+void OpMode_DSTAR::clearReception(rtxStatus_t *const status)
+{
+    status->lsfOk = false;
+    status->dstarRxMy[0] = '\0';
+    status->dstarRxSuffix[0] = '\0';
+    status->dstarRxUr[0] = '\0';
+    status->dstarRxRpt1[0] = '\0';
+    status->dstarRxRpt2[0] = '\0';
+    status->dstarRxText[0] = '\0';
+    memset(status->dstarRxFlags, 0x00, sizeof(status->dstarRxFlags));
+    status->dstarRxFastData = 0;
+}
+
+void OpMode_DSTAR::updatePolarity()
+{
+    // The polarity of each radio's baseband, as OpMode_M17::update() sets it
+    bool txInvert = false;
+    bool rxInvert = false;
+
+#if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+    txInvert = true;
+    rxInvert = (platform_getHwInfo()->vhf_band == 1);
+#elif defined(PLATFORM_MOD17)
+    txInvert = (mod17CalData.bb_tx_invert == 1);
+    rxInvert = (mod17CalData.bb_rx_invert == 1);
+#elif defined(PLATFORM_CS7000) || defined(PLATFORM_CS7000P) \
+    || defined(PLATFORM_C62)
+    txInvert = true;
+#elif defined(PLATFORM_DM1701)
+    txInvert = true;
+    rxInvert = true;
+#endif
+
+    invertTxPhase = (txInvert != modemTuning.txInvert);
+    invertRxPhase = (rxInvert != modemTuning.rxInvert);
+}
