@@ -136,6 +136,7 @@ target_sources(app
     openrtx/src/core/stations.c
     openrtx/src/core/m17_stations.c
     openrtx/src/core/dmr_stations.c
+    openrtx/src/core/dstar_stations.c
     openrtx/src/core/dmr_debug.c
     openrtx/src/core/dmr_audio.c
     openrtx/src/core/vocoder_none.c

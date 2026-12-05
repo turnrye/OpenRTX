@@ -121,8 +121,9 @@ dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',
 
 openrtx_src += dstar_src + dstar_modem_src
 
-# Operating mode, on the targets with D-STAR
-dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp']
+# Operating mode and its station list, on the targets with D-STAR
+dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp',
+                 'openrtx/src/core/dstar_stations.c']
 
 ##
 ## P25 (TIA-102 Phase 1) sources
@@ -2162,6 +2163,11 @@ dmr_stations_test = executable('dmr_stations_test',
                                          + ['tests/unit/dmr_stations_test.cpp'],
                                kwargs  : unit_test_opts)
 
+dstar_stations_test = executable('dstar_stations_test',
+                                 sources : unit_test_src
+                                           + ['tests/unit/dstar_stations_test.cpp'],
+                                 kwargs  : unit_test_opts)
+
 m17_gnss_test = executable('m17_gnss_test',
                            sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
                            kwargs  : unit_test_opts)
@@ -2341,6 +2347,7 @@ test('M17 GNSS Meta Test', m17_gnss_test)
 test('Stations Test', stations_test)
 test('M17 Stations Test', m17_stations_test)
 test('DMR Stations Test', dmr_stations_test)
+test('D-STAR Stations Test', dstar_stations_test)
 test('P25 PDU Packet Test', p25_pdu_test)
 test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
 test('P25 SMS Packet Test', p25_sms_packet_test)

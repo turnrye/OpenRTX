@@ -26,6 +26,9 @@
 #include "core/stations.h"
 #include "core/m17_stations.h"
 #include "core/dmr_stations.h"
+#if defined(CONFIG_DSTAR)
+#include "core/dstar_stations.h"
+#endif
 #include "protocols/M17/MessageSource.h"
 #include "protocols/DMR/MessageSource.h"
 #include "protocols/P25/MessageSource.h"
@@ -124,6 +127,10 @@ void *ui_threadFunc(void *arg)
 
         #if defined(CONFIG_DMR) && defined(CONFIG_STATIONS)
         dmrStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
+        #endif
+
+        #if defined(CONFIG_DSTAR) && defined(CONFIG_STATIONS)
+        dstarStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
         #endif
 
         #if defined(CONFIG_CAT_DEBUG) && defined(CONFIG_STATIONS)
