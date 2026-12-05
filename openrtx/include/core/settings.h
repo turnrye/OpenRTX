@@ -80,6 +80,11 @@ typedef struct
              p25_emergency    : 1,  // P25 emergency state, off at power-on
              _p25_reserved    : 5;
     uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
+    char     dstar_suffix[5];       // D-STAR suffix of the callsign
+    char     dstar_ur[9];           // D-STAR UR: CQCQCQ, a callsign or command
+    char     dstar_rpt1[9];         // D-STAR RPT1: the repeater, or DIRECT
+    char     dstar_rpt2[9];         // D-STAR RPT2: its gateway, or DIRECT
+    char     dstar_message[21];     // D-STAR slow data text message
 }
 __attribute__((packed)) settings_t;
 
@@ -149,6 +154,11 @@ static const settings_t default_settings =
     0,                            // P25 emergency state off
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
+    "",                           // No D-STAR suffix
+    "CQCQCQ",                     // D-STAR UR, a call to all
+    "DIRECT",                     // D-STAR RPT1, simplex
+    "DIRECT",                     // D-STAR RPT2, simplex
+    "OpenRTX",                    // Default D-STAR message
 };
 
 #endif /* SETTINGS_H */
