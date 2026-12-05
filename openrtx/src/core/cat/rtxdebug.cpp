@@ -772,6 +772,9 @@ static constexpr size_t SITE_DIGITS = 2;
 // Hexadecimal digits of a 32-bit value
 static constexpr size_t WORD_DIGITS = 8;
 
+// Hexadecimal digits of a 16-bit counter
+static constexpr size_t COUNT_DIGITS = 4;
+
 /**
  * Append a date and time as YYMMDDhhmmss, in decimal.
  *
@@ -873,8 +876,8 @@ static int catDebugP25Grants(const CatRequest &req, CatAnswer &answer)
 
     const auto &t = snap.status.p25Trunk;
     answer.append("ZZPG", 4);
-    appendHex(answer, t.blocks, 1);
-    appendHex(answer, t.grants, 1);
+    appendHex(answer, t.blocks, WORD_DIGITS);
+    appendHex(answer, t.grants, WORD_DIGITS);
     appendFlag(answer, t.grantGroup);
     appendFlag(answer, t.grantCrypt);
     appendId(answer, t.grantTarget);
@@ -919,9 +922,9 @@ static int catDebugP25Follow(const CatRequest &req, CatAnswer &answer)
     const auto &t = snap.status.p25Trunk;
     answer.append("ZZPF", 4);
     appendHex(answer, t.follow, 1);
-    appendHex(answer, t.follows, 1);
-    appendHex(answer, t.acquired, 1);
-    appendHex(answer, t.timeouts, 1);
+    appendHex(answer, t.follows, COUNT_DIGITS);
+    appendHex(answer, t.acquired, COUNT_DIGITS);
+    appendHex(answer, t.timeouts, COUNT_DIGITS);
     return 0;
 }
 
@@ -941,11 +944,11 @@ static int catDebugP25Ends(const CatRequest &req, CatAnswer &answer)
 
     const auto &t = snap.status.p25Trunk;
     answer.append("ZZPE", 4);
-    appendHex(answer, t.terminated, 1);
-    appendHex(answer, t.lost, 1);
-    appendHex(answer, t.overs, 1);
-    appendHex(answer, t.preempted, 1);
-    appendHex(answer, t.encrypted, 1);
+    appendHex(answer, t.terminated, COUNT_DIGITS);
+    appendHex(answer, t.lost, COUNT_DIGITS);
+    appendHex(answer, t.overs, COUNT_DIGITS);
+    appendHex(answer, t.preempted, COUNT_DIGITS);
+    appendHex(answer, t.encrypted, COUNT_DIGITS);
     return 0;
 }
 
