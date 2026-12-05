@@ -105,6 +105,11 @@ openrtx_src = ['openrtx/src/core/state.c',
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
+## D-STAR protocol sources, layers 1 to 3
+##
+dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp']
+
+##
 ## P25 (TIA-102 Phase 1) sources
 ##
 
@@ -2183,6 +2188,12 @@ gmsk_test = executable('gmsk_test',
                        sources : ['tests/unit/gmsk.cpp'],
                        kwargs  : unit_test_opts)
 
+dstar_header_test = executable('dstar_header_test',
+                               sources : ['openrtx/src/core/crc.c',
+                                          'tests/unit/DSTAR_header.cpp']
+                                         + dstar_src,
+                               kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2298,3 +2309,4 @@ test('Message Sources Test', messages_sources_test)
 test('CRC Unit Test', crc_test)
 test('Viterbi Unit Test', viterbi_test)
 test('GMSK Unit Test', gmsk_test)
+test('D-STAR Header Unit Test', dstar_header_test)
