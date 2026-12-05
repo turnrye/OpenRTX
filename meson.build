@@ -2171,6 +2171,10 @@ messages_sources_test = executable('messages_sources_test',
                                               'tests/unit/messages_sources.cpp'],
                                    kwargs  : unit_test_opts)
 
+crc_test = executable('crc_test',
+                      sources : ['openrtx/src/core/crc.c', 'tests/unit/crc.cpp'],
+                      kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -2283,3 +2287,4 @@ test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
 test('P25 SMS Packet Test', p25_sms_packet_test)
 test('P25 SMS Source Test', p25_sms_test)
 test('Message Sources Test', messages_sources_test)
+test('CRC Unit Test', crc_test)

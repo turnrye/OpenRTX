@@ -41,6 +41,20 @@ uint16_t crc_m17(const void *data, const size_t len);
  */
 uint16_t crc_ccitt(const void *data, const size_t len);
 
+/**
+ * Compute the CRC-16/X-25 over a given block of data: polynomial 0x1021
+ * processed reflected (0x8408), initial value 0xFFFF, result complemented.
+ * This is not crc_ccitt(), which is the unreflected CRC-16/XMODEM. D-STAR
+ * protects its radio header with it and sends it low byte first (JARL D-STAR
+ * standard 6.0a, 4.1.1k and appendix 2). The check value of "123456789" is
+ * 0x906E.
+ *
+ * @param data: input data.
+ * @param len: data length, in bytes.
+ * @return X-25 CRC.
+ */
+uint16_t crc_x25(const void *data, const size_t len);
+
 #ifdef __cplusplus
 }
 #endif
