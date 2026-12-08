@@ -22,6 +22,7 @@ namespace M17
 
 class FrameDecoder;
 class IpFrame;
+class IpPacket;
 
 /**
  * This class describes and handles an M17 Link Setup Frame.
@@ -154,6 +155,7 @@ private:
     // Frame decoder and IP frame classes need to access raw frame data
     friend class FrameDecoder;
     friend class IpFrame;
+    friend class IpPacket;
 };
 
 }      // namespace M17
