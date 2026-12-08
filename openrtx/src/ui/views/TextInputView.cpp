@@ -46,7 +46,9 @@ void TextInputView::build()
 
     root.addChild(&titleLabel);
     root.addChild(&field);
-    root.addChild(&hint);
+    /* The hint names keypad keys, which a text keyboard replaces. */
+    if (!hasTextKeyboard())
+        root.addChild(&hint);
     tree.addChild(&root);
     root.onLayout();
 

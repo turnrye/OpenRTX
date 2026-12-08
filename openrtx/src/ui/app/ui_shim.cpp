@@ -29,6 +29,9 @@
 #include "base/Gesture.hpp"
 #include "interfaces/touch.h"
 #endif
+#ifdef CONFIG_TEXT_KEYBOARD
+#include "interfaces/text_keyboard.h"
+#endif
 #include "app/Navigator.hpp"
 #include "views/UiMemory.hpp"
 #include "render/DrawCtx.hpp"
@@ -543,6 +546,52 @@ static bool handleTouch(long long now, bool *sync_rtx)
 }
 #endif
 
+#ifdef CONFIG_TEXT_KEYBOARD
+/**
+ * Show the text keyboard while the active view types, and hand the view what
+ * was typed: a character to a text entry, and to a digit entry the keypad key
+ * of a digit, with backspace as '*'. Enter is the ENTER key in both.
+ *
+ * @param sync_rtx: set when the radio configuration must be re-applied.
+ * @return true if a typed character took this tick.
+ */
+static bool handleTextKeyboard(bool *sync_rtx)
+{
+    const View *v = nav.active();
+    TextEntry entry = TextEntry::None;
+    if ((v != nullptr) && !standby && !uiMemory.keypadLocked)
+        entry = v->textEntry();
+
+    textKbd_show(entry != TextEntry::None);
+    if (entry == TextEntry::None)
+        return false;
+
+    const char c = textKbd_getChar();
+    if (c == '\0')
+        return false;
+
+    Event ev;
+    ev.kind = EvKind::Key;
+    if (c == '\n') {
+        ev.keys = KEY_ENTER;
+    } else if (entry == TextEntry::Text) {
+        ev.kind = EvKind::Char;
+        ev.ch = c;
+    } else if ((c >= '0') && (c <= '9')) {
+        /* The digit keys are consecutive bits, from KEY_0. */
+        ev.keys = static_cast<uint32_t>(KEY_0) << (c - '0');
+    } else if (c == '\b') {
+        ev.keys = KEY_STAR;
+    } else {
+        return true;
+    }
+
+    if (nav.dispatch(ev))
+        *sync_rtx = true;
+    return true;
+}
+#endif
+
 /**
  * Handle one UI tick: wake-keeping, the volume HUD, and at most one queued
  * event.
@@ -584,6 +633,13 @@ static void handleTick(long long now, bool *sync_rtx)
 #ifdef CONFIG_TOUCH
     if (handleTouch(now, sync_rtx))
         return;
+#endif
+
+#ifdef CONFIG_TEXT_KEYBOARD
+    if (handleTextKeyboard(sync_rtx)) {
+        lastEventTick = now;
+        return;
+    }
 #endif
 
     if (evQueue_rdPos != evQueue_wrPos) {

@@ -61,6 +61,13 @@ private:
     /** Drive the offset entry. */
     bool onEditEvent(const Event &e) override;
 
+    /** The offset is typed as digits while its row is edited. */
+    TextEntry textEntry() const override
+    {
+        return (editing && (editRow == RowOffset)) ? TextEntry::Digits :
+                                                     TextEntry::None;
+    }
+
     /** Render the offset, or the entry while it is open. */
     void refreshCustom(uint8_t row, bool speak) override;
 

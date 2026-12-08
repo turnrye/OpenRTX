@@ -61,6 +61,12 @@ public:
         return editing ? STR(ok) : STR(set);
     }
 
+    /** The date and time are typed as digits while the entry is open. */
+    TextEntry textEntry() const override
+    {
+        return editing ? TextEntry::Digits : TextEntry::None;
+    }
+
     /** The view's widget-tree root. */
     Screen &screen() override
     {

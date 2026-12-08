@@ -75,6 +75,12 @@ public:
      */
     NavIntent onEvent(const Event &e) override;
 
+    /** The editor types text for as long as it is open. */
+    TextEntry textEntry() const override
+    {
+        return TextEntry::Text;
+    }
+
     /** Screen the editor paints. */
     Screen &screen() override
     {

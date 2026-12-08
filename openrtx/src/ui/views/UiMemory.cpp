@@ -5,6 +5,7 @@
  */
 
 #include "views/UiMemory.hpp"
+#include "widgets/TextInput.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -68,7 +69,7 @@ bool UiMemory::openEdit(const UiText &title, char *dst, uint16_t cap,
     edit.tap = &tap;
     edit.multiline = multiline;
     edit.rtx = rtx;
-    edit.cursor = 0;
+    edit.cursor = TextInput::CURSOR_START;
     edit.topRow = 0;
     edit.picked = 0;
     edit.pickerSelected = 0;

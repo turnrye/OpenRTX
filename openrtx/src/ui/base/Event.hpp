@@ -28,6 +28,7 @@ enum class EvKind : uint8_t {
     Encoder,   ///< Rotary knob step; `encoder` is -1 (left) or +1 (right)
     Status,    ///< Periodic status-change tick (battery, GPS, RTC, ...)
     Tap,       ///< Touch panel tap; `pos` is where it landed
+    Char,      ///< Character typed on a text keyboard; `ch` holds it
 };
 
 /**
@@ -48,6 +49,7 @@ struct Event {
     uint32_t keys = 0;          ///< Keyboard bitmask of a key event
     Point pos = { 0, 0 };       ///< Position of a Tap event
     int8_t encoder = 0;         ///< Knob step of an Encoder event
+    char ch = '\0';             ///< ASCII character of a Char event, or '\b'
 };
 
 } // namespace ortxui
