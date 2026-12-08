@@ -8,10 +8,15 @@
 #include "interfaces/platform.h"
 #include "interfaces/nvmem.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
 #include "core/gps.h"
 #include "emulator.h"
+#ifdef __ANDROID__
+#include "android/android_host.h"
+#include "android/android_keys.h"
+#endif
 #include "toneGenerator_sdl.h"
 
 /*
@@ -38,6 +43,15 @@ static const hwInfo_t hwInfo = {
 
 void platform_init()
 {
+#ifdef __ANDROID__
+    // Apps have no HOME: keep state and relative paths (voice prompts,
+    // codeplug) in the app's private storage.
+    const char *storage = SDL_AndroidGetInternalStoragePath();
+    setenv("XDG_STATE_HOME", storage, 1);
+    if (chdir(storage) != 0)
+        printf("Cannot enter %s\n", storage);
+#endif
+
     nvm_init();
     emulator_start();
 }
@@ -54,9 +68,24 @@ void platform_terminate()
     _exit(0);
 }
 
-// Simulate a fully charged lithium battery
+#ifdef __ANDROID__
+/*
+ * The pack hwconfig.h declares, two LiPo cells, at the limits battery.c takes
+ * for 0% and 100% of charge.
+ */
+#define VBAT_EMPTY_MV 7220
+#define VBAT_FULL_MV 8160
+#endif
+
+// Simulate a lithium battery: fully charged, or as charged as the phone's
 uint16_t platform_getVbat()
 {
+#ifdef __ANDROID__
+    const uint32_t span = VBAT_FULL_MV - VBAT_EMPTY_MV;
+    return (uint16_t)(VBAT_EMPTY_MV
+                      + ((span * androidHost_getBatteryCharge()) / 100));
+#endif
+
     float voltage = emulator_state.vbat;
     if (voltage < 0.0f)
         voltage = 0.0f;
@@ -97,10 +126,12 @@ bool platform_getPttStatus()
     // Read P key status from SDL
     const uint8_t *state = SDL_GetKeyboardState(NULL);
 
-    if ((state[SDL_SCANCODE_P] != 0) || (emulator_state.PTTstatus == true))
+#ifdef __ANDROID__
+    if (androidKeys_getPtt())
         return true;
-    else
-        return false;
+#endif
+
+    return (state[SDL_SCANCODE_P] != 0) || (emulator_state.PTTstatus == true);
 }
 
 bool platform_pwrButtonStatus()
