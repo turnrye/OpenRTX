@@ -1594,6 +1594,10 @@ m17_reflector_client_test = executable('m17_reflector_client_test',
                                        sources : unit_test_src + ['tests/unit/M17_reflector_client.cpp'],
                                        kwargs  : unit_test_opts)
 
+m17_reflector_link_test = executable('m17_reflector_link_test',
+                                     sources : unit_test_src + ['tests/unit/M17_reflector_link.cpp'],
+                                     kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -1634,3 +1638,4 @@ test('M17 IP Frame Test', m17_ip_frame_test)
 test('M17 IP Packet Test', m17_ip_packet_test)
 test('M17 Jitter Buffer Test', m17_jitter_buffer_test)
 test('M17 Reflector Client Test', m17_reflector_client_test)
+test('M17 Reflector Link Test', m17_reflector_link_test)

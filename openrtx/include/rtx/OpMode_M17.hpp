@@ -18,6 +18,10 @@
 #include "core/ringbuf.hpp"
 #include "OpMode.hpp"
 #include <atomic>
+#ifdef CONFIG_M17_REFLECTOR
+#include "protocols/M17/JitterBuffer.hpp"
+#include "protocols/M17/ReflectorClient.hpp"
+#endif
 
 /**
  * Specialisation of the OpMode class for the management of M17 operating mode.
@@ -145,9 +149,123 @@ private:
      */
     void abortPackets();
 
+#ifdef CONFIG_M17_REFLECTOR
+    /**
+     * Apply the reflector configuration of the RTX status: open the link to
+     * a new reflector, link again when the module or the callsign of the
+     * station changed, go back to the radio when no reflector is given.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void reflectorConfigure(rtxStatus_t *const status);
+
+    /**
+     * Leave the reflector and close the link to it, if there is one.
+     */
+    void reflectorClose();
+
+    /**
+     * Get the state of the link for the RTX status.
+     *
+     * @return state of the link with the reflector.
+     */
+    enum reflLinkState reflectorLinkState() const;
+
+    /**
+     * Run the link with the reflector: link to it if not done yet, take in
+     * the datagrams received since the last call and send the one the link
+     * has to send, if any. Never waits for the network.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @param listen: true to keep the stream frames received for their
+     * playout, false to drop them.
+     */
+    void reflectorUpdate(const rtxStatus_t *const status, const bool listen);
+
+    /**
+     * Send a frame of the outgoing stream to the reflector, with the link
+     * setup data of the frame encoder.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @param payload: payload of the stream frame.
+     * @param isLast: true if this is the last frame of the stream.
+     */
+    void reflectorSend(const rtxStatus_t *const status,
+                       const M17::payload_t &payload, const bool isLast);
+
+    /**
+     * Open the link anew when it went down or stays down: after a change of
+     * network the reflector is only reached again from a new socket.
+     *
+     * @param now: current time, in milliseconds.
+     */
+    void reflectorCheckLink(const int64_t now);
+
+    /**
+     * Check if PTT can start a voice transmission to the reflector: there
+     * has to be a link, and a transmission cut short is not started again
+     * until PTT is released.
+     *
+     * @return true if a transmission can start.
+     */
+    bool reflectorCanTx() const;
+
+    /**
+     * Check if the voice transmission under way has to be cut short, for
+     * having lost its link or lasted too long.
+     *
+     * @return true if the transmission has to end with this frame.
+     */
+    bool reflectorTxOver();
+
+    /**
+     * Hand the packet received from the reflector to who is waiting for one,
+     * if it passes the filters of a packet received from the air.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void reflectorPacketIn(const rtxStatus_t *const status);
+
+    /**
+     * Send the pending packet to the reflector, as one datagram, and hand
+     * its descriptor back: with -ENOTCONN when there is no link to send it
+     * over.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @param lsf: Link Setup Frame of the packet.
+     */
+    void reflectorSendPacket(rtxStatus_t *const status,
+                             M17::LinkSetupFrame &lsf);
+
+    /**
+     * Leave the reflector, if linked to it.
+     */
+    void reflectorLeave();
+#endif
+
     // GPS update interval in superframes. Each superframe is 6 LICH frames
     // (~240 ms), so 25 superframes ≈ 6 seconds.
     static constexpr uint16_t GPS_UPDATE_TICKS = 25;
+
+#ifdef CONFIG_M17_REFLECTOR
+    // Pause of the RX loop when the reflector has sent nothing, in ms: the
+    // same job the wait for baseband samples does for a radio.
+    static constexpr uint8_t REFLECTOR_POLL_MS = 5;
+
+    // Datagrams taken in from the reflector at each turn, at most: a few
+    // more than the frames of a stream coming between two turns of the TX
+    // loop, 40 ms apart, so that nothing piles up in the socket.
+    static constexpr uint8_t REFLECTOR_MAX_DATAGRAMS = 8;
+
+    // Time without a link after which it is opened anew, in ms: long enough
+    // for a few link requests to go unanswered.
+    static constexpr int64_t REFLECTOR_REOPEN_MS = 20000;
+#endif
 
     bool startRx;                    ///< Flag for RX management.
     bool startTx;                    ///< Flag for TX management.
@@ -175,6 +293,18 @@ private:
         currTxPkt;      ///< Pending TX descriptor (single-slot)
     bool pktTxStarted;  ///< Phase flag: preamble+LSF sent
     bool pktTxLastSent; ///< Phase flag: last packet frame sent
+
+#ifdef CONFIG_M17_REFLECTOR
+    M17::ReflectorClient reflector; ///< Link with the reflector.
+    M17::JitterBuffer jitter;       ///< Playout of the stream received.
+    int64_t reflectorLinkTime;      ///< Latest time the link was up or opened.
+    char reflectorHost[sizeof(rtxStatus_t::reflHost)]; ///< Reflector address.
+    char reflectorModule;     ///< Reflector module to link to.
+    bool reflectorOn;         ///< A reflector stands in for the radio.
+    bool reflectorCfgPending; ///< Reflector configuration to be applied.
+    bool reflectorLinked;     ///< The link was up at the latest check.
+    bool reflectorTxLockout;  ///< No voice TX until PTT is released.
+#endif
 };
 
 #endif /* OPMODE_M17_H */
