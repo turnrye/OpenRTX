@@ -99,6 +99,15 @@ void display_setContrast(uint8_t contrast);
  */
 void display_setBacklightLevel(uint8_t level);
 
+/**
+ * Get the size a resizable screen has now, on a target that defines
+ * CONFIG_SCREEN_RESIZABLE. The UI lays itself out again when it changes.
+ *
+ * @param width: filled with the width in pixels.
+ * @param height: filled with the height in pixels.
+ */
+void display_getSize(uint16_t *width, uint16_t *height);
+
 #ifdef __cplusplus
 }
 #endif

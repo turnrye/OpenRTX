@@ -12,6 +12,21 @@
 #include <stdint.h>
 #include "hwconfig.h"
 
+/**
+ * Size of the screen. On most targets it is CONFIG_SCREEN_WIDTH by
+ * CONFIG_SCREEN_HEIGHT. A target whose screen changes size while it runs, as
+ * a window does, defines CONFIG_SCREEN_RESIZABLE: the two macros are then the
+ * largest size, which the framebuffer is laid out for, and the size in use is
+ * the one last set with gfx_setScreenSize().
+ */
+#ifdef CONFIG_SCREEN_RESIZABLE
+#define GFX_SCREEN_WIDTH gfx_getScreenWidth()
+#define GFX_SCREEN_HEIGHT gfx_getScreenHeight()
+#else
+#define GFX_SCREEN_WIDTH CONFIG_SCREEN_WIDTH
+#define GFX_SCREEN_HEIGHT CONFIG_SCREEN_HEIGHT
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -372,6 +387,29 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
  */
 point_t gfx_print(point_t start, fontSize_t size, textAlign_t alignment,
                   color_t color, const char *fmt, ...);
+
+/**
+ * Set the size of a resizable screen and drop the clipping area. What is
+ * drawn afterwards is laid out for the new size.
+ *
+ * @param width: width in pixels, up to CONFIG_SCREEN_WIDTH.
+ * @param height: height in pixels, up to CONFIG_SCREEN_HEIGHT.
+ */
+void gfx_setScreenSize(uint16_t width, uint16_t height);
+
+/**
+ * Get the width of a resizable screen.
+ *
+ * @return the width in pixels.
+ */
+uint16_t gfx_getScreenWidth(void);
+
+/**
+ * Get the height of a resizable screen.
+ *
+ * @return the height in pixels.
+ */
+uint16_t gfx_getScreenHeight(void);
 
 #ifdef __cplusplus
 }
