@@ -53,6 +53,11 @@ typedef struct
     bool    showBatteryIcon;      // Battery display true: icon, false: percentage
     bool    gpsSetTime;           // Use GPS to ajust RTC time
     char    M17_meta_text[53];    // M17 Meta Text to send
+#ifdef CONFIG_M17_REFLECTOR
+    char    m17_refl_host[40];    // M17 reflector, "host" or "host:port"; empty for none
+    char    m17_refl_module;      // M17 reflector module, 'A' to 'Z'
+    bool    m17_refl_enabled;     // Link to the M17 reflector
+#endif
 }
 __attribute__((packed)) settings_t;
 
@@ -83,6 +88,11 @@ static const settings_t default_settings =
     false,                        // Display battery icon
     false,                        // Update RTC with GPS
     "OpenRTX",                    // Default M17 meta text
+#ifdef CONFIG_M17_REFLECTOR
+    "",                           // No M17 reflector
+    'A',                          // M17 reflector module
+    false,                        // M17 reflector link off
+#endif
 };
 
 #endif /* SETTINGS_H */

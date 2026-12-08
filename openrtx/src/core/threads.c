@@ -106,6 +106,16 @@ void *ui_threadFunc(void *arg)
             strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
             strncpy(rtx_cfg.destination_address, state.settings.m17_dest, 10);
 
+            #ifdef CONFIG_M17_REFLECTOR
+            // Copy the M17 reflector to link to, if any
+            rtx_cfg.reflModule = state.settings.m17_refl_module;
+            if (state.settings.m17_refl_enabled)
+                strncpy(rtx_cfg.reflHost, state.settings.m17_refl_host,
+                        sizeof(rtx_cfg.reflHost) - 1);
+            else
+                rtx_cfg.reflHost[0] = '\0';
+            #endif
+
             pthread_mutex_unlock(&rtx_mutex);
 
             rtx_configure(&rtx_cfg);
