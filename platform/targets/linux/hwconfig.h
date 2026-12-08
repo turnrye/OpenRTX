@@ -33,6 +33,10 @@ enum Mod17Flags {
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* In M17 mode a reflector, when one is configured, takes the place of the
+ * radio: see README.md */
+#define CONFIG_M17_REFLECTOR
+
 #ifdef __cplusplus
 }
 #endif
