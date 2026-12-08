@@ -31,11 +31,19 @@ void FreqHero::setFreq(uint32_t hz)
     sniprintf(mainBuf, sizeof(mainBuf), "%lu.%03lu",
               static_cast<unsigned long>(mhz), static_cast<unsigned long>(khz));
     sniprintf(subBuf, sizeof(subBuf), "%02lu", static_cast<unsigned long>(sub));
+    title = false;
     textColor = Sem::OnSurface;
+}
+
+void FreqHero::setTitle(const char *main, const char *sub)
+{
+    setEntry(main, sub);
+    title = true;
 }
 
 void FreqHero::setEntry(const char *main, const char *sub)
 {
+    title = false;
     strncpy(mainBuf, main, sizeof(mainBuf) - 1);
     mainBuf[sizeof(mainBuf) - 1] = '\0';
     strncpy(subBuf, sub, sizeof(subBuf) - 1);
@@ -57,10 +65,6 @@ void FreqHero::draw(DrawCtx &d)
 
     const int16_t baseY = static_cast<int16_t>(bounds.bottom() - BASELINE_RISE);
 
-    const uint16_t mainW = gfx_getTextWidth(mainFont, mainBuf);
-    const Point mainAt = { static_cast<int16_t>(bounds.x + INDENT), baseY };
-    d.text(mainAt, mainFont, TEXT_ALIGN_LEFT, textColor, mainBuf);
-
     int16_t modeLeft = static_cast<int16_t>(bounds.right() - INDENT);
     if (modeText[0] != '\0') {
         const uint16_t mw = gfx_getTextWidth(modeFont, modeText);
@@ -69,9 +73,23 @@ void FreqHero::draw(DrawCtx &d)
                modeText);
     }
 
+    /* A text too long to clear the mode label, as a name shown in place of a
+     * frequency can be, is drawn in the smaller font. */
+    const int16_t mainX = static_cast<int16_t>(bounds.x + INDENT);
+    uint16_t mainW = gfx_getTextWidth(mainFont, mainBuf);
+    fontSize_t font = mainFont;
+    const int16_t tail =
+        title ?
+            static_cast<int16_t>(SUB_GAP + gfx_getTextWidth(subFont, subBuf)) :
+            0;
+    if ((mainX + static_cast<int16_t>(mainW) + tail) > (modeLeft - SUB_GAP)) {
+        font = subFont;
+        mainW = gfx_getTextWidth(font, mainBuf);
+    }
+    d.text({ mainX, baseY }, font, TEXT_ALIGN_LEFT, textColor, mainBuf);
+
     /* The sub-kHz digits show only if they clear the mode label. */
-    const int16_t subX =
-        static_cast<int16_t>(bounds.x + INDENT + mainW + SUB_GAP);
+    const int16_t subX = static_cast<int16_t>(mainX + mainW + SUB_GAP);
     const uint16_t subW = gfx_getTextWidth(subFont, subBuf);
     if (subX + static_cast<int16_t>(subW) <= modeLeft - SUB_GAP) {
         const Point subAt = { subX, baseY };

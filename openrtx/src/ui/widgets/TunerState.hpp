@@ -28,15 +28,18 @@ struct TunerState {
     uint32_t txFreq = 0;        ///< TX frequency in Hz
     uint32_t txPower = 0;       ///< TX power in mW
     int32_t rssi = 0;           ///< RSSI in dBm
-    char index[8] = {};         ///< "VFO" or the memory index
-    char name[40] = {};         ///< Channel name or M17 destination
+    char index[12] = {};        ///< "VFO", the memory index or a link state
+    char name[40] = {};         ///< Channel name, M17 destination or caller
     char detail[8] = {};        ///< CAN (M17) or CTCSS tone (FM) value
+    char title[16] = {};        ///< Shown for the frequency, when not empty
+    char titleSub[4] = {};      ///< Shown small after the title
     uint8_t squelch = 0;        ///< Squelch level, marked on the RX meter
     uint8_t opMode = 0;         ///< Operating mode: FM marks the squelch
     bool selected = false;      ///< Keys act on this tuner
     bool receiving = false;     ///< The squelch is open on this tuner
     bool transmitting = false;  ///< The radio transmits on this tuner
     bool placeholder = false;   ///< No receiver behind it yet
+    bool noSignal = false;      ///< No RSSI to show on the RX meter
 };
 
 } // namespace ortxui

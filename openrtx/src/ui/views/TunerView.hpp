@@ -127,12 +127,34 @@ public:
      *
      * @param tuner: tuner, from 0.
      * @param s: state snapshot.
-     * @param opStatus: operating status from the rtx module.
+     * @param rtx: status of the rtx module.
      * @param squelchOpen: the rtx module has the RX squelch open.
      * @param t: model to fill, default-constructed.
      */
-    static void describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
-                         bool squelchOpen, TunerState &t);
+    static void describe(uint8_t tuner, const state_t &s,
+                         const rtxStatus_t &rtx, bool squelchOpen,
+                         TunerState &t);
+
+#ifdef CONFIG_M17_REFLECTOR
+    /**
+     * Tell whether the tuner is on an M17 reflector rather than a frequency.
+     *
+     * @param s: state snapshot.
+     * @return true in M17 mode with the link to a reflector switched on.
+     */
+    static bool onReflector(const state_t &s);
+
+    /**
+     * Describe a tuner on an M17 reflector: its name and module in place of
+     * the frequency, the state of the link in place of the index.
+     *
+     * @param s: state snapshot.
+     * @param rtx: status of the rtx module.
+     * @param t: model to fill, already described as an M17 tuner.
+     */
+    static void describeReflector(const state_t &s, const rtxStatus_t &rtx,
+                                  TunerState &t);
+#endif
 
     /**
      * Check whether the selected tuner follows the radio, so keys and PTT
