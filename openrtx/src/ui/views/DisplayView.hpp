@@ -73,7 +73,9 @@ private:
         RowContrast, ///< Display contrast
 #endif
         RowSquelch,  ///< FM squelch level
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
         RowTimer,    ///< Standby timeout
+#endif
         RowBattery,  ///< Battery readout: percentage or icon
 #ifdef CONFIG_PIX_FMT_RGB565
         RowTheme,    ///< Standard or high contrast palette
