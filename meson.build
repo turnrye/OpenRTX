@@ -70,7 +70,8 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/PacketFramer.cpp',
                'openrtx/src/protocols/M17/SmsPacket.cpp',
                'openrtx/src/protocols/M17/IpFrame.cpp',
-               'openrtx/src/protocols/M17/IpPacket.cpp']
+               'openrtx/src/protocols/M17/IpPacket.cpp',
+               'openrtx/src/protocols/M17/ReflectorClient.cpp']
 
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
@@ -1583,6 +1584,10 @@ m17_ip_packet_test = executable('m17_ip_packet_test',
                                 sources : unit_test_src + ['tests/unit/M17_ip_packet.cpp'],
                                 kwargs  : unit_test_opts)
 
+m17_reflector_client_test = executable('m17_reflector_client_test',
+                                       sources : unit_test_src + ['tests/unit/M17_reflector_client.cpp'],
+                                       kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -1621,3 +1626,4 @@ test('M17 SMS Source Test', m17_sms_test)
 test('Volume Filter Test', volume_test)
 test('M17 IP Frame Test', m17_ip_frame_test)
 test('M17 IP Packet Test', m17_ip_packet_test)
+test('M17 Reflector Client Test', m17_reflector_client_test)
