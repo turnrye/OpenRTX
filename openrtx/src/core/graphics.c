@@ -405,6 +405,28 @@ void gfx_beginBand(uint16_t startRow)
 #endif
 }
 
+#ifdef CONFIG_SCREEN_RESIZABLE
+static uint16_t screen_w = CONFIG_SCREEN_WIDTH;  ///< Width in use
+static uint16_t screen_h = CONFIG_SCREEN_HEIGHT; ///< Height in use
+
+void gfx_setScreenSize(uint16_t width, uint16_t height)
+{
+    screen_w = (width < CONFIG_SCREEN_WIDTH) ? width : CONFIG_SCREEN_WIDTH;
+    screen_h = (height < CONFIG_SCREEN_HEIGHT) ? height : CONFIG_SCREEN_HEIGHT;
+    gfx_resetClipRect();
+}
+
+uint16_t gfx_getScreenWidth(void)
+{
+    return screen_w;
+}
+
+uint16_t gfx_getScreenHeight(void)
+{
+    return screen_h;
+}
+#endif
+
 void gfx_renderRows(uint16_t startRow, uint16_t endRow)
 {
 #if CONFIG_GFX_BAND_ROWS > 0
@@ -412,8 +434,8 @@ void gfx_renderRows(uint16_t startRow, uint16_t endRow)
     int16_t end = (int16_t)(band_y0 + CONFIG_GFX_BAND_ROWS);
     if (end > endRow)
         end = endRow;
-    if (end > CONFIG_SCREEN_HEIGHT)
-        end = CONFIG_SCREEN_HEIGHT;
+    if (end > GFX_SCREEN_HEIGHT)
+        end = GFX_SCREEN_HEIGHT;
     if (first >= end)
         return;
 
@@ -427,7 +449,7 @@ void gfx_renderRows(uint16_t startRow, uint16_t endRow)
 void gfx_render()
 {
 #if CONFIG_GFX_BAND_ROWS > 0
-    gfx_renderRows(0, CONFIG_SCREEN_HEIGHT);
+    gfx_renderRows(0, GFX_SCREEN_HEIGHT);
 #else
     display_render(framebuffer);
 #endif
@@ -442,8 +464,7 @@ void gfx_clearScreen()
 void gfx_fillScreen(color_t color)
 {
     point_t origin = { 0, 0 };
-    gfx_drawRect(origin, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, color,
-                 true);
+    gfx_drawRect(origin, GFX_SCREEN_WIDTH, GFX_SCREEN_HEIGHT, color, true);
 }
 
 void gfx_setClipRect(int16_t x, int16_t y, uint16_t width, uint16_t height)
@@ -456,14 +477,14 @@ void gfx_setClipRect(int16_t x, int16_t y, uint16_t width, uint16_t height)
 void gfx_resetClipRect(void)
 {
     clip_x0 = 0;
-    clip_x1 = CONFIG_SCREEN_WIDTH - 1;
-    set_clip_rows(0, CONFIG_SCREEN_HEIGHT - 1);
+    clip_x1 = GFX_SCREEN_WIDTH - 1;
+    set_clip_rows(0, GFX_SCREEN_HEIGHT - 1);
 }
 
 inline void gfx_setPixel(point_t pos, color_t color)
 {
-    if (pos.x >= CONFIG_SCREEN_WIDTH || pos.y >= CONFIG_SCREEN_HEIGHT
-        || pos.x < 0 || pos.y < 0)
+    if (pos.x >= GFX_SCREEN_WIDTH || pos.y >= GFX_SCREEN_HEIGHT || pos.x < 0
+        || pos.y < 0)
         return; // off the screen
 
     if ((pos.x < clip_x0) || (pos.x > clip_x1) || (pos.y < clip_y0)
@@ -563,10 +584,10 @@ void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
     uint16_t x_max = start.x + width - 1;
     uint16_t y_max = start.y + height - 1;
     bool perimeter = 0;
-    if (x_max > (CONFIG_SCREEN_WIDTH - 1))
-        x_max = CONFIG_SCREEN_WIDTH - 1;
-    if (y_max > (CONFIG_SCREEN_HEIGHT - 1))
-        y_max = CONFIG_SCREEN_HEIGHT - 1;
+    if (x_max > (GFX_SCREEN_WIDTH - 1))
+        x_max = GFX_SCREEN_WIDTH - 1;
+    if (y_max > (GFX_SCREEN_HEIGHT - 1))
+        y_max = GFX_SCREEN_HEIGHT - 1;
 
     // Visit only the pixels inside the clip, which in a band is a few rows
     int16_t x_from = (start.x > clip_x0) ? start.x : clip_x0;
@@ -753,15 +774,14 @@ uint8_t gfx_getFontLineHeight(fontSize_t size)
 
 uint16_t gfx_getTextWidth(fontSize_t size, const char *buf)
 {
-    return get_line_size(get_font(size), buf, strlen(buf), CONFIG_SCREEN_WIDTH);
+    return get_line_size(get_font(size), buf, strlen(buf), GFX_SCREEN_WIDTH);
 }
 
 point_t gfx_printBuffer(point_t start, fontSize_t size, textAlign_t alignment,
                         color_t color, const char *buf)
 {
     return gfx_printBufferClipped(start, size, alignment, color, buf,
-                                  CONFIG_SCREEN_WIDTH, 0,
-                                  CONFIG_SCREEN_HEIGHT - 1);
+                                  GFX_SCREEN_WIDTH, 0, GFX_SCREEN_HEIGHT - 1);
 }
 
 uint16_t gfx_measureText(fontSize_t size, const char *buf, uint16_t start_x,
