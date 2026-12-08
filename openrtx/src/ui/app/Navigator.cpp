@@ -95,6 +95,7 @@ void Navigator::rebuild(bool announce)
     if (l != nullptr)
         l->setPosition(memory.lists[static_cast<uint8_t>(built)]);
     v->restore();
+    v->setCanGoBack(depth > 1);
 
     activate(v, announce);
 }

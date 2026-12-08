@@ -178,6 +178,9 @@ typedef struct
     const char* east;
     const char* south;
     const char* west;
+    const char* ok;
+    const char* reset;
+    const char* set;
 }
 stringsTable_t;
 

@@ -167,6 +167,38 @@ public:
      */
     virtual NavIntent onEvent(const Event &e);
 
+    /**
+     * Get the keys a tap of the touch panel presses: views are written in
+     * terms of keys, so a tap acts as the key of what it lands on. By default
+     * that is the navigation icon of the top bar, or ENTER on the focusable
+     * object under the tap, which is focused first.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return the keyboard bitmask, zero when the tap lands on nothing.
+     */
+    virtual uint32_t onTap(const Point &p);
+
+    /**
+     * Name what the ENTER key does on this screen now, when nothing on the
+     * screen can be tapped for it. A target with a touch panel shows it in
+     * the top bar, where a tap on it presses ENTER.
+     *
+     * @return the name of the action, empty for none.
+     */
+    virtual UiText action() const
+    {
+        return UiText();
+    }
+
+    /**
+     * Tell the view whether a parent screen is under it, which a touch panel
+     * shows as the navigation icon of the top bar: back, or the menu on the
+     * home screen. Call it once the view is built.
+     *
+     * @param back: true if the view can be left for its parent.
+     */
+    void setCanGoBack(bool back);
+
     /** Get the view's widget-tree root. */
     virtual Screen &screen() = 0;
 

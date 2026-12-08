@@ -113,6 +113,21 @@ public:
         return chanName.area().w;
     }
 
+    /** Parts of the readout a tap can land on. */
+    enum class Part : uint8_t {
+        None,      ///< Neither
+        Frequency, ///< The frequency
+        Name,      ///< The channel name or M17 destination
+    };
+
+    /**
+     * Get the part of the readout at a position.
+     *
+     * @param p: position, in absolute screen coordinates.
+     * @return the part.
+     */
+    Part partAt(const Point &p) const;
+
 private:
     /**
      * What an open entry shows in place of the readout.

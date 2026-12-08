@@ -16,6 +16,12 @@ bool Object::onEvent(const Event &e)
     return false;
 }
 
+bool Object::onTap(const Point &p)
+{
+    (void)p;
+    return true;
+}
+
 void Object::addChild(Object *child)
 {
     if (child == nullptr)

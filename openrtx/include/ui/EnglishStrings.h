@@ -211,5 +211,11 @@ const stringsTable_t englishStrings =
     .south             = N_("S"),
     // i18n: compass point and hemisphere on the GPS screen, one letter
     .west              = N_("W"),
+    // i18n: touch button confirming what the screen asks
+    .ok                = N_("OK"),
+    // i18n: touch button resetting the settings to their defaults
+    .reset             = N_("Reset"),
+    // i18n: touch button opening the entry of a new value, as the time
+    .set               = N_("Set"),
 };
 #endif  // ENGLISHSTRINGS_H

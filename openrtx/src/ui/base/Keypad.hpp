@@ -52,6 +52,21 @@ constexpr bool kbdHasNumeric()
 }
 
 /**
+ * Check whether the target has a touch panel over its display. With one, the
+ * top bar shows a navigation icon and the screens take taps and drags.
+ *
+ * @return true if it has.
+ */
+constexpr bool hasTouchPanel()
+{
+#ifdef CONFIG_TOUCH
+    return true;
+#else
+    return false;
+#endif
+}
+
+/**
  * Check whether the space key of the text editors is '#' rather than '0'.
  *
  * @return true for '#'.

@@ -127,6 +127,18 @@ void SettingsListView::endEdit()
         refreshValue(editRow, false);
 }
 
+uint32_t SettingsListView::onTap(const Point &p)
+{
+    const int32_t row = listBox.rowAt(p);
+    if (!editing || (row < 0))
+        return View::onTap(p);
+
+    if (row != editRow)
+        return KEY_ENTER;
+
+    return (rowKind(editRow) == RowKind::Stepper) ? KEY_UP : 0u;
+}
+
 NavIntent SettingsListView::onEvent(const Event &e)
 {
     if (editing) {

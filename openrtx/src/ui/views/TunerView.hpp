@@ -80,6 +80,15 @@ public:
     NavIntent onEvent(const Event &e) override;
 
     /**
+     * Get the key a tap presses: on the selected tuner, '*' on the frequency,
+     * which edits it, and '#' on the M17 destination, which edits that.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return the keyboard bitmask, zero when the tap lands on nothing.
+     */
+    uint32_t onTap(const Point &p) override;
+
+    /**
      * Speak the channel summary in memory mode, the frequencies and mode in VFO
      * mode.
      */

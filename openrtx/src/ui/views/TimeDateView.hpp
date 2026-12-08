@@ -55,6 +55,12 @@ public:
     /** Edit, commit or cancel the entry, or go back on ESC. */
     NavIntent onEvent(const Event &e) override;
 
+    /** ENTER opens the entry, then stores what was typed. */
+    UiText action() const override
+    {
+        return editing ? STR(ok) : STR(set);
+    }
+
     /** The view's widget-tree root. */
     Screen &screen() override
     {

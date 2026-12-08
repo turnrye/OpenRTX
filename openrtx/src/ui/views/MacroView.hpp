@@ -57,6 +57,15 @@ public:
     NavIntent onEvent(const Event &e) override;
 
     /**
+     * Get the key a tap presses: the number key of the tile it lands on, or
+     * ESC on the navigation icon, which closes the menu.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return the keyboard bitmask, zero when the tap lands on neither.
+     */
+    uint32_t onTap(const Point &p) override;
+
+    /**
      * Get the widget tree.
      *
      * @return the screen.

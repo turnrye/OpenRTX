@@ -63,6 +63,9 @@ public:
     /** Re-resolve the pinned message and refresh what changed. */
     void syncFromState(const state_t &s) override;
 
+    /** ENTER replies to a message that can be replied to. */
+    UiText action() const override;
+
     /** Handle scrolling, stepping, reply and ESC. */
     NavIntent onEvent(const Event &e) override;
 

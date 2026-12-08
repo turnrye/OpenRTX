@@ -170,6 +170,11 @@ void MessageDetailView::refresh(const struct message *msg, size_t idx,
     tree.markAllDirty();
 }
 
+UiText MessageDetailView::action() const
+{
+    return shownReply ? STR(reply) : UiText();
+}
+
 void MessageDetailView::syncFromState(const state_t &s)
 {
     View::syncFromState(s);

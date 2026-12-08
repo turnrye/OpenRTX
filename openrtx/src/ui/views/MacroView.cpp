@@ -305,4 +305,14 @@ NavIntent MacroView::onEvent(const Event &e)
     return NavIntent::none();
 }
 
+uint32_t MacroView::onTap(const Point &p)
+{
+    /* Tile n is key n + 1, and the digit keys are consecutive bits. */
+    const uint8_t tile = tiles.tileAt(p);
+    if (tile >= MacroTiles::TILES)
+        return View::onTap(p);
+
+    return static_cast<uint32_t>(KEY_1) << tile;
+}
+
 } // namespace ortxui

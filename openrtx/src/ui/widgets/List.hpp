@@ -137,6 +137,22 @@ public:
     bool onEvent(const Event &e) override;
 
     /**
+     * Get the row at a position.
+     *
+     * @param p: position, in absolute screen coordinates.
+     * @return the row, or -1 when the position is on none.
+     */
+    int32_t rowAt(const Point &p) const;
+
+    /**
+     * Select the row under a tap.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return true when a row of a list with a selection was tapped.
+     */
+    bool onTap(const Point &p) override;
+
+    /**
      * Paint the rows in the window and the scroll bar.
      *
      * @param d: drawing context.

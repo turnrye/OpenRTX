@@ -8,11 +8,13 @@
 #include "base/Layout.hpp"
 #include "core/graphics.h"
 #include "core/messages.h"
+#include "interfaces/keyboard.h"
 #include "render/DrawCtx.hpp"
 #include "style/Symbols.hpp"
 #include "widgets/BatteryIcon.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 namespace ortxui
 {
@@ -36,6 +38,9 @@ static constexpr int16_t GAP = 4;   ///< Gap between slots
 
 /** Width of the left slot; fixed, so it balances the right one. */
 static constexpr int16_t LOCK_W = LARGE ? 36 : (REGULAR ? 28 : 22);
+
+/** Width of the navigation icon slot. */
+static constexpr int16_t NAV_W = LARGE ? 14 : (REGULAR ? 12 : 10);
 
 /** The widest battery percentage, which sizes its slot. */
 static constexpr char FULL_CHARGE[] = "100%";
@@ -85,6 +90,81 @@ void TopBar::reset(const UiText &title)
     charge = NO_CHARGE;
     shownGlyphs = 0;
     iconShown = state.settings.showBatteryIcon;
+    navIcon = NavIcon::None;
+    actionText = UiText();
+}
+
+void TopBar::setAction(const UiText &action)
+{
+    if (strcmp(action.str(), actionText.str()) == 0)
+        return;
+
+    actionText = action;
+    onLayout();
+    invalidate();
+}
+
+void TopBar::setNavIcon(NavIcon icon)
+{
+    if (icon == navIcon)
+        return;
+
+    navIcon = icon;
+    onLayout();
+    invalidate();
+}
+
+int16_t TopBar::navWidth() const
+{
+    return (navIcon == NavIcon::None) ? 0 : (NAV_W + GAP);
+}
+
+uint32_t TopBar::navKey(const Point &p) const
+{
+    /* The icon is small: the tap may land anywhere left of the title. */
+    const Rect target = { bounds.x, bounds.y,
+                          static_cast<uint16_t>(PAD_X + navWidth() + LOCK_W),
+                          bounds.h };
+    if ((navIcon != NavIcon::None) && contains(target, p))
+        return (navIcon == NavIcon::Back) ? KEY_ESC : KEY_ENTER;
+
+    /* The action is tapped anywhere right of the title. */
+    const int16_t actionW = static_cast<int16_t>(rightWidth() + GAP + PAD_X);
+    const Rect action = { static_cast<int16_t>(bounds.right() - actionW),
+                          bounds.y, static_cast<uint16_t>(actionW), bounds.h };
+    if (!actionText.empty() && contains(action, p))
+        return KEY_ENTER;
+
+    return 0u;
+}
+
+void TopBar::drawNavIcon(DrawCtx &d, const Rect &box) const
+{
+    const int16_t midY = static_cast<int16_t>(box.y + box.h / 2);
+    const int16_t left = box.x;
+    const int16_t right = box.right();
+    const int16_t reach = static_cast<int16_t>(box.w / 3);
+
+    if (navIcon == NavIcon::Menu) {
+        /* Three bars. */
+        for (int16_t dy = -reach; dy <= reach;
+             dy = static_cast<int16_t>(dy + reach)) {
+            const int16_t y = static_cast<int16_t>(midY + dy);
+            d.line({ left, y }, { right, y }, Sem::OnSurface);
+        }
+        return;
+    }
+
+    /* An arrow pointing left: the shaft, then the head. */
+    d.line({ left, midY }, { right, midY }, Sem::OnSurface);
+    d.lineAA({ left, midY },
+             { static_cast<int16_t>(left + reach),
+               static_cast<int16_t>(midY - reach) },
+             Sem::OnSurface);
+    d.lineAA({ left, midY },
+             { static_cast<int16_t>(left + reach),
+               static_cast<int16_t>(midY + reach) },
+             Sem::OnSurface);
 }
 
 const char *TopBar::middleText(char *clock) const
@@ -101,6 +181,9 @@ const char *TopBar::middleText(char *clock) const
 
 int16_t TopBar::rightWidth() const
 {
+    if (!actionText.empty())
+        return static_cast<int16_t>(gfx_getTextWidth(FONT, actionText.str()));
+
     if (iconShown)
         return ICON_W;
 
@@ -153,7 +236,7 @@ void TopBar::onLayout()
     if ((cw <= 0) || (ch <= 0))
         return;
 
-    const int middle = cw - LOCK_W - rightWidth() - 2 * GAP;
+    const int middle = cw - navWidth() - LOCK_W - rightWidth() - 2 * GAP;
     middleW = static_cast<uint16_t>((middle > 0) ? middle : 0);
 
     /* The text slots are centred at their line height. */
@@ -168,6 +251,11 @@ void TopBar::draw(DrawCtx &d)
     const int16_t textY = static_cast<int16_t>(
         bounds.y + (static_cast<int>(bounds.h) - textH) / 2);
     int16_t x = static_cast<int16_t>(bounds.x + PAD_X);
+
+    if (navIcon != NavIcon::None) {
+        drawNavIcon(d, { x, bounds.y, static_cast<uint16_t>(NAV_W), bounds.h });
+        x = static_cast<int16_t>(x + navWidth());
+    }
 
     paintText(d, { x, textY, static_cast<uint16_t>(LOCK_W), textH },
               TEXT_ALIGN_LEFT, Sem::Accent, LEFT_GLYPHS[shownGlyphs]);
@@ -185,7 +273,10 @@ void TopBar::draw(DrawCtx &d)
     paintText(d, box, TEXT_ALIGN_CENTER, Sem::OnSurface, middle, true);
     x = static_cast<int16_t>(x + LOCK_W + GAP + middleW + GAP);
 
-    if (!iconShown) {
+    if (!actionText.empty()) {
+        paintText(d, { x, textY, static_cast<uint16_t>(rightWidth()), textH },
+                  TEXT_ALIGN_RIGHT, Sem::Accent, actionText.str());
+    } else if (!iconShown) {
         char pct[8] = "";
         if (charge != NO_CHARGE)
             sniprintf(pct, sizeof(pct), "%u%%", charge);
