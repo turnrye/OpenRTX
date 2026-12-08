@@ -8,6 +8,7 @@
 #define EMULATOR_H
 
 #include "interfaces/keyboard.h"
+#include "interfaces/touch.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include "SDL2/SDL.h"
@@ -46,5 +47,25 @@ extern emulator_state_t emulator_state;
 void emulator_start();
 
 keyboard_t emulator_getKeys();
+
+/**
+ * Read the touch panel state scripted by the shell commands 'tap' and 'drag',
+ * one state per call.
+ *
+ * @param point: filled with the touched position, when touched.
+ * @return true if the script touches the panel in this scan.
+ */
+bool emulator_getTouch(struct touchPoint *point);
+
+/**
+ * Read the next character typed by the shell command 'type'. Called by the
+ * thread that calls emulator_dropChars().
+ *
+ * @return the character, zero when none waits.
+ */
+char emulator_getChar(void);
+
+/** Drop the typed characters not read yet. */
+void emulator_dropChars(void);
 
 #endif /* EMULATOR_H */

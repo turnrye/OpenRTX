@@ -8,6 +8,7 @@
 #define SDL_ENGINE_H
 
 #include "interfaces/keyboard.h"
+#include "interfaces/touch.h"
 #include "SDL2/SDL.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -93,5 +94,74 @@ void sdlDisplay_takeBands(void *pixels);
  * @return a keyboard_t bit field with the keys currently being pressed.
  */
 keyboard_t sdlEngine_getKeys();
+
+/**
+ * Thread-safe function reading the touch panel the pointer emulates over the
+ * display. A touch shorter than the time between two calls is still reported,
+ * once.
+ *
+ * @param point: filled with the touched position, in display pixels.
+ * @return true while the display is touched.
+ */
+bool sdlEngine_getTouch(struct touchPoint *point);
+
+/**
+ * Thread-safe function showing or hiding the text keyboard: the on-screen
+ * one of a phone, or the PC keyboard typing text instead of pressing radio
+ * keys. Typed characters are kept only while it shows.
+ *
+ * @param show: true to show it.
+ */
+void sdlEngine_showTextInput(bool show);
+
+/**
+ * Thread-safe function returning the next character typed on the text
+ * keyboard.
+ *
+ * @return an ASCII character, '\b' for backspace, '\n' for enter, or zero
+ * when nothing was typed.
+ */
+char sdlEngine_getChar();
+
+/**
+ * Thread-safe function ending the touch in progress without a tap, for a
+ * touch the host took over and will never report as lifted.
+ */
+void sdlEngine_cancelTouch();
+
+/**
+ * Thread-safe function telling whether the last touch was cancelled. Reading
+ * it clears it.
+ *
+ * @return true if it was.
+ */
+bool sdlEngine_touchCancelled();
+
+/**
+ * Thread-safe function returning the size the screen should have: that of
+ * the window for a resizable screen, the fixed one otherwise.
+ *
+ * @param width: filled with the width in pixels.
+ * @param height: filled with the height in pixels.
+ */
+void sdlEngine_getScreenSize(uint16_t *width, uint16_t *height);
+
+/**
+ * Thread-safe function telling the window the size of the frames the display
+ * driver hands over from now on.
+ *
+ * @param width: width in pixels.
+ * @param height: height in pixels.
+ */
+void sdlEngine_setFrameSize(uint16_t width, uint16_t height);
+
+/**
+ * Thread-safe function asking the window to take a size, as a user dragging
+ * its border or turning a phone does.
+ *
+ * @param width: width in window pixels, not zero.
+ * @param height: height in window pixels.
+ */
+void sdlEngine_resizeWindow(uint16_t width, uint16_t height);
 
 #endif /* SDL_ENGINE_H */

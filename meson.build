@@ -399,6 +399,8 @@ linux_src = ['platform/targets/linux/emulator/emulator.c',
              'platform/targets/linux/emulator/sdl_engine.c',
              'platform/drivers/display/display_libSDL.c',
              'platform/drivers/keyboard/keyboard_linux.c',
+             'platform/drivers/keyboard/text_keyboard_linux.c',
+             'platform/drivers/touch/touch_linux.c',
              'platform/drivers/NVM/nvmem_linux.c',
              'platform/drivers/GPS/gps_linux.c',
              'platform/mcu/x86_64/drivers/delays.c',
@@ -462,6 +464,15 @@ linux_mod17_def = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIG
 linux_rt950pro_def = linux_def + {'CONFIG_SCREEN_WIDTH': '240', 'CONFIG_SCREEN_HEIGHT': '320', 'CONFIG_PIX_FMT_RGB565': '',
                                   'CONFIG_GFX_BAND_ROWS': '8', 'CONFIG_UI_TUNERS': '3',
                                   'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+
+#
+# Touch screen emulator: 240x320 portrait colour, GPS, RTC, arrows and 0-9
+# keys. The Android build is this one.
+#
+linux_touch_def = linux_def + {'CONFIG_SCREEN_WIDTH': '640', 'CONFIG_SCREEN_HEIGHT': '640', 'CONFIG_SCREEN_RESIZABLE': '',
+                               'CONFIG_PIX_FMT_RGB565': '',
+                               'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': '',
+                               'CONFIG_TOUCH': '', 'CONFIG_TEXT_KEYBOARD': ''}
 
 linux_c_args   = ['-ffunction-sections', '-fdata-sections', '-std=gnu17']
 linux_cpp_args = ['-ffunction-sections', '-fdata-sections', '-std=c++14']
@@ -723,6 +734,8 @@ linux_mod17_c_args   = linux_c_args
 linux_mod17_cpp_args = linux_cpp_args
 linux_rt950pro_c_args   = linux_c_args
 linux_rt950pro_cpp_args = linux_cpp_args
+linux_touch_c_args   = linux_c_args
+linux_touch_cpp_args = linux_cpp_args
 
 foreach k, v : linux_default_def
   if v == ''
@@ -771,6 +784,16 @@ foreach k, v : linux_rt950pro_def
   else
     linux_rt950pro_c_args   += '-D@0@=@1@'.format(k, v)
     linux_rt950pro_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
+foreach k, v : linux_touch_def
+  if v == ''
+    linux_touch_c_args   += '-D@0@'.format(k)
+    linux_touch_cpp_args += '-D@0@'.format(k)
+  else
+    linux_touch_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_touch_cpp_args += '-D@0@=@1@'.format(k, v)
   endif
 endforeach
 
@@ -909,6 +932,15 @@ linux_rt950pro_opts = {
     'link_args'          : linux_l_args
 }
 
+linux_touch_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'c_args'             : linux_touch_c_args,
+    'cpp_args'           : linux_touch_cpp_args,
+    'link_args'          : linux_l_args
+}
+
 md3x0_opts = {
   'sources'            : md3x0_src,
   'include_directories': md3x0_inc,
@@ -1042,6 +1074,12 @@ targets = [
   {
     'name'     : 'linux_rt950pro',
     'opts'     : linux_rt950pro_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
+    'name'     : 'linux_touch',
+    'opts'     : linux_touch_opts,
     'flashable': false,
     'cpu'      : 'linux'
   },

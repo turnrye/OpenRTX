@@ -47,6 +47,9 @@
 /* How often the key commands check whether the UI has read their keys. */
 #define KEY_POLL_MS 1
 
+#define SHELL_TOUCHQ_LEN 32 ///< Scripted touch panel states that can wait
+#define SHELL_DRAG_STEPS 12 ///< Panel scans a scripted drag takes
+
 /* Custom SDL Event to request a screenshot */
 extern Uint32 SDL_Screenshot_Event;
 
@@ -94,6 +97,69 @@ static int _skq_head;
 static int _skq_tail;
 static int _skq_in;
 static int _skq_out;
+
+/**
+ * A touch panel state scripted by the shell.
+ */
+struct shellTouch {
+    struct touchPoint point; ///< Touched position
+    bool touched;            ///< Whether the panel is touched
+};
+
+/* Touch panel states scripted by the shell, one read per panel scan, counted
+ * as the key states are. */
+static struct shellTouch shellTouchq[SHELL_TOUCHQ_LEN];
+static int stq_head;
+static int stq_tail;
+static int stq_in;
+static int stq_out;
+
+#define SHELL_CHARQ_LEN 64         ///< Scripted characters that can wait
+#define SHELL_TYPE_TIMEOUT_MS 1000 ///< Longest wait for typed text to be read
+
+static char shellCharq[SHELL_CHARQ_LEN]; ///< Scripted characters, a ring
+static uint32_t scq_in;                  ///< Characters queued so far
+static uint32_t scq_out;                 ///< Characters read so far
+
+/**
+ * Queue a character typed by the shell command 'type'.
+ *
+ * @param c: ASCII character, '\b' or '\n'.
+ */
+static void shellChars_put(char c)
+{
+    const uint32_t in = __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE);
+    if ((in - __atomic_load_n(&scq_out, __ATOMIC_ACQUIRE)) >= SHELL_CHARQ_LEN) {
+        printf("too many characters!\n");
+        return;
+    }
+
+    shellCharq[in % SHELL_CHARQ_LEN] = c;
+    __atomic_store_n(&scq_in, in + 1, __ATOMIC_RELEASE);
+}
+
+/**
+ * Queue a touch panel state for the next free panel scan.
+ *
+ * @param touched: whether the panel is touched.
+ * @param x: touched column, in display pixels.
+ * @param y: touched row, in display pixels.
+ */
+static void shellTouchq_put(bool touched, int x, int y)
+{
+    if ((__atomic_load_n(&stq_in, __ATOMIC_ACQUIRE)
+         - __atomic_load_n(&stq_out, __ATOMIC_ACQUIRE))
+        >= SHELL_TOUCHQ_LEN) {
+        printf("too many touches!\n");
+        return;
+    }
+
+    shellTouchq[stq_tail].touched = touched;
+    shellTouchq[stq_tail].point.x = (int16_t)x;
+    shellTouchq[stq_tail].point.y = (int16_t)y;
+    __atomic_fetch_add(&stq_in, 1, __ATOMIC_RELEASE);
+    stq_tail = (stq_tail + 1) % SHELL_TOUCHQ_LEN;
+}
 
 /**
  * Queue a key state for the next free keyboard scan. A 0 entry is a release,
@@ -144,6 +210,140 @@ static void waitKeysRead(void)
         usleep(KEY_POLL_MS * 1000);
 
     waitScans(2);
+}
+
+/**
+ * Wait until the UI has read every touch panel state queued by the shell and
+ * handled the gesture they make.
+ */
+static void waitTouchesRead(void)
+{
+    while ((__atomic_load_n(&stq_in, __ATOMIC_ACQUIRE)
+            > __atomic_load_n(&stq_out, __ATOMIC_ACQUIRE))
+           && !emulator_state.powerOff)
+        usleep(KEY_POLL_MS * 1000);
+
+    waitScans(2);
+}
+
+/**
+ * Shell command 'type': type text on the text keyboard, with \\b for
+ * backspace and \\n for enter, and wait until the UI has read it, or for a
+ * second when it has no entry open and reads nothing.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: words to type, a space between them.
+ * @return SH_CONTINUE.
+ */
+static int shell_type(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    for (int a = 0; (a < _argc) && (_argv[a] != NULL); a++) {
+        if (a > 0)
+            shellChars_put(' ');
+        for (const char *c = _argv[a]; *c != '\0'; c++) {
+            if ((c[0] == '\\') && (c[1] == 'b')) {
+                shellChars_put('\b');
+                c++;
+            } else if ((c[0] == '\\') && (c[1] == 'n')) {
+                shellChars_put('\n');
+                c++;
+            } else {
+                shellChars_put(*c);
+            }
+        }
+    }
+
+    for (uint32_t ms = 0; ms < SHELL_TYPE_TIMEOUT_MS; ms += KEY_POLL_MS) {
+        if (__atomic_load_n(&scq_out, __ATOMIC_ACQUIRE)
+            == __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE))
+            break;
+        usleep(KEY_POLL_MS * 1000);
+    }
+
+    waitScans(2);
+    return SH_CONTINUE;
+}
+
+/**
+ * Shell command 'resize': give the window a size.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: width and height, in window pixels.
+ * @return SH_CONTINUE, or SH_ERR if an argument is missing or not a size.
+ */
+static int shell_resize(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    if ((_argc < 2) || (_argv[0] == NULL) || (_argv[1] == NULL)
+        || (atoi(_argv[0]) <= 0) || (atoi(_argv[1]) <= 0)) {
+        printf("usage: resize <width> <height>\n");
+        return SH_ERR;
+    }
+
+    sdlEngine_resizeWindow((uint16_t)atoi(_argv[0]), (uint16_t)atoi(_argv[1]));
+    return SH_CONTINUE;
+}
+
+/**
+ * Shell command 'tap': touch the display at a position and let go.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: column and row, in display pixels.
+ * @return SH_CONTINUE, or SH_ERR if an argument is missing.
+ */
+static int shell_tap(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    if ((_argc < 2) || (_argv[0] == NULL) || (_argv[1] == NULL)) {
+        printf("usage: tap <x> <y>\n");
+        return SH_ERR;
+    }
+
+    shellTouchq_put(true, atoi(_argv[0]), atoi(_argv[1]));
+    shellTouchq_put(false, 0, 0);
+    waitTouchesRead();
+    return SH_CONTINUE;
+}
+
+/**
+ * Shell command 'drag': touch the display at a position, move to another in
+ * a straight line and let go.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: column and row of the start, then of the end, in display
+ * pixels.
+ * @return SH_CONTINUE, or SH_ERR if an argument is missing.
+ */
+static int shell_drag(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    if ((_argc < 4) || (_argv[3] == NULL)) {
+        printf("usage: drag <x0> <y0> <x1> <y1>\n");
+        return SH_ERR;
+    }
+
+    const int x0 = atoi(_argv[0]);
+    const int y0 = atoi(_argv[1]);
+    const int x1 = atoi(_argv[2]);
+    const int y1 = atoi(_argv[3]);
+
+    for (int i = 0; i <= SHELL_DRAG_STEPS; i++) {
+        shellTouchq_put(true, x0 + (((x1 - x0) * i) / SHELL_DRAG_STEPS),
+                        y0 + (((y1 - y0) * i) / SHELL_DRAG_STEPS));
+    }
+
+    shellTouchq_put(false, 0, 0);
+    waitTouchesRead();
+    return SH_CONTINUE;
 }
 
 static keyboard_t keyname2keyboard(char *name)
@@ -602,6 +802,10 @@ static _climenu_option _options[] = {
     {"keycombo", "Press a bunch of keys simultaneously", NULL, pressMultiKeys },
     {"keyhold",  "Hold keys down until 'keyrelease' (e.g. 'keyhold MONI')", NULL, holdKeys },
     {"keyrelease", "Release keys held by 'keyhold'", NULL, releaseKeys },
+    {"type",     "<text> Type on the text keyboard; \\\\b is backspace, \\\\n enter", NULL, shell_type },
+    {"resize",   "<width> <height> Resize the window, in window pixels", NULL, shell_resize },
+    {"tap",      "<x> <y> Tap the display at a position, in display pixels", NULL, shell_tap },
+    {"drag",     "<x0> <y0> <x1> <y1> Drag across the display, in display pixels", NULL, shell_drag },
     {"show",     "Show current radio state (ptt, rssi, etc)", NULL, printState},
     {"screenshot", "[screenshot.bmp] Save screenshot to first arg or screenshot.bmp if none given",
                                 NULL,   screenshot
@@ -799,4 +1003,36 @@ keyboard_t emulator_getKeys()
     }
 
     return out;
+}
+
+bool emulator_getTouch(struct touchPoint *point)
+{
+    if (__atomic_load_n(&stq_in, __ATOMIC_ACQUIRE)
+        <= __atomic_load_n(&stq_out, __ATOMIC_ACQUIRE))
+        return false;
+
+    const struct shellTouch *t = &shellTouchq[stq_head];
+    const bool touched = t->touched;
+    *point = t->point;
+    stq_head = (stq_head + 1) % SHELL_TOUCHQ_LEN;
+    __atomic_fetch_add(&stq_out, 1, __ATOMIC_RELEASE);
+
+    return touched;
+}
+
+char emulator_getChar(void)
+{
+    const uint32_t out = __atomic_load_n(&scq_out, __ATOMIC_ACQUIRE);
+    if (out == __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE))
+        return '\0';
+
+    const char c = shellCharq[out % SHELL_CHARQ_LEN];
+    __atomic_store_n(&scq_out, out + 1, __ATOMIC_RELEASE);
+    return c;
+}
+
+void emulator_dropChars(void)
+{
+    __atomic_store_n(&scq_out, __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE),
+                     __ATOMIC_RELEASE);
 }
