@@ -26,18 +26,28 @@
 // awaiting a user gesture) cannot block the producing thread forever.
 #define PLAY_DRAIN_TIMEOUT_MS 2000
 
+// Upper bound on the wait for a chunk of captured audio, in ms. A device that
+// delivers nothing for this long ends the stream instead of hanging its reader.
+#define CAPTURE_TIMEOUT_MS 2000
+
 struct sdlPlayState {
     SDL_AudioDeviceID dev;
     int idleHalf;
 };
 
+struct sdlCaptureState {
+    SDL_AudioDeviceID dev;
+    int readyHalf;
+};
+
 /**
  * \internal
- * Open the SDL playback device in the stream's format. allowed_changes is 0 so
- * SDL hands us exactly the requested format and performs any rate/format
- * conversion to the underlying hardware internally.
+ * Open the SDL playback or capture device in the stream's format.
+ * allowed_changes is 0 so SDL hands us exactly the requested format and
+ * performs any rate/format conversion to the underlying hardware internally.
  */
-static SDL_AudioDeviceID openDevice(const struct streamCtx *ctx)
+static SDL_AudioDeviceID openDevice(const struct streamCtx *ctx,
+                                    const int isCapture)
 {
     SDL_AudioSpec want;
     SDL_AudioSpec have;
@@ -47,7 +57,7 @@ static SDL_AudioDeviceID openDevice(const struct streamCtx *ctx)
     want.channels = 1;
     want.samples = 256;
 
-    return SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    return SDL_OpenAudioDevice(NULL, isCapture, &want, &have, 0);
 }
 
 static int sdlPlay_start(const uint8_t instance, const void *config,
@@ -67,7 +77,7 @@ static int sdlPlay_start(const uint8_t instance, const void *config,
     if (state == NULL)
         return -ENOMEM;
 
-    state->dev = openDevice(ctx);
+    state->dev = openDevice(ctx, 0);
     if (state->dev == 0) {
         free(state);
         return -EIO;
@@ -170,6 +180,104 @@ static void sdlPlay_halt(struct streamCtx *ctx)
     ctx->running = 0;
 }
 
+/*
+ * The capture driver uses the queue API as the playback one does: SDL queues
+ * the captured audio and sync() blocks until a whole chunk of it can be read.
+ */
+
+static int sdlCapture_start(const uint8_t instance, const void *config,
+                            struct streamCtx *ctx)
+{
+    (void)instance;
+    (void)config;
+
+    if (ctx == NULL)
+        return -EINVAL;
+
+    if (ctx->running != 0)
+        return -EBUSY;
+
+    struct sdlCaptureState *state = static_cast<struct sdlCaptureState *>(
+        malloc(sizeof(struct sdlCaptureState)));
+    if (state == NULL)
+        return -ENOMEM;
+
+    state->dev = openDevice(ctx, 1);
+    if (state->dev == 0) {
+        free(state);
+        return -EIO;
+    }
+
+    state->readyHalf = 0;
+    ctx->priv = state;
+    ctx->running = 1;
+    SDL_PauseAudioDevice(state->dev, 0);
+
+    return 0;
+}
+
+static int sdlCapture_data(struct streamCtx *ctx, stream_sample_t **buf)
+{
+    if (ctx->running == 0)
+        return -1;
+
+    struct sdlCaptureState *state = (struct sdlCaptureState *)ctx->priv;
+    size_t size = ctx->bufSize;
+    if (ctx->bufMode == BUF_CIRC_DOUBLE)
+        size /= 2;
+
+    *buf = ctx->buffer + (state->readyHalf * size);
+
+    return (int)size;
+}
+
+static int sdlCapture_sync(struct streamCtx *ctx, uint8_t dirty)
+{
+    (void)dirty;
+
+    if (ctx->running == 0)
+        return -1;
+
+    struct sdlCaptureState *state = (struct sdlCaptureState *)ctx->priv;
+    size_t size = ctx->bufSize;
+    if (ctx->bufMode == BUF_CIRC_DOUBLE) {
+        size /= 2;
+        state->readyHalf ^= 1;
+    }
+
+    Uint32 bytes = (Uint32)(size * sizeof(stream_sample_t));
+    stream_sample_t *half = ctx->buffer + (state->readyHalf * size);
+
+    // Block until a whole chunk has been captured, as a hardware driver
+    // blocks on its DMA syncpoint. Bounded so a stalled device cannot wedge
+    // the reader indefinitely.
+    int guard = 0;
+    while (SDL_GetQueuedAudioSize(state->dev) < bytes) {
+        if (guard >= CAPTURE_TIMEOUT_MS)
+            return -1;
+
+        SDL_Delay(1);
+        guard += 1;
+    }
+
+    SDL_DequeueAudio(state->dev, half, bytes);
+
+    return 0;
+}
+
+static void sdlCapture_stop(struct streamCtx *ctx)
+{
+    if (ctx->running == 0)
+        return;
+
+    struct sdlCaptureState *state = (struct sdlCaptureState *)ctx->priv;
+
+    SDL_CloseAudioDevice(state->dev);
+    free(state);
+    ctx->priv = NULL;
+    ctx->running = 0;
+}
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wc++20-extensions"
@@ -179,5 +287,13 @@ const struct audioDriver sdl_play_audio_driver __attribute__((aligned(8))) = {
     .sync = sdlPlay_sync,
     .stop = sdlPlay_stop,
     .terminate = sdlPlay_halt,
+};
+
+const struct audioDriver sdl_rec_audio_driver __attribute__((aligned(8))) = {
+    .start = sdlCapture_start,
+    .data = sdlCapture_data,
+    .sync = sdlCapture_sync,
+    .stop = sdlCapture_stop,
+    .terminate = sdlCapture_stop,
 };
 #pragma GCC diagnostic pop
