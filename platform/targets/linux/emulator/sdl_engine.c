@@ -604,6 +604,11 @@ static void handlePointer(const SDL_Event *ev)
 
 static bool set_brightness(uint8_t brightness)
 {
+#ifdef CONFIG_SCREEN_HOST_BACKLIGHT
+    // The host owns the backlight: the picture is always at full level
+    brightness = 255;
+#endif
+
     /*
      * When this texture is rendered, during the copy operation each source
      * color channel is modulated by the appropriate color value according to

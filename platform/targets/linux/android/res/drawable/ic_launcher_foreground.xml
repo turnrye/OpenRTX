@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!-- A handheld radio, inside the 66 dp safe zone of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Antenna -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,24 h5 v20 h-5 z" />
+    <!-- Knob -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,36 h8 v8 h-8 z" />
+    <!-- Body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,42 h24 a4,4 0 0 1 4,4 v34 a4,4 0 0 1 -4,4 h-24 a4,4 0 0 1 -4,-4 v-34 a4,4 0 0 1 4,-4 z" />
+    <!-- Display -->
+    <path
+        android:fillColor="#E8402A"
+        android:pathData="M43,47 h22 v12 h-22 z" />
+    <!-- Keypad -->
+    <path
+        android:fillColor="#1B1B1F"
+        android:pathData="M43,63 h6 v4 h-6 z M51,63 h6 v4 h-6 z M59,63 h6 v4 h-6 z M43,70 h6 v4 h-6 z M51,70 h6 v4 h-6 z M59,70 h6 v4 h-6 z M43,77 h6 v4 h-6 z M51,77 h6 v4 h-6 z M59,77 h6 v4 h-6 z" />
+</vector>

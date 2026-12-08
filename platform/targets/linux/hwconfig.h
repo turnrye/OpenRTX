@@ -17,8 +17,13 @@ enum Mod17Flags {
     MOD17_FLAGS_SOFTPOT = 2,
 };
 
-/* Screen has adjustable brightness */
+/* Screen has adjustable brightness, unless the device hosting it owns the
+ * backlight: a phone dims and sleeps its screen by its own settings, so the
+ * build for one defines CONFIG_SCREEN_HOST_BACKLIGHT and the firmware has
+ * neither a brightness nor a standby timer. */
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
 #define CONFIG_SCREEN_BRIGHTNESS
+#endif
 
 /* Anti-aliased fonts on the colour emulator; the pixel format comes from the
  * build. */
