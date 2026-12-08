@@ -103,12 +103,13 @@ static constexpr uint32_t CLICK_KEYS = KBD_CHAR_MASK | KEY_ENTER | KEY_ESC
 template <typename Paint>
 static void drawScreen(Paint paint, int16_t top = 0, int16_t bottom = INT16_MAX)
 {
-    for (uint16_t y = 0; y < CONFIG_SCREEN_HEIGHT; y += GFX_BAND_ROWS) {
+    for (uint16_t y = 0; y < GFX_SCREEN_HEIGHT; y += GFX_BAND_ROWS) {
         if ((static_cast<int32_t>(y) + GFX_BAND_ROWS <= top) || (y >= bottom))
             continue;
 
         gfx_beginBand(y);
-        const Rect band = { 0, static_cast<int16_t>(y), CONFIG_SCREEN_WIDTH,
+        const Rect band = { 0, static_cast<int16_t>(y),
+                            static_cast<uint16_t>(GFX_SCREEN_WIDTH),
                             GFX_BAND_ROWS };
         DrawCtx d(band);
         d.clearScreen(Sem::Background);
@@ -201,8 +202,31 @@ extern "C" bool ui_checkStandby(long long time_since_last_event)
     return false;
 }
 
+#ifdef CONFIG_SCREEN_RESIZABLE
+/**
+ * Take the size the screen has now.
+ *
+ * @return true if it changed, and what shows must be laid out again.
+ */
+static bool followScreenSize()
+{
+    uint16_t width = 0;
+    uint16_t height = 0;
+    display_getSize(&width, &height);
+    if ((width == GFX_SCREEN_WIDTH) && (height == GFX_SCREEN_HEIGHT))
+        return false;
+
+    gfx_setScreenSize(width, height);
+    return true;
+}
+#endif
+
 extern "C" void ui_init()
 {
+#ifdef CONFIG_SCREEN_RESIZABLE
+    followScreenSize();
+#endif
+
     evQueue_rdPos = 0;
     evQueue_wrPos = 0;
     statusQueued = false;
@@ -226,9 +250,13 @@ extern "C" void ui_init()
 
 extern "C" void ui_drawSplashScreen()
 {
-    const Point logo = { 0, static_cast<int16_t>((CONFIG_SCREEN_HEIGHT / 2)
+#ifdef CONFIG_SCREEN_RESIZABLE
+    followScreenSize();
+#endif
+
+    const Point logo = { 0, static_cast<int16_t>((GFX_SCREEN_HEIGHT / 2)
                                                  - SPLASH_LOGO_RISE) };
-    const Point call = { 0, static_cast<int16_t>(CONFIG_SCREEN_HEIGHT
+    const Point call = { 0, static_cast<int16_t>(GFX_SCREEN_HEIGHT
                                                  - SPLASH_CALL_RISE) };
     /* The logo is drawn crisp in the accent colour, then the text setting is
      * put back for the screens after it. */
@@ -466,6 +494,14 @@ static void handleTick(long long now, bool *sync_rtx)
         nav.presentOverlay(&volumeOverlay, now, VOLUME_HUD_MS);
 
     nav.tickOverlay(now);
+
+#ifdef CONFIG_SCREEN_RESIZABLE
+    /* A screen that changed size is laid out again as it stands. */
+    if (followScreenSize()) {
+        gfx_clearScreen();
+        nav.relayout();
+    }
+#endif
 
     /* Keying up closes a latched macro menu, so PTT is not left blocked. */
     if (macroLatched && platform_getPttStatus())

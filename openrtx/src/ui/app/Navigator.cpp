@@ -71,6 +71,13 @@ void Navigator::closeModal()
     rebuild(false);
 }
 
+void Navigator::relayout()
+{
+    rebuild(false);
+    if (overlayView != nullptr)
+        overlayView->screen().markAllDirty();
+}
+
 void Navigator::rebuild(bool announce)
 {
     View *old = viewSlot.view();

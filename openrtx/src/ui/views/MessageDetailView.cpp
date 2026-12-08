@@ -39,7 +39,7 @@ void MessageDetailView::build()
     const fontSize_t text = REGULAR ? FONT_SIZE_8PT : FONT_SIZE_6PT;
     const fontSize_t small = REGULAR ? FONT_SIZE_6PT : FONT_SIZE_5PT;
 
-    root.setArea({ 0, 0, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT });
+    root.setArea(screenArea());
     root.setAxis(Axis::Column);
 
     TopBar &bar = useTopBar(STR(message));

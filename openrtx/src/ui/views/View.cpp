@@ -22,7 +22,8 @@ static TopBar sharedTopBar;
 
 Rect View::screenArea()
 {
-    return { 0, 0, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT };
+    return { 0, 0, static_cast<uint16_t>(GFX_SCREEN_WIDTH),
+             static_cast<uint16_t>(GFX_SCREEN_HEIGHT) };
 }
 
 TopBar &View::topBar()
