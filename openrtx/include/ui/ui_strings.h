@@ -181,6 +181,12 @@ typedef struct
     const char* ok;
     const char* reset;
     const char* set;
+    const char* reflector;
+    const char* module;
+    const char* link;
+    const char* linkConnecting;
+    const char* linkUp;
+    const char* linkRefused;
 }
 stringsTable_t;
 

@@ -59,12 +59,18 @@ constexpr char CHARS_TEXT[] =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
     ".,?!-/@#'()&:;+*=";
 
+/** Host name or address of a server, with an optional ":port". */
+constexpr char CHARS_HOST[] = " abcdefghijklmnopqrstuvwxyz0123456789.-:";
+
 /** Character set of a callsign. */
 constexpr Charset CHARSET_CALLSIGN{ CHARS_CALLSIGN,
                                     sizeof(CHARS_CALLSIGN) - 1 };
 
 /** Character set of free text. */
 constexpr Charset CHARSET_TEXT{ CHARS_TEXT, sizeof(CHARS_TEXT) - 1 };
+
+/** Character set of a host name. */
+constexpr Charset CHARSET_HOST{ CHARS_HOST, sizeof(CHARS_HOST) - 1 };
 
 /**
  * ETSI phone-style multi-tap table for numeric keypads: repeated presses of one

@@ -696,3 +696,33 @@ msgstr ""
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Set"
 msgstr ""
+
+#. i18n: M17 settings row, the internet reflector the radio links to
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Reflector"
+msgstr ""
+
+#. i18n: M17 settings row, the module (room) of the reflector, a letter
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Module"
+msgstr ""
+
+#. i18n: M17 settings row, the state of the link to the reflector
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Link"
+msgstr ""
+
+#. i18n: state of the reflector link, waiting for the reflector to answer
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Connecting"
+msgstr ""
+
+#. i18n: state of the reflector link, linked to the module
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Linked"
+msgstr ""
+
+#. i18n: state of the reflector link, the reflector refused it
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Refused"
+msgstr ""

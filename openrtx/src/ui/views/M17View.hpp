@@ -64,10 +64,15 @@ private:
     /** Open the meta text editor. */
     NavIntent onActivate(uint8_t row) override;
 
-    /** Load the callsign into its editor. */
+#ifdef CONFIG_M17_REFLECTOR
+    /** Follow the state of the reflector link. */
+    void syncFromState(const state_t &s) override;
+#endif
+
+    /** Load the callsign or the reflector into its editor. */
     void onBeginEdit(uint8_t row) override;
 
-    /** Drive the callsign editor. */
+    /** Drive the callsign and reflector editors; a letter sets the module. */
     bool onEditEvent(const Event &e) override;
 
     /** The callsign, the reflector and its module are typed as text. */
@@ -76,10 +81,10 @@ private:
     /** Render a text row, with its cursor marked while it is edited. */
     void refreshCustom(uint8_t row, bool speak) override;
 
-    /** Keep the callsign being edited. */
+    /** Keep the text being edited. */
     void saveCustom(EditBlob<CUSTOM_EDIT> &e) const override;
 
-    /** Reopen the callsign edit kept by saveCustom(). */
+    /** Reopen the text edit kept by saveCustom(). */
     void restoreCustom(const EditBlob<CUSTOM_EDIT> &e) override;
 
     /** Bind the callsign editor to callBuf. */
@@ -91,13 +96,44 @@ private:
     /** Speak the character under the cursor. */
     void announceCursorChar();
 
+#ifdef CONFIG_M17_REFLECTOR
+    /**
+     * Get the name of a state of the reflector link.
+     *
+     * @param link: an enum reflLinkState.
+     * @return the name.
+     */
+    static const char *linkLabel(uint8_t link);
+
+    /**
+     * Show a state of the reflector link in the label of the Link row.
+     *
+     * @param link: an enum reflLinkState.
+     */
+    void showLink(uint8_t link);
+
+    /** Bind the reflector editor to the shared edit buffer. */
+    void bindHost();
+
+    /** Store the edited reflector and leave the edit. */
+    void hostConfirm();
+
+    /** Render the reflector row. */
+    void refreshHost();
+#endif
+
     /** Rows, top to bottom. */
     enum Row : uint8_t {
-        RowCallsign, ///< Source callsign
-        RowMeta,     ///< Meta text sent with a transmission
-        RowCan,      ///< Channel access number
-        RowCanRx,    ///< Receive only the CAN
-        RowCount,    ///< Number of rows
+        RowCallsign,  ///< Source callsign
+        RowMeta,      ///< Meta text sent with a transmission
+        RowCan,       ///< Channel access number
+        RowCanRx,     ///< Receive only the CAN
+#ifdef CONFIG_M17_REFLECTOR
+        RowReflector, ///< Reflector host
+        RowModule,    ///< Reflector module
+        RowLink,      ///< Reflector link on or off, with its state
+#endif
+        RowCount,     ///< Number of rows
     };
 
     /** A callsign edit kept while the view is destroyed. */
@@ -110,6 +146,16 @@ private:
 
     char callBuf[sizeof(settings_t::callsign)] = {}; ///< Callsign being edited
     TextInput callsign;                              ///< Field editing callBuf
+#ifdef CONFIG_M17_REFLECTOR
+    /** A reflector edit kept while the view is destroyed. */
+    struct HostEdit {
+        uint16_t cursor; ///< Cursor position
+    };
+
+    TextInput host;         ///< Field editing the reflector
+    char linkText[40] = {}; ///< Label of the Link row, with the link state
+    uint8_t shownLink = 0;  ///< Reflector link state the Link row shows
+#endif
 };
 
 } // namespace ortxui
