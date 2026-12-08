@@ -13,7 +13,7 @@
 #include "SDL2/SDL.h"
 
 // The browser has no terminal: the readline command shell is compiled out.
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include "readline/readline.h"
 #include "readline/history.h"
 #endif
@@ -910,7 +910,7 @@ static int process_line(char *line)
     }
 }
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 void *startCLIMenu(void *arg)
 {
     (void)arg;
@@ -975,7 +975,7 @@ void emulator_start()
 {
     sdlEngine_init();
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     pthread_t cli_thread;
     int err = pthread_create(&cli_thread, NULL, startCLIMenu, NULL);
 
