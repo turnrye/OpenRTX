@@ -11,6 +11,7 @@
 #include "core/utils.h"
 #include "rtx/rtx.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -49,6 +50,12 @@ static constexpr char PLACEHOLDER_SUB[] = "--";
 
 /** Meter style of a placeholder, after RX (0) and TX (1). */
 static constexpr uint8_t METER_IDLE = 2;
+
+/** Space after the text of the index, in pixels. */
+static constexpr int16_t IDX_MARGIN = 4;
+
+/** Stands in lastFreq for a title shown in place of the frequency. */
+static constexpr uint32_t FREQ_TITLE = UINT32_MAX - 1u;
 
 /**
  * Get the meter fill fraction for a TX power on the dB scale.
@@ -115,7 +122,8 @@ void Tuner::setup(Style s, uint8_t num)
     chanIdx.setFont(chanFont);
     chanIdx.setAlign(TEXT_ALIGN_LEFT);
     chanIdx.setColor(Sem::OnSurfaceMuted);
-    chanIdx.setBasis(regular ? 34 : 26);
+    idxBasis = regular ? 34 : 26;
+    chanIdx.setBasis(idxBasis);
 
     /* Channel name or M17 destination; on the roomy screen on a line of its
      * own, so a long destination shows in full. */
@@ -238,6 +246,11 @@ void Tuner::updateFreq(const TunerState &t)
 {
     /* Show the frequency the radio is on: TX while transmitting. A
      * placeholder has none, so 0 stands for its dashes. */
+    if (t.title[0] != '\0') {
+        updateTitle(t);
+        return;
+    }
+
     const uint32_t shown = t.placeholder ? 0u :
                            (t.transmitting && (t.txFreq != t.rxFreq)) ?
                                            t.txFreq :
@@ -253,6 +266,20 @@ void Tuner::updateFreq(const TunerState &t)
         hero.setTextColor(freqColor());
     hero.invalidate();
     lastFreq = shown;
+}
+
+void Tuner::updateTitle(const TunerState &t)
+{
+    char shown[sizeof(titleCache)];
+    sniprintf(shown, sizeof(shown), "%s\n%s", t.title, t.titleSub);
+    if ((lastFreq == FREQ_TITLE) && (strcmp(shown, titleCache) == 0))
+        return;
+
+    memcpy(titleCache, shown, sizeof(titleCache));
+    hero.setTitle(t.title, t.titleSub);
+    hero.setTextColor((style == Style::Card) ? freqColor() : Sem::OnSurface);
+    hero.invalidate();
+    lastFreq = FREQ_TITLE;
 }
 
 Sem Tuner::freqColor() const
@@ -291,6 +318,18 @@ void Tuner::updateLine(const TunerState &t)
     if (strncmp(t.index, idxCache, sizeof(idxCache)) != 0) {
         memcpy(idxCache, t.index, sizeof(idxCache));
         chanIdx.setText(idxCache);
+
+        /* A text longer than an index, such as a link state, gets the room
+         * it needs. */
+        const int16_t need = static_cast<int16_t>(
+            gfx_getTextWidth(chanIdx.font(), idxCache) + IDX_MARGIN);
+        const int16_t basis = std::max<int16_t>(idxBasis, need);
+        if (basis != chanIdx.layout().basis) {
+            chanIdx.setBasis(basis);
+            Flex &row = (style == Style::Compact) ? nameRow : metaRow;
+            row.onLayout();
+            row.invalidate();
+        }
         chanIdx.invalidate();
     }
     if (strncmp(t.name, nameCache, sizeof(nameCache)) != 0) {
@@ -302,9 +341,12 @@ void Tuner::updateLine(const TunerState &t)
 
 void Tuner::updateMeter(const TunerState &t)
 {
-    /* A placeholder's meter is an empty track, set once. */
-    const uint8_t tx = t.placeholder ? METER_IDLE : (t.transmitting ? 1u : 0u);
-    if (t.placeholder) {
+    /* A placeholder's meter is an empty track, set once. So is the meter of
+     * a tuner with no signal to measure while it does not transmit, which
+     * has no scale to read either. */
+    const bool idle = t.placeholder || (t.noSignal && !t.transmitting);
+    const uint8_t tx = idle ? METER_IDLE : (t.transmitting ? 1u : 0u);
+    if (idle) {
         if (lastTx != METER_IDLE) {
             lastTx = METER_IDLE;
             meter.setColors(Sem::SurfaceHigh, Sem::SurfaceHigh);
@@ -312,6 +354,10 @@ void Tuner::updateMeter(const TunerState &t)
             meter.setMarker(-1.0f);
             meter.setValue(0.0f);
             meter.setReadout(nullptr);
+            if (t.noSignal) {
+                meter.setLabel("");
+                meter.setShowScale(false);
+            }
             meter.invalidate();
         }
         return;

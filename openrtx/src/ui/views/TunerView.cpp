@@ -21,6 +21,7 @@
 #include "core/voicePromptUtils.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -257,8 +258,54 @@ bool TunerView::selectedLive()
     return uiMemory.selectedTuner < LIVE_TUNERS;
 }
 
-void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
-                         bool squelchOpen, TunerState &t)
+#ifdef CONFIG_M17_REFLECTOR
+bool TunerView::onReflector(const state_t &s)
+{
+    return (s.channel.mode == OPMODE_M17) && s.settings.m17_refl_enabled
+        && (s.settings.m17_refl_host[0] != '\0');
+}
+
+void TunerView::describeReflector(const state_t &s, const rtxStatus_t &rtx,
+                                  TunerState &t)
+{
+    /* The reflector is named by its host: all of it when it fits, else its
+     * first label, without the port. */
+    const char *host = s.settings.m17_refl_host;
+    size_t len = strcspn(host, ":");
+    if (len >= sizeof(t.title))
+        len = strcspn(host, ".:");
+    if (len >= sizeof(t.title))
+        len = sizeof(t.title) - 1;
+    for (size_t i = 0; i < len; i++)
+        t.title[i] =
+            static_cast<char>(toupper(static_cast<unsigned char>(host[i])));
+    t.title[len] = '\0';
+    sniprintf(t.titleSub, sizeof(t.titleSub), " %c",
+              s.settings.m17_refl_module);
+
+    /* There is no signal to measure, and the link stands for the index. */
+    t.noSignal = true;
+    const char *link = "";
+    switch (rtx.reflLink) {
+        case REFL_LINK_CONNECTING:
+            link = STR(linkConnecting).str();
+            break;
+        case REFL_LINK_UP:
+            link = STR(linkUp).str();
+            break;
+        case REFL_LINK_REFUSED:
+            link = STR(linkRefused).str();
+            break;
+        default:
+            break;
+    }
+    sniprintf(t.index, sizeof(t.index), "%s", link);
+}
+#endif
+
+void TunerView::describe(uint8_t tuner, const state_t &s,
+                         const rtxStatus_t &rtx, bool squelchOpen,
+                         TunerState &t)
 {
     t.selected = (tuner == uiMemory.selectedTuner);
 
@@ -269,7 +316,7 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
     }
 
     const channel_t &ch = s.channel;
-    const bool txing = (opStatus == TX);
+    const bool txing = (rtx.opStatus == TX);
 
     t.rxFreq = ch.rx_frequency;
     t.txFreq = ch.tx_frequency;
@@ -278,7 +325,7 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
     t.squelch = s.settings.sqlLevel;
     t.opMode = ch.mode;
     t.transmitting = txing;
-    t.receiving = (opStatus == RX) && squelchOpen;
+    t.receiving = (rtx.opStatus == RX) && squelchOpen;
 
     switch (ch.mode) {
         case OPMODE_FM:
@@ -328,6 +375,17 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         sniprintf(t.name, sizeof(t.name), "%s",
                   (ch.name[0] != '\0') ? ch.name : "---");
     }
+
+#ifdef CONFIG_M17_REFLECTOR
+    if (onReflector(s))
+        describeReflector(s, rtx, t);
+#endif
+
+    /* While an M17 station is heard, its callsign takes the name's place. */
+    if ((ch.mode == OPMODE_M17) && t.receiving && rtx.lsfOk
+        && (rtx.M17_src[0] != '\0'))
+        sniprintf(t.name, sizeof(t.name), "%.*s",
+                  static_cast<int>(sizeof(rtx.M17_src)), rtx.M17_src);
 }
 
 void TunerView::syncFromState(const state_t &s)
@@ -342,11 +400,11 @@ void TunerView::syncFromState(const state_t &s)
     }
 
     /* state.rtxStatus is the mode requested; rtx has the live one. */
-    const uint8_t status = rtx_getStatus()->opStatus;
+    const rtxStatus_t &rtx = *rtx_getStatus();
     const bool squelchOpen = rtx_rxSquelchOpen();
     for (uint8_t i = 0; i < TUNER_COUNT; i++) {
         TunerState t;
-        describe(i, s, status, squelchOpen, t);
+        describe(i, s, rtx, squelchOpen, t);
         tuners[i].update(t);
     }
 }

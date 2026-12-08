@@ -24,7 +24,8 @@ namespace ortxui
 
 /**
  * One tuner: the frequency and mode, the channel line and the signal meter,
- * drawn from a TunerState. It repaints only what changed since the last
+ * drawn from a TunerState. A tuner on something that has no frequency, such
+ * as an M17 reflector, shows the title of the TunerState in its place. It repaints only what changed since the last
  * update(). While the screen edits the frequency or the M17 destination, the
  * entry is shown in place of the readout it edits.
  *
@@ -146,6 +147,13 @@ private:
     void updateFreq(const TunerState &t);
 
     /**
+     * Show the title in place of the frequency.
+     *
+     * @param t: model.
+     */
+    void updateTitle(const TunerState &t);
+
+    /**
      * Follow the mode label and the CAN or CTCSS detail.
      *
      * @param t: model.
@@ -212,10 +220,12 @@ private:
     char nameCache[sizeof(TunerState::name)] = {}; ///< Name shown
     char readoutBuf[12] = {};                      ///< Meter readout
     char modeSub[sizeof(TunerState::detail)] = {}; ///< Detail value shown
+    char titleCache[24] = {};                      ///< Title shown
     uint8_t lastSql = 0xFFu;      ///< Squelch level on the meter mark
     uint8_t lastMode = 0xFFu;     ///< Mode on the meter: FM shows the mark
     uint8_t lastTx = 0xFFu;       ///< Meter shows RX (0), TX (1) or nothing (2)
     uint8_t cardFlags = 0;        ///< CardFlag set shown
+    uint8_t idxBasis = 0;         ///< Width of the index, in pixels
     uint8_t number = 1;           ///< Tuner number shown on a card
     Style style = Style::Regular; ///< Layout
     Entry entry = Entry::None;    ///< Entry shown in place of the readout

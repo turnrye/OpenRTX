@@ -94,15 +94,18 @@ TEST_CASE("Placeholders never receive", "[ui][tuners]")
     s.rssi = -50;
 
     for (uint8_t i = 0; i < TunerView::TUNER_COUNT; i++) {
+        rtxStatus_t rtx = {};
+        rtx.opStatus = RX;
         TunerState t;
-        TunerView::describe(i, s, RX, true, t);
+        TunerView::describe(i, s, rtx, true, t);
         const bool live = (i < TunerView::LIVE_TUNERS);
         REQUIRE(t.placeholder == !live);
         REQUIRE(t.receiving == live);
         REQUIRE_FALSE(t.transmitting);
 
         TunerState tx;
-        TunerView::describe(i, s, TX, false, tx);
+        rtx.opStatus = TX;
+        TunerView::describe(i, s, rtx, false, tx);
         REQUIRE(tx.transmitting == live);
     }
 }

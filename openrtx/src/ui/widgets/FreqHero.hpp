@@ -49,6 +49,15 @@ public:
     void setEntry(const char *main, const char *sub);
 
     /**
+     * Show a name instead of a frequency, as that of an M17 reflector. Both
+     * parts always show: in the smaller font if they do not fit in the larger.
+     *
+     * @param main: name.
+     * @param sub: text shown small after it, as a module.
+     */
+    void setTitle(const char *main, const char *sub);
+
+    /**
      * Set the mode label.
      *
      * @param mode: label, which must outlive the widget's use of it.
@@ -77,6 +86,7 @@ private:
     char mainBuf[16] = "0.000";     ///< MHz and kHz
     char subBuf[6] = "00";          ///< Sub-kHz digits
     Sem textColor = Sem::OnSurface; ///< Colour of the frequency
+    bool title = false;             ///< A name shows, with its small part
 };
 
 } // namespace ortxui
