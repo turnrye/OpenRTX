@@ -47,6 +47,15 @@ public:
      */
     bool dispatch(const Event &e);
 
+    /**
+     * Take a tap of the touch panel: focus the focusable object under it and
+     * let that object take it.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return true when the tap activates what it landed on, as ENTER does.
+     */
+    bool tap(const Point &p);
+
     /** Focus the first focusable object. */
     void focusFirst();
 

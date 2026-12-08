@@ -67,6 +67,15 @@ public:
     virtual bool onEvent(const Event &e);
 
     /**
+     * Take a tap of the touch panel inside this object's area. Only
+     * focusable objects are tapped.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return true when the tap activates the object, as ENTER does.
+     */
+    virtual bool onTap(const Point &p);
+
+    /**
      * Append a child; walks the siblings, as trees are built once per screen.
      *
      * @param child: object to append.

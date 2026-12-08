@@ -231,6 +231,37 @@ bool List::onEvent(const Event &e)
     return true;
 }
 
+int32_t List::rowAt(const Point &p) const
+{
+    if (!contains(bounds, p))
+        return -1;
+
+    /* Rows stack from the top one by their own heights, as draw() places
+     * them. */
+    const uint16_t n = rows();
+    int16_t y = bounds.y;
+    for (uint16_t i = topRow; (i < n) && (y <= bounds.bottom()); i++) {
+        y = static_cast<int16_t>(y + rowHeight(i));
+        if (p.y < y)
+            return i;
+    }
+
+    return -1;
+}
+
+bool List::onTap(const Point &p)
+{
+    if (!selectable)
+        return false;
+
+    const int32_t row = rowAt(p);
+    if (row < 0)
+        return false;
+
+    setSelected(static_cast<uint16_t>(row));
+    return true;
+}
+
 void List::draw(DrawCtx &d)
 {
     const uint16_t n = rows();

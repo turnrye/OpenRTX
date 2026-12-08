@@ -25,6 +25,10 @@
 #include "hwconfig.h"
 
 #include "base/Event.hpp"
+#ifdef CONFIG_TOUCH
+#include "base/Gesture.hpp"
+#include "interfaces/touch.h"
+#endif
 #include "app/Navigator.hpp"
 #include "views/UiMemory.hpp"
 #include "render/DrawCtx.hpp"
@@ -65,6 +69,11 @@ static long long lastEventTick = 0;
 static bool macroOpen = false;    ///< Macro menu open, by a held MONI key
 static bool macroLatched = false; ///< Macro menu stays open on MONI release
 static bool moniDown = false;     ///< MONI was held in the last key event
+
+#ifdef CONFIG_TOUCH
+/** Turns the touch panel state into taps, drags and swipes. */
+static Gesture gesture;
+#endif
 
 #if !defined(PLATFORM_TTWRPLUS)
 /** Low-battery warning, drawn instead of the active screen while shown. */
@@ -473,6 +482,67 @@ static bool filterKey(const kbd_msg_t &msg, long long now)
     return true;
 }
 
+#ifdef CONFIG_TOUCH
+/**
+ * Read the touch panel and handle the gesture it completes, if any. A gesture
+ * waking the display only wakes it, and the keypad lock and the low-battery
+ * warning ignore gestures. The macro menu takes them even with the keypad
+ * locked, as it is where the lock is released, and going back closes it.
+ *
+ * @param now: current tick.
+ * @param sync_rtx: set when the radio configuration must be re-applied.
+ * @return true if a gesture took this tick.
+ */
+static bool handleTouch(long long now, bool *sync_rtx)
+{
+    struct touchPoint point = { 0, 0 };
+    const bool touched = touch_getPoint(&point);
+    if (!touched && touch_cancelled())
+        gesture.cancel();
+
+    Event ev;
+    if (!gesture.update(touched, { point.x, point.y }, ev))
+        return false;
+
+    if (exitStandby(now))
+        return true;
+
+#if !defined(PLATFORM_TTWRPLUS)
+    if (lowBatteryShown)
+        return true;
+#endif
+
+    /* Input acts on the screen under the volume HUD. */
+    if (nav.overlay() == &volumeOverlay)
+        nav.dismissOverlay();
+
+    if (uiMemory.keypadLocked && !macroOpen)
+        return true;
+
+    /* Views are written in terms of keys: a tap presses the key of what it
+     * lands on. */
+    if (ev.kind == EvKind::Tap) {
+        const uint32_t keys = nav.active()->onTap(ev.pos);
+        if (keys == 0u)
+            return true;
+
+        ev = Event();
+        ev.kind = EvKind::Key;
+        ev.keys = keys;
+    }
+
+    /* Going back from the macro menu closes it. */
+    if (macroOpen && (ev.kind == EvKind::Key) && ((ev.keys & KEY_ESC) != 0u)) {
+        closeMacro();
+        return true;
+    }
+
+    if (nav.dispatch(ev))
+        *sync_rtx = true;
+    return true;
+}
+#endif
+
 /**
  * Handle one UI tick: wake-keeping, the volume HUD, and at most one queued
  * event.
@@ -509,6 +579,11 @@ static void handleTick(long long now, bool *sync_rtx)
 
 #if !defined(PLATFORM_TTWRPLUS)
     updateLowBattery();
+#endif
+
+#ifdef CONFIG_TOUCH
+    if (handleTouch(now, sync_rtx))
+        return;
 #endif
 
     if (evQueue_rdPos != evQueue_wrPos) {

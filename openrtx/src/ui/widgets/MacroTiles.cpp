@@ -209,4 +209,14 @@ void MacroTiles::draw(DrawCtx &d)
     }
 }
 
+uint8_t MacroTiles::tileAt(const Point &p) const
+{
+    for (uint8_t i = 0; i < TILES; i++) {
+        if (contains(tileArea(i), p))
+            return i;
+    }
+
+    return TILES;
+}
+
 } // namespace ortxui

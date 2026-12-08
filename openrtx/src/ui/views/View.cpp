@@ -6,6 +6,7 @@
 
 #include "views/View.hpp"
 #include "base/Event.hpp"
+#include "base/Keypad.hpp"
 #include "views/UiMemory.hpp"
 #include "widgets/List.hpp"
 #include "widgets/TopBar.hpp"
@@ -40,8 +41,12 @@ TopBar &View::useTopBar(const UiText &title)
 
 void View::syncFromState(const state_t &s)
 {
-    if (hasTopBar)
-        sharedTopBar.update(s, uiMemory.keypadLocked);
+    if (!hasTopBar)
+        return;
+
+    if (hasTouchPanel())
+        sharedTopBar.setAction(action());
+    sharedTopBar.update(s, uiMemory.keypadLocked);
 }
 
 void View::announce()
@@ -70,6 +75,26 @@ NavIntent View::onEvent(const Event &e)
 
     screen().dispatch(e);
     return NavIntent::none();
+}
+
+uint32_t View::onTap(const Point &p)
+{
+    if (hasTopBar) {
+        const uint32_t nav = sharedTopBar.navKey(p);
+        if (nav != 0u)
+            return nav;
+    }
+
+    return screen().tap(p) ? KEY_ENTER : 0u;
+}
+
+void View::setCanGoBack(bool back)
+{
+    if (!hasTopBar || !hasTouchPanel())
+        return;
+
+    sharedTopBar.setNavIcon(back ? TopBar::NavIcon::Back :
+                                   TopBar::NavIcon::Menu);
 }
 
 } // namespace ortxui

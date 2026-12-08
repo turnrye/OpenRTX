@@ -65,6 +65,19 @@ constexpr bool operator==(const Rect &a, const Rect &b)
 }
 
 /**
+ * Check whether a point lies inside a rectangle.
+ *
+ * @param r: rectangle.
+ * @param p: point.
+ * @return true when the rectangle covers the point.
+ */
+constexpr bool contains(const Rect &r, const Point &p)
+{
+    return (p.x >= r.x) && (p.x <= r.right()) && (p.y >= r.y)
+        && (p.y <= r.bottom());
+}
+
+/**
  * Intersect two rectangles.
  *
  * @param a: first rectangle.

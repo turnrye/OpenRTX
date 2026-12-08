@@ -110,6 +110,25 @@ void Screen::moveFocus(int8_t dir)
     setFocus(items[next]);
 }
 
+bool Screen::tap(const Point &p)
+{
+    Object *items[MAX_FOCUSABLES];
+    uint8_t n = 0;
+    collectFocusables(this, items, n);
+
+    /* The last one in paint order is drawn over the others. */
+    for (uint8_t i = n; i > 0; i--) {
+        Object *obj = items[i - 1];
+        if (!contains(obj->area(), p))
+            continue;
+
+        setFocus(obj);
+        return obj->onTap(p);
+    }
+
+    return false;
+}
+
 bool Screen::dispatch(const Event &e)
 {
     if ((focus != nullptr) && focus->onEvent(e))

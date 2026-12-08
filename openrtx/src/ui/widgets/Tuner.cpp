@@ -491,4 +491,13 @@ void Tuner::invalidateReadout()
     invalidate();
 }
 
+Tuner::Part Tuner::partAt(const Point &p) const
+{
+    if (contains(hero.area(), p))
+        return Part::Frequency;
+    if (contains(chanName.area(), p))
+        return Part::Name;
+    return Part::None;
+}
+
 } // namespace ortxui

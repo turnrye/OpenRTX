@@ -814,4 +814,30 @@ void TunerView::announce()
     vp_play();
 }
 
+uint32_t TunerView::onTap(const Point &p)
+{
+    if ((entry == nullptr) && selectedLive()) {
+        switch (tuners[uiMemory.selectedTuner].partAt(p)) {
+            case Tuner::Part::Frequency:
+#ifdef CONFIG_M17_REFLECTOR
+                /* A reflector has no frequency to enter. */
+                if (onReflector(state))
+                    break;
+#endif
+                return KEY_STAR;
+
+            case Tuner::Part::Name:
+                if (state.channel.mode == OPMODE_M17)
+                    return KEY_HASH;
+                break;
+
+            case Tuner::Part::None:
+            default:
+                break;
+        }
+    }
+
+    return View::onTap(p);
+}
+
 } // namespace ortxui

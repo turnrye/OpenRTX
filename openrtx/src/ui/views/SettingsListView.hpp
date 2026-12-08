@@ -56,6 +56,15 @@ public:
     /** Edit, toggle or open the selected row, or go back on ESC. */
     NavIntent onEvent(const Event &e) override;
 
+    /**
+     * Get the key a tap presses. While a row is edited, a tap on it steps a
+     * Stepper row to its next value and a tap on another row ends the edit.
+     *
+     * @param p: tapped position, in absolute screen coordinates.
+     * @return the keyboard bitmask, zero when the tap does nothing.
+     */
+    uint32_t onTap(const Point &p) override;
+
     /** The settings list, whose position UiMemory keeps. */
     List *list() override
     {

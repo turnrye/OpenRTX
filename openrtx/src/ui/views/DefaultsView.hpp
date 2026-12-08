@@ -44,6 +44,12 @@ public:
     /** Arm, reset or cancel. */
     NavIntent onEvent(const Event &e) override;
 
+    /** ENTER confirms, then resets. */
+    UiText action() const override
+    {
+        return armed ? STR(reset) : STR(ok);
+    }
+
     /** The view's widget-tree root. */
     Screen &screen() override
     {

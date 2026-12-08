@@ -70,6 +70,14 @@ public:
         selectedTile = tile;
     }
 
+    /**
+     * Get the tile at a position.
+     *
+     * @param p: position, in absolute screen coordinates.
+     * @return the tile, TILES when the position is on none.
+     */
+    uint8_t tileAt(const Point &p) const;
+
     /** Paint the tiles. */
     void draw(DrawCtx &d) override;
 

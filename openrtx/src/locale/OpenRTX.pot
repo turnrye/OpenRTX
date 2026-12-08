@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-11-19 18:29-0600\n"
+"POT-Creation-Date: 2026-12-08 15:04-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -680,4 +680,19 @@ msgstr ""
 #. i18n: compass point and hemisphere on the GPS screen, one letter
 #: openrtx/include/ui/EnglishStrings.h
 msgid "W"
+msgstr ""
+
+#. i18n: touch button confirming what the screen asks
+#: openrtx/include/ui/EnglishStrings.h
+msgid "OK"
+msgstr ""
+
+#. i18n: touch button resetting the settings to their defaults
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Reset"
+msgstr ""
+
+#. i18n: touch button opening the entry of a new value, as the time
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Set"
 msgstr ""
