@@ -217,5 +217,17 @@ const stringsTable_t englishStrings =
     .reset             = N_("Reset"),
     // i18n: touch button opening the entry of a new value, as the time
     .set               = N_("Set"),
+    // i18n: M17 settings row, the internet reflector the radio links to
+    .reflector         = N_("Reflector"),
+    // i18n: M17 settings row, the module (room) of the reflector, a letter
+    .module            = N_("Module"),
+    // i18n: M17 settings row, the state of the link to the reflector
+    .link              = N_("Link"),
+    // i18n: state of the reflector link, waiting for the reflector to answer
+    .linkConnecting    = N_("Connecting"),
+    // i18n: state of the reflector link, linked to the module
+    .linkUp            = N_("Linked"),
+    // i18n: state of the reflector link, the reflector refused it
+    .linkRefused       = N_("Refused"),
 };
 #endif  // ENGLISHSTRINGS_H
