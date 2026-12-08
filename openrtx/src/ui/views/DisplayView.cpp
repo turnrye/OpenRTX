@@ -34,7 +34,9 @@ static constexpr RowInfo ROWS[] = {
     { STR(contrast), 0u, 255u, 4u },         // Display contrast
 #endif
     { STR(squelch), 0u, 15u, 1u },           // FM squelch level
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
     { STR(timer), TIMER_OFF, TIMER_1H, 1u }, // Standby timeout
+#endif
     { STR(battery), 0u, 1u, 1u },            // Percent or icon
 #ifdef CONFIG_PIX_FMT_RGB565
     { STR(theme), 0u, 1u, 1u },              // Standard or high contrast
@@ -74,8 +76,10 @@ uint8_t DisplayView::curValue(uint8_t row) const
 #endif
         case RowSquelch:
             return state.settings.sqlLevel;
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
         case RowTimer:
             return state.settings.display_timer;
+#endif
         case RowBattery:
             return state.settings.showBatteryIcon ? 1u : 0u;
 #ifdef CONFIG_PIX_FMT_RGB565
@@ -108,10 +112,12 @@ void DisplayView::applyValue(uint8_t row, uint8_t v)
             state.settings.sqlLevel = v;
             requestSyncRtx();
             break;
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
         case RowTimer:
             /* The standby loop reads display_timer on every tick. */
             state.settings.display_timer = v;
             break;
+#endif
         case RowBattery:
             state.settings.showBatteryIcon = (v != 0u);
             break;
@@ -138,9 +144,11 @@ void DisplayView::formatValue(uint8_t row, char *out, size_t cap)
 {
     const uint8_t v = curValue(row);
     switch (row) {
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
         case RowTimer:
             sniprintf(out, cap, "%s", TIMER_LABELS[v].str());
             break;
+#endif
         case RowBattery:
             sniprintf(out, cap, "%s", (v ? STR(icon) : STR(percent)).str());
             break;
@@ -188,9 +196,11 @@ void DisplayView::announceValue(uint8_t row, const UiText &value,
         case RowSquelch:
             vp_announceSquelch(state.settings.sqlLevel, flags);
             break;
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
         case RowTimer:
             vp_announceDisplayTimer();
             break;
+#endif
         default:
             SettingsListView::announceValue(row, value, flags);
             break;

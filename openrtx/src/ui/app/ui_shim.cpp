@@ -179,6 +179,11 @@ static bool exitStandby(long long now)
  */
 extern "C" bool ui_checkStandby(long long time_since_last_event)
 {
+#ifdef CONFIG_SCREEN_HOST_BACKLIGHT
+    /* The host of the screen dims and sleeps it by its own settings. */
+    (void)time_since_last_event;
+    return false;
+#else
     if (standby)
         return false;
 
@@ -212,6 +217,7 @@ extern "C" bool ui_checkStandby(long long time_since_last_event)
     }
 
     return false;
+#endif
 }
 
 #ifdef CONFIG_SCREEN_RESIZABLE
