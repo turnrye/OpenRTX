@@ -88,6 +88,14 @@ public:
      */
     uint32_t onTap(const Point &p) override;
 
+    /** An open entry types frequency digits, or the destination as text. */
+    TextEntry textEntry() const override
+    {
+        if (entry == nullptr)
+            return TextEntry::None;
+        return entry->destination ? TextEntry::Text : TextEntry::Digits;
+    }
+
     /**
      * Speak the channel summary in memory mode, the frequencies and mode in VFO
      * mode.

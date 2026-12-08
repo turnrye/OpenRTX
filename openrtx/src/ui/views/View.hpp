@@ -28,6 +28,16 @@ struct Event;
 /**
  * What a View asks the Navigator to do after handling an event.
  */
+/**
+ * What the active view is typing, which says whether a target's text keyboard
+ * shows and how what it types reaches the view.
+ */
+enum class TextEntry : uint8_t {
+    None,   ///< Nothing: the keyboard is hidden
+    Text,   ///< A text field, taking Char events
+    Digits, ///< A keypad entry: digits press the number keys, backspace '*'
+};
+
 enum class NavAction : uint8_t {
     None,      ///< Stay on this view
     Push,      ///< Open `target` as a child screen
@@ -188,6 +198,16 @@ public:
     virtual UiText action() const
     {
         return UiText();
+    }
+
+    /**
+     * Get what the view is typing now.
+     *
+     * @return the kind of entry, None when no editor is open.
+     */
+    virtual TextEntry textEntry() const
+    {
+        return TextEntry::None;
     }
 
     /**

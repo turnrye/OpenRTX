@@ -15,6 +15,7 @@
 #include "interfaces/keyboard.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 namespace ortxui
@@ -226,6 +227,16 @@ void TextInput::begin()
     textBuf[len] = '\0';
     cursorPos = 0;
     seedBlank();
+
+    /* A text keyboard types on from the end of the text, on a new blank. */
+    if (hasTextKeyboard() && !slotMode && (textBuf[len - 1] != ' ')
+        && (len + 1 < capacity)) {
+        textBuf[len] = ' ';
+        textBuf[len + 1] = '\0';
+        cursorPos = len;
+        len++;
+    }
+
     firstVisibleRow = 0;
     tapActive = false;
     tapKeyIdx = -1;
@@ -244,7 +255,8 @@ void TextInput::seedBlank()
 void TextInput::resume(uint16_t cursor, uint16_t topRow)
 {
     begin();
-    cursorPos = (cursor <= len) ? cursor : len;
+    if (cursor != CURSOR_START)
+        cursorPos = (cursor <= len) ? cursor : len;
     firstVisibleRow = topRow;
 }
 
@@ -373,6 +385,40 @@ void TextInput::moveCursor(int dir)
             cursorPos = static_cast<uint16_t>(len - 1);
         }
     }
+}
+
+TextInput::KeyResult TextInput::typeChar(char c)
+{
+    if (textBuf == nullptr)
+        return KeyResult::NotHandled;
+
+    commitPending();
+    if (c == '\b') {
+        backspace();
+        return KeyResult::Editing;
+    }
+
+    if (slotMode) {
+        if ((c < '0') || (c > '9'))
+            return KeyResult::NotHandled;
+        putDigit(static_cast<uint8_t>(c - '0'));
+        return KeyResult::Editing;
+    }
+
+    if (charset == nullptr)
+        return KeyResult::NotHandled;
+    /* A set with one case of the letters takes the other one as it. */
+    if (!charset->has(c))
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (!charset->has(c))
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (!charset->has(c))
+        return KeyResult::NotHandled;
+
+    resolvePendingDelete();
+    putCodePoint(static_cast<uint8_t>(c));
+    moveCursor(+1);
+    return KeyResult::Editing;
 }
 
 void TextInput::putCodePoint(uint32_t cp)
@@ -551,6 +597,9 @@ TextInput::KeyResult TextInput::handleEvent(const Event &e, long long nowTick)
                 return KeyResult::Editing;
             }
             return handleKey(e.keys, nowTick);
+
+        case EvKind::Char:
+            return typeChar(e.ch);
 
         default:
             return KeyResult::NotHandled;

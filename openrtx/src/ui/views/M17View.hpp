@@ -70,7 +70,10 @@ private:
     /** Drive the callsign editor. */
     bool onEditEvent(const Event &e) override;
 
-    /** Render the callsign, bracketed at the cursor while it is edited. */
+    /** The callsign, the reflector and its module are typed as text. */
+    TextEntry textEntry() const override;
+
+    /** Render a text row, with its cursor marked while it is edited. */
     void refreshCustom(uint8_t row, bool speak) override;
 
     /** Keep the callsign being edited. */

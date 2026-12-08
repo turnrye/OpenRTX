@@ -734,7 +734,7 @@ void TunerView::beginDstEdit()
     Entry &n = *entry;
     strncpy(n.dst, state.settings.m17_dest, sizeof(n.dst) - 1);
     n.dst[sizeof(n.dst) - 1] = '\0';
-    bindDst(0);
+    bindDst(TextInput::CURSOR_START);
     renderDstEdit();
     announceDstChar();
 }

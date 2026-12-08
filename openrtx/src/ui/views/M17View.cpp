@@ -56,6 +56,19 @@ void M17View::formatValue(uint8_t row, char *out, size_t cap)
     sniprintf(out, cap, "%u", static_cast<unsigned>(state.settings.m17_can));
 }
 
+TextEntry M17View::textEntry() const
+{
+    if (!editing)
+        return TextEntry::None;
+
+#ifdef CONFIG_M17_REFLECTOR
+    if ((editRow == RowReflector) || (editRow == RowModule))
+        return TextEntry::Text;
+#endif
+
+    return (editRow == RowCallsign) ? TextEntry::Text : TextEntry::None;
+}
+
 void M17View::refreshCustom(uint8_t row, bool speak)
 {
     (void)row;

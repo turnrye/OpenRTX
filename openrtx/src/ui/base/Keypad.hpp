@@ -67,6 +67,21 @@ constexpr bool hasTouchPanel()
 }
 
 /**
+ * Check whether the target has a text keyboard of its own, which types
+ * characters directly instead of by multi-tap.
+ *
+ * @return true if it has.
+ */
+constexpr bool hasTextKeyboard()
+{
+#ifdef CONFIG_TEXT_KEYBOARD
+    return true;
+#else
+    return false;
+#endif
+}
+
+/**
  * Check whether the space key of the text editors is '#' rather than '0'.
  *
  * @return true for '#'.

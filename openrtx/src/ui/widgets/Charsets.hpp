@@ -31,6 +31,15 @@ struct Charset {
         return 0;
     }
 
+    /** Whether `c` is in the set. */
+    bool has(char c) const
+    {
+        for (uint16_t i = 0; i < len; i++)
+            if (chars[i] == c)
+                return true;
+        return false;
+    }
+
     /** Character at `i`, wrapping modulo the set length. */
     char at(int16_t i) const
     {

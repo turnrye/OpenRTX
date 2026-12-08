@@ -83,13 +83,19 @@ public:
     void configureSlots(char *buf, uint16_t cap, const char *mask,
                         char placeholder, fontSize_t font);
 
-    /** Start editing the bound text, with the cursor on its first character. */
+    /**
+     * Start editing the bound text, with the cursor on its first character,
+     * or past its last on a target with a text keyboard.
+     */
     void begin();
+
+    /** Cursor position of a new edit, for resume(): where begin() puts it. */
+    static constexpr uint16_t CURSOR_START = UINT16_MAX;
 
     /**
      * Resume an edit of the bound buffer where an earlier one left off.
      *
-     * @param cursor: cursor position, from cursor().
+     * @param cursor: cursor position, from cursor(), or CURSOR_START.
      * @param topRow: first visible wrapped row, from topRow().
      */
     void resume(uint16_t cursor, uint16_t topRow);
@@ -129,6 +135,16 @@ public:
      * @return what the event did.
      */
     KeyResult handleEvent(const Event &e, long long nowTick);
+
+    /**
+     * Type a character from a text keyboard at the cursor and step past it: a
+     * character of the set, in the case the set has, a digit in
+     * a slot field, or '\b' to delete back.
+     *
+     * @param c: ASCII character.
+     * @return Editing, or NotHandled for a character the field does not take.
+     */
+    KeyResult typeChar(char c);
 
     /**
      * Replace the character under the cursor, leaving the cursor on it.
