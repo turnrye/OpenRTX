@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "SDL2/SDL.h"
+#include "core/graphics.h"
 
 static bool inProgress;             /* Flag to signal when rendering is in progress */
 
@@ -113,6 +114,9 @@ static void sendRows(unsigned int startRow, unsigned int endRow, void *fb)
 
     if(sdl_ready)
     {
+        // the frame is laid out for the size the UI draws at
+        sdlEngine_setFrameSize(GFX_SCREEN_WIDTH, GFX_SCREEN_HEIGHT);
+
         // receive a texture pixel map
         void *pixelMap;
         chan_recv(&fb_sync, &pixelMap);
@@ -150,10 +154,10 @@ void display_renderBand(uint16_t startRow, uint16_t endRow, void *band)
 
     /* The last band hands the whole frame over. A repaint of a few bands
      * never reaches it: the SDL main loop takes those. */
-    if(endRow == CONFIG_SCREEN_HEIGHT)
+    if(endRow == GFX_SCREEN_HEIGHT)
     {
         __atomic_store_n(&bandsPending, false, __ATOMIC_RELEASE);
-        sendRows(0, CONFIG_SCREEN_HEIGHT, screen);
+        sendRows(0, GFX_SCREEN_HEIGHT, screen);
     }
     else
     {
@@ -186,7 +190,12 @@ void sdlDisplay_takeBands(void *pixels)
 
 void display_render(void *fb)
 {
-    sendRows(0, CONFIG_SCREEN_HEIGHT, fb);
+    sendRows(0, GFX_SCREEN_HEIGHT, fb);
+}
+
+void display_getSize(uint16_t *width, uint16_t *height)
+{
+    sdlEngine_getScreenSize(width, height);
 }
 
 void display_setContrast(uint8_t contrast)
