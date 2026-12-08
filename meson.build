@@ -1180,7 +1180,7 @@ targets = [
 
 # radio_tool only wraps and flashes embedded images; its subproject fallback
 # cannot configure under the emscripten toolchain, so skip it there.
-if host_machine.system() == 'emscripten'
+if host_machine.system() == 'emscripten' or host_machine.system() == 'android'
   radio_tool = disabler()
 else
   radio_tool = find_program('radio_tool')
@@ -1365,6 +1365,39 @@ if host_machine.system() == 'emscripten'
   }
   wasm = executable('openrtx_wasm', main_src, kwargs: wasm_opts)
   alias_target('wasm', wasm)
+endif
+
+##
+## Android (NDK) build of the touch screen emulator, only defined when configured with
+## cross_android.txt. SDL's Android activity loads the application as a shared
+## library named libmain.so and calls SDL_main() in it.
+##
+if host_machine.system() == 'android'
+  # The phone's hardware replaces what the emulator simulates
+  android_src = ['platform/targets/linux/android/android_host.c',
+                 'platform/targets/linux/android/android_keys.c',
+                 'platform/drivers/GPS/gps_android.c']
+  foreach src : linux_default_src
+    if src != 'platform/drivers/GPS/gps_linux.c'
+      android_src += src
+    endif
+  endforeach
+
+  # The phone dims and sleeps its screen by its own settings, and has its own
+  # back gesture
+  android_def = ['-DCONFIG_SCREEN_HOST_BACKLIGHT', '-DCONFIG_TOUCH_HOST_BACK']
+  android_opts = linux_touch_opts + {
+    'sources'     : android_src,
+    'c_args'      : linux_touch_c_args + android_def,
+    'cpp_args'    : linux_touch_cpp_args + android_def,
+    'dependencies': [dependency('sdl2'), threads_dep, codec2_dep],
+    'link_args'   : ['-lm', '-llog', '-Wl,--gc-sections', '-Wl,--no-undefined',
+                     '-Wl,--exclude-libs,ALL',
+                     '-Wl,-z,max-page-size=16384'],
+    'build_rpath' : '',
+  }
+  android = shared_library('main', main_src, kwargs: android_opts)
+  alias_target('android', android)
 endif
 
 ##
