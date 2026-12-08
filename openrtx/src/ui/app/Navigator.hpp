@@ -87,6 +87,12 @@ public:
     }
 
     /**
+     * Build the shown screen again as it stands, for a screen that changed
+     * size.
+     */
+    void relayout();
+
+    /**
      * Close the modal screen and rebuild the one below it, without announcing
      * it again: it is the screen the user was already on.
      */

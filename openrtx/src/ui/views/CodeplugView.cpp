@@ -34,7 +34,7 @@ void CodeplugView::build()
 
     const bool empty = (rowCount() == 0);
 
-    root.setArea({ 0, 0, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT });
+    root.setArea(screenArea());
     root.setAxis(Axis::Column);
 
     TopBar &bar = useTopBar(titleText);
