@@ -171,6 +171,11 @@ void Modulator::sendBaseband()
 {
     FILE *outfile = fopen("/tmp/m17_output.raw", "ab");
 
+    // The emulator has no transmitter: without the file, as on a host with
+    // no /tmp, the baseband goes nowhere.
+    if(outfile == NULL)
+        return;
+
     for(size_t i = 0; i < FRAME_SAMPLES; i++)
     {
         auto s = idleBuffer[i];
