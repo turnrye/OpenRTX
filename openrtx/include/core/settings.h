@@ -98,7 +98,12 @@ struct settings
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
              highContrast    : 1,  ///< High Contrast UI theme (colour only)
              crispText       : 1,  ///< Crisp text (colour only)
-             _reserved       : 17; ///< Reserved for future use, keep set to 0
+             m17_refl_enabled : 1, ///< Link to the M17 reflector
+             _reserved       : 16; ///< Reserved for future use, keep set to 0
+#ifdef CONFIG_M17_REFLECTOR
+    char     m17_refl_host[40];    ///< M17 reflector, "host" or "host:port"; empty for none
+    char     m17_refl_module;      ///< M17 reflector module, 'A' to 'Z'
+#endif
 }
 __attribute__((packed));
 
@@ -123,7 +128,12 @@ static const struct settings default_settings =
     false,                        // No battery icon
     false,                        // High-contrast theme off
     false,                        // Crisp text off
+    false,                        // M17 reflector link off
     0,                            // not used
+#ifdef CONFIG_M17_REFLECTOR
+    "",                           // No M17 reflector
+    'A',                          // M17 reflector module
+#endif
 };
 
 /**
