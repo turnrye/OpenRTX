@@ -18,6 +18,9 @@ constexpr size_t DqpskDemodulator::CHUNK;
 constexpr size_t DqpskDemodulator::ACQ_SYMBOLS;
 constexpr unsigned DqpskDemodulator::MEAN_SHIFT;
 constexpr uint32_t DqpskDemodulator::ACQ_RESIDUAL_MAX;
+constexpr size_t DqpskDemodulator::ACQ_LOOK;
+constexpr uint32_t DqpskDemodulator::ACQ_LOOK_STEP;
+constexpr uint32_t DqpskDemodulator::ACQ_LOOK_MAX;
 constexpr uint32_t DqpskDemodulator::LOSS_RESIDUAL;
 constexpr uint32_t DqpskDemodulator::TIMING_WINDOW;
 constexpr uint32_t DqpskDemodulator::OFFSET_WINDOW;
@@ -35,6 +38,8 @@ constexpr size_t DqpskDemodulator::BURST_WAIT;
 constexpr int32_t DqpskDemodulator::BURST_THRESHOLD;
 constexpr uint32_t DqpskDemodulator::BURST_RESIDUAL_MAX;
 constexpr uint32_t DqpskDemodulator::BURST_RESIDUAL_GOOD;
+constexpr uint32_t DqpskDemodulator::BURST_RESIDUAL_FAR;
+constexpr uint32_t DqpskDemodulator::BURST_RESIDUAL_NONE;
 constexpr uint32_t DqpskDemodulator::BURST_PART_MAX;
 constexpr size_t DqpskDemodulator::BURST_PARTS;
 constexpr uint16_t DqpskDemodulator::BURST_OUTER_MIN;
@@ -234,9 +239,33 @@ size_t DqpskDemodulator::acquire(int8_t *soft)
     meanHalf = static_cast<int32_t>(to - from)
              / static_cast<int32_t>(2 * ACQ_SYMBOLS);
 
+    /*
+     * A short look at every other timing tells noise from a signal, at a
+     * fraction of what the whole search costs, and where a signal is worth
+     * the search. Most of the time there is no signal.
+     */
+    uint32_t look = UINT32_MAX;
+    uint32_t lookAt = 0;
+    for (uint32_t tau = 0; tau < SYMBOL_SAMPLES; tau += ACQ_LOOK_STEP) {
+        uint32_t r = scoreWindow(nextSymbol + tau, ACQ_LOOK, SCORE_SKIP,
+                                 nullptr);
+        if (r < look) {
+            look = r;
+            lookAt = tau;
+        }
+    }
+    if (look > ACQ_LOOK_MAX) {
+        nextSymbol += span;
+        detector.reset();
+        return 0;
+    }
+
+    /* The whole window, at that timing and at the ones next to it */
     uint32_t best = UINT32_MAX;
     uint32_t bestAt = 0;
-    for (uint32_t tau = 0; tau < SYMBOL_SAMPLES; tau++) {
+    for (uint32_t i = 0; i < (2 * ACQ_LOOK_STEP) - 1; i++) {
+        uint32_t tau = (lookAt + SYMBOL_SAMPLES + i + 1 - ACQ_LOOK_STEP)
+                     % SYMBOL_SAMPLES;
         uint32_t r = scoreWindow(nextSymbol + tau, ACQ_SYMBOLS, SCORE_SKIP,
                                  nullptr);
         if (r < best) {
@@ -494,6 +523,37 @@ size_t DqpskDemodulator::searchBurst(const uint32_t first, const size_t count,
             best = fit;
         if (best.residual <= BURST_RESIDUAL_GOOD)
             break;
+
+        /*
+         * The first timing tried is within a sample of a burst's: the
+         * transmitter's own in one of its slots, else where the sum was
+         * largest. What fits nothing there is no burst, and what fits badly
+         * gets no better far from there: the timings next to it are enough.
+         * Most searches end here, and most of the time goes into them.
+         */
+        if (i == 0) {
+            const uint32_t none = anyTiming ? BURST_RESIDUAL_NONE :
+                                              BURST_RESIDUAL_FAR;
+            if (fit.residual > none)
+                return 0;
+            if (fit.residual > BURST_RESIDUAL_FAR)
+                break;
+        }
+    }
+
+    /*
+     * A bad fit there is a burst only if its transmitter is off frequency,
+     * by what the fit says: if taking that out does not help, nothing will.
+     */
+    if (best.residual > BURST_RESIDUAL_FAR) {
+        meanHalf += best.correction;
+        struct burstFit fit = fitBurst(grid + best.tau, count - 2);
+        fit.tau = best.tau;
+        if (fit.residual > BURST_RESIDUAL_FAR) {
+            meanHalf -= best.correction;
+            return 0;
+        }
+        best = fit;
     }
 
     /* The timings next to it, as long as they fit better */

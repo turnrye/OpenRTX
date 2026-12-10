@@ -335,14 +335,17 @@ private:
     static constexpr size_t ACQ_SYMBOLS = 192;  ///< Search length.
     static constexpr unsigned MEAN_SHIFT = 9;   ///< Mean loop gain, 2^-n.
     static constexpr uint32_t ACQ_RESIDUAL_MAX = 60000; ///< Else no signal.
-    static constexpr uint32_t LOSS_RESIDUAL = 60000;    ///< Poor signal.
-    static constexpr uint32_t TIMING_WINDOW = 512;      ///< Symbols a decision.
-    static constexpr uint32_t OFFSET_WINDOW = 9000; ///< Symbols an estimate.
-    static constexpr uint32_t LOSS_SYMBOLS = 18000; ///< Poor before a search.
+    static constexpr size_t ACQ_LOOK = 64;           ///< Short look, symbols.
+    static constexpr uint32_t ACQ_LOOK_STEP = 2;     ///< Timings it skips.
+    static constexpr uint32_t ACQ_LOOK_MAX = 120000; ///< Else surely none.
+    static constexpr uint32_t LOSS_RESIDUAL = 60000; ///< Poor signal.
+    static constexpr uint32_t TIMING_WINDOW = 512;   ///< Symbols a decision.
+    static constexpr uint32_t OFFSET_WINDOW = 9000;  ///< Symbols an estimate.
+    static constexpr uint32_t LOSS_SYMBOLS = 18000;  ///< Poor before a search.
 
-    static constexpr size_t BURST_SUM = 232;        ///< Symbols the watch sums.
-    static constexpr size_t BURST_LENGTH = 235;     ///< Longest burst, symbols.
-    static constexpr size_t BURST_PERIOD = 255;     ///< Symbols of a time slot.
+    static constexpr size_t BURST_SUM = 232;    ///< Symbols the watch sums.
+    static constexpr size_t BURST_LENGTH = 235; ///< Longest burst, symbols.
+    static constexpr size_t BURST_PERIOD = 255; ///< Symbols of a time slot.
     static constexpr uint8_t BURST_SLOTS = 76;  ///< Slots looked into after.
     static constexpr size_t BURST_MARGIN = 4;   ///< Detected either side.
     static constexpr size_t BURST_SLACK = 8;    ///< Searched beyond a burst.
@@ -353,10 +356,12 @@ private:
     static constexpr size_t BURST_WAIT = BURST_LENGTH + BURST_SLACK
                                        + MlseDetector::LATENCY + 2;
     static constexpr int32_t BURST_THRESHOLD = 5200; ///< Of the phasor sum.
-    static constexpr uint32_t BURST_RESIDUAL_MAX = 80000;  ///< Else no burst.
-    static constexpr uint32_t BURST_RESIDUAL_GOOD = 55000; ///< Timing found.
-    static constexpr uint32_t BURST_PART_MAX = 100000;     ///< Of any part.
-    static constexpr size_t BURST_PARTS = 4;               ///< Parts looked at.
+    static constexpr uint32_t BURST_RESIDUAL_FAR = 120000; ///< No other timing.
+    static constexpr uint32_t BURST_RESIDUAL_NONE = 400000; ///< This is noise.
+    static constexpr uint32_t BURST_RESIDUAL_MAX = 80000;   ///< Else no burst.
+    static constexpr uint32_t BURST_RESIDUAL_GOOD = 55000;  ///< Timing found.
+    static constexpr uint32_t BURST_PART_MAX = 100000;      ///< Of any part.
+    static constexpr size_t BURST_PARTS = 4;        ///< Parts looked at.
     static constexpr uint16_t BURST_OUTER_MIN = 58; ///< Of a burst's symbols.
     static constexpr size_t BURST_HOLD = BURST_WINDOW + BURST_WAIT;
     static constexpr size_t BURST_BACKLOG = BURST_HOLD + 64;
