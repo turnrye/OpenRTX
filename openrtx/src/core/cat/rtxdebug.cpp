@@ -62,6 +62,23 @@
  * - ZZXT: TX level, TX inversion, RX inversion, the inversions on top of
  *   M17's; with the three values, sets them.
  *
+ * And those of TETRA:
+ *
+ * - ZZTS: what is heard: synchronised, cell known, call heard, group call,
+ *   encrypted, on a traffic channel; then the cell's country code, network
+ *   code and colour code, the talker and the called party of the call, and
+ *   the carrier offset in Hz as a 16-bit two's complement value.
+ * - ZZTC: the receiver's counters: blocks with a good checksum, signals
+ *   found, how badly the symbols fit, and the mean of the baseband in Hz
+ *   as a 16-bit two's complement value.
+ * - ZZTA: the speech counters: traffic slots, speech frames with bad
+ *   parity, played and concealed, messages received, changes of carrier.
+ * - ZZTB: baseband recording for the calibration. ZZTB <n> starts one of n
+ *   samples; ZZTB reads how many are recorded and asked for; ZZTB <offset>
+ *   <count> reads up to 10 samples from an offset, 16-bit two's complement.
+ *
+ * The TETRA counters are six digits wide and wrap.
+ *
  * Numbers are hexadecimal, as in every debug answer; the RSSI is a 16-bit
  * two's complement value in dBm.
  *
@@ -105,6 +122,9 @@
 #endif
 #ifdef CONFIG_DSTAR
 #include "rtx/OpMode_DSTAR.hpp"
+#endif
+#ifdef CONFIG_TETRA
+#include "rtx/OpMode_TETRA.hpp"
 #endif
 #include <algorithm>
 #include <array>
@@ -1293,6 +1313,185 @@ static int catDebugDstarTuning(const CatRequest &req, CatAnswer &answer)
 }
 #endif
 
+#ifdef CONFIG_TETRA
+static constexpr size_t TETRA_MCC_DIGITS = 3;
+static constexpr size_t TETRA_MNC_DIGITS = 4;
+static constexpr size_t CAPTURE_CHUNK = 10;
+static constexpr size_t COUNTER_DIGITS = 6; // counters show their low 24 bits
+static constexpr uint32_t WORD_MASK = 0xFFFF;
+
+/**
+ * ZZTS: what the TETRA mode hears.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetra(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    const rtxStatus_t &st = snap.status;
+    const bool tetra = (st.opMode == OPMODE_TETRA);
+    answer.append("ZZTS ", 5);
+    answer.append((tetra && st.tetraRxSync) ? '1' : '0');
+    answer.append((tetra && st.tetraRxCell) ? '1' : '0');
+    answer.append((tetra && st.tetraRxCall) ? '1' : '0');
+    answer.append(st.tetraRxGroup ? '1' : '0');
+    answer.append(st.tetraRxEncrypted ? '1' : '0');
+    answer.append(st.tetraRxTraffic ? '1' : '0');
+    answer.append(' ');
+    answer.appendNumber(st.tetraRxMcc, TETRA_MCC_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(st.tetraRxMnc, TETRA_MNC_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(st.tetraRxColour, 2, 16);
+    appendId(answer, st.tetraRxSrcId);
+    appendId(answer, st.tetraRxDstId);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint16_t>(st.tetraRxOffset), 4, 16);
+
+    return 0;
+}
+
+/**
+ * Read the counters of the TETRA mode on the RTX thread.
+ *
+ * @param req: request, without parameters.
+ * @param stats: counters.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int tetraStats(const CatRequest &req, OpMode_TETRA::Stats &stats)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    return cat_debugOnRtx([&stats]() {
+        OpMode_TETRA::getStats(stats);
+        return 0;
+    });
+}
+
+/**
+ * ZZTC: the counters of the TETRA receiver.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraReceiver(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_TETRA::Stats stats;
+    int ret = tetraStats(req, stats);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZTC ", 5);
+    answer.appendNumber(stats.blocks, COUNTER_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.acquisitions, COUNTER_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.residual, COUNTER_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(stats.meanHz) & WORD_MASK, 4, 16);
+
+    return 0;
+}
+
+/**
+ * ZZTA: the speech and message counters of the TETRA mode.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraAudio(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_TETRA::Stats stats;
+    int ret = tetraStats(req, stats);
+    if (ret < 0)
+        return ret;
+
+    const uint32_t values[] = {
+        stats.trafficSlots, stats.badFrames, stats.played,
+        stats.concealed,    stats.messages,  stats.retunes,
+    };
+
+    answer.append("ZZTA", 4);
+    for (const uint32_t value : values) {
+        answer.append(' ');
+        answer.appendNumber(value, COUNTER_DIGITS, 16);
+    }
+
+    return 0;
+}
+
+/**
+ * ZZTB: record the baseband of the TETRA receiver and read it back.
+ *
+ * @param req: request: nothing, a length, or an offset and a count.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraBaseband(const CatRequest &req, CatAnswer &answer)
+{
+    std::array<uint32_t, 2> values;
+    std::array<int16_t, CAPTURE_CHUNK> samples;
+    int count = (req.len == 0) ?
+                    0 :
+                    cat_debugParseHex(req, values.data(), values.size());
+    if (count < 0)
+        return count;
+
+    if (count == 1) {
+        const size_t wanted = values[0];
+        return cat_debugOnRtx(
+            [wanted]() { return OpMode_TETRA::startCapture(wanted); });
+    }
+
+    answer.append("ZZTB", 4);
+    if (count == 0) {
+        size_t wanted = 0;
+        size_t have = 0;
+        int ret = cat_debugOnRtx([&wanted, &have]() {
+            have = OpMode_TETRA::captured(wanted);
+            return 0;
+        });
+        if (ret < 0)
+            return ret;
+
+        answer.append(' ');
+        answer.appendNumber(have, COUNTER_DIGITS, 16);
+        answer.append(' ');
+        answer.appendNumber(wanted, COUNTER_DIGITS, 16);
+        return 0;
+    }
+
+    if (values[1] > CAPTURE_CHUNK)
+        return -EINVAL;
+
+    size_t len = 0;
+    int ret = cat_debugOnRtx([&values, &samples, &len]() {
+        len = OpMode_TETRA::readCapture(values[0], samples.data(), values[1]);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append(' ');
+    for (size_t i = 0; i < len; i++)
+        answer.appendNumber(static_cast<uint16_t>(samples[i]), 4, 16);
+
+    return 0;
+}
+#endif
+
 static CatDebugCommand rtxCommands[] = {
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
@@ -1329,6 +1528,12 @@ static CatDebugCommand rtxCommands[] = {
     { { 'R', 'T' }, catDebugDstarText, nullptr },
     { { 'R', 'C' }, catDebugDstarCounters, nullptr },
     { { 'X', 'T' }, catDebugDstarTuning, nullptr },
+#endif
+#ifdef CONFIG_TETRA
+    { { 'T', 'S' }, catDebugTetra, nullptr },
+    { { 'T', 'C' }, catDebugTetraReceiver, nullptr },
+    { { 'T', 'A' }, catDebugTetraAudio, nullptr },
+    { { 'T', 'B' }, catDebugTetraBaseband, nullptr },
 #endif
 };
 

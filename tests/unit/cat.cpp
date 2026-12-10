@@ -435,7 +435,9 @@ TEST_CASE("CAT DMR, P25 and D-STAR settings", "[cat][commands]")
         REQUIRE(state.channel.mode == OPMODE_P25);
         REQUIRE(answers("ZM05;ZM;", "ZM05;"));
         REQUIRE(state.channel.mode == OPMODE_DSTAR);
-        REQUIRE(answers("ZM06;", "?;"));
+        REQUIRE(answers("ZM06;ZM;", "ZM06;"));
+        REQUIRE(state.channel.mode == OPMODE_TETRA);
+        REQUIRE(answers("ZM07;", "?;"));
     }
 
     SECTION("ZG carries the D-STAR routing in one record")
@@ -467,6 +469,36 @@ TEST_CASE("CAT DMR, P25 and D-STAR settings", "[cat][commands]")
         REQUIRE(answers("ZQ ;ZQ;", "ZQ                    ;"));
         REQUIRE(state.settings.dstar_message[0] == '\0');
         REQUIRE(answers("ZQ123456789012345678901;", "?;"));
+    }
+
+    SECTION("ZA carries the TETRA settings in one record")
+    {
+        REQUIRE(answers("ZA0000100100005000090109999010;ZA;",
+                        "ZA0000100100005000090109999010;"));
+        REQUIRE(state.settings.tetra_issi == 1001);
+        REQUIRE(state.settings.tetra_dstId == 5000);
+        REQUIRE(state.settings.tetra_mcc == 901);
+        REQUIRE(state.settings.tetra_mnc == 9999);
+        REQUIRE(state.settings.tetra_direct == 0);
+        REQUIRE(state.settings.tetra_private_call == 1);
+        REQUIRE(state.settings.tetra_rx_all == 0);
+
+        REQUIRE(answers("ZA1677721400000001102316383101;ZA;",
+                        "ZA1677721400000001102316383101;"));
+        REQUIRE(state.settings.tetra_issi == TETRA_SSI_MAX);
+        REQUIRE(state.settings.tetra_direct == 1);
+        REQUIRE(state.settings.tetra_rx_all == 1);
+
+        // The broadcast identity, no destination, a country code of 0 and
+        // of 1024, a network code of 16384, a flag of 2, a short record
+        REQUIRE(answers("ZA1677721500005000090109999010;", "?;"));
+        REQUIRE(answers("ZA0000100100000000090109999010;", "?;"));
+        REQUIRE(answers("ZA0000100100005000000009999010;", "?;"));
+        REQUIRE(answers("ZA0000100100005000102409999010;", "?;"));
+        REQUIRE(answers("ZA0000100100005000090116384010;", "?;"));
+        REQUIRE(answers("ZA0000100100005000090109999012;", "?;"));
+        REQUIRE(answers("ZA000010010000500009010999901;", "?;"));
+        REQUIRE(state.settings.tetra_issi == TETRA_SSI_MAX);
     }
 
     SECTION("ZE carries the DMR settings in one record")

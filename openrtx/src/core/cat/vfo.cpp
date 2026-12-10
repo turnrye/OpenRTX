@@ -44,6 +44,7 @@ enum class ZmMode : uint8_t {
     DMR = 3,
     P25 = 4,
     DSTAR = 5,
+    TETRA = 6,
 };
 
 // Mode characters of MD and IF
@@ -555,6 +556,8 @@ int cat_cmdZM(const CatRequest &req, CatAnswer &answer)
             mode = ZmMode::P25;
         else if (ch.mode == OPMODE_DSTAR)
             mode = ZmMode::DSTAR;
+        else if (ch.mode == OPMODE_TETRA)
+            mode = ZmMode::TETRA;
         else if (ch.bandwidth == BW_12_5)
             mode = ZmMode::NFM;
 
@@ -564,7 +567,7 @@ int cat_cmdZM(const CatRequest &req, CatAnswer &answer)
     }
 
     bool valid = (req.len == 2) && cat_parseNumber(req.args, req.len, value)
-              && (value <= static_cast<uint32_t>(ZmMode::DSTAR));
+              && (value <= static_cast<uint32_t>(ZmMode::TETRA));
     if (valid == false)
         return -EINVAL;
 
@@ -585,6 +588,10 @@ int cat_cmdZM(const CatRequest &req, CatAnswer &answer)
     if (mode == ZmMode::DSTAR)
         return -ENOTSUP;
 #endif
+#ifndef CONFIG_TETRA
+    if (mode == ZmMode::TETRA)
+        return -ENOTSUP;
+#endif
 
     return cat_editChannel(false, [mode](channel_t &ch) {
         if (mode == ZmMode::M17) {
@@ -595,6 +602,8 @@ int cat_cmdZM(const CatRequest &req, CatAnswer &answer)
             ch.mode = OPMODE_P25;
         } else if (mode == ZmMode::DSTAR) {
             ch.mode = OPMODE_DSTAR;
+        } else if (mode == ZmMode::TETRA) {
+            ch.mode = OPMODE_TETRA;
         } else {
             ch.mode = OPMODE_FM;
             ch.bandwidth = (mode == ZmMode::NFM) ? BW_12_5 : BW_25;

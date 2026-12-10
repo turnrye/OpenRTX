@@ -186,7 +186,7 @@ int cat_cmdSH(const CatRequest &req, CatAnswer &answer);
 
 /**
  * ZM: mode in OpenRTX's table, 00 FM, 01 FM narrow, 02 M17, 03 DMR, 04 P25,
- * 05 D-STAR.
+ * 05 D-STAR, 06 TETRA.
  */
 int cat_cmdZM(const CatRequest &req, CatAnswer &answer);
 
@@ -267,6 +267,14 @@ int cat_cmdZG(const CatRequest &req, CatAnswer &answer);
  * characters, read back padded with spaces.
  */
 int cat_cmdZQ(const CatRequest &req, CatAnswer &answer);
+
+/**
+ * ZA: TETRA settings, one record: our identity and the group or unit we
+ * call (8 digits each), the country code (4 digits) and network code (5
+ * digits) of our network, then direct mode, calls to a unit and playing
+ * every call (0 or 1 each).
+ */
+int cat_cmdZA(const CatRequest &req, CatAnswer &answer);
 
 /**
  * ZI: message inbox, the number of messages it holds and how many are unread.

@@ -547,6 +547,26 @@ TEST_CASE("CAT debug reads the station list", "[cat][debug][stations]")
     stations_terminate();
 }
 
+TEST_CASE("CAT debug reports the TETRA receiver, idle", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // Not in TETRA: no flag set, no cell, no call, no offset
+    REQUIRE(answers("ZZTS;", "ZZTS 000000 000 0000 00 000000 000000 0000;"));
+    REQUIRE(answers("ZZTS1;", "?;"));
+    REQUIRE(answers("ZZTC;", "ZZTC 000000 000000 000000 0000;"));
+    REQUIRE(
+        answers("ZZTA;", "ZZTA 000000 000000 000000 000000 000000 000000;"));
+
+    // No recording, and none can start out of the mode
+    REQUIRE(answers("ZZTB;", "ZZTB 000000 000000;"));
+    REQUIRE(answers("ZZTB 100;", "?;"));
+    REQUIRE(answers("ZZTB 0 A;", "ZZTB ;"));
+    REQUIRE(answers("ZZTB 0 B;", "?;"));
+}
+
 TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
 {
     REQUIRE(cat_init(&loopDev) == 0);

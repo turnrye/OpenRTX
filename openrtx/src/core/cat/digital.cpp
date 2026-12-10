@@ -279,3 +279,58 @@ int cat_cmdZK(const CatRequest &req, CatAnswer &answer)
     });
     return 0;
 }
+
+// ZA record: identity, destination, country code, network code, direct
+// mode, calls to a unit, every call played
+static constexpr size_t MCC_DIGITS = 4;
+static constexpr size_t MNC_DIGITS = 5;
+static constexpr size_t ZA_LENGTH = (2 * ID_DIGITS) + MCC_DIGITS + MNC_DIGITS
+                                  + 3;
+
+int cat_cmdZA(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len == 0) {
+        struct settings st =
+            cat_lockState([](const state_t &s) { return s.settings; });
+        answer.append("ZA", 2);
+        answer.appendNumber(st.tetra_issi, ID_DIGITS);
+        answer.appendNumber(st.tetra_dstId, ID_DIGITS);
+        answer.appendNumber(st.tetra_mcc, MCC_DIGITS);
+        answer.appendNumber(st.tetra_mnc, MNC_DIGITS);
+        answer.appendNumber(st.tetra_direct, 1);
+        answer.appendNumber(st.tetra_private_call, 1);
+        answer.appendNumber(st.tetra_rx_all, 1);
+        return 0;
+    }
+
+    if (req.len != ZA_LENGTH)
+        return -EINVAL;
+
+    const char *f = req.args;
+    const char *flags = f + ZA_LENGTH - 3;
+    uint32_t issi, dst, mcc, mnc;
+    bool direct, privateCall, rxAll;
+    bool valid = readField(f, ID_DIGITS, TETRA_SSI_MAX, issi)
+              && readField(f + ID_DIGITS, ID_DIGITS, TETRA_SSI_MAX, dst)
+              && (dst != 0)
+              && readField(f + (2 * ID_DIGITS), MCC_DIGITS, TETRA_MCC_MAX, mcc)
+              && (mcc != 0)
+              && readField(f + (2 * ID_DIGITS) + MCC_DIGITS, MNC_DIGITS,
+                           TETRA_MNC_MAX, mnc)
+              && readFlag(flags[0], direct) && readFlag(flags[1], privateCall)
+              && readFlag(flags[2], rxAll);
+    if (valid == false)
+        return -EINVAL;
+
+    cat_editSettings([=](struct settings &st) {
+        st.tetra_issi = issi;
+        st.tetra_dstId = dst;
+        st.tetra_mcc = mcc;
+        st.tetra_mnc = mnc;
+        st.tetra_direct = direct;
+        st.tetra_private_call = privateCall;
+        st.tetra_rx_all = rxAll;
+    });
+
+    return 0;
+}
