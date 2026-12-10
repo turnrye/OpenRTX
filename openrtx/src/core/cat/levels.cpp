@@ -26,6 +26,23 @@ static constexpr std::array<uint8_t, 12> S_METER = {
     0, 12, 27, 40, 55, 65, 80, 95, 112, 130, 150, 172,
 };
 
+int cat_cmdAG(const CatRequest &req, CatAnswer &answer)
+{
+    // The main receiver, the only one
+    if ((req.len < 1) || (req.args[0] != '0'))
+        return -EINVAL;
+
+    // The volume follows the knob
+    if (req.len != 1)
+        return -ENOTSUP;
+
+    uint32_t volume = cat_lockState([](const state_t &s) { return s.volume; });
+
+    answer.append("AG0", 3);
+    answer.appendNumber(volume, 3);
+    return 0;
+}
+
 int cat_cmdPC(const CatRequest &req, CatAnswer &answer)
 {
     uint32_t watts;

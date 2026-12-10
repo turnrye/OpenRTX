@@ -196,6 +196,12 @@ int cat_cmdZM(const CatRequest &req, CatAnswer &answer);
 int cat_cmdZO(const CatRequest &req, CatAnswer &answer);
 
 /**
+ * AG: volume, AG0 and 0-255 as the FT-991A's main receiver. Read only: the
+ * volume follows the radio's knob.
+ */
+int cat_cmdAG(const CatRequest &req, CatAnswer &answer);
+
+/**
  * PC: TX power in whole watts.
  */
 int cat_cmdPC(const CatRequest &req, CatAnswer &answer);

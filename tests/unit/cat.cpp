@@ -381,6 +381,11 @@ TEST_CASE("CAT power and levels", "[cat][commands]")
     REQUIRE(state.channel.sqlLevel == 9);
     REQUIRE(answers("SQ0101;", "?;"));
 
+    // The volume follows the knob: read only
+    state.volume = 128;
+    REQUIRE(answers("AG0;", "AG0128;"));
+    REQUIRE(answers("AG;AG1;AG0100;", "?;?;?;"));
+
     state.rssi = -73;
     REQUIRE(answers("SM0;", "SM0130;"));
     state.rssi = -127;
