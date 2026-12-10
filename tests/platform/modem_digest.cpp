@@ -38,6 +38,11 @@
 #include "protocols/P25/modem/Modulator.hpp"
 #include "protocols/P25/modem/Nid.hpp"
 #include "protocols/P25/modem/Trellis.hpp"
+#include "protocols/DSTAR/Demodulator.hpp"
+#include "protocols/DSTAR/FrameEncoder.hpp"
+#include "protocols/DSTAR/Header.hpp"
+#include "protocols/DSTAR/Modulator.hpp"
+#include "P25CqpskSignal.hpp"
 
 using namespace M17Signal;
 
@@ -82,11 +87,12 @@ struct Result {
 
 static void printHelp()
 {
-    puts("Print digests of the M17 and P25 demodulator outputs over fixed");
+    puts("Print digests of the M17, P25 (C4FM and CQPSK) and D-STAR");
+    puts("demodulator outputs over fixed");
     puts("test vectors, to compare two builds bit for bit.");
     puts("Usage: modem_digest [OPTIONS]...");
     puts("Options:");
-    puts("-m\t Mode to run: m17 or p25 (default: both)");
+    puts("-m\t Mode to run: m17, p25, cqpsk or dstar (default: all)");
     puts("-r\t Repeat each vector this many times, for timing (default: 1)");
     puts("-w\t Append every baseband run, 24 kHz int16, to this file");
     puts("-h\t Print this help");
@@ -165,11 +171,14 @@ static Result runM17(const std::vector<int16_t> &rx, const bool invert)
     return r;
 }
 
-static Result runP25(const std::vector<int16_t> &rx, const bool invert)
+static Result runP25(const std::vector<int16_t> &rx, const bool invert,
+                     const P25::Demodulator::Modulation modulation =
+                         P25::Demodulator::Modulation::C4FM)
 {
     Result r;
     P25::Demodulator demod;
     demod.init();
+    demod.setModulation(modulation);
     dump(rx);
 
     bool locked = false;
@@ -188,6 +197,7 @@ static Result runP25(const std::vector<int16_t> &rx, const bool invert)
             r.digest.add(duid);
             r.digest.add(nac);
             r.digest.add(len);
+            r.digest.add(demod.frequencyOffset());
             r.digest.add(raw, len);
             r.digest.add(soft.data(), softLen);
             if (pduSoft != nullptr) {
@@ -500,10 +510,222 @@ static void p25Vectors(const int repeats)
     report("p25", "cut", [&] { return runP25(rx, false); }, repeats);
 }
 
+/*
+ * P25 CQPSK vectors: the synthetic simulcast transmissions of the CQPSK
+ * receive test, received with the fold, and one received as C4FM.
+ */
+static void cqpskVectors(const int repeats)
+{
+    using namespace P25CqpskSignal;
+    const auto CQPSK = P25::Demodulator::Modulation::CQPSK;
+    const auto C4FM = P25::Demodulator::Modulation::C4FM;
+
+    const auto frames = lduFrames(24, 0x2E5C);
+    const auto syms = symbols(frames);
+
+    Channel simulcast;
+    simulcast.echoDelay = 30.0e-6f;
+    simulcast.echoGain = 0.5f;
+    simulcast.echoOffset = 3.0f;
+    simulcast.noiseRms = 0.056f;
+    simulcast.seed = 7;
+
+    const auto iq = transmit(modulate(syms), simulcast);
+    Receiver ideal;
+    const auto rx = discriminate(iq, ideal);
+    report(
+        "cqpsk", "simulcast", [&] { return runP25(rx, false, CQPSK); },
+        repeats);
+    report(
+        "cqpsk", "simulcast/c4fm", [&] { return runP25(rx, false, C4FM); },
+        repeats);
+    report(
+        "cqpsk", "simulcast/inv", [&] { return runP25(rx, true, CQPSK); },
+        repeats);
+
+    Receiver audio;
+    audio.audioLowPass = true;
+    const auto rxa = discriminate(iq, audio);
+    report(
+        "cqpsk", "audio", [&] { return runP25(rxa, false, CQPSK); }, repeats);
+
+    const auto rxf = discriminate(transmit(modulate(syms, 100.0f), simulcast),
+                                  ideal);
+    report(
+        "cqpsk", "fast-clock", [&] { return runP25(rxf, false, CQPSK); },
+        repeats);
+
+    Channel offset = simulcast;
+    offset.carrierOffset = 400.0f;
+    offset.seed = 11;
+    const auto rxo = discriminate(transmit(modulate(syms), offset), ideal);
+    report(
+        "cqpsk", "offset", [&] { return runP25(rxo, false, CQPSK); }, repeats);
+
+    Receiver clipped;
+    clipped.clip = 4000.0f;
+    const auto rxc = discriminate(iq, clipped);
+    report(
+        "cqpsk", "clipped", [&] { return runP25(rxc, false, CQPSK); }, repeats);
+}
+
+static void dstarCollect(const int16_t *samples, size_t count, void *context)
+{
+    auto &out = *static_cast<std::vector<int16_t> *>(context);
+    out.insert(out.end(), samples, samples + count);
+}
+
+/**
+ * A whole D-STAR transmission at 48 kHz: preamble, header, frames of
+ * silence carrying a message, end.
+ */
+static std::vector<int16_t> dstarWire(const size_t frames)
+{
+    DStar::Header h;
+    h.setRpt2("DIRECT");
+    h.setRpt1("DIRECT");
+    h.setUr("CQCQCQ");
+    h.setMy("N0CALL");
+    h.setSuffix("RTX");
+    h.updateCrc();
+
+    DStar::FrameEncoder enc;
+    DStar::codedHeader_t coded;
+    enc.setMessage("OpenRTX digest");
+    enc.encodeHeader(h, coded);
+
+    std::vector<int16_t> wire;
+    DStar::Modulator mod;
+    mod.init();
+    mod.setSampleSink(dstarCollect, &wire);
+    mod.start();
+    mod.sendPreamble();
+    mod.sendHeader(coded);
+    for (size_t i = 0; i < frames; i++) {
+        DStar::frame_t f;
+        enc.encodeFrame(DStar::SILENCE.data(), f);
+        mod.sendFrame(f);
+    }
+    mod.sendEnd();
+    mod.stop();
+    mod.terminate();
+
+    return wire;
+}
+
+/**
+ * Take a 48 kHz baseband to 24 kHz with a clock error, a gain and noise,
+ * between two idle stretches.
+ */
+static std::vector<int16_t> dstarChannel(const std::vector<int16_t> &wire,
+                                         const double gain, const double ppm,
+                                         const double rms, uint32_t seed)
+{
+    std::vector<int16_t> out;
+    const double step = 2.0 * (1.0 + (ppm * 1e-6));
+
+    auto push = [&](double value) {
+        double noise = 0.0;
+        for (size_t i = 0; i < 12; i++) {
+            seed = (seed * 1664525u) + 1013904223u;
+            noise += seed / 4294967296.0;
+        }
+        value = (value * gain) + (rms * (noise - 6.0));
+        value = std::max(-32768.0, std::min(32767.0, value));
+        out.push_back(static_cast<int16_t>(value));
+    };
+
+    for (size_t i = 0; i < 2400; i++)
+        push(0.0);
+    for (double t = 0.0; t < (wire.size() - 1); t += step) {
+        const size_t i = static_cast<size_t>(t);
+        const double frac = t - i;
+        push((wire[i] * (1.0 - frac)) + (wire[i + 1] * frac));
+    }
+    for (size_t i = 0; i < 2400; i++)
+        push(0.0);
+
+    return out;
+}
+
+static Result runDstar(const std::vector<int16_t> &rx, const bool invert)
+{
+    Result r;
+    DStar::Demodulator demod;
+    demod.init();
+    dump(rx);
+
+    bool locked = false;
+    auto start = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < rx.size(); i++) {
+        if (demod.sample(rx[i], invert)) {
+            r.digest.add(i);
+            if (demod.headerReady()) {
+                const DStar::softHeader_t &h = demod.getHeader();
+                r.digest.add(h.data(), h.size() * sizeof(h[0]));
+            }
+            if (demod.frameReady()) {
+                const DStar::frame_t &f = demod.getFrame();
+                r.digest.add(f.data(), f.size());
+            }
+            r.digest.add(demod.endReceived());
+            r.digest.add(demod.lockLost());
+            r.frames++;
+        }
+
+        bool lock = demod.isLocked();
+        if (lock != locked) {
+            r.digest.add(i);
+            r.digest.add(lock);
+            if (lock)
+                r.locks++;
+            locked = lock;
+        }
+    }
+    auto end = std::chrono::steady_clock::now();
+    r.seconds = std::chrono::duration<double>(end - start).count();
+
+    demod.terminate();
+    return r;
+}
+
+/*
+ * D-STAR vectors: transmissions through the modulator, clean, turned over,
+ * and through channels with gain, clock and noise errors.
+ */
+static void dstarVectors(const int repeats)
+{
+    const std::vector<int16_t> wire = dstarWire(45);
+
+    const auto clean = dstarChannel(wire, 1.0, 0.0, 0.0, 1);
+    report("dstar", "clean", [&] { return runDstar(clean, false); }, repeats);
+    report(
+        "dstar", "clean/inv", [&] { return runDstar(clean, true); }, repeats);
+
+    for (uint32_t trial = 0; trial < 8; trial++) {
+        const double gain = 0.5 + 0.15 * trial;
+        const double ppm = -200.0 + 60.0 * trial;
+        const double rms = 300.0 + 350.0 * trial;
+        const auto rx = dstarChannel(wire, gain, ppm, rms, 777 + trial);
+        report(
+            "dstar", "noisy/" + std::to_string(trial),
+            [&] { return runDstar(rx, false); }, repeats);
+    }
+
+    // A transmission cut in the middle, then a new one.
+    std::vector<int16_t> cut(wire.begin(), wire.begin() + wire.size() / 2);
+    auto joined = dstarChannel(cut, 1.0, 0.0, 400.0, 99);
+    const auto next = dstarChannel(wire, 0.8, 50.0, 400.0, 100);
+    joined.insert(joined.end(), next.begin(), next.end());
+    report("dstar", "cut", [&] { return runDstar(joined, false); }, repeats);
+}
+
 int main(int argc, char *argv[])
 {
     bool m17 = true;
     bool p25 = true;
+    bool cqpsk = true;
+    bool dstar = true;
     int repeats = 1;
     int opt;
 
@@ -512,7 +734,9 @@ int main(int argc, char *argv[])
             case 'm':
                 m17 = (std::strcmp(optarg, "m17") == 0);
                 p25 = (std::strcmp(optarg, "p25") == 0);
-                if (!m17 && !p25) {
+                cqpsk = (std::strcmp(optarg, "cqpsk") == 0);
+                dstar = (std::strcmp(optarg, "dstar") == 0);
+                if (!m17 && !p25 && !cqpsk && !dstar) {
                     puts("Error: unknown mode");
                     return -1;
                 }
@@ -541,6 +765,10 @@ int main(int argc, char *argv[])
         m17Vectors(repeats);
     if (p25)
         p25Vectors(repeats);
+    if (cqpsk)
+        cqpskVectors(repeats);
+    if (dstar)
+        dstarVectors(repeats);
     if (dumpFile != nullptr)
         fclose(dumpFile);
 

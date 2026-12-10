@@ -2328,7 +2328,8 @@ m17_replay_test = executable('m17_replay_test',
                              kwargs  : m17_replay_test_opts)
 
 modem_digest = executable('modem_digest',
-                          sources             : unit_test_src + m17_signal_src + ['tests/platform/modem_digest.cpp'],
+                          sources             : unit_test_src + m17_signal_src + p25_cqpsk_signal_src +
+                                        ['tests/platform/modem_digest.cpp'],
                           c_args              : linux_c_args,
                           cpp_args            : linux_cpp_args +
       ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
