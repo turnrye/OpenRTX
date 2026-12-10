@@ -32,6 +32,8 @@
 class OpMode_TETRA : public OpMode
 {
 public:
+    static constexpr size_t CHANNELS = 4; ///< Logical channels counted.
+
     /**
      * Counters and measurements of the receiver, for diagnostics. The
      * counters wrap.
@@ -58,8 +60,21 @@ public:
                                ///< TETRA::DirectStation::State in direct mode.
         uint8_t delivery;      ///< The Delivery of the same station.
         uint32_t dynamicGroup; ///< Group a cell assigned to us, or zero.
-        bool attached;         ///< The cell accepted our group.
-        bool talking;          ///< Speech is being sent.
+        uint32_t channelGood[CHANNELS]; ///< Good blocks of each logical
+                                        ///< channel of a downlink, by
+                                        ///< enum tetra_tmo_channel.
+        uint32_t channelBad[CHANNELS];  ///< Bad blocks of the same.
+        uint32_t pdus;                  ///< Layer 3 messages received.
+        uint32_t callEvents;            ///< Call events received.
+        uint8_t lastPduProto;           ///< Protocol of the last message.
+        uint8_t lastPduType;            ///< Its type.
+        uint8_t lastCall;               ///< The last call event, a
+                                        ///< tetra_call_event plus one.
+        bool speechRunning;             ///< The speech thread runs.
+        bool speechPath;                ///< The path to the speaker is ours.
+        bool speechFailed;              ///< The speech decoder did not start.
+        bool attached;                  ///< The cell accepted our group.
+        bool talking;                   ///< Speech is being sent.
     };
 
     /**

@@ -130,7 +130,12 @@ void OpMode_TETRA::getStats(Stats &stats)
     stats.blocks = ctx.receiver.blocks();
     stats.acquisitions = ctx.receiver.acquisitions();
     stats.residual = ctx.receiver.residual();
-    stats.meanHz = ctx.receiver.meanHz();
+    stats.meanHz = ctx.receiver.meanHz() - dqpskRxCalibration.biasHz;
+    for (size_t i = 0; i < CHANNELS; i++)
+        ctx.receiver.channelBlocks(static_cast<enum tetra_tmo_channel>(i),
+                                   stats.channelGood[i], stats.channelBad[i]);
+    stats.speechRunning = ctx.speech.running();
+    stats.speechPath = (active->rxAudioPath >= 0);
     stats.played = ctx.speech.getStats().played;
     stats.concealed = ctx.speech.getStats().concealed;
 #ifdef CONFIG_TETRA_TX
@@ -916,7 +921,15 @@ void OpMode_TETRA::onEvent(const struct tetra_event *ev)
 #endif
 
     switch (ev->type) {
+        case TETRA_EV_PDU:
+            stats.pdus += 1;
+            stats.lastPduProto = static_cast<uint8_t>(ev->u.pdu.proto);
+            stats.lastPduType = static_cast<uint8_t>(ev->u.pdu.type);
+            break;
+
         case TETRA_EV_CALL:
+            stats.callEvents += 1;
+            stats.lastCall = static_cast<uint8_t>(ev->u.call.what) + 1;
             // What mobiles send to the base station is not a call to hear
             if (ev->uplink == false)
                 onCall(ev->u.call);
@@ -1009,7 +1022,8 @@ void OpMode_TETRA::onTraffic(const struct tetra_traffic &traffic)
 
     if (rxAudioPath < 0)
         rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
-    if (ctx->speech.startDecode(rxAudioPath) == false)
+    stats.speechFailed = (ctx->speech.startDecode(rxAudioPath) == false);
+    if (stats.speechFailed)
         return;
 
     struct tetra_speech frames;

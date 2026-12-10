@@ -27,7 +27,7 @@ built.
 | Piece | Where |
 |---|---|
 | pi/4-DQPSK demodulator behind an FM detector | `openrtx/src/protocols/modem/DqpskDemodulator.cpp`, `MlseDetector.cpp`, `DiffPhaseFrontEnd.cpp` |
-| Calibration of a receive path | `openrtx/include/calibration/calibInfo_DQPSK.h`, `platform/drivers/baseband/dqpsk_cal_AK2365A.c` |
+| Calibration of a receive path | `openrtx/include/calibration/calibInfo_DQPSK.h`, `platform/drivers/baseband/dqpsk_cal_AK2365A.c` (measured on a CS7000-PLUS), `dqpsk_cal_AK2365A_model.c` (emulator and tests) |
 | Receiver: demodulator and libtetra | `openrtx/src/protocols/TETRA/Receiver.cpp` |
 | Speech: OpenACELP and the audio streams | `openrtx/src/protocols/TETRA/Speech.cpp` |
 | Messages for the inbox | `openrtx/src/protocols/TETRA/MessageSource.c` |
@@ -104,8 +104,10 @@ calls. `ZJ<n>;` reads entry n (1 to 4) of the scan list and
 | Command | Answer |
 |---|---|
 | `ZZTS;` | flags (synchronised, cell known, call heard, group, encrypted, on a traffic channel, emergency), country code, network code, colour code, talker, called party, carrier offset in Hz; all but the flags in hexadecimal |
-| `ZZTC;` | blocks with a good checksum, acquisitions, residual of the detector, mean of the baseband in Hz |
+| `ZZTC;` | blocks with a good checksum, acquisitions, residual of the detector, mean of the baseband in Hz, less the one of the calibration |
 | `ZZTA;` | traffic slots, speech frames with bad parity, frames played, frames concealed, messages, changes of carrier |
+| `ZZTL;` | blocks good then bad of each logical channel of a downlink: synchronisation block, half slot signalling, full slot signalling, access assignment |
+| `ZZTD;` | layer 3 messages received, protocol and type of the last, call events, the last one plus one, and three flags: speech thread runs, speaker path held, speech decoder did not start |
 | `ZZTB n;` | start a recording of n samples (hexadecimal) of the baseband; `ZZTB;` tells how far it is; `ZZTB offset count;` reads samples back |
 | `ZZTM;` | the station that transmits: four digits (state, what became of the last text, group attached, talking), the call identifier, bursts sent, speech frames sent, texts reported as delivered, and the group the cell assigned; in direct mode the state and delivery are those of `TETRA::DirectStation` and the requests for the channel take the place of the call identifier |
 | `ZZTH;` | leave the call on a cell, or refuse the one that rings |

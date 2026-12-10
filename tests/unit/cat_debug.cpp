@@ -561,6 +561,8 @@ TEST_CASE("CAT debug reports the TETRA receiver, idle", "[cat][debug]")
         answers("ZZTA;", "ZZTA 000000 000000 000000 000000 000000 000000;"));
 
     // No recording, and none can start out of the mode
+    REQUIRE(answers("ZZTL;", "ZZTL 0000 0000 0000 0000 0000 0000 0000 0000;"));
+    REQUIRE(answers("ZZTD;", "ZZTD 000000 00 00 000000 00 000;"));
     REQUIRE(answers("ZZTB;", "ZZTB 000000 000000;"));
     REQUIRE(answers("ZZTB 100;", "?;"));
     REQUIRE(answers("ZZTB 0 A;", "ZZTB ;"));

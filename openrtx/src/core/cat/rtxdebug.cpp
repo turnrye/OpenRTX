@@ -70,10 +70,17 @@
  *   code and colour code, the talker and the called party of the call, and
  *   the carrier offset in Hz as a 16-bit two's complement value.
  * - ZZTC: the receiver's counters: blocks with a good checksum, signals
- *   found, how badly the symbols fit, and the mean of the baseband in Hz
- *   as a 16-bit two's complement value.
+ *   found, how badly the symbols fit, and the mean of the baseband less the
+ *   one of the calibration, in Hz as a 16-bit two's complement value.
  * - ZZTA: the speech counters: traffic slots, speech frames with bad
  *   parity, played and concealed, messages received, changes of carrier.
+ * - ZZTL: the logical channels of a downlink, blocks good then bad of
+ *   each, four hexadecimal digits that wrap: synchronisation block, half
+ *   slot signalling, full slot signalling, access assignment.
+ * - ZZTD: signalling and speech: layer 3 messages received, protocol and
+ *   type of the last, call events, the last one (a tetra_call_event plus
+ *   one, zero for none), and three flags: the speech thread runs, the path
+ *   to the speaker is ours, the speech decoder did not start.
  * - ZZTB: baseband recording for the calibration. ZZTB <n> starts one of n
  *   samples; ZZTB reads how many are recorded and asked for; ZZTB <offset>
  *   <count> reads up to 10 samples from an offset, 16-bit two's complement.
@@ -1447,6 +1454,63 @@ static int catDebugTetraAudio(const CatRequest &req, CatAnswer &answer)
 }
 
 /**
+ * ZZTL: the logical channels of the TETRA downlink.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraChannels(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_TETRA::Stats stats;
+    int ret = tetraStats(req, stats);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZTL", 4);
+    for (size_t i = 0; i < OpMode_TETRA::CHANNELS; i++) {
+        answer.append(' ');
+        answer.appendNumber(stats.channelGood[i] & WORD_MASK, 4, 16);
+        answer.append(' ');
+        answer.appendNumber(stats.channelBad[i] & WORD_MASK, 4, 16);
+    }
+
+    return 0;
+}
+
+/**
+ * ZZTD: the signalling and the speech thread of the TETRA mode.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraSignalling(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_TETRA::Stats stats;
+    int ret = tetraStats(req, stats);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZTD ", 5);
+    answer.appendNumber(stats.pdus, COUNTER_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.lastPduProto, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.lastPduType, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.callEvents, COUNTER_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.lastCall, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(stats.speechRunning ? 1 : 0, 1);
+    answer.appendNumber(stats.speechPath ? 1 : 0, 1);
+    answer.appendNumber(stats.speechFailed ? 1 : 0, 1);
+
+    return 0;
+}
+
+/**
  * ZZTM: the TETRA station that transmits.
  *
  * @param req: request, without parameters.
@@ -1619,6 +1683,8 @@ static CatDebugCommand rtxCommands[] = {
     { { 'T', 'S' }, catDebugTetra, nullptr },
     { { 'T', 'C' }, catDebugTetraReceiver, nullptr },
     { { 'T', 'A' }, catDebugTetraAudio, nullptr },
+    { { 'T', 'L' }, catDebugTetraChannels, nullptr },
+    { { 'T', 'D' }, catDebugTetraSignalling, nullptr },
     { { 'T', 'B' }, catDebugTetraBaseband, nullptr },
     { { 'T', 'M' }, catDebugTetraMobile, nullptr },
     { { 'T', 'H' }, catDebugTetraHangUp, nullptr },
