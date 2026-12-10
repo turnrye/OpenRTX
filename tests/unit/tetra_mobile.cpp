@@ -1,0 +1,495 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <tetra/tetra.h>
+#include <tetra/tetra_sds.h>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+// The uplink side of libtetra's receiver, which the base station runs
+extern "C" {
+#include "tmo_int.h"
+}
+
+#include "TetraSignal.hpp"
+#include "protocols/TETRA/Mobile.hpp"
+
+using TETRA::Mobile;
+using TETRA::MobileUplink;
+
+static constexpr uint16_t MCC = 901;
+static constexpr uint16_t MNC = 9999;
+static constexpr uint8_t COLOUR = 5;
+static constexpr uint16_t CARRIER = 1000;
+static constexpr uint16_t TRAFFIC_CARRIER = 1002;
+static constexpr uint32_t OUR_ISSI = 1001;
+static constexpr uint32_t GROUP = 5000;
+static constexpr uint32_t UNIT = 2002;
+static constexpr uint16_t CALL_ID = 77;
+static constexpr uint16_t OTHER_CALL = 78;
+static constexpr uint16_t STATUS = 32770;
+static constexpr uint8_t SLOTS = 4;         // of a frame
+static constexpr uint8_t MM_LOCATION = 2;   // U-LOCATION UPDATE DEMAND
+static constexpr uint8_t MM_ATTACH = 7;     // U-ATTACH/DETACH GROUP IDENTITY
+static constexpr uint8_t CAUSE_UNKNOWN = 1; // ITSI/ATSI unknown
+static constexpr size_t SECOND = 18;        // frames, about
+static const char TEXT[] = "On my way, ten minutes";
+
+// How the base station of the test treats a registration
+enum class Admission {
+    ACCEPT,
+    REJECT,
+    AUTHENTICATE,
+};
+
+// A cell and the mobile under test, joined at the level of bits and blocks
+struct world {
+    world() : downlink(MCC, MNC, COLOUR, CARRIER)
+    {
+    }
+
+    TetraDownlink downlink;
+    std::unique_ptr<struct tetra_tmo_rx> mobileRx; // receiver of the mobile
+    std::unique_ptr<struct tetra_tmo_rx> cellRx;   // uplink side of the cell
+    Mobile mobile;
+    Admission admission = Admission::ACCEPT;
+    uint32_t group = GROUP;
+    size_t deaf = 0;       // uplink messages the cell still misses
+    size_t uplinkMessages; // messages the mobile sent
+    size_t locations;      // location updates the cell heard
+    std::vector<struct tetra_call> calls; // call control the cell heard
+    std::vector<uint16_t> statuses;       // statuses the cell heard
+    std::vector<std::string> texts;       // texts the cell heard
+};
+
+// The downlink as the mobile's receiver decodes it
+static void onDownlink(void *user, const struct tetra_event *ev)
+{
+    static_cast<struct world *>(user)->mobile.event(*ev);
+}
+
+// What the cell hears on its uplink, and what it answers
+static void onUplink(void *user, const struct tetra_event *ev)
+{
+    struct world *w = static_cast<struct world *>(user);
+
+    switch (ev->type) {
+        case TETRA_EV_PDU:
+            if (ev->u.pdu.proto != TETRA_PROTO_MM)
+                break;
+
+            if (ev->u.pdu.type == MM_LOCATION) {
+                w->locations++;
+                if (w->admission == Admission::ACCEPT)
+                    w->downlink.locationAccept(ev->u.pdu.addr);
+                else if (w->admission == Admission::REJECT)
+                    w->downlink.locationReject(ev->u.pdu.addr, CAUSE_UNKNOWN);
+                else
+                    w->downlink.authenticationDemand(ev->u.pdu.addr);
+            } else if (ev->u.pdu.type == MM_ATTACH) {
+                w->downlink.groupAck(ev->u.pdu.addr, false);
+            }
+            break;
+
+        case TETRA_EV_CALL: {
+            const struct tetra_call &call = ev->u.call;
+            w->calls.push_back(call);
+            if (call.what == TETRA_CALL_SETUP) {
+                w->downlink.callProceeding(call.src_ssi, CALL_ID);
+                w->downlink.connect(call.src_ssi, CALL_ID, false);
+            } else if (call.what == TETRA_CALL_TX_DEMAND) {
+                w->downlink.txGranted(call.src_ssi, call.call_id, call.src_ssi,
+                                      true);
+            } else if (call.what == TETRA_CALL_CONNECT) {
+                w->downlink.connect(OUR_ISSI, call.call_id, true);
+            }
+            break;
+        }
+
+        case TETRA_EV_SDS: {
+            struct tetra_sds_text text;
+            char utf8[256];
+
+            if (ev->u.sds.type == TETRA_SDS_STATUS) {
+                w->statuses.push_back(ev->u.sds.status);
+            } else if ((tetra_sds_parse_text(&ev->u.sds, &text) == 0)
+                       && (tetra_sds_text_utf8(&text, utf8, sizeof(utf8))
+                           >= 0)) {
+                w->texts.push_back(utf8);
+                if (text.report_req != 0)
+                    w->downlink.sdsReport(ev->u.sds.src_ssi, ev->u.sds.dst_ssi,
+                                          text.msg_ref, 0);
+            }
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+static std::unique_ptr<struct world> makeWorld(const uint32_t group = GROUP)
+{
+    auto w = std::make_unique<struct world>();
+    w->group = group;
+    w->uplinkMessages = 0;
+    w->locations = 0;
+
+    struct tetra_rx_config cfg = {};
+    cfg.cb = onDownlink;
+    cfg.user = w.get();
+    cfg.issi = OUR_ISSI;
+    cfg.groups = &w->group;
+    cfg.ngroups = (group != 0) ? 1 : 0;
+    w->mobileRx = std::make_unique<struct tetra_tmo_rx>();
+    tetra_tmo_init(w->mobileRx.get(), &cfg);
+
+    struct tetra_rx_config cellCfg = {};
+    cellCfg.cb = onUplink;
+    cellCfg.user = w.get();
+    cellCfg.promiscuous = true;
+    w->cellRx = std::make_unique<struct tetra_tmo_rx>();
+    tetra_tmo_init(w->cellRx.get(), &cellCfg);
+    w->cellRx->in_uplink = true;
+
+    w->mobile.init(OUR_ISSI, group);
+    return w;
+}
+
+// Give a message of the mobile to the uplink of the cell
+static void uplink(struct world &w, const MobileUplink &message,
+                   const size_t blocks)
+{
+    w.uplinkMessages++;
+    if (w.deaf > 0) {
+        w.deaf--;
+        return;
+    }
+
+    for (size_t i = 0; i < blocks; i++) {
+        const MobileUplink::Block &block = message[i];
+        uint8_t packed[(MobileUplink::FULL_BITS + 7) / 8] = {};
+        for (size_t bit = 0; bit < block.length; bit++)
+            packed[bit / 8] |= block.bits[bit] << (7 - (bit % 8));
+
+        const bool half = (block.length == MobileUplink::HALF_BITS);
+        tmo_ul_block(w.cellRx.get(), half ? TMO_UL_SCH_HU : TMO_UL_SCH_F,
+                     packed, block.length);
+    }
+}
+
+// Let frames go by: the downlink to the mobile, its messages to the cell
+static void run(struct world &w, const size_t frames)
+{
+    for (size_t i = 0; i < frames; i++) {
+        w.downlink.run(SLOTS);
+        const std::vector<uint8_t> bits = w.downlink.take();
+        tetra_tmo_push_bits(w.mobileRx.get(), bits.data(), bits.size());
+
+        w.mobile.frame();
+        size_t blocks = 0;
+        const MobileUplink *message = w.mobile.pending(blocks);
+        if (message != nullptr) {
+            uplink(w, *message, blocks);
+            w.mobile.sent();
+        }
+    }
+}
+
+static std::unique_ptr<struct world> registered()
+{
+    auto w = makeWorld();
+    run(*w, 6 * SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+
+    return w;
+}
+
+static const struct tetra_call *last(const struct world &w,
+                                     const enum tetra_call_what what)
+{
+    for (auto it = w.calls.rbegin(); it != w.calls.rend(); ++it) {
+        if (it->what == what)
+            return &*it;
+    }
+
+    return nullptr;
+}
+
+TEST_CASE("TETRA mobile registers with a cell and attaches its group",
+          "[tetra][mobile]")
+{
+    auto w = makeWorld();
+    REQUIRE(w->mobile.state() == Mobile::State::NO_CELL);
+
+    run(*w, 6 * SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    REQUIRE(w->mobile.attached());
+    REQUIRE(w->locations == 1);
+    REQUIRE(w->uplinkMessages == 2);
+
+    SECTION("and stays quiet afterwards")
+    {
+        run(*w, 10 * SECOND);
+        REQUIRE(w->uplinkMessages == 2);
+    }
+
+    SECTION("and registers again when the cell is lost and found")
+    {
+        tetra_tmo_resync(w->mobileRx.get());
+        REQUIRE(w->mobile.state() == Mobile::State::NO_CELL);
+
+        run(*w, 6 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+        REQUIRE(w->locations == 2);
+    }
+}
+
+TEST_CASE("TETRA mobile without a group only registers", "[tetra][mobile]")
+{
+    auto w = makeWorld(0);
+    run(*w, 6 * SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    REQUIRE(w->mobile.attached() == false);
+    REQUIRE(w->uplinkMessages == 1);
+}
+
+TEST_CASE("TETRA mobile repeats a registration the cell did not hear",
+          "[tetra][mobile]")
+{
+    auto w = makeWorld();
+
+    SECTION("until it is answered")
+    {
+        w->deaf = 2;
+        run(*w, 10 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+        REQUIRE(w->locations == 1);
+        REQUIRE(w->uplinkMessages == 4);
+    }
+
+    SECTION("a few times, then waits before the next round")
+    {
+        w->deaf = 100;
+        run(*w, 8 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::REJECTED);
+        REQUIRE(w->uplinkMessages == 4);
+
+        w->deaf = 0;
+        run(*w, 14 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    }
+}
+
+TEST_CASE("TETRA mobile takes the refusal of a cell", "[tetra][mobile]")
+{
+    auto w = makeWorld();
+
+    SECTION("a rejection, with its cause")
+    {
+        w->admission = Admission::REJECT;
+        run(*w, 4 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::REJECTED);
+        REQUIRE(w->mobile.rejectCause() == CAUSE_UNKNOWN);
+        REQUIRE(w->mobile.ptt(true, GROUP, true) == false);
+        REQUIRE(w->mobile.sendStatus(UNIT, STATUS) == false);
+    }
+
+    SECTION("a demand for authentication, which it cannot answer")
+    {
+        w->admission = Admission::AUTHENTICATE;
+        run(*w, 4 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::AUTHENTICATION);
+
+        // It stays silent from there on
+        const size_t before = w->uplinkMessages;
+        run(*w, 20 * SECOND);
+        REQUIRE(w->uplinkMessages == before);
+        REQUIRE(w->mobile.ptt(true, GROUP, true) == false);
+    }
+}
+
+TEST_CASE("TETRA mobile sets up a group call and talks", "[tetra][mobile]")
+{
+    auto w = registered();
+
+    REQUIRE(w->mobile.ptt(true, GROUP, true));
+    REQUIRE(w->mobile.state() == Mobile::State::CALLING);
+    run(*w, 3 * SECOND);
+
+    const struct tetra_call *setup = last(*w, TETRA_CALL_SETUP);
+    REQUIRE(setup != nullptr);
+    REQUIRE(setup->src_ssi == OUR_ISSI);
+    REQUIRE(setup->dst_ssi == GROUP);
+    REQUIRE(setup->group);
+    REQUIRE(w->mobile.state() == Mobile::State::TALKING);
+    REQUIRE(w->mobile.callId() == CALL_ID);
+
+    // The release of the PTT ends the talk, not the call
+    w->mobile.ptt(false, GROUP, true);
+    run(*w, SECOND);
+    const struct tetra_call *ceased = last(*w, TETRA_CALL_TX_CEASED);
+    REQUIRE(ceased != nullptr);
+    REQUIRE(ceased->call_id == CALL_ID);
+    REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
+
+    SECTION("and asks to talk again")
+    {
+        REQUIRE(w->mobile.ptt(true, GROUP, true));
+        REQUIRE(w->mobile.state() == Mobile::State::DEMANDING);
+        run(*w, 2 * SECOND);
+        const struct tetra_call *demand = last(*w, TETRA_CALL_TX_DEMAND);
+        REQUIRE(demand != nullptr);
+        REQUIRE(demand->call_id == CALL_ID);
+        REQUIRE(w->mobile.state() == Mobile::State::TALKING);
+    }
+
+    SECTION("and leaves the call")
+    {
+        REQUIRE(w->mobile.hangUp());
+        run(*w, SECOND);
+        const struct tetra_call *release = last(*w, TETRA_CALL_RELEASE);
+        REQUIRE(release != nullptr);
+        REQUIRE(release->call_id == CALL_ID);
+        REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    }
+
+    SECTION("until the cell releases the call")
+    {
+        w->downlink.release(OUR_ISSI, CALL_ID);
+        run(*w, SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    }
+}
+
+TEST_CASE("TETRA mobile gives up a call the cell never answers",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+    const size_t before = w->uplinkMessages;
+
+    w->deaf = 100;
+    REQUIRE(w->mobile.ptt(true, GROUP, true));
+    run(*w, 8 * SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    REQUIRE(w->uplinkMessages == before + 4);
+}
+
+TEST_CASE("TETRA mobile joins a group call and is granted the talk",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+
+    w->downlink.setup(GROUP, UNIT, true, OTHER_CALL, TRAFFIC_CARRIER, 2, 5);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
+    REQUIRE(w->mobile.callId() == OTHER_CALL);
+
+    w->downlink.txCeased(GROUP, OTHER_CALL);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.ptt(true, GROUP, true));
+    run(*w, 2 * SECOND);
+    const struct tetra_call *demand = last(*w, TETRA_CALL_TX_DEMAND);
+    REQUIRE(demand != nullptr);
+    REQUIRE(demand->call_id == OTHER_CALL);
+    REQUIRE(demand->src_ssi == OUR_ISSI);
+    REQUIRE(w->mobile.state() == Mobile::State::TALKING);
+
+    // The cell gives the talk to another party
+    w->downlink.txGranted(GROUP, OTHER_CALL, UNIT, false);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
+}
+
+TEST_CASE("TETRA mobile answers an individual call", "[tetra][mobile]")
+{
+    auto w = registered();
+
+    w->downlink.setup(OUR_ISSI, UNIT, false, OTHER_CALL, TRAFFIC_CARRIER, 2, 5);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::RINGING);
+    REQUIRE(w->mobile.ptt(true, UNIT, false) == false);
+
+    SECTION("and is connected")
+    {
+        REQUIRE(w->mobile.answer());
+        run(*w, 2 * SECOND);
+        const struct tetra_call *connect = last(*w, TETRA_CALL_CONNECT);
+        REQUIRE(connect != nullptr);
+        REQUIRE(connect->call_id == OTHER_CALL);
+        REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
+    }
+
+    SECTION("or refuses it")
+    {
+        REQUIRE(w->mobile.hangUp());
+        run(*w, SECOND);
+        const struct tetra_call *release = last(*w, TETRA_CALL_RELEASE);
+        REQUIRE(release != nullptr);
+        REQUIRE(release->call_id == OTHER_CALL);
+        REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    }
+}
+
+TEST_CASE("TETRA mobile calls a unit", "[tetra][mobile]")
+{
+    auto w = registered();
+
+    REQUIRE(w->mobile.ptt(true, UNIT, false));
+    run(*w, 3 * SECOND);
+    const struct tetra_call *setup = last(*w, TETRA_CALL_SETUP);
+    REQUIRE(setup != nullptr);
+    REQUIRE(setup->dst_ssi == UNIT);
+    REQUIRE(setup->group == false);
+    REQUIRE(w->mobile.state() == Mobile::State::TALKING);
+}
+
+TEST_CASE("TETRA mobile sends a status and a text, and gets the report",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::NONE);
+
+    REQUIRE(w->mobile.sendStatus(UNIT, STATUS));
+    REQUIRE(w->mobile.sendText(UNIT, TEXT));
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::WAITING);
+    REQUIRE(w->mobile.sendText(UNIT, "one at a time") == false);
+    run(*w, 3 * SECOND);
+
+    REQUIRE(w->statuses.size() == 1);
+    REQUIRE(w->statuses[0] == STATUS);
+    REQUIRE(w->texts.size() == 1);
+    REQUIRE(w->texts[0] == TEXT);
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::DELIVERED);
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+}
+
+TEST_CASE("TETRA mobile is told when a text was not delivered",
+          "[tetra][mobile]")
+{
+    static constexpr uint8_t FIRST_REFERENCE = 1;
+    static constexpr uint8_t NOT_REACHABLE = 0x4A;
+    auto w = registered();
+
+    // The cell loses the text, and reports the failure on its own
+    w->deaf = 1;
+    REQUIRE(w->mobile.sendText(UNIT, TEXT));
+    run(*w, SECOND);
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::WAITING);
+
+    w->downlink.sdsReport(OUR_ISSI, UNIT, FIRST_REFERENCE + 1, 0);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::WAITING);
+
+    w->downlink.sdsReport(OUR_ISSI, UNIT, FIRST_REFERENCE, NOT_REACHABLE);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::FAILED);
+}

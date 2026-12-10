@@ -180,6 +180,7 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
 tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
              'openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
              'openrtx/src/protocols/TETRA/MobileUplink.cpp',
+             'openrtx/src/protocols/TETRA/Mobile.cpp',
              'openrtx/src/protocols/TETRA/Speech.cpp',
              'openrtx/src/protocols/TETRA/MessageSource.c',
              'openrtx/src/rtx/OpMode_TETRA.cpp']
@@ -1639,6 +1640,13 @@ tetra_mobile_uplink_test = executable('tetra_mobile_uplink_test',
                             kwargs: unit_test_opts + {
                                 'dependencies' : unit_test_opts['dependencies'] + [libtetra_internal_dep]})
 
+# The procedures of a trunked mobile, against a base station made of the
+# test's downlink and of the uplink side of libtetra
+tetra_mobile_test = executable('tetra_mobile_test',
+                            sources: unit_test_src + tetra_signal_src + ['tests/unit/tetra_mobile.cpp'],
+                            kwargs: tetra_test_opts + {
+                                'dependencies' : tetra_test_opts['dependencies'] + [libtetra_internal_dep]})
+
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
 dqpsk_caltable = executable('dqpsk_caltable',
@@ -2407,6 +2415,7 @@ test('TETRA Receiver Test', tetra_receiver_test)
 test('DQPSK Modulator Test', dqpsk_modulator_test)
 test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test)
 test('TETRA Mobile Uplink Test', tetra_mobile_uplink_test)
+test('TETRA Mobile Test', tetra_mobile_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)

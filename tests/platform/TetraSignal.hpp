@@ -95,6 +95,77 @@ public:
                    const uint16_t status);
 
     /**
+     * Queue the report of the delivery of a text, in SDS-TL.
+     *
+     * @param dst: who sent the text.
+     * @param src: who it was for.
+     * @param reference: message reference of the text.
+     * @param status: delivery status, zero if it was received.
+     */
+    void sdsReport(const uint32_t dst, const uint32_t src,
+                   const uint8_t reference, const uint8_t status);
+
+    /**
+     * Queue the acceptance of a location update.
+     *
+     * @param dst: the mobile.
+     */
+    void locationAccept(const uint32_t dst);
+
+    /**
+     * Queue the rejection of a location update.
+     *
+     * @param dst: the mobile.
+     * @param cause: reject cause.
+     */
+    void locationReject(const uint32_t dst, const uint8_t cause);
+
+    /**
+     * Queue the acknowledgement of a group attachment.
+     *
+     * @param dst: the mobile.
+     * @param rejected: true if a group was refused.
+     */
+    void groupAck(const uint32_t dst, const bool rejected);
+
+    /**
+     * Queue a demand for authentication.
+     *
+     * @param dst: the mobile.
+     */
+    void authenticationDemand(const uint32_t dst);
+
+    /**
+     * Queue the D-CALL PROCEEDING that answers a call set-up.
+     *
+     * @param dst: the calling mobile.
+     * @param callId: identifier given to the call.
+     */
+    void callProceeding(const uint32_t dst, const uint16_t callId);
+
+    /**
+     * Queue a D-CONNECT, or the D-CONNECT ACKNOWLEDGE for a called mobile.
+     *
+     * @param dst: the mobile.
+     * @param callId: call identifier.
+     * @param acknowledge: true for the acknowledgement.
+     */
+    void connect(const uint32_t dst, const uint16_t callId,
+                 const bool acknowledge);
+
+    /**
+     * Queue a D-TX GRANTED.
+     *
+     * @param dst: the mobile or the group it is sent to.
+     * @param callId: call identifier.
+     * @param talker: who may transmit.
+     * @param toTalker: true if dst is the talker: granted, else granted to
+     * another.
+     */
+    void txGranted(const uint32_t dst, const uint16_t callId,
+                   const uint32_t talker, const bool toTalker);
+
+    /**
      * Queue the set-up of a speech call, with its channel allocation.
      *
      * @param dst: called identity.

@@ -30,6 +30,7 @@ static constexpr uint32_t ADDR_SSI = 1;
 static constexpr uint32_t ADDR_SSI_MARKER = 6;
 static constexpr uint32_t LLC_BL_UDATA = 2;
 static constexpr uint32_t MLE_CMCE = 2;
+static constexpr uint32_t MLE_MM = 1;
 static constexpr uint32_t PARTY_SSI = 1;
 static constexpr size_t SSI_BITS = 24;
 static constexpr size_t CALL_ID_BITS = 14;
@@ -37,11 +38,23 @@ static constexpr size_t MAC_HEADER_BITS = 16; // up to the address
 
 // CMCE downlink PDU types, table 14.1 of EN 300 392-2
 enum class Cmce : uint32_t {
+    CALL_PROCEEDING = 1,
+    CONNECT = 2,
+    CONNECT_ACK = 3,
     RELEASE = 6,
     SETUP = 7,
     STATUS = 8,
     TX_CEASED = 9,
+    TX_GRANTED = 11,
     SDS_DATA = 15,
+};
+
+// MM downlink PDU types, table 16.1 of EN 300 392-2
+enum class Mm : uint32_t {
+    AUTHENTICATION = 1,
+    LOCATION_ACCEPT = 5,
+    LOCATION_REJECT = 7,
+    GROUP_ACK = 11,
 };
 
 // System information of the cell: 300 MHz band, +12.5 kHz offset
@@ -58,6 +71,13 @@ static void beginCmce(TetraBits &pdu, const Cmce type)
     pdu.put(LLC_BL_UDATA, 4);
     pdu.put(MLE_CMCE, 3);
     pdu.put(static_cast<uint32_t>(type), 5);
+}
+
+static void beginMm(TetraBits &pdu, const Mm type)
+{
+    pdu.put(LLC_BL_UDATA, 4);
+    pdu.put(MLE_MM, 3);
+    pdu.put(static_cast<uint32_t>(type), 4);
 }
 
 static void nullPdu(TetraBits &block)
@@ -146,6 +166,120 @@ void TetraDownlink::sdsStatus(const uint32_t dst, const uint32_t src,
     pdu.put(src, SSI_BITS);
     pdu.put(status, 16);
     pdu.put(0, 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::sdsReport(const uint32_t dst, const uint32_t src,
+                              const uint8_t reference, const uint8_t status)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::SDS_DATA);
+    pdu.put(PARTY_SSI, 2);
+    pdu.put(src, SSI_BITS);
+    pdu.put(3, 2);         // user defined data 4
+    pdu.put(32, 11);
+    pdu.put(0x82, 8);      // protocol: text messaging with SDS-TL
+    pdu.put(1, 4);         // SDS-REPORT
+    pdu.put(0, 1 + 2 + 1); // no acknowledgement, no storage
+    pdu.put(status, 8);
+    pdu.put(reference, 8);
+    pdu.put(0, 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::locationAccept(const uint32_t dst)
+{
+    TetraBits pdu;
+    beginMm(pdu, Mm::LOCATION_ACCEPT);
+    pdu.put(3, 3); // ITSI attach
+    pdu.put(0, 1); // no optional elements
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::locationReject(const uint32_t dst, const uint8_t cause)
+{
+    TetraBits pdu;
+    beginMm(pdu, Mm::LOCATION_REJECT);
+    pdu.put(3, 3); // ITSI attach
+    pdu.put(cause, 5);
+    pdu.put(0, 1); // ciphering off
+    pdu.put(0, 1); // no optional elements
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::groupAck(const uint32_t dst, const bool rejected)
+{
+    TetraBits pdu;
+    beginMm(pdu, Mm::GROUP_ACK);
+    pdu.put(rejected ? 1 : 0, 1);
+    pdu.put(0, 1 + 1); // reserved, no optional elements
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::authenticationDemand(const uint32_t dst)
+{
+    TetraBits pdu;
+    beginMm(pdu, Mm::AUTHENTICATION);
+    pdu.put(0, 2);          // demand
+    pdu.put(0x1234567, 32); // a random challenge and seed
+    pdu.put(0x89ABCDE, 32);
+    pdu.put(0x1357, 16);
+    pdu.put(0, 32);
+    pdu.put(0, 32);
+    pdu.put(0, 16);
+    pdu.put(0, 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::callProceeding(const uint32_t dst, const uint16_t callId)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::CALL_PROCEEDING);
+    pdu.put(callId, CALL_ID_BITS);
+    pdu.put(0, 3 + 1 + 1); // time-out, hook method, simplex
+    pdu.put(0, 1);         // no optional elements
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::connect(const uint32_t dst, const uint16_t callId,
+                            const bool acknowledge)
+{
+    TetraBits pdu;
+    beginCmce(pdu, acknowledge ? Cmce::CONNECT_ACK : Cmce::CONNECT);
+    pdu.put(callId, CALL_ID_BITS);
+    pdu.put(0, 4);         // time-out
+    if (acknowledge == false)
+        pdu.put(0, 1 + 1); // hook method, simplex
+    pdu.put(0, 2);         // transmission granted
+    pdu.put(0, 1);         // requests to transmit allowed
+    if (acknowledge == false)
+        pdu.put(0, 1);     // not the owner of the call
+    pdu.put(0, 1);         // no optional elements
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::txGranted(const uint32_t dst, const uint16_t callId,
+                              const uint32_t talker, const bool toTalker)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::TX_GRANTED);
+    pdu.put(callId, CALL_ID_BITS);
+    pdu.put(toTalker ? 0 : 3, 2); // granted, or granted to another
+    pdu.put(0, 1 + 1 + 1);        // requests allowed, clear, reserved
+    pdu.put(1, 1);                // optional elements follow
+    pdu.put(0, 1);                // no notification
+    pdu.put(1, 1);                // transmitting party
+    pdu.put(PARTY_SSI, 2);
+    pdu.put(talker, SSI_BITS);
+    pdu.put(0, 1 + 1); // no further elements
 
     resource(dst, pdu, TetraBits(), 0);
 }
