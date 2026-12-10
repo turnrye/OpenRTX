@@ -57,7 +57,13 @@ That table is the calibration. The radio's is measured on a CS7000-PLUS
 have one made from a model of it. While a signal is followed the table
 adapts to it; what it learnt is dropped when the signal is lost, and when
 nothing decodes for a second and a half, since noise and a signal followed
-at a wrong timing teach it wrong. Without a signal the demodulator gives
+at a wrong timing teach it wrong. In direct mode what it learnt carries
+from burst to burst, across the pauses of the channel: a transmitter
+that differs from the calibration, such as one keyed on and off without
+following the amplitude of the signal, takes many bursts to learn, and
+the first bursts after a pause, which set up a call or carry a message,
+cannot wait for it. It goes back to the calibration after 36 bursts in a
+row that did not decode. Without a signal the demodulator gives
 bits of no value, so that the time of the layers above goes on: a cell that
 went away is declared lost after some three seconds.
 

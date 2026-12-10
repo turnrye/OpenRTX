@@ -89,7 +89,8 @@ public:
      * Tell the demodulator that what it gives decodes: it then holds on to
      * its timing through a stretch of poor signal. A continuous signal not
      * confirmed for a second and a half is searched for again: the timing may be
-     * held on a signal that jumped, with nothing decoding.
+     * held on a signal that jumped, with nothing decoding. With burst timing
+     * what the detector learnt of the bursts is kept while they decode.
      */
     void signalOk();
 
@@ -390,6 +391,7 @@ private:
     static constexpr uint32_t BURST_PART_MAX = 100000;      ///< Of any part.
     static constexpr size_t BURST_PARTS = 4;        ///< Parts looked at.
     static constexpr uint16_t BURST_OUTER_MIN = 58; ///< Of a burst's symbols.
+    static constexpr uint8_t BURST_UNPROVEN = 36;   ///< Not decoding: relearn.
     static constexpr size_t BURST_HOLD = BURST_WINDOW + BURST_WAIT;
     static constexpr size_t BURST_BACKLOG = BURST_HOLD + 64;
 
@@ -422,6 +424,7 @@ private:
         int64_t bestSize;   ///< That largest sum, squared.
         bool pending;       ///< A burst waits for its end.
         bool again;         ///< The search goes on after a stretch without.
+        uint8_t unproven;   ///< Bursts detected since signalOk().
         std::array<struct symbolFit, BURST_WINDOW> fit; ///< Scratch.
     };
 

@@ -46,6 +46,7 @@ constexpr uint32_t DqpskDemodulator::BURST_RESIDUAL_NONE;
 constexpr uint32_t DqpskDemodulator::BURST_PART_MAX;
 constexpr size_t DqpskDemodulator::BURST_PARTS;
 constexpr uint16_t DqpskDemodulator::BURST_OUTER_MIN;
+constexpr uint8_t DqpskDemodulator::BURST_UNPROVEN;
 constexpr size_t DqpskDemodulator::BURST_HOLD;
 constexpr size_t DqpskDemodulator::BURST_BACKLOG;
 
@@ -141,6 +142,7 @@ void DqpskDemodulator::reset()
         watch->slots = 0;
         watch->slotAt = 0;
         watch->slotMean = 0;
+        watch->unproven = 0;
     }
 }
 
@@ -181,6 +183,9 @@ void DqpskDemodulator::signalOk()
 {
     poor = 0;
     quiet = 0;
+
+    if (watch)
+        watch->unproven = 0;
 }
 
 size_t DqpskDemodulator::silence(int8_t *soft, const uint32_t samples)
@@ -649,9 +654,17 @@ size_t DqpskDemodulator::searchBurst(const uint32_t first, const size_t count,
             return 0;
     }
 
-    // Every burst is another station's, or noise taken for one: what the
-    // table learnt of the last is dropped
-    detector.reload();
+    /*
+     * The table goes on learning from burst to burst: it takes many bursts
+     * to learn a transmitter, and the first ones after a pause, which set
+     * up a call or carry a message, cannot wait for it. Bursts that go on
+     * not decoding, of another station or of noise taken for bursts, have
+     * it start from the calibration again.
+     */
+    if (++w.unproven > BURST_UNPROVEN) {
+        w.unproven = 0;
+        detector.reload();
+    }
     bits += detectWindow(start, length + MlseDetector::LATENCY, &soft[bits],
                          skip);
     w.emitted = start + length * SYMBOL_SAMPLES;
