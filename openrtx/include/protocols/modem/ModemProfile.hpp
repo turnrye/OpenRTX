@@ -104,6 +104,9 @@ enum class Equaliser : uint8_t {
  * turn of carrier phase in units of the outer symbol level: a phase
  * modulation received through an FM discriminator (P25 CQPSK) is folded
  * into one turn once the levels are known; 0 for no folding.
+ *
+ * C++14 has no designated initializers: a profile lists its values in the
+ * order of the fields, one per line with the field's name in a comment.
  */
 struct modemProfile {
     float (*rxFilter)(const float *hist); ///< Receive filter, see below

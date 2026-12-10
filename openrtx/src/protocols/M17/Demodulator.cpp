@@ -36,46 +36,43 @@ static float rxFilter(const float *hist)
     return Fir<float, rrc_taps_24k.size()>::dot(hist, rrc_taps_24k.data());
 }
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpragmas"
-#pragma GCC diagnostic ignored "-Wpedantic"
-#pragma GCC diagnostic ignored "-Wc++20-extensions"
 const struct Modem::modemProfile Demodulator::PROFILE = {
-    .rxFilter = rxFilter,
-    .sync = LSF_SYNC_SYMBOLS,
-    .sampleRate = 24000,
-    .symbolRate = SYMBOL_RATE,
-    .deviation = 2400,
-    .ifBandwidth = 12500,
-    .syncThreshold = 33.0f,
-    .rxTapsLen = rrc_taps_24k.size(),
-    .frameSymbols = FRAME_SYMBOLS,
-    .maxFrameSymbols = FRAME_SYMBOLS,
-    .syncSymbols = SYNCWORD_SYMBOLS,
-    .levels = 4,
-    .softBytes = SOFT_BYTES,
-    .lockLoss = 5,
-    .slots = 1,
-    .equaliserTaps = 0,
-    .input = Modem::Input::DISCRIMINATOR,
-    .detector = Modem::Detector::SAMPLE_SLICE,
-    .pulse = Modem::Pulse::RRC,
-    .lineCode = Modem::LineCode::NRZ,
-    .dcRemoval = Modem::DcRemoval::BLOCK,
-    .timing = Modem::Timing::ZERO_CROSSING,
-    .acquire = Modem::Acquire::VERIFY,
-    .equaliser = Modem::Equaliser::NONE,
-    .bipolarSync = true,
+    rxFilter,                      // rxFilter
+    LSF_SYNC_SYMBOLS,              // sync
+    24000,                         // sampleRate
+    SYMBOL_RATE,                   // symbolRate
+    2400,                          // deviation
+    12500,                         // ifBandwidth
+    33.0f,                         // syncThreshold
+    0.0f,                          // trackGain
+    0.0f,                          // foldTurn
+    rrc_taps_24k.size(),           // rxTapsLen
+    FRAME_SYMBOLS,                 // frameSymbols
+    FRAME_SYMBOLS,                 // maxFrameSymbols
+    SYNCWORD_SYMBOLS,              // syncSymbols
+    4,                             // levels
+    SOFT_BYTES,                    // softBytes
+    5,                             // lockLoss
+    1,                             // slots
+    0,                             // equaliserTaps
+    Modem::Input::DISCRIMINATOR,   // input
+    Modem::Detector::SAMPLE_SLICE, // detector
+    Modem::Pulse::RRC,             // pulse
+    Modem::LineCode::NRZ,          // lineCode
+    Modem::DcRemoval::BLOCK,       // dcRemoval
+    Modem::Timing::ZERO_CROSSING,  // timing
+    Modem::Acquire::VERIFY,        // acquire
+    Modem::Equaliser::NONE,        // equaliser
+    true,                          // bipolarSync
 };
 
 const struct Modem::demod_ops Demodulator::OPS = {
-    .slice = Demodulator::slice,
-    .syncCheck = Demodulator::syncCheck,
-    .frameLength = nullptr,
-    .unlock = nullptr,
-    .reset = nullptr,
+    Demodulator::slice,     // slice
+    Demodulator::syncCheck, // syncCheck
+    nullptr,                // frameLength
+    nullptr,                // unlock
+    nullptr,                // reset
 };
-#pragma GCC diagnostic pop
 
 Demodulator::Demodulator() : engine(PROFILE, OPS, this)
 {
