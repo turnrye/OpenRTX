@@ -60,9 +60,13 @@ public:
     {
         samples[sampIdx] = sample;
         prevIdx = sampIdx;
+        prevPhase = phase;
         sampIdx += 1;
         if (sampIdx == length)
             sampIdx = 0;
+        phase += 1;
+        if (phase == sps)
+            phase = 0;
     }
 
     /**
@@ -113,7 +117,7 @@ public:
      */
     size_t sampleIndex() const
     {
-        return prevIdx % sps;
+        return prevPhase;
     }
 
     /**
@@ -131,6 +135,8 @@ private:
     size_t sps;       ///< Samples per symbol
     size_t sampIdx;   ///< Index of the next sample to write
     size_t prevIdx;   ///< Index of the last written sample
+    size_t phase;     ///< sampIdx modulo sps
+    size_t prevPhase; ///< prevIdx modulo sps
 };
 
 } // namespace Modem

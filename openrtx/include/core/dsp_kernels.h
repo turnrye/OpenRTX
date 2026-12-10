@@ -41,7 +41,8 @@ struct dspKernels {
      * @param buf: circular sample buffer.
      * @param bufLen: length of the buffer, in samples.
      * @param start: buffer index of the sample matching the first symbol.
-     * @param stride: distance between two symbols, in samples.
+     * @param stride: distance between two symbols, in samples, shorter than
+     * the buffer.
      * @param pattern: pattern symbols.
      * @param len: number of symbols in the pattern.
      * @return the correlation.

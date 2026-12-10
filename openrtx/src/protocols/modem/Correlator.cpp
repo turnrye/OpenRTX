@@ -11,7 +11,8 @@
 using namespace Modem;
 
 Correlator::Correlator() :
-    samples(nullptr), length(0), symbols(0), sps(1), sampIdx(0), prevIdx(0)
+    samples(nullptr), length(0), symbols(0), sps(1), sampIdx(0), prevIdx(0),
+    phase(0), prevPhase(0)
 {
 }
 
@@ -34,6 +35,8 @@ void Correlator::reset()
     memset(samples, 0x00, length * sizeof(int16_t));
     sampIdx = 0;
     prevIdx = 0;
+    phase = 0;
+    prevPhase = 0;
 }
 
 int32_t Correlator::convolve(const int8_t *syncword) const

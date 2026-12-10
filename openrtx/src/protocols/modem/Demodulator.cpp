@@ -22,6 +22,13 @@ using namespace Modem;
  */
 static constexpr int32_t PEAK_CENTRE = 2;
 
+/*
+ * The helpers sample() calls for every sample are defined inline: called
+ * once each, they would otherwise stay calls, the compiler only folding
+ * static functions called once into their caller, and the calls cost as
+ * much as the rest of the per-sample work but the filter.
+ */
+
 Demodulator::Demodulator(const struct modemProfile &profile,
                          const struct demod_ops &ops, void *priv) :
     profile(profile), ops(ops), priv(priv), thresholdFilter(sfNum, sfDen),
@@ -192,7 +199,8 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
     return newFrame;
 }
 
-int16_t Demodulator::filter(const int16_t rawSample, const bool invertPhase)
+inline int16_t Demodulator::filter(const int16_t rawSample,
+                                   const bool invertPhase)
 {
     float elem;
 
@@ -229,7 +237,7 @@ int16_t Demodulator::filter(const int16_t rawSample, const bool invertPhase)
     return static_cast<int16_t>(elem);
 }
 
-void Demodulator::timingSample(const int16_t sample)
+inline void Demodulator::timingSample(const int16_t sample)
 {
     if (profile.timing == Timing::SYNC_PEAK) {
         history[0] = history[1];
@@ -259,7 +267,7 @@ void Demodulator::timingSample(const int16_t sample)
     clockRec.sample(sample);
 }
 
-bool Demodulator::symbolInstant(const int16_t sample, float &value)
+inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
 {
     if (profile.timing == Timing::ZERO_CROSSING) {
         if (sampleIndex != samplingPoint)
@@ -328,7 +336,7 @@ void Demodulator::reserve(const size_t symbols)
     frameBytes = bytes;
 }
 
-void Demodulator::unlockedState()
+inline void Demodulator::unlockedState()
 {
     int32_t threshold =
         static_cast<int32_t>(corrThreshold * profile.syncThreshold);
@@ -436,7 +444,7 @@ void Demodulator::acquireTrusted(const size_t phase)
         countSync(SYNC_LEVELS | SYNC_LOCK);
 }
 
-void Demodulator::lockedState(const int16_t sample)
+inline void Demodulator::lockedState(const int16_t sample)
 {
     float value;
     if (symbolInstant(sample, value) == false)
