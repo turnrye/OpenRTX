@@ -26,15 +26,14 @@ void ClockRecovery::init(const size_t samplesPerSymbol)
 void ClockRecovery::reset()
 {
     energy.fill(0);
-    curIdx = 0;
-    numSamples = 0;
+    measured = false;
     prevSample = 0;
     sp = 0;
 }
 
 void ClockRecovery::update()
 {
-    if (numSamples == 0)
+    if (measured == false)
         return;
 
     uint8_t index = 0;
@@ -57,5 +56,5 @@ void ClockRecovery::update()
         sp = index - 1;
 
     energy.fill(0);
-    numSamples = 0;
+    measured = false;
 }

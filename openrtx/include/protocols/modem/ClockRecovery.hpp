@@ -57,8 +57,10 @@ public:
      * Process a new sample.
      *
      * @param sample: baseband sample.
+     * @param phase: phase of the sample within a symbol, 0 for the first
+     * sample after a reset.
      */
-    void sample(const int16_t sample)
+    void sample(const int16_t sample, const size_t phase)
     {
         int32_t delta = static_cast<int32_t>(sample)
                       - static_cast<int32_t>(prevSample);
@@ -66,12 +68,9 @@ public:
         if ((sample + prevSample) < 0)
             delta = -delta;
 
-        energy[curIdx] += delta;
+        energy[phase] += delta;
         prevSample = sample;
-        curIdx += 1;
-        if (curIdx == sps)
-            curIdx = 0;
-        numSamples += 1;
+        measured = true;
     }
 
     /**
@@ -94,10 +93,9 @@ public:
 private:
     std::array<int32_t, MAX_SPS> energy; ///< Crossing energy per phase
     size_t sps;                          ///< Samples per symbol
-    size_t curIdx;                       ///< Phase of the next sample
-    size_t numSamples;                   ///< Samples measured
     int16_t prevSample;                  ///< Previous sample
     uint8_t sp;                          ///< Sampling point estimate
+    bool measured;                       ///< Samples measured since update
 };
 
 } // namespace Modem

@@ -58,15 +58,13 @@ public:
      */
     void sample(const int16_t sample)
     {
-        samples[sampIdx] = sample;
-        prevIdx = sampIdx;
-        prevPhase = phase;
-        sampIdx += 1;
-        if (sampIdx == length)
-            sampIdx = 0;
-        phase += 1;
-        if (phase == sps)
-            phase = 0;
+        prevIdx += 1;
+        if (prevIdx == length)
+            prevIdx = 0;
+        prevPhase += 1;
+        if (prevPhase == sps)
+            prevPhase = 0;
+        samples[prevIdx] = sample;
     }
 
     /**
@@ -133,9 +131,7 @@ private:
     size_t length;    ///< Samples in the storage
     size_t symbols;   ///< Syncword length, in symbols
     size_t sps;       ///< Samples per symbol
-    size_t sampIdx;   ///< Index of the next sample to write
     size_t prevIdx;   ///< Index of the last written sample
-    size_t phase;     ///< sampIdx modulo sps
     size_t prevPhase; ///< prevIdx modulo sps
 };
 

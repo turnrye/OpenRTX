@@ -48,6 +48,7 @@ void Demodulator::init()
     const size_t syncBytes = ((profile->syncSymbols * bits) + 7) / 8;
 
     samplesPerSymbol = profile->sampleRate / profile->symbolRate;
+    dcFast = profile->sampleRate / DC_FAST_RATIO;
     capacity = profile->maxFrameSymbols;
     frameBytes = ((capacity * bits) + 7) / 8;
 
@@ -118,7 +119,6 @@ void Demodulator::reset()
     corrThreshold = 0.0f;
     frameIndex = 0;
     firPos = 0;
-    sampleIndex = 0;
     samplingPoint = 0;
     missedSyncs = 0;
     pendingSync = 0;
@@ -186,8 +186,8 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
 {
     int16_t sample = filter(rawSample, invertPhase);
 
-    timingSample(sample);
     correlator.sample(sample);
+    timingSample(sample);
     corrThreshold = thresholdFilter(std::abs(sample));
 
     switch (state) {
@@ -206,9 +206,12 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
             syncedState();
             break;
 
-        case State::LOCKED:
-            lockedState(sample);
+        case State::LOCKED: {
+            float value;
+            if (symbolInstant(sample, value))
+                lockedState(value);
             break;
+        }
 
         case State::SYNC_UPDATE:
             syncUpdateState();
@@ -216,9 +219,6 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
     }
 
     sampleCount += 1;
-    sampleIndex += 1;
-    if (sampleIndex == samplesPerSymbol)
-        sampleIndex = 0;
 
     return newFrame;
 }
@@ -233,7 +233,7 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
     } else {
         // Immediate convergence on the ADC pedestal, then a slow tracker
         // which does not follow symbol runs.
-        if (dcCount < (profile->sampleRate / DC_FAST_RATIO)) {
+        if (dcCount < dcFast) {
             dcCount += 1;
             dcEstimate += (rawSample - dcEstimate)
                         / static_cast<float>(dcCount);
@@ -255,12 +255,13 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
     elem = profile->rxFilter(&firHist[firPos]);
     elem = fold(elem);
 
-    if (elem > 32767.0f)
-        elem = 32767.0f;
-    if (elem < -32768.0f)
-        elem = -32768.0f;
+    // The filter output of int16_t samples fits an int32_t: truncate, then
+    // saturate, which is a single instruction on Cortex-M.
+    int32_t out = static_cast<int32_t>(elem);
+    out = std::min<int32_t>(out, INT16_MAX);
+    out = std::max<int32_t>(out, INT16_MIN);
 
-    return static_cast<int16_t>(elem);
+    return static_cast<int16_t>(out);
 }
 
 inline void Demodulator::timingSample(const int16_t sample)
@@ -272,7 +273,8 @@ inline void Demodulator::timingSample(const int16_t sample)
     }
 
     // The clock recovery reset MUST come before sampling.
-    if ((sampleIndex == 0) && resetClockRec) {
+    const size_t phase = correlator.sampleIndex();
+    if ((phase == 0) && resetClockRec) {
         clockRec.reset();
         resetClockRec = false;
         updateSampPoint = false;
@@ -280,7 +282,7 @@ inline void Demodulator::timingSample(const int16_t sample)
 
     // Update the sampling point only when "far enough" from the last
     // sampling, to avoid sampling issues when it rolls over.
-    int diff = samplingPoint - sampleIndex;
+    int diff = samplingPoint - static_cast<int>(phase);
     if (updateSampPoint
         && (static_cast<size_t>(std::abs(diff)) == samplesPerSymbol / 2)) {
         clockRec.update();
@@ -288,34 +290,43 @@ inline void Demodulator::timingSample(const int16_t sample)
         updateSampPoint = false;
     }
 
-    clockRec.sample(sample);
+    clockRec.sample(sample, phase);
 }
 
 inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
 {
-    if (profile->timing == Timing::ZERO_CROSSING) {
-        if (sampleIndex != samplingPoint)
+    if (profile->timing == Timing::SYNC_PEAK) {
+        // While the last syncword symbol comes in, keep the correlations
+        // around its base instant for the timing refinement.
+        if (frameIndex == (profile->syncSymbols - 1))
+            keepPeak();
+
+        if (sampleCount != (symbolBase + PEAK_READ_DELAY))
             return false;
 
-        value = sample;
+        value = peakSymbol();
         return true;
     }
 
-    // While the last syncword symbol comes in, keep the correlations
-    // around its base instant for the timing refinement.
-    if (frameIndex == (profile->syncSymbols - 1)) {
-        int32_t pos = static_cast<int32_t>(sampleCount - symbolBase)
-                    + PEAK_CENTRE;
-        if ((pos >= 0) && (pos < static_cast<int32_t>(samplesPerSymbol)))
-            peakCorr[pos] = correlator.convolve(profile->sync);
-    }
-
-    if (sampleCount != (symbolBase + PEAK_READ_DELAY))
+    if (correlator.sampleIndex() != samplingPoint)
         return false;
 
-    value = cubicInterpolate(&history[CENTRE_WINDOW], symbolFrac);
-    symbolBase += samplesPerSymbol;
+    value = sample;
     return true;
+}
+
+void Demodulator::keepPeak()
+{
+    int32_t pos = static_cast<int32_t>(sampleCount - symbolBase) + PEAK_CENTRE;
+    if ((pos >= 0) && (pos < static_cast<int32_t>(samplesPerSymbol)))
+        peakCorr[pos] = correlator.convolve(profile->sync);
+}
+
+float Demodulator::peakSymbol()
+{
+    float value = cubicInterpolate(&history[CENTRE_WINDOW], symbolFrac);
+    symbolBase += samplesPerSymbol;
+    return value;
 }
 
 void Demodulator::storeSymbol(const float value)
@@ -469,12 +480,8 @@ void Demodulator::acquireTrusted(const size_t phase)
         countSync(SYNC_LEVELS | SYNC_LOCK);
 }
 
-inline void Demodulator::lockedState(const int16_t sample)
+void Demodulator::lockedState(const float value)
 {
-    float value;
-    if (symbolInstant(sample, value) == false)
-        return;
-
     storeSymbol(value);
     devEstimator.sample(static_cast<int16_t>(value));
     if (profile->timing == Timing::SYNC_PEAK)
