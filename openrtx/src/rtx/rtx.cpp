@@ -18,6 +18,9 @@
 #ifdef CONFIG_DSTAR
 #include "rtx/OpMode_DSTAR.hpp"
 #endif
+#ifdef CONFIG_TETRA
+#include "rtx/OpMode_TETRA.hpp"
+#endif
 
 #include <atomic>
 #include "interfaces/platform.h"
@@ -42,6 +45,9 @@ static OpMode_P25 p25Mode; // P25 mode handler
 #endif
 #ifdef CONFIG_DSTAR
 static OpMode_DSTAR dstarMode; // D-STAR mode handler
+#endif
+#ifdef CONFIG_TETRA
+static OpMode_TETRA tetraMode; // TETRA mode handler
 #endif
 
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
@@ -213,6 +219,11 @@ void rtx_task()
 #ifdef CONFIG_DSTAR
                 case OPMODE_DSTAR:
                     newMode = &dstarMode;
+                    break;
+#endif
+#ifdef CONFIG_TETRA
+                case OPMODE_TETRA:
+                    newMode = &tetraMode;
                     break;
 #endif
                 default:

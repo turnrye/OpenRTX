@@ -176,7 +176,10 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
                  'openrtx/src/protocols/P25/modem/AudioCodec.cpp']
 
 # TETRA: the receiver that joins the pi/4-DQPSK modem to libtetra
-tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp']
+tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
+             'openrtx/src/protocols/TETRA/Speech.cpp',
+             'openrtx/src/protocols/TETRA/MessageSource.c',
+             'openrtx/src/rtx/OpMode_TETRA.cpp']
 
 ##
 ## OpenRTX UI sources
@@ -609,7 +612,7 @@ threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
 linux_src  += dstar_rtx_src + tetra_src
 linux_inc  += openrtx_inc
-linux_def  += openrtx_def + {'CONFIG_P25': ''}
+linux_def  += openrtx_def + {'CONFIG_P25': '', 'CONFIG_TETRA': ''}
 linux_def  += cat_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
@@ -864,7 +867,8 @@ cs7000p_src = ['platform/drivers/NVM/nvmem_CS7000.c',
                'platform/drivers/baseband/dmr_codec.c']
 
 cs7000p_inc = ['platform/targets/CS7000-PLUS']
-cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
+cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': '',
+               'CONFIG_TETRA': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000p_src += dstar_rtx_src + tetra_src
