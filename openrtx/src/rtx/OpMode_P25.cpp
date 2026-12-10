@@ -732,6 +732,7 @@ void OpMode_P25::configureTrunk(rtxStatus_t *const status, const bool newCfg)
     if (newCfg && (trunk.state() != TrunkTracker::State::CONTROL)) {
         status->rxFrequency = trunk.call().frequency;
         radio_updateConfiguration();
+        demodulator.reset();
     }
 }
 
@@ -745,6 +746,11 @@ void OpMode_P25::followTrunk(rtxStatus_t *const status)
 
     status->rxFrequency = frequency;
     radio_updateConfiguration();
+
+    // Nothing the demodulator learned may outlive the channel it was
+    // learned on, the lock and the levels least of all: the retune
+    // contract of Modem::Demodulator.
+    demodulator.reset();
 
     // What was received belongs to the channel left
     stopRxAudio();

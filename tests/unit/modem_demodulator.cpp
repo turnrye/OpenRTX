@@ -159,6 +159,46 @@ TEST_CASE("P25 demodulator forgets everything at a retune", "[modem][retune]")
     REQUIRE_FALSE(receive(stale, signal, deliver) == expected);
 }
 
+/*
+ * The trunk retune: a CQPSK simulcast voice channel left mid-call for the
+ * control channel. The modulation is the system's and stays set across the
+ * retune; the fold period, the levels and the lock learned on the voice
+ * channel must not.
+ */
+TEST_CASE("P25 demodulator forgets the voice channel at a trunk retune",
+          "[modem][retune][p25]")
+{
+    const auto CQPSK = P25::Demodulator::Modulation::CQPSK;
+    const std::vector<int16_t> control = p25Voice();
+    const std::vector<int16_t> voice = otherChannel(control, 4343);
+    auto deliver = [](P25::Demodulator &d) {
+        const uint8_t *raw = d.getRawUnit();
+        std::vector<uint8_t> unit(raw, raw + d.getFrameLength());
+        d.getFrame();
+        return unit;
+    };
+
+    P25::Demodulator fresh;
+    fresh.init();
+    fresh.setModulation(CQPSK);
+    Received expected = receive(fresh, control, deliver);
+    REQUIRE(expected.frames.size() >= 6);
+
+    P25::Demodulator used;
+    used.init();
+    used.setModulation(CQPSK);
+    receive(used, voice, deliver);
+    REQUIRE(used.isLocked());
+    used.reset();
+    REQUIRE(receive(used, control, deliver) == expected);
+
+    P25::Demodulator stale;
+    stale.init();
+    stale.setModulation(CQPSK);
+    receive(stale, voice, deliver);
+    REQUIRE_FALSE(receive(stale, control, deliver) == expected);
+}
+
 TEST_CASE("M17 demodulator forgets everything at a retune", "[modem][retune]")
 {
     const std::vector<int16_t> signal = m17Voice();
