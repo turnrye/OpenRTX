@@ -57,6 +57,7 @@ struct options {
     uint32_t frequency;   ///< Main carrier of the cell, Hz, or zero.
     uint16_t distance;    ///< Carriers from the main one to the call's.
     bool repeat;          ///< The set-up is repeated during the call.
+    bool noStatus;        ///< The cell sends the text without the status.
     const char *speech;   ///< Audio of the call, or the voice made here.
     const char *decoded;  ///< File for the decode of the frames sent.
 };
@@ -82,6 +83,8 @@ static void printHelp()
     puts("               call, default 5");
     puts("  -l           repeat the set-up in every multiframe of the call,");
     puts("               for a station that comes late");
+    puts("  -S           the trunked cell sends no status, only the text:");
+    puts("               a status sent again is a new one, a text is not");
     puts("  -a <file>    speech of the trunked call: 16 bit mono at 8 kHz,");
     puts("               raw or WAV, looped (default: a voice made here)");
     puts("  -P <file>    write the speech frames of the call as OpenACELP");
@@ -136,7 +139,8 @@ static std::vector<uint8_t> trunked(const struct options &opts,
 
     cell.run(MULTIFRAME_SLOTS * 3);
     cell.sdsText(OUR_ISSI, CALLER, "Hello TETRA");
-    cell.sdsStatus(OUR_ISSI, CALLER, STATUS);
+    if (opts.noStatus == false)
+        cell.sdsStatus(OUR_ISSI, CALLER, STATUS);
     cell.run(MULTIFRAME_SLOTS * 2);
     cell.setup(OUR_GROUP, CALLER, true, CALL_ID, callCarrier, 2, MARKER);
     cell.run(4 * 2);
@@ -267,7 +271,7 @@ int main(int argc, char *argv[])
     bool keyed = false;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:la:P:I:h")) != -1) {
+    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:lSa:P:I:h")) != -1) {
         switch (opt) {
             case 't':
                 sent = optarg;
@@ -286,6 +290,9 @@ int main(int argc, char *argv[])
                 break;
             case 'l':
                 opts.repeat = true;
+                break;
+            case 'S':
+                opts.noStatus = true;
                 break;
             case 'a':
                 opts.speech = optarg;
