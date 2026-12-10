@@ -42,6 +42,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/cps.c',
                'openrtx/src/core/crc.c',
                'openrtx/src/core/golay.c',
+               'openrtx/src/core/hamming.c',
                'openrtx/src/core/datetime.c',
                'openrtx/src/core/openrtx.c',
                'openrtx/src/core/audio_codec.c',
@@ -1569,6 +1570,10 @@ file_source_test = executable('file_source_test',
                               sources : unit_test_src + ['tests/unit/file_source.cpp'],
                               kwargs  : unit_test_opts)
 
+hamming_test = executable('hamming_test',
+                          sources : unit_test_src + ['tests/unit/hamming.cpp'],
+                          kwargs  : unit_test_opts)
+
 m17_viterbi_test = executable('m17_viterbi_test',
                                sources : unit_test_src + ['tests/unit/M17_viterbi.cpp'],
                                kwargs  : unit_test_opts)
@@ -2449,6 +2454,7 @@ dstar_modem_test = executable('dstar_modem_test',
 
 test('Golay Unit Test',       golay_test)
 test('File Source Restart Test', file_source_test)
+test('Hamming Unit Test',     hamming_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
 test('M17 RRC Test',          m17_rrc_test)
