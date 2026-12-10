@@ -1,6 +1,6 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -9,6 +9,22 @@
 
 #include "hwconfig.h"
 #include <stdbool.h>
+
+/**
+ * \file
+ * This file contains the definition for the device settings data structure and
+ * the functions to load/save its content from non-volatile memory.
+ *
+ * Settings are saved alternately across two partitions using an A/B partitions
+ * scheme to ensure that there is always a valid copy of the settings on the
+ * device. If an error occurs during the save, or if the latest copy gets
+ * corruptes, there is at lease one previous copy stored in the other
+ * partition.
+ */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef enum
 {
@@ -43,7 +59,7 @@ enum txTimeout {
     TX_TIMEOUT_MAX     = 40, ///< 600 s
 };
 
-typedef struct
+struct oldSettings
 {
     uint8_t brightness;           // Display brightness
     uint8_t contrast;             // Display contrast
@@ -57,32 +73,100 @@ typedef struct
     uint8_t vpLevel         : 3,  // Voice prompt level
             vpPhoneticSpell : 1,  // Phonetic spell enabled
             macroMenuLatch  : 1,  // Automatic latch of macro menu
-            highContrast    : 1,  // High Contrast UI theme (colour only)
-            crispText       : 1,  // Crisp text (colour only)
-            _reserved       : 1;
+            _reserved       : 3;
     bool    m17_can_rx;           // Check M17 CAN on RX
     char    m17_dest[10];         // M17 destination
     bool    showBatteryIcon;      // Battery display true: icon, false: percentage
     bool    gpsSetTime;           // Use GPS to ajust RTC time
     char    M17_meta_text[53];    // M17 Meta Text to send
-    uint32_t dmr_id;              // Radio DMR ID, 0 when unset
-    uint32_t dmr_talkgroup;       // Default DMR TX talkgroup
-    uint8_t dmr_colorcode   : 4,  // DMR color code, 0 to 15
-            dmr_timeslot    : 1,  // DMR timeslot, 0 = TS1, 1 = TS2
-            dmr_rx_promisc  : 1,  // Accept any talkgroup on RX
-            dmr_private_call: 1,  // Transmit private calls, not group calls
-            dmr_alias_off   : 1;  // Send no talker alias
-    uint32_t p25_srcId;           // P25 source ID
-    uint32_t p25_dstId;           // P25 destination ID or talkgroup
-    uint16_t p25_nac;             // P25 network access code, 12 bits
-    uint8_t  p25_dst_check    : 1,  // Check the P25 destination ID on RX
-             p25_private_call : 1,  // Transmit unit-to-unit calls
-             p25_emergency    : 1,  // P25 emergency state, off at power-on
-             _p25_reserved    : 5;
-    uint8_t  tx_timeout;            // Transmit timeout, enum txTimeout steps
 }
-__attribute__((packed)) settings_t;
+__attribute__((packed));
 
+typedef struct oldSettings settings_t;
+
+/**
+ * Device settings data structure.
+ *
+ * Updating the data structure MUST be done according to the following rules:
+ * - obsolete fields are never removed;
+ * - new fields have to be added at the end of the structure;
+ * - for entries requiring less than 8 bits, use bitfields;
+ * - do not use bool for true/false settings entries.
+ */
+struct settings
+{
+    uint8_t  brightness;           ///< Display brightness
+    uint8_t  contrast;             ///< Display contrast
+    uint8_t  voxLevel;             ///< Vox level
+    int8_t   utc_timezone;         ///< Timezone, in units of half hours
+    char     callsign[12];         ///< Plaintext callsign
+    uint32_t display_timer   : 4,  ///< Standby timer
+             vpLevel         : 3,  ///< Voice prompt level
+             vpPhoneticSpell : 1,  ///< Phonetic spell enabled
+             macroMenuLatch  : 1,  ///< Automatic latch of macro menu
+             gps_enabled     : 1,  ///< GPS active
+             gpsSetTime      : 1,  ///< Use GPS to ajust RTC time
+             m17_can_rx      : 1,  ///< Check M17 CAN on RX
+             showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
+             highContrast    : 1,  ///< High Contrast UI theme (colour only)
+             crispText       : 1,  ///< Crisp text (colour only)
+             _reserved       : 17; ///< Reserved for future use, keep set to 0
+    uint32_t dmr_id;               ///< Radio DMR ID, 0 when unset
+    uint32_t dmr_talkgroup;        ///< Default DMR TX talkgroup
+    uint8_t  dmr_colorcode    : 4, ///< DMR color code, 0 to 15
+             dmr_timeslot     : 1, ///< DMR timeslot, 0 = TS1, 1 = TS2
+             dmr_rx_promisc   : 1, ///< Accept any talkgroup on RX
+             dmr_private_call : 1, ///< Transmit private calls, not group calls
+             dmr_alias_off    : 1; ///< Send no talker alias
+    uint32_t p25_srcId;            ///< P25 source ID
+    uint32_t p25_dstId;            ///< P25 destination ID or talkgroup
+    uint16_t p25_nac;              ///< P25 network access code, 12 bits
+    uint8_t  p25_dst_check    : 1, ///< Check the P25 destination ID on RX
+             p25_private_call : 1, ///< Transmit unit-to-unit calls
+             p25_emergency    : 1, ///< P25 emergency state, off at power-on
+             _p25_reserved    : 5; ///< Reserved for future use, keep set to 0
+    uint8_t  tx_timeout;           ///< Transmit timeout, enum txTimeout steps
+}
+__attribute__((packed));
+
+static const struct settings default_settings =
+{
+    100,                          // Brightness
+#ifdef CONFIG_SCREEN_CONTRAST
+    CONFIG_DEFAULT_CONTRAST,      // Contrast
+#else
+    255,                          // Contrast
+#endif
+    0,                            // Vox level
+    0,                            // UTC Timezone
+    "N0CALL",                     // Default callsign
+    TIMER_30S,                    // 30 seconds
+    0,                            // Voice prompts off
+    false,                        // Phonetic spell off
+    true,                         // Automatic latch of macro menu enabled
+    false,                        // GPS disabled
+    false,                        // Don't update RTC with GPS
+    false,                        // Do not check M17 CAN on RX
+    false,                        // No battery icon
+    false,                        // High-contrast theme off
+    false,                        // Crisp text off
+    0,                            // not used
+    0,                            // DMR ID unset
+    9,                            // DMR talkgroup, 9 = local
+    1,                            // DMR color code
+    1,                            // DMR timeslot, TS2
+    1,                            // Accept any talkgroup on RX
+    0,                            // DMR group calls
+    0,                            // Send the callsign as talker alias
+    0,                            // P25 source ID unset
+    1,                            // P25 talkgroup 1, the TIA default
+    0x293,                        // P25 NAC, the default $293
+    0,                            // P25 destination check off
+    0,                            // P25 group calls
+    0,                            // P25 emergency state off
+    0,                            // not used
+    TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
+};
 
 /**
  * Largest P25 talkgroup: talkgroups are 16 bits, from 1 to $FFFF
@@ -103,52 +187,52 @@ __attribute__((packed)) settings_t;
  * @param settings: the settings.
  * @return the largest destination ID.
  */
-static inline uint32_t settings_p25DstMax(const settings_t *settings)
+static inline uint32_t settings_p25DstMax(const struct settings *settings)
 {
     return settings->p25_private_call ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
 }
 
-static const settings_t default_settings =
-{
-    100,                          // Brightness
-#ifdef CONFIG_SCREEN_CONTRAST
-    CONFIG_DEFAULT_CONTRAST,      // Contrast
-#else
-    255,                          // Contrast
+/**
+ * Initialize a settings storage.
+ *
+ * @param devA: NVM device number for storage partition A
+ * @param partA: partition number for storage partition A
+ * @param devB: NVM device number for storage partition B
+ * @param partB: partition number for storage partition B
+ * @return 0 if successful, a negative error code otherwise
+ */
+int settings_init(const uint32_t devA, const uint32_t partA,
+                  const uint32_t devB, const uint32_t partB);
+
+/**
+ * Initialize a settings storage using a single partition.
+ *
+ * @param dev: NVM device number
+ * @param part: partition number
+ * @return 0 if successful, a negative error code otherwise
+ */
+#define settings_initSingle(dev, part) \
+    settings_init(dev, part, NVM_DEVICE_NONE, NVM_PART_WHOLE_DEVICE)
+
+/**
+ * Load device settings from non-volatile memory.
+ *
+ * @param settings: pointer to settings data structure
+ * @return 0 if successful, a negative error code otherwise
+ */
+int settings_load(struct settings *settings);
+
+/**
+ * Save device settings to non-volatile memory.
+ * Will not perform any actual write if the settings haven't changed.
+ *
+ * @param settings: pointer to settings data structure
+ * @return 0 if successful, a negative error code otherwise
+ */
+int settings_save(const struct settings *settings);
+
+#ifdef __cplusplus
+}
 #endif
-    3,                            // Squelch level, 3 = S3
-    0,                            // Vox level
-    0,                            // UTC Timezone
-    false,                        // GPS enabled
-    "N0CALL",                     // Default callsign
-    TIMER_30S,                    // 30 seconds
-    0,                            // M17 CAN
-    0,                            // Voice prompts off
-    0,                            // Phonetic spell off
-    1,                            // Automatic latch of macro menu enabled
-    0,                            // High-contrast theme off
-    0,                            // Crisp text off
-    0,                            // not used
-    false,                        // Check M17 CAN on RX
-    "",                           // Empty M17 destination
-    false,                        // Display battery icon
-    false,                        // Update RTC with GPS
-    "OpenRTX",                    // Default M17 meta text
-    0,                            // DMR ID unset
-    9,                            // DMR talkgroup, 9 = local
-    1,                            // DMR color code
-    1,                            // DMR timeslot, TS2
-    1,                            // Accept any talkgroup on RX
-    0,                            // DMR group calls
-    0,                            // Send the callsign as talker alias
-    0,                            // P25 source ID unset
-    1,                            // P25 talkgroup 1, the TIA default
-    0x293,                        // P25 NAC, the default $293
-    0,                            // P25 destination check off
-    0,                            // P25 group calls
-    0,                            // P25 emergency state off
-    0,                            // not used
-    TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
-};
 
 #endif /* SETTINGS_H */

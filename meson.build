@@ -2,7 +2,7 @@
 ## OpenRTX - Modular Open Source Radio Firmware
 ##
 project('OpenRTX', ['c', 'cpp'],
-  version : '0.4.5',
+  version : '0.5.0',
   default_options : ['warning_level=3', 'b_staticpic=false'])
 
 ##
@@ -61,6 +61,9 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/mic_frame.c',
                'openrtx/src/core/rtttl.c',
                'openrtx/src/core/tones.c',
+               'openrtx/src/core/data_slicer.c',
+               'openrtx/src/core/vfo.c',
+               'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -331,6 +334,7 @@ endif
 mdx_src = ['platform/drivers/NVM/W25Qx.c',
            'platform/drivers/NVM/nvmem_settings_MDx.c',
            'platform/drivers/NVM/nvmem_MDx.c',
+           'platform/drivers/NVM/eeep.c',
            'platform/drivers/audio/audio_MDx.cpp',
            'platform/drivers/baseband/HR_Cx000.cpp',
            'platform/drivers/baseband/HR_C6000.cpp',
@@ -728,6 +732,7 @@ mod17_src = ['platform/targets/Module17/platform.c',
              'platform/drivers/display/SSD1309_Mod17.c',
              'platform/drivers/keyboard/keyboard_Mod17.c',
              'platform/drivers/NVM/nvmem_Mod17.c',
+             'platform/drivers/NVM/eeep.c',
              'platform/drivers/CPS/cps_io_native_Mod17.c',
              'platform/drivers/baseband/radio_Mod17.cpp',
              'platform/drivers/audio/audio_Mod17.c',
@@ -841,6 +846,7 @@ dm1701_def += openrtx_def + stm32f405_def
 
 rt4d_src = ['platform/drivers/NVM/nvmem_rt4d.c',
             'platform/drivers/NVM/W25Qx.c',
+            'platform/drivers/NVM/eeep.c',
             'platform/targets/RT-4D/platform.c',
             'platform/drivers/backlight/backlight_RT4D.c',
             'platform/drivers/stubs/audio_stub.c',
@@ -1109,7 +1115,7 @@ mod17_opts = {
   'dependencies'       : [codec2_dep, imbe_vocoder_dep],
   'c_args'             : mod17_args,
   'cpp_args'           : mod17_args,
-  'link_args'          : ['-Wl,-T../platform/mcu/STM32F4xx/stm32_1m+192k_rom.ld']
+  'link_args'          : ['-Wl,-T../platform/mcu/STM32F4xx/linker_script_mod17.ld']
 }
 
 rt4d_opts = {

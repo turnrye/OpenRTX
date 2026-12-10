@@ -83,7 +83,7 @@ int cat_cmdSQ(const CatRequest &req, CatAnswer &answer)
 
     if (req.len == 1) {
         uint32_t level =
-            cat_lockState([](const state_t &s) { return s.settings.sqlLevel; });
+            cat_lockState([](const state_t &s) { return s.channel.sqlLevel; });
 
         uint32_t percent = (level * SQ_MAX + SQL_LEVEL_MAX / 2) / SQL_LEVEL_MAX;
 
@@ -98,7 +98,10 @@ int cat_cmdSQ(const CatRequest &req, CatAnswer &answer)
         return -EINVAL;
 
     uint8_t level = (value * SQL_LEVEL_MAX + SQ_MAX / 2) / SQ_MAX;
-    cat_editSettings([level](settings_t &st) { st.sqlLevel = level; });
+    cat_editChannel(false, [level](channel_t &ch) {
+        ch.sqlLevel = level;
+        return 0;
+    });
     return 0;
 }
 

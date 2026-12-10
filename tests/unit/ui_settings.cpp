@@ -112,12 +112,13 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
     SECTION("squelch")
     {
         View *v = slot.build(ViewId::Display);
+        const uint8_t sqlLevel = state.channel.sqlLevel;
         /* Squelch is the row after Brightness. */
         press(v, KEY_DOWN);
         press(v, KEY_ENTER);
         REQUIRE_FALSE(v->takeSyncRtx());
         press(v, KEY_UP);
-        REQUIRE(state.settings.sqlLevel == default_settings.sqlLevel + 1);
+        REQUIRE(state.channel.sqlLevel == sqlLevel + 1);
         REQUIRE(v->takeSyncRtx());
     }
 
@@ -136,7 +137,7 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
         press(v, KEY_DOWN);
         press(v, KEY_ENTER);
         press(v, KEY_UP);
-        REQUIRE(state.settings.m17_can == 1);
+        REQUIRE(state.channel.m17_can == 1);
         REQUIRE(v->takeSyncRtx());
     }
 

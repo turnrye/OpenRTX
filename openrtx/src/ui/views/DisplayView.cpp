@@ -74,7 +74,7 @@ uint8_t DisplayView::curValue(uint8_t row) const
 #endif
         case RowSquelch:
             /* Levels saved by older versions went up to 15. */
-            return std::min<uint8_t>(state.settings.sqlLevel, SLEVEL_MAX);
+            return std::min<uint8_t>(state.channel.sqlLevel, SLEVEL_MAX);
         case RowTimer:
             return state.settings.display_timer;
         case RowBattery:
@@ -106,7 +106,7 @@ void DisplayView::applyValue(uint8_t row, uint8_t v)
             break;
 #endif
         case RowSquelch:
-            state.settings.sqlLevel = v;
+            state.channel.sqlLevel = v;
             requestSyncRtx();
             break;
         case RowTimer:
@@ -187,7 +187,7 @@ void DisplayView::announceValue(uint8_t row, const UiText &value,
             break;
 #endif
         case RowSquelch:
-            vp_announceSquelch(state.settings.sqlLevel, flags);
+            vp_announceSquelch(state.channel.sqlLevel, flags);
             break;
         case RowTimer:
             vp_announceDisplayTimer();

@@ -16,35 +16,36 @@ extern "C" {
 /*
  * The settings are stored as they sit in memory, so their layout is part of
  * what a radio reads back after an update. The DMR settings come after the
- * M17 ones, in four bytes of ID, four of destination and one byte of bit
- * fields, so adding one in a spare bit leaves the rest where it was. The P25
- * settings follow them.
+ * callsign and the word of common bit fields, in four bytes of ID, four of
+ * destination and one byte of bit fields, so adding one in a spare bit leaves
+ * the rest where it was. The P25 settings follow them.
  */
-static_assert(offsetof(settings_t, dmr_id)
-                  == offsetof(settings_t, M17_meta_text)
-                         + sizeof(settings_t::M17_meta_text),
-              "the DMR settings follow the last of the other settings");
-static_assert(offsetof(settings_t, dmr_talkgroup)
-                  == offsetof(settings_t, dmr_id) + sizeof(uint32_t),
+static_assert(offsetof(struct settings, dmr_id)
+                  == offsetof(struct settings, callsign)
+                         + sizeof(settings::callsign) + sizeof(uint32_t),
+              "the DMR settings follow the common bit fields");
+static_assert(offsetof(struct settings, dmr_talkgroup)
+                  == offsetof(struct settings, dmr_id) + sizeof(uint32_t),
               "the DMR destination follows the DMR ID");
-static_assert(offsetof(settings_t, p25_srcId)
-                  == offsetof(settings_t, dmr_talkgroup) + sizeof(uint32_t) + 1,
+static_assert(offsetof(struct settings, p25_srcId)
+                  == offsetof(struct settings, dmr_talkgroup)
+                         + sizeof(uint32_t) + 1,
               "the DMR bit fields take a single byte before the P25 settings");
 
 /* The byte holding the DMR bit fields, as stored. */
-static uint8_t dmrFlags(const settings_t &s)
+static uint8_t dmrFlags(const struct settings &s)
 {
     uint8_t b;
     memcpy(&b,
            reinterpret_cast<const uint8_t *>(&s)
-               + offsetof(settings_t, p25_srcId) - 1,
+               + offsetof(struct settings, p25_srcId) - 1,
            1);
     return b;
 }
 
 TEST_CASE("Settings keep each DMR bit field in its place", "[settings]")
 {
-    settings_t s;
+    struct settings s;
     memset(&s, 0, sizeof(s));
 
     s.dmr_colorcode = 0x0F;
@@ -69,14 +70,14 @@ TEST_CASE("Settings keep each DMR bit field in its place", "[settings]")
 
 TEST_CASE("Settings keep the P25 call type in a spare bit", "[settings]")
 {
-    settings_t s;
+    struct settings s;
     memset(&s, 0, sizeof(s));
 
     s.p25_private_call = 1;
     uint8_t b;
     memcpy(&b,
-           reinterpret_cast<const uint8_t *>(&s) + offsetof(settings_t, p25_nac)
-               + sizeof(uint16_t),
+           reinterpret_cast<const uint8_t *>(&s)
+               + offsetof(struct settings, p25_nac) + sizeof(uint16_t),
            1);
     REQUIRE(b == 0x02);
     REQUIRE(default_settings.p25_private_call == 0);

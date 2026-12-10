@@ -51,7 +51,7 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 
 void P25View::formatValue(uint8_t row, char *out, size_t cap)
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
     if (row == RowTalkgroup)
         sniprintf(out, cap, "%lu", static_cast<unsigned long>(st.p25_dstId));
     else
@@ -74,7 +74,7 @@ void P25View::onAdjust(uint8_t row, int8_t dir)
     /* The call type is the only Stepper row. */
     (void)row;
     (void)dir;
-    settings_t &st = state.settings;
+    struct settings &st = state.settings;
     st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
     requestSyncRtx();
 }
@@ -90,7 +90,7 @@ void P25View::onToggle(uint8_t row, bool on)
 
 void P25View::idField(uint8_t row, IdField &f) const
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
 
     if (row == RowNac) {
         f.value = st.p25_nac & NAC_MAX;
@@ -111,7 +111,7 @@ void P25View::idField(uint8_t row, IdField &f) const
 
 void P25View::storeId(uint8_t row, uint32_t value)
 {
-    settings_t &st = state.settings;
+    struct settings &st = state.settings;
 
     if (row == RowId)
         st.p25_srcId = value;

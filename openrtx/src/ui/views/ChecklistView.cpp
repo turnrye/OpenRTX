@@ -14,7 +14,7 @@ namespace ortxui
 
 void ChecklistView::build()
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
 
     items[RowLatch].label = STR(macroLatching);
     items[RowLatch].checkbox = true;

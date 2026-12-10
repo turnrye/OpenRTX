@@ -106,7 +106,7 @@ int cat_cmdZL(const CatRequest &req, CatAnswer &answer)
         return -EINVAL;
 
     uint8_t steps = seconds / TX_TIMEOUT_STEP_S;
-    cat_editSettings([steps](settings_t &st) { st.tx_timeout = steps; });
+    cat_editSettings([steps](struct settings &st) { st.tx_timeout = steps; });
     return 0;
 }
 

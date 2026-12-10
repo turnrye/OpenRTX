@@ -165,12 +165,12 @@ static void addStations(Suggestions &s, uint8_t carrier, Kind kind)
 
 void DstPicker::suggest(Suggestions &s, uint8_t mode)
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
     s.clear();
 
     switch (mode) {
         case OPMODE_M17:
-            s.add(st.m17_dest, nullptr, Kind::Plain);
+            s.add(state.channel.m17_dest, nullptr, Kind::Plain);
             s.add(M17_BROADCAST_CALLSIGN, nullptr, Kind::Plain);
             for (const char *service : M17_SERVICES)
                 s.add(service, nullptr, Kind::Plain);
@@ -223,9 +223,9 @@ static const char *pickedValue(const char *text,
  */
 static bool storeM17(const char *text, const Suggestions::Entry *picked)
 {
-    char *dst = state.settings.m17_dest;
-    strncpy(dst, pickedValue(text, picked), sizeof(settings_t::m17_dest) - 1);
-    dst[sizeof(settings_t::m17_dest) - 1] = '\0';
+    char *dst = state.channel.m17_dest;
+    strncpy(dst, pickedValue(text, picked), sizeof(channel_t::m17_dest) - 1);
+    dst[sizeof(channel_t::m17_dest) - 1] = '\0';
     return true;
 }
 
@@ -238,7 +238,7 @@ static bool storeM17(const char *text, const Suggestions::Entry *picked)
  */
 static bool storeDmr(const char *text, const Suggestions::Entry *picked)
 {
-    settings_t &st = state.settings;
+    struct settings &st = state.settings;
     st.dmr_talkgroup = parseId(pickedValue(text, picked), 10, ID_MAX);
     if ((picked != nullptr) && (picked->kind != Kind::Plain))
         st.dmr_private_call = (picked->kind == Kind::Individual) ? 1 : 0;
@@ -256,7 +256,7 @@ static bool storeDmr(const char *text, const Suggestions::Entry *picked)
  */
 static bool storeP25(const char *text, const Suggestions::Entry *picked)
 {
-    settings_t &st = state.settings;
+    struct settings &st = state.settings;
     uint8_t privateCall = st.p25_private_call;
     if ((picked != nullptr) && (picked->kind != Kind::Plain))
         privateCall = (picked->kind == Kind::Individual) ? 1 : 0;
@@ -289,14 +289,14 @@ static bool storeRecipient(const char *text, const Suggestions::Entry *picked)
 
 bool DstPicker::open(uint8_t mode)
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
     char id[ID_CAP];
     Suggestions *s = nullptr;
 
     switch (mode) {
         case OPMODE_M17:
-            s = TextInputView::openPick(STR(to), st.m17_dest,
-                                        sizeof(settings_t::m17_dest),
+            s = TextInputView::openPick(STR(to), state.channel.m17_dest,
+                                        sizeof(channel_t::m17_dest),
                                         CHARSET_CALLSIGN, MTAP_CALLSIGN,
                                         storeM17, /*rtx=*/true);
             break;

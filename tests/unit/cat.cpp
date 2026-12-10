@@ -377,7 +377,7 @@ TEST_CASE("CAT power and levels", "[cat][commands]")
     REQUIRE(answers("ZP0;", "?;"));
 
     REQUIRE(answers("SQ0060;SQ0;", "SQ0060;"));
-    REQUIRE(state.settings.sqlLevel == 9);
+    REQUIRE(state.channel.sqlLevel == 9);
     REQUIRE(answers("SQ0101;", "?;"));
 
     state.rssi = -73;
@@ -398,10 +398,10 @@ TEST_CASE("CAT M17 settings", "[cat][commands]")
 
     REQUIRE(answers("ZDm17-m17 c;ZD;", "ZDM17-M17 C;"));
     REQUIRE(answers("ZDALL;ZD;", "ZDALL;"));
-    REQUIRE(state.settings.m17_dest[0] == '\0');
+    REQUIRE(state.channel.m17_dest[0] == '\0');
 
     REQUIRE(answers("ZN05;ZN;", "ZN05;"));
-    REQUIRE(state.settings.m17_can == 5);
+    REQUIRE(state.channel.m17_can == 5);
     REQUIRE(answers("ZN16;", "?;"));
 }
 

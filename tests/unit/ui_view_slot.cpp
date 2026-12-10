@@ -291,8 +291,8 @@ TEST_CASE("The editor survives the picker", "[ui][slot]")
     ViewSlot slot;
     Navigator nav(slot, uiMemory);
     forgetLists();
-    memset(state.settings.M17_meta_text, 0,
-           sizeof(state.settings.M17_meta_text));
+    memset(state.channel.M17_meta_text, 0,
+           sizeof(state.channel.M17_meta_text));
 
     nav.setRoot(ViewId::Tuner);
     nav.openModal(ViewId::M17);
@@ -311,7 +311,7 @@ TEST_CASE("The editor survives the picker", "[ui][slot]")
     nav.dispatch(key(KEY_ENTER));
     REQUIRE(nav.active()->id() == ViewId::M17);
     REQUIRE(uiMemory.edit.work == nullptr);
-    REQUIRE(strcmp(state.settings.M17_meta_text, "\xC2\xA2") == 0);
+    REQUIRE(strcmp(state.channel.M17_meta_text, "\xC2\xA2") == 0);
 }
 
 TEST_CASE("The compose draft lives while composing", "[ui][slot]")

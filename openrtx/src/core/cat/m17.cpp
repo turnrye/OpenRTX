@@ -70,7 +70,7 @@ int cat_cmdZC(const CatRequest &req, CatAnswer &answer)
         return -EINVAL;
 
     cat_editSettings(
-        [&call](settings_t &st) { strcpy(st.callsign, call.data()); });
+        [&call](struct settings &st) { strcpy(st.callsign, call.data()); });
     return 0;
 }
 
@@ -81,7 +81,7 @@ int cat_cmdZD(const CatRequest &req, CatAnswer &answer)
     if (req.len == 0) {
         dest = cat_lockState([](const state_t &s) {
             CallsignText d;
-            strncpy(d.data(), s.settings.m17_dest, d.size());
+            strncpy(d.data(), s.channel.m17_dest, d.size());
             return d;
         });
 
@@ -99,8 +99,10 @@ int cat_cmdZD(const CatRequest &req, CatAnswer &answer)
     if (strcmp(dest.data(), Callsign::BROADCAST_CALL) == 0)
         dest[0] = '\0';
 
-    cat_editSettings(
-        [&dest](settings_t &st) { strcpy(st.m17_dest, dest.data()); });
+    cat_editChannel(false, [&dest](channel_t &ch) {
+        strcpy(ch.m17_dest, dest.data());
+        return 0;
+    });
     return 0;
 }
 
@@ -110,7 +112,7 @@ int cat_cmdZN(const CatRequest &req, CatAnswer &answer)
 
     if (req.len == 0) {
         can =
-            cat_lockState([](const state_t &s) { return s.settings.m17_can; });
+            cat_lockState([](const state_t &s) { return s.channel.m17_can; });
 
         answer.append("ZN", 2);
         answer.appendNumber(can, 2);
@@ -122,6 +124,9 @@ int cat_cmdZN(const CatRequest &req, CatAnswer &answer)
     if (valid == false)
         return -EINVAL;
 
-    cat_editSettings([can](settings_t &st) { st.m17_can = can; });
+    cat_editChannel(false, [can](channel_t &ch) {
+        ch.m17_can = can;
+        return 0;
+    });
     return 0;
 }

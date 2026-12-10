@@ -170,7 +170,7 @@ NavIntent MessagesView::onEvent(const Event &e)
             if (canCompose && (sel == count)) {
                 /* On M17 the channel destination is the natural default. */
                 const char *dest = (state.channel.mode == OPMODE_M17) ?
-                                       state.settings.m17_dest :
+                                       state.channel.m17_dest :
                                        nullptr;
                 if (MessageComposeView::open(dest, false))
                     return NavIntent::push(ViewId::MessageCompose);

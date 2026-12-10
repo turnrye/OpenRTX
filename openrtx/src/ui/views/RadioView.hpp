@@ -144,7 +144,7 @@ private:
 
     /** A callsign edit kept while the view is destroyed. */
     struct CallsignEdit {
-        char text[sizeof(settings_t::callsign)]; ///< Callsign being edited
+        char text[sizeof(settings::callsign)]; ///< Callsign being edited
         uint16_t cursor;                         ///< Cursor position
     };
 
@@ -159,7 +159,7 @@ private:
     std::array<ListItem, RowCount> items = {};       ///< Rows
     TextInput callsign;                              ///< Field editing callBuf
     TextInput offsetInput;                           ///< Offset keypad entry
-    char callBuf[sizeof(settings_t::callsign)] = {}; ///< Callsign being edited
+    char callBuf[sizeof(settings::callsign)] = {}; ///< Callsign being edited
     char offsetBuf[OFFSET_SIZE] = { 0 };             ///< Offset digits, in kHz
     bool offsetNeg = false;     ///< The split is negative (tx < rx)
     bool offsetPristine = true; ///< Pre-filled: the first digit retypes it

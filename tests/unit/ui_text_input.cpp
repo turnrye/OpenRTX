@@ -213,7 +213,7 @@ TEST_CASE("Only a long digit opens the character picker", "[ui][textinput]")
     ViewSlot slot;
     Navigator nav(slot, uiMemory);
     uiMemory.lists.fill({ 0, 0 });
-    strcpy(state.settings.M17_meta_text, "ABC");
+    strcpy(state.channel.M17_meta_text, "ABC");
 
     nav.setRoot(ViewId::Tuner);
     nav.openModal(ViewId::M17);
@@ -234,5 +234,5 @@ TEST_CASE("Only a long digit opens the character picker", "[ui][textinput]")
     nav.dispatch(press(KEY_ESC));
     nav.dispatch(press(KEY_ESC));
     REQUIRE(nav.active()->id() == ViewId::M17);
-    REQUIRE(strcmp(state.settings.M17_meta_text, "ABC") == 0);
+    REQUIRE(strcmp(state.channel.M17_meta_text, "ABC") == 0);
 }

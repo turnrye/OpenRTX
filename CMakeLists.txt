@@ -140,6 +140,9 @@ target_sources(app
     openrtx/src/core/dmr_audio.c
     openrtx/src/core/rtttl.c
     openrtx/src/core/tones.c
+    openrtx/src/core/data_slicer.c
+    openrtx/src/core/settings.c
+    openrtx/src/core/vfo.c
     openrtx/src/rtx/rtx.cpp
     openrtx/src/rtx/TxTimeout.cpp
     openrtx/src/rtx/OpMode_FM.cpp

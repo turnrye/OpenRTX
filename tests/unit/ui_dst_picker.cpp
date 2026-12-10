@@ -96,6 +96,7 @@ static void setup()
 {
     state.settings = default_settings;
     state.channel.mode = OPMODE_FM;
+    state.channel.m17_dest[0] = '\0';
     stations_terminate();
     REQUIRE(stations_init() == 0);
     hear("W1AW", STATION_CARRIER_M17, 100, "Hiram");
@@ -107,7 +108,7 @@ TEST_CASE("M17 offers the known destinations, then the stations heard",
           "[ui][dstpicker]")
 {
     setup();
-    strcpy(state.settings.m17_dest, "KC1ABC");
+    strcpy(state.channel.m17_dest, "KC1ABC");
 
     Suggestions s;
     DstPicker::suggest(s, OPMODE_M17);
@@ -171,7 +172,7 @@ TEST_CASE("A known destination heard as a station is offered once",
 
     SECTION("M17: the station's text labels the known destination")
     {
-        strcpy(state.settings.m17_dest, "N0CALL");
+        strcpy(state.channel.m17_dest, "N0CALL");
         Suggestions s;
         DstPicker::suggest(s, OPMODE_M17);
         REQUIRE(s.rowCount() == 5);
@@ -360,7 +361,7 @@ TEST_CASE("The tuner's # opens the picker on the mode's destination",
     nav.dispatch(press(KEY_DOWN));
     REQUIRE(nav.dispatch(press(KEY_ENTER)));
     REQUIRE(nav.active()->id() == ViewId::Tuner);
-    REQUIRE(strcmp(state.settings.m17_dest, "N0CALL") == 0);
+    REQUIRE(strcmp(state.channel.m17_dest, "N0CALL") == 0);
     stations_terminate();
 }
 

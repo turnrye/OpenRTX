@@ -253,7 +253,7 @@ void TunerView::closeEntry()
  */
 static void m17DstLabel(char *out, uint16_t sz)
 {
-    const char *dst = state.settings.m17_dest;
+    const char *dst = state.channel.m17_dest;
     if (dst[0] == '\0')
         sniprintf(out, sz, "@%s", STR(broadcast).str());
     else
@@ -269,7 +269,7 @@ static void m17DstLabel(char *out, uint16_t sz)
  */
 static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
     const bool dmr = (mode == OPMODE_DMR);
     const bool individual = dmr ? (st.dmr_private_call != 0u) :
                                   (st.p25_private_call != 0u);
@@ -480,7 +480,7 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
     t.txFreq = ch.tx_frequency;
     t.txPower = ch.power;
     t.rssi = s.rssi;
-    t.squelch = s.settings.sqlLevel;
+    t.squelch = s.channel.sqlLevel;
     t.opMode = ch.mode;
     t.transmitting = txing;
     t.receiving = (opStatus == RX) && squelchOpen;
@@ -511,7 +511,7 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         if (txing || state.settings.m17_can_rx) {
             t.detailTag = STR(CAN).str();
             sniprintf(t.detail, sizeof(t.detail), "%u",
-                      static_cast<unsigned>(state.settings.m17_can));
+                      static_cast<unsigned>(state.channel.m17_can));
         }
     } else if (ch.mode == OPMODE_FM) {
         const bool showTx = txing && (ch.fm.txToneEn != 0u);

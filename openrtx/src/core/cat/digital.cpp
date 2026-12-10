@@ -102,7 +102,7 @@ static bool readHex(const char *text, const size_t len, uint32_t &value)
 int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
 {
     if (req.len == 0) {
-        settings_t st =
+        struct settings st =
             cat_lockState([](const state_t &s) { return s.settings; });
 
         answer.append("ZE", 2);
@@ -135,7 +135,7 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
     if (valid == false)
         return -EINVAL;
 
-    cat_editSettings([=](settings_t &st) {
+    cat_editSettings([=](struct settings &st) {
         st.dmr_id = id;
         st.dmr_talkgroup = talkgroup;
         st.dmr_colorcode = colorCode;
@@ -151,7 +151,7 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer)
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
 {
     if (req.len == 0) {
-        settings_t st =
+        struct settings st =
             cat_lockState([](const state_t &s) { return s.settings; });
 
         answer.append("ZF", 2);
@@ -185,7 +185,7 @@ int cat_cmdZF(const CatRequest &req, CatAnswer &answer)
     if ((privateCall == false) && (dst > P25_TALKGROUP_MAX))
         return -EINVAL;
 
-    cat_editSettings([=](settings_t &st) {
+    cat_editSettings([=](struct settings &st) {
         st.p25_srcId = src;
         st.p25_dstId = dst;
         st.p25_nac = nac;

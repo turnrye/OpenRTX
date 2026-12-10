@@ -110,7 +110,7 @@ int cat_editChannel(const bool tuning, Function edit)
  * Change the settings, holding state_mutex, and have the radio apply the
  * change.
  *
- * @param edit: function taking a settings_t reference.
+ * @param edit: function taking a struct settings reference.
  */
 template <typename Function>
 void cat_editSettings(Function edit)

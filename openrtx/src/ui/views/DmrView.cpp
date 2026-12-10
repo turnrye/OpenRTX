@@ -60,7 +60,7 @@ DmrView::RowKind DmrView::rowKind(uint8_t row) const
 
 void DmrView::formatValue(uint8_t row, char *out, size_t cap)
 {
-    const settings_t &st = state.settings;
+    const struct settings &st = state.settings;
 
     switch (row) {
         case RowTalkgroup:
@@ -84,7 +84,7 @@ void DmrView::formatValue(uint8_t row, char *out, size_t cap)
 
 void DmrView::onAdjust(uint8_t row, int8_t dir)
 {
-    settings_t &st = state.settings;
+    struct settings &st = state.settings;
 
     switch (row) {
         case RowColorCode:

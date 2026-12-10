@@ -1,6 +1,6 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -139,7 +139,7 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.rxFrequency = state.channel.rx_frequency;
             rtx_cfg.txFrequency = state.channel.tx_frequency;
             rtx_cfg.txPower     = state.channel.power;
-            rtx_cfg.sqlLevel    = state.settings.sqlLevel;
+            rtx_cfg.sqlLevel    = state.channel.sqlLevel;
             rtx_cfg.txTimeout   = state.settings.tx_timeout
                                 * TX_TIMEOUT_STEP_S;
             rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
@@ -154,10 +154,10 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.pttDisable = state.channel.rx_only || state.pttDisable;
 
             // Copy new M17 CAN, source and destination addresses
-            rtx_cfg.can = state.settings.m17_can;
+            rtx_cfg.m17_can = state.channel.m17_can;
             rtx_cfg.canRxEn = state.settings.m17_can_rx;
             strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
-            strncpy(rtx_cfg.destination_address, state.settings.m17_dest, 10);
+            strncpy(rtx_cfg.destination_address, state.channel.m17_dest, 10);
 
             // Copy new DMR configuration
             rtx_cfg.dmrId        = state.settings.dmr_id;

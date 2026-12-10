@@ -138,7 +138,7 @@ void MacroView::syncFromState(const state_t &s)
     /* Squelch gates only FM: grey it out in the other modes. */
     const bool fmSql = (s.channel.mode == OPMODE_FM);
     /* Levels saved by older versions went up to 15. */
-    const uint8_t sql = std::min<uint8_t>(s.settings.sqlLevel, SLEVEL_MAX);
+    const uint8_t sql = std::min<uint8_t>(s.channel.sqlLevel, SLEVEL_MAX);
     char sq[8];
     if (fmSql)
         sniprintf(sq, sizeof(sq), "%u", static_cast<unsigned>(sql));
@@ -161,12 +161,12 @@ void MacroView::stepSquelch(int dir)
     if (state.channel.mode != OPMODE_FM)
         return;
 
-    const int32_t next = state.settings.sqlLevel + dir;
+    const int32_t next = state.channel.sqlLevel + dir;
     const int32_t v = std::min<int32_t>(std::max<int32_t>(next, 0), SLEVEL_MAX);
-    if (static_cast<uint8_t>(v) != state.settings.sqlLevel) {
-        state.settings.sqlLevel = static_cast<uint8_t>(v);
+    if (static_cast<uint8_t>(v) != state.channel.sqlLevel) {
+        state.channel.sqlLevel = static_cast<uint8_t>(v);
         requestSyncRtx();
-        vp_announceSquelch(state.settings.sqlLevel,
+        vp_announceSquelch(state.channel.sqlLevel,
                            vp_getVoiceLevelQueueFlags());
     }
 }
@@ -180,7 +180,7 @@ void MacroView::doAction(MacroAction action)
     /* In DMR the tone tiles switch the call type, the timeslot and whether
      * calls to every talkgroup play. */
     if (ch.mode == OPMODE_DMR) {
-        settings_t &st = state.settings;
+        struct settings &st = state.settings;
         switch (action) {
             case MacroAction::ToneEnable:
                 st.dmr_private_call = static_cast<uint8_t>(st.dmr_private_call
