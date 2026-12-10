@@ -10,6 +10,7 @@
 #include "protocols/DMR/Bits.hpp"
 #include "protocols/DMR/Constants.hpp"
 #include "core/golay.h"
+#include "core/hamming.h"
 #include <cerrno>
 #include <cstring>
 
@@ -184,142 +185,99 @@ uint8_t DMR::crc5(const uint8_t *lc)
 /*
  * The Hamming codes of the BPTC rows, (15,11,3), and of the embedded link
  * control rows, (16,11,4), B.3.4 and B.3.5, as MMDVMHost Hamming.cpp has
- * them: the first four parity bits are the same. Bits are one per octet.
+ * them: the syndrome of an error on each bit, data then parity. The first
+ * four parity bits are the same in both.
  */
-static uint8_t rowParity(const uint8_t *d, const size_t bit)
-{
-    switch (bit) {
-        case 0:
-            return d[0] ^ d[1] ^ d[2] ^ d[3] ^ d[5] ^ d[7] ^ d[8];
-        case 1:
-            return d[1] ^ d[2] ^ d[3] ^ d[4] ^ d[6] ^ d[8] ^ d[9];
-        case 2:
-            return d[2] ^ d[3] ^ d[4] ^ d[5] ^ d[7] ^ d[9] ^ d[10];
-        case 3:
-            return d[0] ^ d[1] ^ d[2] ^ d[4] ^ d[6] ^ d[7] ^ d[10];
-        default:
-            return d[0] ^ d[2] ^ d[5] ^ d[6] ^ d[8] ^ d[9] ^ d[10];
-    }
-}
-
-/**
- * Compute the syndrome of a row: bit i set when parity bit i fails.
- *
- * @param d: the row, data then parity bits.
- * @param parityBits: 4 for a BPTC row, 5 for an embedded LC row.
- */
-static uint8_t rowSyndrome(const uint8_t *d, const size_t parityBits)
-{
-    uint8_t syndrome = 0;
-
-    for (size_t i = 0; i < parityBits; i++) {
-        if (rowParity(d, i) != d[11 + i])
-            syndrome |= static_cast<uint8_t>(1 << i);
-    }
-
-    return syndrome;
-}
-
-/* Syndrome of a single error on each bit of a row: data, then parity */
-static constexpr uint8_t ROW_SYNDROMES[16] = {
+static constexpr uint8_t ROW_SYNDROMES[] = {
     0x19, 0x0B, 0x1F, 0x07, 0x0E, 0x15, 0x1A, 0x0D,
     0x13, 0x16, 0x1C, 0x01, 0x02, 0x04, 0x08, 0x10,
 };
 
-/**
- * Check a row and correct a single error in it.
- *
- * @param d: the row, corrected in place.
- * @param parityBits: 4 for a BPTC row, 5 for an embedded LC row.
- * @return 1 if a bit was corrected, 0 if none, -EBADMSG if it cannot be.
- */
-static int correctRow(uint8_t *d, const size_t parityBits)
-{
-    const uint8_t mask = static_cast<uint8_t>((1 << parityBits) - 1);
-    const uint8_t syndrome = rowSyndrome(d, parityBits);
-    const size_t bits = 11 + parityBits;
-
-    if (syndrome == 0)
-        return 0;
-
-    for (size_t i = 0; i < bits; i++) {
-        if ((ROW_SYNDROMES[i] & mask) == syndrome) {
-            d[i] ^= 0x01;
-            return 1;
-        }
-    }
-
-    return -EBADMSG;
-}
-
-static void encodeRow(uint8_t *d, const size_t parityBits)
-{
-    for (size_t i = 0; i < parityBits; i++)
-        d[11 + i] = rowParity(d, i);
-}
-
-/*
- * The Hamming (13,9,3) code of the BPTC columns, B.3.4: the column bits are
- * BPTC_COLUMNS apart in the matrix.
- */
-static uint8_t columnParity(const uint8_t *d, const size_t bit)
-{
-    switch (bit) {
-        case 0:
-            return d[0] ^ d[1] ^ d[3] ^ d[5] ^ d[6];
-        case 1:
-            return d[0] ^ d[1] ^ d[2] ^ d[4] ^ d[6] ^ d[7];
-        case 2:
-            return d[0] ^ d[1] ^ d[2] ^ d[3] ^ d[5] ^ d[7] ^ d[8];
-        default:
-            return d[0] ^ d[2] ^ d[4] ^ d[5] ^ d[8];
-    }
-}
-
-/* Row in error for each column syndrome, -1 for the ones not correctable */
-static constexpr int8_t COLUMN_ERROR[16] = {
-    -1, 9, 10, 6, 11, 3, 7, 1, 12, -1, 4, -1, 8, 5, 2, 0,
+static constexpr uint8_t BPTC_ROW_SYNDROMES[] = {
+    0x9, 0xB, 0xF, 0x7, 0xE, 0x5, 0xA, 0xD, 0x3, 0x6, 0xC, 0x1, 0x2, 0x4, 0x8,
 };
 
-static void readColumn(const uint8_t *m, const size_t col, uint8_t *d)
+static const struct hammingCode BPTC_ROW_CODE = {
+    BPTC_ROW_SYNDROMES,
+    15,
+    11,
+};
+
+static const struct hammingCode ELC_ROW_CODE = {
+    ROW_SYNDROMES,
+    16,
+    11,
+};
+
+/* The Hamming (13,9,3) code of the BPTC columns, B.3.4 */
+static constexpr uint8_t COLUMN_SYNDROMES[] = {
+    0xF, 0x7, 0xE, 0x5, 0xA, 0xD, 0x3, 0x6, 0xC, 0x1, 0x2, 0x4, 0x8,
+};
+
+static const struct hammingCode COLUMN_CODE = {
+    COLUMN_SYNDROMES,
+    13,
+    9,
+};
+
+/*
+ * The Hamming (7,4,3) code of the TACT, B.3.3, over the data bits AT, TC,
+ * LCSS1 and LCSS0, as MMDVM DMRTX.cpp createCACH() sends them.
+ */
+static constexpr uint8_t TACT_SYNDROMES[] = {
+    0x5, 0x7, 0x3, 0x6, 0x1, 0x2, 0x4,
+};
+
+static const struct hammingCode TACT_CODE = {
+    TACT_SYNDROMES,
+    7,
+    4,
+};
+
+/* Pack n bits, one per octet and stride octets apart, into a word */
+static uint32_t packBits(const uint8_t *d, const size_t n, const size_t stride)
 {
-    for (size_t r = 0; r < 13; r++)
-        d[r] = m[col + (r * BPTC_COLUMNS)];
+    uint32_t word = 0;
+
+    for (size_t i = 0; i < n; i++)
+        word = (word << 1) | (d[i * stride] & 0x01);
+
+    return word;
 }
 
-static void encodeColumn(uint8_t *m, const size_t col)
+static void unpackBits(const uint32_t word, uint8_t *d, const size_t n,
+                       const size_t stride)
 {
-    uint8_t d[13];
-    readColumn(m, col, d);
-
-    for (size_t i = 0; i < 4; i++)
-        m[col + ((BPTC_DATA_ROWS + i) * BPTC_COLUMNS)] = columnParity(d, i);
+    for (size_t i = 0; i < n; i++)
+        d[i * stride] = (word >> (n - 1 - i)) & 0x01;
 }
 
 /**
- * Check a column and correct a single error in it.
+ * Check a row or a column and correct a single error in it.
  *
+ * @param code: the code.
+ * @param d: its first bit, corrected in place.
+ * @param stride: octets between its bits.
  * @return 1 if a bit was corrected, 0 if none, -EBADMSG if it cannot be.
  */
-static int correctColumn(uint8_t *m, const size_t col)
+static int correctBits(const struct hammingCode *code, uint8_t *d,
+                       const size_t stride)
 {
-    uint8_t d[13];
-    readColumn(m, col, d);
+    uint32_t word = packBits(d, code->n, stride);
+    const int ret = hamming_decode(code, &word, 0);
 
-    uint8_t syndrome = 0;
-    for (size_t i = 0; i < 4; i++) {
-        if (columnParity(d, i) != d[BPTC_DATA_ROWS + i])
-            syndrome |= static_cast<uint8_t>(1 << i);
-    }
+    if (ret > 0)
+        unpackBits(word, d, code->n, stride);
 
-    if (syndrome == 0)
-        return 0;
+    return ret;
+}
 
-    if (COLUMN_ERROR[syndrome] < 0)
-        return -EBADMSG;
+static void encodeBits(const struct hammingCode *code, uint8_t *d,
+                       const size_t stride)
+{
+    const uint32_t data = packBits(d, code->k, stride);
 
-    m[col + (COLUMN_ERROR[syndrome] * BPTC_COLUMNS)] ^= 0x01;
-    return 1;
+    unpackBits(hamming_encode(code, data), d, code->n, stride);
 }
 
 /**
@@ -352,10 +310,10 @@ void DMR::bptc19696Encode(const uint8_t *data, uint8_t *burst)
         m[bptcDataPos(i)] = getBit(data, i) ? 1 : 0;
 
     for (size_t r = 0; r < BPTC_DATA_ROWS; r++)
-        encodeRow(&m[(r * BPTC_COLUMNS) + 1], 4);
+        encodeBits(&BPTC_ROW_CODE, &m[(r * BPTC_COLUMNS) + 1], 1);
 
     for (size_t c = 0; c < BPTC_COLUMNS; c++)
-        encodeColumn(m, c + 1);
+        encodeBits(&COLUMN_CODE, &m[c + 1], BPTC_COLUMNS);
 
     for (size_t a = 0; a < BPTC_BITS; a++) {
         const size_t pos = bptcBurstBit((a * BPTC_INTERLEAVE) % BPTC_BITS);
@@ -376,13 +334,14 @@ static bool bptcPass(uint8_t *m, bool *uncorrectable)
     *uncorrectable = false;
 
     for (size_t c = 0; c < BPTC_COLUMNS; c++) {
-        const int ret = correctColumn(m, c + 1);
+        const int ret = correctBits(&COLUMN_CODE, &m[c + 1], BPTC_COLUMNS);
         fixed |= (ret > 0);
         *uncorrectable |= (ret < 0);
     }
 
     for (size_t r = 0; r < BPTC_DATA_ROWS; r++) {
-        const int ret = correctRow(&m[(r * BPTC_COLUMNS) + 1], 4);
+        const int ret = correctBits(&BPTC_ROW_CODE, &m[(r * BPTC_COLUMNS) + 1],
+                                    1);
         fixed |= (ret > 0);
         *uncorrectable |= (ret < 0);
     }
@@ -454,7 +413,7 @@ void DMR::embeddedLcEncode(const uint8_t *lc, uint8_t *coded)
         m[elcCrcPos(i)] = (crc >> (4 - i)) & 0x01;
 
     for (size_t r = 0; r < ELC_CODED_ROWS; r++)
-        encodeRow(&m[r * ELC_COLUMNS], 5);
+        encodeBits(&ELC_ROW_CODE, &m[r * ELC_COLUMNS], 1);
 
     // The last row is the parity of each column
     for (size_t c = 0; c < ELC_COLUMNS; c++) {
@@ -477,7 +436,7 @@ int DMR::embeddedLcDecode(const uint8_t *coded, uint8_t *lc)
         m[elcMatrixPos(a)] = getBit(coded, a) ? 1 : 0;
 
     for (size_t r = 0; r < ELC_CODED_ROWS; r++) {
-        if (correctRow(&m[r * ELC_COLUMNS], 5) < 0)
+        if (correctBits(&ELC_ROW_CODE, &m[r * ELC_COLUMNS], 1) < 0)
             return -EBADMSG;
     }
 
@@ -501,52 +460,15 @@ int DMR::embeddedLcDecode(const uint8_t *coded, uint8_t *lc)
     return (crc == crc5(lc)) ? 0 : -EBADMSG;
 }
 
-/*
- * The Hamming (7,4,3) code of the TACT, B.3.3: parity bits of the data bits
- * AT, TC, LCSS1 and LCSS0 (d0 to d3), as MMDVM DMRTX.cpp createCACH() sends
- * them.
- */
-static uint8_t tactParity(const uint8_t data)
-{
-    const uint8_t d0 = (data >> 3) & 1;
-    const uint8_t d1 = (data >> 2) & 1;
-    const uint8_t d2 = (data >> 1) & 1;
-    const uint8_t d3 = data & 1;
-
-    const uint8_t p0 = d0 ^ d1 ^ d2;
-    const uint8_t p1 = d1 ^ d2 ^ d3;
-    const uint8_t p2 = d0 ^ d1 ^ d3;
-
-    return static_cast<uint8_t>((p0 << 2) | (p1 << 1) | p2);
-}
-
 uint8_t DMR::hamming743Encode(const uint8_t data)
 {
-    return static_cast<uint8_t>(((data & 0x0F) << 3) | tactParity(data));
+    return static_cast<uint8_t>(hamming_encode(&TACT_CODE, data & 0x0F));
 }
 
 uint8_t DMR::hamming743Decode(const uint8_t code)
 {
-    uint8_t data = (code >> 3) & 0x0F;
-    const uint8_t syndrome = (code & 0x07) ^ tactParity(data);
+    uint32_t word = code & 0x7F;
 
-    // Data bit in error for each syndrome; the others point at a parity bit
-    switch (syndrome) {
-        case 0x05:
-            data ^= 0x08;
-            break;
-        case 0x07:
-            data ^= 0x04;
-            break;
-        case 0x06:
-            data ^= 0x02;
-            break;
-        case 0x03:
-            data ^= 0x01;
-            break;
-        default:
-            break;
-    }
-
-    return data;
+    hamming_decode(&TACT_CODE, &word, 0);
+    return static_cast<uint8_t>(word >> 3);
 }
