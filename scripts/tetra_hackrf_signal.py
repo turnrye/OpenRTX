@@ -22,7 +22,10 @@ tool: a text and a status for the station 1001, then a group call to 5000
 from 2002 on another carrier, its release, and silence. The same bits go out
 on the main carrier and on the one of the call, --distance carriers of
 25 kHz above, as a base station sends them at once. It does not loop
-without a jump: the cell starts again.
+without a jump: the cell starts again. Its speech is a voice tetra_baseband
+makes, or the audio of --speech, 16 bit mono at 8 kHz, raw or WAV; with
+--decoded the frames sent are written back as OpenACELP decodes them, the
+audio a radio that heard them all plays.
 
 usage: tetra_hackrf_signal.py [options] <build dir> <tmo|dmo|call> <out.cs8>
 """
@@ -102,7 +105,8 @@ def rrc(t):
     return out / (1.0 - a + 4.0 * a / np.pi)
 
 
-def scenario(build, multiframes, frequency, distance, late, out):
+def scenario(build, multiframes, frequency, distance, late, speech, decoded,
+             out):
     """Run tetra_baseband; return the bits of the cell with a call."""
     subprocess.run(["meson", "compile", "-C", build, "tetra_baseband"],
                    check=True, stdout=subprocess.DEVNULL)
@@ -111,6 +115,10 @@ def scenario(build, multiframes, frequency, distance, late, out):
            str(distance), "-n", str(multiframes)]
     if late:
         cmd.append("-l")
+    if speech:
+        cmd += ["-a", os.path.abspath(speech)]
+    if decoded:
+        cmd += ["-P", os.path.abspath(decoded)]
     subprocess.run(cmd + [name], check=True, stdout=subprocess.DEVNULL)
     bits = np.fromfile(name, dtype=np.uint8)
     os.remove(name)
@@ -151,7 +159,7 @@ def modulate(bits, out, rate, offsets):
 def call(args, build):
     """The cell that sets a call up, on two carriers."""
     bits = scenario(build, args.multiframes, args.frequency, args.distance,
-                    args.late, args.out)
+                    args.late, args.speech, args.decoded, args.out)
     offsets = [args.offset, args.offset + args.distance * CARRIER_HZ]
     seconds = modulate(bits, args.out, args.rate, offsets)
     centre = args.frequency - args.offset
@@ -190,6 +198,13 @@ def main():
     parser.add_argument("--late", action="store_true",
                         help="call: repeat the set-up during the call, for "
                              "a station that comes late")
+    parser.add_argument("--speech",
+                        help="call: speech of the call, 16 bit mono at 8 kHz, "
+                             "raw or WAV (default: a voice made by "
+                             "tetra_baseband)")
+    parser.add_argument("--decoded",
+                        help="call: write the speech sent as OpenACELP "
+                             "decodes it, 16 bit mono at 8 kHz")
     args = parser.parse_args()
 
     build = os.path.abspath(args.build)

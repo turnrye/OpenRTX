@@ -86,7 +86,11 @@ of speech there, and releases it; `--late` repeats the set-up in every
 multiframe of the call, for a radio that comes to the cell while it runs.
 Both carriers are in the file and carry the same bits, as the tests of
 the emulator have them. The speech of the call is a voice made by
-`tetra_baseband`, vowels on a falling pitch, 3 s long and repeated. It does not loop without a jump: played with `-R`
+`tetra_baseband`, vowels on a falling pitch, 3 s long and repeated;
+`--speech file` puts other audio there, 16 bit mono at 8 kHz, raw or WAV,
+and `--decoded out.raw` writes what a radio that hears every frame plays,
+as OpenACELP decodes the frames sent, to compare a recording of the
+speaker with. It does not loop without a jump: played with `-R`
 the cell starts again every time, and the radio finds it again within two
 or three seconds.
 
