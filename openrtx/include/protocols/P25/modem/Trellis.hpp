@@ -11,6 +11,7 @@
 #error This header is C++ only!
 #endif
 
+#include "core/trellis.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -63,33 +64,22 @@ public:
     static constexpr size_t BLOCK_BITS = 196; ///< Coded bits of a block
     static constexpr size_t BLOCK_BYTES = (BLOCK_BITS + 7) / 8;
     static constexpr uint8_t SOFT_NONE = 128; ///< Reliability of no information
-    static constexpr uint8_t SOFT_MAX = 255;  ///< Reliability of a sure bit
+    static constexpr uint8_t SOFT_MAX = TrellisCode<4>::SOFT_MAX; ///< Sure bit
 
 private:
-    /**
-     * Position in the coded block of each interleaved dibit.
-     *
-     * @param index: index of the dibit as sent.
-     * @return index of the dibit at the coder output.
-     */
-    static size_t deinterleave(const size_t index);
-
-    static constexpr size_t STATES = 4;   ///< States of the coder
-    static constexpr size_t POINTS = 49;  ///< Constellation points sent
-    static constexpr size_t DIBITS = 98;  ///< Dibits sent
-    static constexpr size_t COLUMNS = 13; ///< Columns of the interleaver
-
     /*
      * Transition table: for each coder state (the last input dibit) and
      * input dibit, the dibit pair sent, the constellation point already
      * mapped onto its two dibits.
      */
-    static constexpr uint8_t OUTPUT[STATES][STATES] = {
+    static constexpr uint8_t TRANSITIONS[4][4] = {
         { 0x2, 0xC, 0x1, 0xF },
         { 0xE, 0x0, 0xD, 0x3 },
         { 0x9, 0x7, 0xA, 0x4 },
         { 0x5, 0xB, 0x6, 0x8 },
     };
+
+    static const TrellisCode<4> CODE; ///< The code over TRANSITIONS.
 };
 
 } /* P25 */
