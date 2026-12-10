@@ -30,7 +30,7 @@ enum class Input : uint8_t {
  */
 enum class Detector : uint8_t {
     SAMPLE_SLICE, ///< Sample at the symbol centre, slice into levels
-    DIFF_PHASE,   ///< Integrate the phase change over each symbol
+    DIFF_PHASE,   ///< Phase change over each symbol, folded into a turn
     AFSK,         ///< Tone pair demodulation, on audio
     NONE,         ///< No modem: analogue
 };
@@ -112,10 +112,16 @@ struct syncPattern {
  *
  * trackGain is the timing correction, in samples, of a unit Gardner error
  * between syncwords (negative, against the error), 0 for none; the tracker
- * reads the half-way sample at five samples per symbol. foldTurn is one
- * turn of carrier phase in units of the outer symbol level: a phase
- * modulation received through an FM discriminator (P25 CQPSK) is folded
- * into one turn once the levels are known; 0 for no folding.
+ * reads the half-way sample at five samples per symbol.
+ *
+ * Detector::DIFF_PHASE receives a phase modulation (P25 CQPSK) through an
+ * FM discriminator. The receive filter integrates the discriminator over a
+ * symbol, which gives the phase change of the symbol, and the engine folds
+ * it into one turn of carrier phase centred on zero: a phase step beyond
+ * half a turn comes out of the discriminator a whole turn off. phaseTurn is
+ * that turn in units of the outer symbol level, so the fold starts once the
+ * levels are known. The symbols are then sliced into levels as with
+ * SAMPLE_SLICE.
  *
  * Acquire::PATTERN keeps a register of the hard bits of every sampling
  * phase and compares it with the patterns, the first first. On a match it
@@ -142,7 +148,7 @@ struct modemProfile {
     uint32_t ifBandwidth;     ///< IF bandwidth to receive with, in Hz
     float syncThreshold;      ///< Sync trigger, times the mean |sample|
     float trackGain;          ///< SYNC_PEAK or CROSSING_LOOP: see below
-    float foldTurn;           ///< One phase turn in outer levels, see below
+    float phaseTurn;          ///< DIFF_PHASE: a turn in outer levels
 
     uint16_t rxTapsLen;       ///< Number of receive filter taps
     uint16_t frameSymbols;    ///< Frame length; 0 when demod_ops tells it

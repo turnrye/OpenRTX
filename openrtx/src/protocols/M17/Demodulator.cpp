@@ -46,7 +46,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
     12000,                         // ifBandwidth
     33.0f,                         // syncThreshold
     0.0f,                          // trackGain
-    0.0f,                          // foldTurn
+    0.0f,                          // phaseTurn
     rrc_taps_24k.size(),           // rxTapsLen
     FRAME_SYMBOLS,                 // frameSymbols
     FRAME_SYMBOLS,                 // maxFrameSymbols

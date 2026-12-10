@@ -49,7 +49,7 @@ static constexpr float OUTER_DEVIATION_HZ = 1800.0f;
  * capture the decode rate plateaus between 2.6 and 2.67 and drops by a
  * sixth at 2.4 or 3.0.
  */
-static constexpr float FOLD_TURN = 8.0f / 3.0f;
+static constexpr float PHASE_TURN = 8.0f / 3.0f;
 
 /*
  * Symbol timing correction, in samples, for a unit Gardner error (the
@@ -81,7 +81,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
     12000,                         // ifBandwidth
     SYNC_THRESHOLD,                // syncThreshold
     C4FM_TIMING_GAIN,              // trackGain
-    0.0f,                          // foldTurn
+    0.0f,                          // phaseTurn
     rx_filter_24k.size(),          // rxTapsLen
     0,                             // frameSymbols
     FRAME_SYMBOLS,                 // maxFrameSymbols
@@ -117,7 +117,7 @@ const struct Modem::modemProfile Demodulator::CQPSK = {
     12000,                       // ifBandwidth
     SYNC_THRESHOLD,              // syncThreshold
     CQPSK_TIMING_GAIN,           // trackGain
-    FOLD_TURN,                   // foldTurn
+    PHASE_TURN,                  // phaseTurn
     rx_filter_24k.size(),        // rxTapsLen
     0,                           // frameSymbols
     FRAME_SYMBOLS,               // maxFrameSymbols

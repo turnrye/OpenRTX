@@ -341,7 +341,7 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
     hist[0] = elem;
     hist[taps] = elem;
     elem = profile->rxFilter(hist);
-    elem = fold(elem);
+    elem = detect(elem);
 
     // The filter output of int16_t samples fits an int32_t: truncate, then
     // saturate, which is a single instruction on Cortex-M.
@@ -785,7 +785,7 @@ void Demodulator::unlock()
         ops.unlock(priv);
 }
 
-inline float Demodulator::fold(const float value) const
+inline float Demodulator::detect(const float value) const
 {
     if (folding == false)
         return value;
@@ -804,7 +804,7 @@ void Demodulator::setFold(const float period)
 
 void Demodulator::foldFromLevels(const bool verified)
 {
-    if (profile->foldTurn == 0.0f)
+    if (profile->detector != Detector::DIFF_PHASE)
         return;
 
     auto outer = devEstimator.outerDeviation();
@@ -812,7 +812,7 @@ void Demodulator::foldFromLevels(const bool verified)
     if (level <= 0.0f)
         return;
 
-    setFold(profile->foldTurn * level);
+    setFold(profile->phaseTurn * level);
     if (verified)
         learntFold = foldPeriod;
 }

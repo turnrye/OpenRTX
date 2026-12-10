@@ -341,14 +341,14 @@ private:
     void trackTiming(const float value);
 
     /**
-     * Fold the filtered baseband into one turn of carrier phase centred on
-     * zero, when a fold period is set: the phase step of a symbol beyond
-     * half a turn comes out of an FM discriminator a whole turn off.
+     * The profile's detector, on a filtered sample: Detector::DIFF_PHASE
+     * folds it into one turn of carrier phase centred on zero once a fold
+     * period is set, Detector::SAMPLE_SLICE leaves it as it is.
      *
      * @param value: filtered sample.
-     * @return the folded sample.
+     * @return the detected sample.
      */
-    float fold(const float value) const;
+    float detect(const float value) const;
 
     /**
      * Set the fold period, caching its reciprocal.
@@ -359,8 +359,8 @@ private:
     void setFold(const float period);
 
     /**
-     * Fold with the period the profile's foldTurn gives at the outer
-     * symbol level, if it has one.
+     * Fold with the period the profile's phaseTurn gives at the outer
+     * symbol level, Detector::DIFF_PHASE.
      *
      * @param verified: the level comes from a verified syncword, keep the
      * period for when the lock is lost.
