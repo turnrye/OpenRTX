@@ -11,6 +11,7 @@
 #error This header is C++ only!
 #endif
 
+#include "core/trellis.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -51,48 +52,24 @@ public:
     static constexpr size_t DATA_BYTES = 18; ///< Octets in a block.
 
 private:
-    /**
-     * Position in the coder output of each dibit as sent: the coder output
-     * is read out in four groups of dibit pairs, pairs 0, 4, 8 ... first,
-     * then 1, 5, 9 ..., then 2, 6 ... and 3, 7 ... (table B.7).
-     *
-     * @param index: index of the dibit as sent.
-     * @return index of the dibit at the coder output.
-     */
-    static size_t deinterleave(const size_t index);
-
-    /**
-     * Get the four bits a constellation point is sent as, its two dibits.
-     *
-     * @param point: the point, 0 to 15.
-     * @return the dibits, the first in bits 3 and 2.
-     */
-    static uint8_t pointBits(const uint8_t point);
-
-    static constexpr size_t STATES = 8;   ///< States of the coder.
-    static constexpr size_t POINTS = 49;  ///< Constellation points sent.
-    static constexpr size_t DIBITS = 98;  ///< Dibits sent.
-    static constexpr size_t COLUMNS = 13; ///< Columns of the interleaver.
-
     /*
-     * State transition table B.8: for each coder state, the last input
-     * tribit, and each input tribit, the constellation point sent.
+     * The state transition table B.8, for each coder state, the last input
+     * tribit, and each input tribit, with its constellation point mapped
+     * onto its two dibits by table B.9 (+3 being 01, +1 00, -1 10 and -3 11),
+     * the first dibit in bits 3 and 2.
      */
-    static constexpr uint8_t OUTPUT[STATES][STATES] = {
-        { 0, 8, 4, 12, 2, 10, 6, 14 }, { 4, 12, 2, 10, 6, 14, 0, 8 },
-        { 1, 9, 5, 13, 3, 11, 7, 15 }, { 5, 13, 3, 11, 7, 15, 1, 9 },
-        { 3, 11, 7, 15, 1, 9, 5, 13 }, { 7, 15, 1, 9, 5, 13, 3, 11 },
-        { 2, 10, 6, 14, 0, 8, 4, 12 }, { 6, 14, 0, 8, 4, 12, 2, 10 },
+    static constexpr uint8_t TRANSITIONS[8][8] = {
+        { 0x2, 0xD, 0xE, 0x1, 0x7, 0x8, 0xB, 0x4 },
+        { 0xE, 0x1, 0x7, 0x8, 0xB, 0x4, 0x2, 0xD },
+        { 0xA, 0x5, 0x6, 0x9, 0xF, 0x0, 0x3, 0xC },
+        { 0x6, 0x9, 0xF, 0x0, 0x3, 0xC, 0xA, 0x5 },
+        { 0xF, 0x0, 0x3, 0xC, 0xA, 0x5, 0x6, 0x9 },
+        { 0x3, 0xC, 0xA, 0x5, 0x6, 0x9, 0xF, 0x0 },
+        { 0x7, 0x8, 0xB, 0x4, 0x2, 0xD, 0xE, 0x1 },
+        { 0xB, 0x4, 0x2, 0xD, 0xE, 0x1, 0x7, 0x8 },
     };
 
-    /*
-     * Constellation to dibit pair mapping, table B.9: the two symbols of
-     * each point, as dibits, +3 being 01, +1 00, -1 10 and -3 11.
-     */
-    static constexpr uint8_t POINT_BITS[16] = {
-        0x2, 0xA, 0x7, 0xF, 0xE, 0x6, 0xB, 0x3,
-        0xD, 0x5, 0x8, 0x0, 0x1, 0x9, 0x4, 0xC,
-    };
+    static const TrellisCode<8> CODE; ///< The code over TRANSITIONS.
 };
 
 } // namespace DMR
