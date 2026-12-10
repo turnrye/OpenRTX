@@ -1,0 +1,231 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef TETRASIGNAL_H
+#define TETRASIGNAL_H
+
+#ifndef __cplusplus
+#error This header is C++ only!
+#endif
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <vector>
+
+/**
+ * Bits of a PDU under construction, one per element.
+ */
+class TetraBits
+{
+public:
+    /**
+     * Append a field.
+     *
+     * @param value: its value, sent most significant bit first.
+     * @param width: its width in bits.
+     */
+    void put(const uint32_t value, const size_t width);
+
+    /**
+     * Append the bits of another PDU.
+     *
+     * @param other: PDU to append.
+     */
+    void put(const TetraBits &other);
+
+    /**
+     * Fill up to a length: a one, then zeroes.
+     *
+     * @param end: length to reach, in bits.
+     */
+    void fillTo(const size_t end);
+
+    std::vector<uint8_t> bits; ///< The bits, 0 or 1.
+};
+
+/**
+ * Synthetic downlink of a TETRA base station, for the tests of the receive
+ * chain: the bits of consecutive time slots, with the synchronisation and
+ * system information broadcasts, signalling on the main control channel
+ * and speech on a traffic channel. No part of it is a recording.
+ *
+ * Adapted from the test signal builders of libtetra, by Wojciech Kaczmarski
+ * SP5WWP.
+ */
+class TetraDownlink
+{
+public:
+    /**
+     * Constructor.
+     *
+     * @param mcc: mobile country code of the network.
+     * @param mnc: mobile network code.
+     * @param colour: colour code of the cell.
+     * @param carrier: main carrier number, in the 300 MHz band.
+     */
+    TetraDownlink(const uint16_t mcc, const uint16_t mnc, const uint8_t colour,
+                  const uint16_t carrier);
+
+    /**
+     * Destructor.
+     */
+    ~TetraDownlink();
+
+    /**
+     * Queue an SDS type 4 text message, SDS-TL coded in 7 bit characters.
+     *
+     * @param dst: called identity.
+     * @param src: calling identity.
+     * @param text: ASCII text.
+     */
+    void sdsText(const uint32_t dst, const uint32_t src, const char *text);
+
+    /**
+     * Queue a status message.
+     *
+     * @param dst: called identity.
+     * @param src: calling identity.
+     * @param status: pre-coded status.
+     */
+    void sdsStatus(const uint32_t dst, const uint32_t src,
+                   const uint16_t status);
+
+    /**
+     * Queue the set-up of a speech call, with its channel allocation.
+     *
+     * @param dst: called identity.
+     * @param src: calling identity, who transmits first.
+     * @param group: group call, else individual.
+     * @param callId: call identifier.
+     * @param carrier: carrier of the traffic channel.
+     * @param slot: its time slot, 1 to 4.
+     * @param marker: usage marker of the traffic.
+     */
+    void setup(const uint32_t dst, const uint32_t src, const bool group,
+               const uint16_t callId, const uint16_t carrier,
+               const uint8_t slot, const uint8_t marker);
+
+    /**
+     * Queue the end of the talker's transmission.
+     *
+     * @param dst: called identity.
+     * @param callId: call identifier.
+     */
+    void txCeased(const uint32_t dst, const uint16_t callId);
+
+    /**
+     * Queue the release of a call.
+     *
+     * @param dst: called identity.
+     * @param callId: call identifier.
+     */
+    void release(const uint32_t dst, const uint16_t callId);
+
+    /**
+     * Send traffic in a time slot from now on, or stop.
+     *
+     * @param slot: time slot, 1 to 4, or 0 for no traffic.
+     * @param marker: usage marker.
+     */
+    void traffic(const uint8_t slot, const uint8_t marker);
+
+    /**
+     * Queue speech for the traffic slots: frames of 137 bits, two per
+     * slot. Traffic slots without speech repeat the last frames.
+     *
+     * @param frame: one bit per element.
+     */
+    void speech(const uint8_t frame[137]);
+
+    /**
+     * Generate time slots.
+     *
+     * @param count: number of slots.
+     */
+    void run(const size_t count);
+
+    /**
+     * @return the bits generated so far, which are then forgotten.
+     */
+    std::vector<uint8_t> take();
+
+    /**
+     * @return true when all the signalling queued was sent.
+     */
+    bool idle() const
+    {
+        return blocks.empty();
+    }
+
+    static constexpr size_t SLOT_BITS = 510;   ///< Bits per time slot.
+    static constexpr size_t SPEECH_BITS = 137; ///< Bits per speech frame.
+
+private:
+    /**
+     * Queue a layer 3 PDU in a block of the control channel of its own.
+     *
+     * @param dst: identity addressed.
+     * @param sdu: the PDU, from the LLC header on.
+     * @param allocation: channel allocation element, empty for none.
+     * @param marker: usage marker, 0 for none.
+     */
+    void resource(const uint32_t dst, const TetraBits &sdu,
+                  const TetraBits &allocation, const uint8_t marker);
+
+    /**
+     * Generate the next time slot.
+     */
+    void slot();
+
+    static constexpr size_t SCHF_BITS = 268; ///< Bits of a full block.
+    static constexpr size_t SCHH_BITS = 124; ///< Bits of a half block.
+
+    std::deque<std::vector<uint8_t>> blocks; ///< Blocks waiting.
+    std::deque<std::vector<uint8_t>> frames; ///< Speech frames waiting.
+    std::vector<uint8_t> lastFrame;          ///< Speech frame sent last.
+    std::vector<uint8_t> out;                ///< Bits generated.
+    uint32_t scrambling;                     ///< Scrambler seed of the cell.
+    uint16_t mcc;                            ///< Country code.
+    uint16_t mnc;                            ///< Network code.
+    uint16_t carrier;                        ///< Main carrier.
+    uint8_t colour;                          ///< Colour code.
+    uint8_t tn;                              ///< Time slot, 1 to 4.
+    uint8_t fn;                              ///< Frame, 1 to 18.
+    uint8_t mn;                              ///< Multiframe, 1 to 60.
+    uint8_t trafficSlot;                     ///< Slot of the traffic, or 0.
+    uint8_t trafficMarker;                   ///< Its usage marker.
+    bool synced;                             ///< A sync burst was sent.
+};
+
+/**
+ * Collect the slots of libtetra's direct mode scenario generator.
+ */
+class TetraDirect
+{
+public:
+    /**
+     * One slot of the scenario.
+     */
+    struct Slot {
+        std::vector<uint8_t> bits; ///< The burst, 470 bits; empty if idle.
+    };
+
+    /**
+     * Run libtetra's reference scenario: a group call with 30 frames of
+     * traffic, a status and a text message.
+     *
+     * @param seed: seed of the scenario's generator.
+     * @return its slots in order.
+     */
+    static std::vector<Slot> reference(const uint32_t seed);
+
+    static constexpr size_t REFERENCE_TRAFFIC = 29; ///< Its traffic slots.
+    static constexpr size_t BURST_BITS = 470;       ///< Bits of a burst.
+    static constexpr size_t GUARD_BITS = 40;        ///< Silence around a burst.
+};
+
+#endif /* TETRASIGNAL_H */

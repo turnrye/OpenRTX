@@ -1,0 +1,373 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <tetra/tetra.h>
+#include <tetra/tetra_coding.h>
+#include <tetra/tetra_tx.h>
+#include <cstring>
+#include "TetraSignal.hpp"
+
+extern "C" {
+#include "dmo_scenario.h"
+}
+
+constexpr size_t TetraDownlink::SLOT_BITS;
+constexpr size_t TetraDownlink::SPEECH_BITS;
+constexpr size_t TetraDownlink::SCHF_BITS;
+constexpr size_t TetraDownlink::SCHH_BITS;
+constexpr size_t TetraDirect::REFERENCE_TRAFFIC;
+constexpr size_t TetraDirect::BURST_BITS;
+constexpr size_t TetraDirect::GUARD_BITS;
+
+// MAC, LLC and MLE values of EN 300 392-2
+static constexpr uint32_t MAC_RESOURCE = 0;
+static constexpr uint32_t MAC_BROADCAST = 2;
+static constexpr uint32_t ADDR_NULL = 0;
+static constexpr uint32_t ADDR_SSI = 1;
+static constexpr uint32_t ADDR_SSI_MARKER = 6;
+static constexpr uint32_t LLC_BL_UDATA = 2;
+static constexpr uint32_t MLE_CMCE = 2;
+static constexpr uint32_t PARTY_SSI = 1;
+static constexpr size_t SSI_BITS = 24;
+static constexpr size_t CALL_ID_BITS = 14;
+static constexpr size_t MAC_HEADER_BITS = 16; // up to the address
+
+// CMCE downlink PDU types, table 14.1 of EN 300 392-2
+enum class Cmce : uint32_t {
+    RELEASE = 6,
+    SETUP = 7,
+    STATUS = 8,
+    TX_CEASED = 9,
+    SDS_DATA = 15,
+};
+
+// System information of the cell: 300 MHz band, +12.5 kHz offset
+static constexpr uint32_t BAND = 3;
+static constexpr uint32_t OFFSET = 3;
+static constexpr uint32_t LOCATION_AREA = 77;
+static constexpr uint32_t HYPERFRAME = 66;
+
+// Where libtetra's scenario puts a burst in its slot of 510 bits
+static constexpr size_t SCENARIO_BURST_START = 34;
+
+static void beginCmce(TetraBits &pdu, const Cmce type)
+{
+    pdu.put(LLC_BL_UDATA, 4);
+    pdu.put(MLE_CMCE, 3);
+    pdu.put(static_cast<uint32_t>(type), 5);
+}
+
+static void nullPdu(TetraBits &block)
+{
+    block.put(MAC_RESOURCE, 2);
+    block.put(0, 1 + 4);
+    block.put(2, 6); // two octets
+    block.put(ADDR_NULL, 3);
+}
+
+void TetraBits::put(const uint32_t value, const size_t width)
+{
+    for (size_t i = 0; i < width; i++)
+        bits.push_back((value >> (width - 1 - i)) & 1);
+}
+
+void TetraBits::put(const TetraBits &other)
+{
+    bits.insert(bits.end(), other.bits.begin(), other.bits.end());
+}
+
+void TetraBits::fillTo(const size_t end)
+{
+    if (bits.size() >= end)
+        return;
+
+    bits.push_back(1);
+    bits.resize(end, 0);
+}
+
+TetraDownlink::TetraDownlink(const uint16_t mcc, const uint16_t mnc,
+                             const uint8_t colour, const uint16_t carrier) :
+    lastFrame(SPEECH_BITS, 0),
+    scrambling(tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour))),
+    mcc(mcc), mnc(mnc), carrier(carrier), colour(colour), tn(1), fn(17), mn(1),
+    trafficSlot(0), trafficMarker(0), synced(false)
+{
+}
+
+TetraDownlink::~TetraDownlink()
+{
+}
+
+void TetraDownlink::sdsText(const uint32_t dst, const uint32_t src,
+                            const char *text)
+{
+    const size_t len = strlen(text);
+    const size_t octets = ((7 * len) + 7) / 8;
+    std::vector<uint8_t> packed(octets + 1, 0);
+
+    // 7 bit characters packed the GSM way, the first in the low bits
+    for (size_t i = 0; i < len; i++) {
+        const uint32_t value = static_cast<uint8_t>(text[i]) & 0x7F;
+        const size_t bit = 7 * i;
+
+        packed[bit / 8] |= static_cast<uint8_t>(value << (bit % 8));
+        if ((bit % 8) > 1)
+            packed[(bit / 8) + 1] |= static_cast<uint8_t>(value
+                                                          >> (8 - (bit % 8)));
+    }
+
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::SDS_DATA);
+    pdu.put(PARTY_SSI, 2);
+    pdu.put(src, SSI_BITS);
+    pdu.put(3, 2);             // user defined data 4
+    pdu.put(32 + (8 * octets), 11);
+    pdu.put(0x82, 8);          // protocol: text messaging with SDS-TL
+    pdu.put(0, 4 + 2 + 1 + 1); // SDS-TRANSFER, no report, no storage
+    pdu.put(7, 8);             // message reference
+    pdu.put(0, 1);             // no time stamp
+    pdu.put(0, 7);             // 7 bit alphabet
+    for (size_t i = 0; i < octets; i++)
+        pdu.put(packed[i], 8);
+    pdu.put(0, 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::sdsStatus(const uint32_t dst, const uint32_t src,
+                              const uint16_t status)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::STATUS);
+    pdu.put(PARTY_SSI, 2);
+    pdu.put(src, SSI_BITS);
+    pdu.put(status, 16);
+    pdu.put(0, 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::setup(const uint32_t dst, const uint32_t src,
+                          const bool group, const uint16_t callId,
+                          const uint16_t carrier, const uint8_t slot,
+                          const uint8_t marker)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::SETUP);
+    pdu.put(callId, CALL_ID_BITS);
+    pdu.put(0, 4 + 1 + 1);     // time-out, hook method, simplex
+    pdu.put(group ? 4 : 0, 8); // clear speech, point to multipoint or not
+    pdu.put(0, 2 + 1);         // transmission granted
+    pdu.put(0, 4);             // priority
+    pdu.put(1, 1);             // optional elements follow
+    pdu.put(0, 1 + 1);         // no notification, no temporary address
+    pdu.put(1, 1);             // calling party
+    pdu.put(PARTY_SSI, 2);
+    pdu.put(src, SSI_BITS);
+    pdu.put(0, 1 + 1 + 1 + 1); // no further elements
+
+    TetraBits allocation;
+    allocation.put(0, 2);                // replace the current channel
+    allocation.put(1u << (4 - slot), 4); // time slots, the first on top
+    allocation.put(3, 2);                // uplink and downlink
+    allocation.put(0, 2);
+    allocation.put(carrier, 12);
+    allocation.put(0, 1); // no extended carrier numbering
+    allocation.put(1, 2); // monitoring pattern
+
+    resource(dst, pdu, allocation, marker);
+}
+
+void TetraDownlink::txCeased(const uint32_t dst, const uint16_t callId)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::TX_CEASED);
+    pdu.put(callId, CALL_ID_BITS);
+    pdu.put(0, 1 + 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::release(const uint32_t dst, const uint16_t callId)
+{
+    TetraBits pdu;
+    beginCmce(pdu, Cmce::RELEASE);
+    pdu.put(callId, CALL_ID_BITS);
+    pdu.put(1, 5); // cause: user requested
+    pdu.put(0, 1);
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::traffic(const uint8_t slot, const uint8_t marker)
+{
+    trafficSlot = slot;
+    trafficMarker = marker;
+}
+
+void TetraDownlink::speech(const uint8_t frame[137])
+{
+    frames.emplace_back(frame, frame + SPEECH_BITS);
+}
+
+void TetraDownlink::run(const size_t count)
+{
+    for (size_t i = 0; i < count; i++)
+        slot();
+}
+
+std::vector<uint8_t> TetraDownlink::take()
+{
+    std::vector<uint8_t> bits;
+    bits.swap(out);
+
+    return bits;
+}
+
+void TetraDownlink::resource(const uint32_t dst, const TetraBits &sdu,
+                             const TetraBits &allocation, const uint8_t marker)
+{
+    const bool hasAllocation = (allocation.bits.empty() == false);
+    const size_t addrBits = (marker != 0) ? (SSI_BITS + 6) : SSI_BITS;
+    const size_t len = MAC_HEADER_BITS + addrBits + 3 + allocation.bits.size()
+                     + sdu.bits.size();
+    const size_t octets = (len + 7) / 8;
+
+    TetraBits block;
+    block.put(MAC_RESOURCE, 2);
+    block.put(((octets * 8) != len) ? 1 : 0, 1); // fill bits
+    block.put(0, 1 + 2 + 1);                     // grant, clear, no access
+    block.put(octets, 6);
+    block.put((marker != 0) ? ADDR_SSI_MARKER : ADDR_SSI, 3);
+    block.put(dst, SSI_BITS);
+    if (marker != 0)
+        block.put(marker, 6);
+    block.put(0, 1 + 1); // no power control, no slot granting
+    block.put(hasAllocation ? 1 : 0, 1);
+    block.put(allocation);
+    block.put(sdu);
+    block.fillTo(octets * 8);
+
+    if ((block.bits.size() + MAC_HEADER_BITS) <= SCHF_BITS)
+        nullPdu(block);
+    block.fillTo(SCHF_BITS);
+    blocks.push_back(block.bits);
+}
+
+void TetraDownlink::slot()
+{
+    uint8_t bits[SLOT_BITS];
+    uint8_t access[30];
+    uint8_t first[216];
+    uint8_t second[216];
+    uint8_t whole[432];
+    const bool isTraffic = synced && (trafficSlot == tn) && (fn != 18);
+
+    // Access assignment: common control, or the usage of a traffic slot
+    uint16_t assignment = 0;
+    if (isTraffic)
+        assignment = static_cast<uint16_t>((1u << 12) | (trafficMarker << 6));
+    tetra_encode_aach(assignment, scrambling, access);
+
+    if ((fn == 18) && (((mn + tn) % 4) == 3)) {
+        // Synchronisation burst: BSCH, then the system information
+        TetraBits sync;
+        sync.put(1, 4);
+        sync.put(colour, 6);
+        sync.put(tn - 1u, 2);
+        sync.put(fn, 5);
+        sync.put(mn, 6);
+        sync.put(0, 2 + 3 + 1 + 1 + 1);
+        sync.put(mcc, 10);
+        sync.put(mnc, 14);
+        sync.put(0, 5);
+
+        uint8_t syncBlock[120];
+        tetra_encode_sch(TETRA_SCH_S, sync.bits.data(), tetra_scramb_init(0),
+                         syncBlock);
+
+        TetraBits info;
+        info.put(MAC_BROADCAST, 2);
+        info.put(0, 2); // SYSINFO
+        info.put(carrier, 12);
+        info.put(BAND, 4);
+        info.put(OFFSET, 2);
+        info.put(0, 3 + 1 + 2 + 3 + 4 + 4 + 4);
+        info.put(0, 1);
+        info.put(HYPERFRAME, 16);
+        info.put(2, 2);
+        info.put(0, 20);
+        info.put(LOCATION_AREA, 14);
+        info.put(0xFFFF, 16);
+        info.put(0xD70, 12);
+        info.bits.resize(SCHH_BITS, 0);
+
+        tetra_encode_sch(TETRA_SCH_H, info.bits.data(), scrambling, second);
+        tetra_tmo_build_sb(bits, syncBlock, access, second);
+        synced = true;
+    } else if (isTraffic) {
+        // Two speech frames, the last ones again when there are no more
+        std::vector<uint8_t> pair[2] = { lastFrame, lastFrame };
+        for (auto &frame : pair) {
+            if (frames.empty())
+                break;
+            frame = frames.front();
+            frames.pop_front();
+            lastFrame = frame;
+        }
+
+        tetra_speech_encode_slot(pair[0].data(), pair[1].data(), whole);
+        tetra_scramble(whole, sizeof(whole), scrambling);
+        tetra_tmo_build_ndb(bits, whole, access, whole + 216, false);
+    } else if (synced && (tn == 1) && (fn != 18) && (blocks.empty() == false)) {
+        tetra_encode_sch(TETRA_SCH_F, blocks.front().data(), scrambling, whole);
+        blocks.pop_front();
+        tetra_tmo_build_ndb(bits, whole, access, whole + 216, false);
+    } else {
+        TetraBits null;
+        nullPdu(null);
+        null.fillTo(SCHH_BITS);
+
+        tetra_encode_sch(TETRA_SCH_H, null.bits.data(), scrambling, first);
+        tetra_encode_sch(TETRA_SCH_H, null.bits.data(), scrambling, second);
+        tetra_tmo_build_ndb(bits, first, access, second, true);
+    }
+
+    out.insert(out.end(), bits, bits + SLOT_BITS);
+
+    if (++tn > 4) {
+        tn = 1;
+        if (++fn > 18) {
+            fn = 1;
+            if (++mn > 60)
+                mn = 1;
+        }
+    }
+}
+
+static void collectSlot(void *user, const uint8_t bits[510], bool active)
+{
+    auto *slots = static_cast<std::vector<TetraDirect::Slot> *>(user);
+    TetraDirect::Slot slot;
+
+    if (active) {
+        const uint8_t *burst = bits + SCENARIO_BURST_START;
+        slot.bits.assign(burst, burst + TetraDirect::BURST_BITS);
+    }
+
+    slots->push_back(slot);
+}
+
+std::vector<TetraDirect::Slot> TetraDirect::reference(const uint32_t seed)
+{
+    std::vector<Slot> slots;
+    struct dmo_scn scenario;
+
+    scn_init(&scenario, collectSlot, &slots, seed);
+    scn_run_reference(&scenario);
+
+    return slots;
+}

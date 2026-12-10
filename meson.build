@@ -174,6 +174,9 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
                  'openrtx/src/protocols/P25/modem/DataUnit.cpp',
                  'openrtx/src/protocols/P25/modem/AudioCodec.cpp']
 
+# TETRA: the receiver that joins the pi/4-DQPSK modem to libtetra
+tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp']
+
 ##
 ## OpenRTX UI sources
 ##
@@ -324,6 +327,11 @@ libtetra_dep   = libtetra_proj.get_variable('libtetra_dep')
 openacelp_proj = subproject('openacelp')
 openacelp_dep  = openacelp_proj.get_variable('openacelp_dep')
 tetra_dep      = [libtetra_dep, openacelp_dep]
+if not meson.is_cross_build()
+  dmo_scenario_dep = libtetra_proj.get_variable('dmo_scenario_dep')
+else
+  dmo_scenario_dep = declare_dependency()
+endif
 
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
@@ -598,7 +606,7 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
-linux_src  += dstar_rtx_src
+linux_src  += dstar_rtx_src + tetra_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''}
 linux_def  += cat_def
@@ -858,7 +866,7 @@ cs7000p_inc = ['platform/targets/CS7000-PLUS']
 cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
-cs7000p_src += dstar_rtx_src
+cs7000p_src += dstar_rtx_src + tetra_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
 cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 cs7000p_src += cat_src
@@ -1589,6 +1597,15 @@ dqpsk_channel_src = ['tests/platform/DqpskChannel.cpp']
 dqpsk_demodulator_test = executable('dqpsk_demodulator_test',
                             sources: unit_test_src + dqpsk_channel_src + ['tests/unit/dqpsk_demodulator.cpp'],
                             kwargs: unit_test_opts + {'include_directories' : m17_signal_inc})
+
+tetra_signal_src = ['tests/platform/TetraSignal.cpp']
+tetra_test_opts  = unit_test_opts + {
+    'include_directories' : m17_signal_inc,
+    'dependencies'        : unit_test_opts['dependencies'] + [dmo_scenario_dep]}
+
+tetra_receiver_test = executable('tetra_receiver_test',
+                            sources: unit_test_src + dqpsk_channel_src + tetra_signal_src + ['tests/unit/tetra_receiver.cpp'],
+                            kwargs: tetra_test_opts)
 
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
@@ -2354,6 +2371,7 @@ test('M17 Demodulator Test',  m17_demodulator_test)
 test('M17 RRC Test',          m17_rrc_test)
 test('Modulator Test',        modulator_test)
 test('DQPSK Demodulator Test', dqpsk_demodulator_test)
+test('TETRA Receiver Test', tetra_receiver_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)

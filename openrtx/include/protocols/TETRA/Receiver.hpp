@@ -1,0 +1,182 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef TETRA_RECEIVER_H
+#define TETRA_RECEIVER_H
+
+#ifndef __cplusplus
+#error This header is C++ only!
+#endif
+
+#include <tetra/tetra.h>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include "calibration/calibInfo_DQPSK.h"
+#include "protocols/modem/DqpskDemodulator.hpp"
+
+namespace TETRA
+{
+
+/**
+ * What the receiver listens to.
+ */
+enum class Mode : uint8_t {
+    TMO, ///< Trunked mode: the downlink of a base station.
+    DMO, ///< Direct mode: the bursts of other radios.
+};
+
+/**
+ * TETRA receiver: the baseband of the radio in, the events of libtetra out.
+ * It joins the demodulator of the modem layer to the layer 2 and 3 of
+ * libtetra, for one of the two modes at a time, and knows nothing of what
+ * the events are used for.
+ *
+ * libtetra is by Wojciech Kaczmarski SP5WWP. Its air interface encryption
+ * is not part of this build: encrypted traffic is reported as such and
+ * nothing more.
+ */
+class Receiver
+{
+public:
+    /**
+     * Constructor.
+     */
+    Receiver();
+
+    /**
+     * Destructor.
+     */
+    ~Receiver();
+
+    /**
+     * Allocate the receiver and start it.
+     *
+     * @param mode: trunked or direct mode.
+     * @param config: identities and callbacks, as libtetra takes them. The
+     * groups are copied, at most MAX_GROUPS of them.
+     * @param calibration: of the radio's receive path.
+     */
+    void init(const Mode mode, const struct tetra_rx_config &config,
+              const struct dqpskCalibration &calibration);
+
+    /**
+     * Stop the receiver and free its memory.
+     */
+    void terminate();
+
+    /**
+     * Start again on a signal that has nothing to do with the last one, as
+     * after a change of channel. What was learnt of the radio is kept.
+     */
+    void restart();
+
+    /**
+     * Process a block of baseband samples. The callbacks of the
+     * configuration are called from here.
+     *
+     * @param in: samples at SAMPLE_RATE.
+     * @param len: number of samples, BLOCK_MAX at most.
+     */
+    void process(const int16_t *in, const size_t len);
+
+    /**
+     * Select the time slots that are decoded, in trunked mode.
+     *
+     * @param mask: TETRA_TS1 to TETRA_TS4 combined.
+     */
+    void setSlots(const uint8_t mask);
+
+    /**
+     * @return true while the frame structure of a signal is followed.
+     */
+    bool locked() const;
+
+    /**
+     * @return true while the demodulator detects symbols.
+     */
+    bool detecting() const
+    {
+        return demodulator.locked();
+    }
+
+    /**
+     * @return blocks received with a good checksum since init() or
+     * restart(). It wraps.
+     */
+    uint32_t blocks() const;
+
+    /**
+     * @return the cell received in trunked mode, or nullptr.
+     */
+    const struct tetra_cell *cell() const;
+
+    /**
+     * Get the carrier offset of the signal, once per measurement.
+     *
+     * @param hz: the offset, positive when the signal is above the
+     * frequency the receiver is tuned to.
+     * @return true if hz is a new measurement.
+     */
+    bool carrierOffset(int32_t &hz)
+    {
+        return demodulator.carrierOffset(hz);
+    }
+
+    /**
+     * @return mean of the baseband, as a deviation in Hz: the carrier
+     * offset and the bias of the FM detector together.
+     */
+    int32_t meanHz() const
+    {
+        return demodulator.meanHz();
+    }
+
+    /**
+     * @return how badly the symbols fit, see DqpskDemodulator::residual().
+     */
+    uint32_t residual() const
+    {
+        return demodulator.residual();
+    }
+
+    /**
+     * @return times the demodulator found a signal or a burst.
+     */
+    uint32_t acquisitions() const
+    {
+        return demodulator.acquisitions();
+    }
+
+    static constexpr uint32_t SAMPLE_RATE =
+        Modem::DqpskDemodulator::SAMPLE_RATE;
+    static constexpr size_t BLOCK_MAX = 1440; ///< Samples per process().
+    static constexpr uint8_t MAX_GROUPS = 16; ///< Group identities kept.
+
+private:
+    /**
+     * Start libtetra's receiver of the mode from nothing.
+     */
+    void startStack();
+
+    static constexpr size_t SOFT_MAX =
+        Modem::DqpskDemodulator::softCapacity(BLOCK_MAX);
+
+    Modem::DqpskDemodulator demodulator;      ///< Baseband to soft bits.
+    std::unique_ptr<struct tetra_tmo_rx> tmo; ///< Trunked mode stack.
+    std::unique_ptr<struct tetra_dmo_rx> dmo; ///< Direct mode stack.
+    std::unique_ptr<int8_t[]> soft;           ///< Soft bits of a block.
+    struct tetra_rx_config config;            ///< Identities, callbacks.
+    std::array<uint32_t, MAX_GROUPS> groups;  ///< Our group identities.
+    uint32_t seenBlocks;                      ///< Count the demodulator
+                                              ///< was told of.
+    Mode mode;                                ///< Mode received.
+};
+
+} /* TETRA */
+
+#endif /* TETRA_RECEIVER_H */

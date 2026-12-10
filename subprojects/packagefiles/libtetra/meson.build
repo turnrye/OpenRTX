@@ -47,6 +47,9 @@ if not meson.is_cross_build()
                                 'tools/dmo_scenario.c',
                                 include_directories : include_directories('src'),
                                 dependencies : libtetra_dep)
+  dmo_scenario_dep = declare_dependency(
+      include_directories : include_directories('tools'),
+      link_with : dmo_scenario)
   foreach tool : ['tetra_demod', 'tetra_rx', 'tetra_tmo_gen', 'tetra_dmo_gen']
     executable(tool,
                'tools' / tool + '.c',
