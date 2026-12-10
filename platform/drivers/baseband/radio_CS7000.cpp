@@ -307,6 +307,14 @@ void radio_setOpmode(const enum opmode mode)
             break;
 #endif
 
+#ifdef CONFIG_TETRA
+        case OPMODE_TETRA:
+            // Receive only: the baseband is the FM detector's output, as
+            // for M17 and P25
+            C6000.fmMode();
+            break;
+#endif
+
         default:
             break;
     }
@@ -384,8 +392,12 @@ void radio_enableRx()
     // Configure FM detector. DMR gets a narrower IF filter, as in the stock
     // firmware.
     AK2365A_init(&detector);
+    // TETRA gets the widest one: its symbols take the whole 25 kHz channel
+    // and the pi/4-DQPSK calibration is made for this filter.
     if(config->opMode == OPMODE_DMR)
         AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_4p5);
+    else if(config->opMode == OPMODE_TETRA)
+        AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_7p5);
     else
         AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_6);
 
@@ -415,6 +427,11 @@ void radio_enableRx()
 void radio_enableTx()
 {
     if(config->txDisable == 1)
+        return;
+
+    // The FM modulator of this radio cannot make a TETRA signal, see
+    // docs/tetra.md: never key the PA in this mode
+    if(config->opMode == OPMODE_TETRA)
         return;
 
 #ifdef CONFIG_DMR
