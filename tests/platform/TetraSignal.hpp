@@ -185,6 +185,16 @@ public:
                       const uint8_t sendings, const bool longFrame);
 
     /**
+     * Give the next message queued the allocation of a channel.
+     *
+     * @param carrier: carrier number of the channel.
+     * @param slot: its time slot, 1 to 4.
+     * @param marker: usage marker of the traffic.
+     */
+    void assign(const uint16_t carrier, const uint8_t slot,
+                const uint8_t marker);
+
+    /**
      * Queue a BL-ACK.
      *
      * @param dst: the mobile acknowledged.
@@ -283,6 +293,15 @@ public:
 
 private:
     /**
+     * Build a channel allocation element.
+     *
+     * @param carrier: carrier number of the channel.
+     * @param slot: its time slot, 1 to 4.
+     * @return the element.
+     */
+    static TetraBits allocation(const uint16_t carrier, const uint8_t slot);
+
+    /**
      * Queue a layer 3 PDU in a block of the control channel of its own.
      *
      * @param dst: identity addressed.
@@ -316,6 +335,7 @@ private:
 
     std::deque<std::vector<uint8_t>> blocks; ///< Blocks waiting.
     std::deque<std::vector<uint8_t>> frames; ///< Speech frames waiting.
+    TetraBits nextAllocation;                ///< For the next message.
     std::vector<uint8_t> lastFrame;          ///< Speech frame sent last.
     std::vector<uint8_t> out;                ///< Bits generated.
     uint32_t scrambling;                     ///< Scrambler seed of the cell.
@@ -329,6 +349,7 @@ private:
     uint8_t mn;                              ///< Multiframe, 1 to 60.
     uint8_t trafficSlot;                     ///< Slot of the traffic, or 0.
     uint8_t trafficMarker;                   ///< Its usage marker.
+    uint8_t nextMarker;                      ///< With nextAllocation.
     uint8_t linkNumber;                      ///< N(S) of the next BL-DATA.
     uint8_t accessImmediate;                 ///< IMM of the cell.
     uint8_t accessWait;                      ///< WT of the cell.

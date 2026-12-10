@@ -122,8 +122,8 @@ TetraDownlink::TetraDownlink(const uint16_t mcc, const uint16_t mnc,
     lastFrame(SPEECH_BITS, 0),
     scrambling(tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour))),
     acknowledged(0), mcc(mcc), mnc(mnc), carrier(carrier), colour(colour),
-    tn(1), fn(17), mn(1), trafficSlot(0), trafficMarker(0), linkNumber(0),
-    accessImmediate(ACCESS_IMMEDIATE), accessWait(ACCESS_WAIT),
+    tn(1), fn(17), mn(1), trafficSlot(0), trafficMarker(0), nextMarker(0),
+    linkNumber(0), accessImmediate(ACCESS_IMMEDIATE), accessWait(ACCESS_WAIT),
     accessSendings(ACCESS_SENDINGS), accessLong(false), grant(false),
     synced(false)
 {
@@ -369,16 +369,28 @@ void TetraDownlink::setup(const uint32_t dst, const uint32_t src,
     pdu.put(src, SSI_BITS);
     pdu.put(0, 1 + 1 + 1 + 1); // no further elements
 
-    TetraBits allocation;
-    allocation.put(0, 2);                // replace the current channel
-    allocation.put(1u << (4 - slot), 4); // time slots, the first on top
-    allocation.put(3, 2);                // uplink and downlink
-    allocation.put(0, 2);
-    allocation.put(carrier, 12);
-    allocation.put(0, 1); // no extended carrier numbering
-    allocation.put(1, 2); // monitoring pattern
+    resource(dst, pdu, allocation(carrier, slot), marker);
+}
 
-    resource(dst, pdu, allocation, marker);
+TetraBits TetraDownlink::allocation(const uint16_t carrier, const uint8_t slot)
+{
+    TetraBits element;
+    element.put(0, 2);                // replace the current channel
+    element.put(1u << (4 - slot), 4); // time slots, the first on top
+    element.put(3, 2);                // uplink and downlink
+    element.put(0, 2);
+    element.put(carrier, 12);
+    element.put(0, 1); // no extended carrier numbering
+    element.put(1, 2); // monitoring pattern
+
+    return element;
+}
+
+void TetraDownlink::assign(const uint16_t carrier, const uint8_t slot,
+                           const uint8_t marker)
+{
+    nextAllocation = allocation(carrier, slot);
+    nextMarker = marker;
 }
 
 void TetraDownlink::txCeased(const uint32_t dst, const uint16_t callId)
@@ -428,8 +440,18 @@ std::vector<uint8_t> TetraDownlink::take()
 }
 
 void TetraDownlink::resource(const uint32_t dst, const TetraBits &given,
-                             const TetraBits &allocation, const uint8_t marker)
+                             const TetraBits &wanted, const uint8_t usage)
 {
+    // The allocation of assign() goes with the first message that has none
+    TetraBits allocation = wanted;
+    uint8_t marker = usage;
+    if (allocation.bits.empty() && (nextAllocation.bits.empty() == false)
+        && (given.bits.empty() == false)) {
+        allocation = nextAllocation;
+        marker = nextMarker;
+        nextAllocation.bits.clear();
+    }
+
     // To the mobile that is sent to in the acknowledged service, the
     // header of the unacknowledged one becomes a BL-DATA with its number
     TetraBits sdu = given;

@@ -1630,6 +1630,14 @@ tetra_baseband = executable('tetra_baseband',
                             dependencies : [libtetra_dep, dmo_scenario_dep],
                             build_by_default : false)
 
+# Host tool that plays the base station of a trunked cell for the emulator,
+# in step with it, see scripts/tetra_emu_check.py
+tetra_swmi = executable('tetra_swmi',
+                        sources : ['tests/platform/tetra_swmi.cpp'] + dqpsk_channel_src + tetra_signal_src,
+                        include_directories : [openrtx_inc, 'tests/platform'],
+                        dependencies : [libtetra_dep, dmo_scenario_dep],
+                        build_by_default : false)
+
 # Direct mode slots, modulated and through the model of the receiver
 tetra_direct_tx_test = executable('tetra_direct_tx_test',
                             sources: unit_test_src + dqpsk_channel_src + ['tests/unit/tetra_direct_tx.cpp'],
