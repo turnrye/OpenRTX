@@ -2012,7 +2012,8 @@ dmr_soft_test_opts = {'c_args'             : linux_c_args,
 
 dmr_soft_coding_test = executable('dmr_soft_coding_test',
                                   sources : dmr_soft_src + ['tests/unit/DMR_softCoding.cpp',
-                                                            'openrtx/src/core/crc.c'],
+                                                            'openrtx/src/core/crc.c',
+                                                            'openrtx/src/core/golay.c'],
                                   kwargs  : dmr_soft_test_opts)
 
 dmr_soft_modem_test = executable('dmr_soft_modem_test',
@@ -2033,7 +2034,8 @@ dmr_soft_seam_test = executable('dmr_soft_seam_test',
                                           'openrtx/src/protocols/DMR/LcRotation.c',
                                           'openrtx/src/protocols/DMR/VoiceFrame.c',
                                           'openrtx/src/protocols/DMR/VoiceSequence.c',
-                                          'openrtx/src/core/crc.c'],
+                                          'openrtx/src/core/crc.c',
+                                          'openrtx/src/core/golay.c'],
                                 # The baseband streams of a radio, faked: not
                                 # the emulator's, which has no transmitter
                                 c_args  : linux_c_args + ['-UPLATFORM_LINUX'],
