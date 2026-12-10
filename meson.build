@@ -1975,6 +1975,15 @@ dmr_debug_test = executable('dmr_debug_test',
                                                   'platform/mcu/STM32F4xx'],
                             dependencies: [threads_dep, catch2_dep])
 
+dmr_codec_image_test = executable('dmr_codec_image_test',
+                                  sources : ['tests/unit/DMR_codecImage.cpp',
+                                             'platform/drivers/baseband/dmr_codec_image.c',
+                                             'openrtx/src/core/crc.c'],
+                                  cpp_args : ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
+                                  include_directories : ['openrtx/include',
+                                                         'platform/drivers/baseband'],
+                                  dependencies : [catch2_dep])
+
 c62_calib_test = executable('c62_calib_test',
                             sources : ['tests/unit/C62_calib.cpp',
                                        'platform/targets/c62/calib_C62.c'],
@@ -2275,6 +2284,7 @@ test('DMR Installer Test', find_program('python3'),
      args : files('tests/unit/dmr_installer.py'))
 test('DMR Vocoder Image Tool Test', find_program('python3'),
      args : files('tests/unit/dmr_vocoder_tool.py'))
+test('DMR Vocoder Image Test', dmr_codec_image_test)
 test('DSP AGC Test',         dsp_agc_test)
 test('GFX Text Test',        gfx_text_test)
 test('Radio Band Detection Test', radio_band_test)
