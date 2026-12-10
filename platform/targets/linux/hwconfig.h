@@ -39,6 +39,9 @@ enum Mod17Flags {
 /* Device supports D-STAR mode, on the M17 baseband path */
 #define CONFIG_DSTAR
 
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* CAT control over a pseudo-terminal */
 #define CONFIG_CAT
 extern const struct chardev_ops cat_chardev;

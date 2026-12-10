@@ -11,14 +11,11 @@
 #error This header is C++ only!
 #endif
 
-#include "core/dsp.h"
-#include "core/fir.hpp"
 #include "protocols/DSTAR/Constants.hpp"
 #include "protocols/DSTAR/FrameDecoder.hpp"
 #include "protocols/DSTAR/FrameEncoder.hpp"
-#include "protocols/modem/BasebandInput.hpp"
-#include "protocols/modem/Correlator.hpp"
-#include "protocols/modem/DevEstimator.hpp"
+#include "protocols/modem/Demodulator.hpp"
+#include "protocols/modem/ModemProfile.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,17 +27,22 @@ namespace DStar
 /**
  * D-STAR GMSK demodulator, at 5 samples a bit at 24 kHz. Over the FM
  * discriminator GMSK is two level FSK: a Gaussian filter, then a slicer at
- * zero. It knows only the syncs, after the structure of MMDVM's DStarRX:
+ * zero. The modem engine does the sampling, after the structure of MMDVM's
+ * DStarRX:
  *
  * - unlocked, a hard bit register per sampling phase looks for the frame
  *   sync before a header, or for the data sync of a stream already going,
- *   with few bit errors; the correlator then picks the best phase;
+ *   with few bit errors (Acquire::PATTERN); the correlator then picks the
+ *   best phase;
+ * - a zero crossing timing loop keeps the sampling at the middle of the
+ *   bits (Timing::CROSSING_LOOP).
+ *
+ * This class frames the bit stream, knowing only the syncs:
+ *
  * - after a frame sync it collects the 660 soft bits of the coded header;
  * - then it cuts frames of 96 bits, looks for the data sync in a narrow
  *   window around its place every 21 frames and moves the frame boundary
  *   to it, and watches for the end pattern on every bit;
- * - a zero crossing timing loop keeps the sampling at the middle of the
- *   bits in between;
  * - the lock goes after 150 frames without a data sync, or 22 when none
  *   has come yet since the lock.
  *
@@ -107,7 +109,7 @@ public:
      */
     bool isLocked() const
     {
-        return (state == State::HEADER) || (state == State::DATA);
+        return engine.isLocked();
     }
 
     /**
@@ -117,7 +119,7 @@ public:
      */
     bool headerReady() const
     {
-        return newHeader;
+        return (events & EVENT_HEADER) != 0;
     }
 
     /**
@@ -137,7 +139,7 @@ public:
      */
     bool frameReady() const
     {
-        return newFrame;
+        return (events & EVENT_FRAME) != 0;
     }
 
     /**
@@ -157,7 +159,7 @@ public:
      */
     bool endReceived() const
     {
-        return newEnd;
+        return (events & EVENT_END) != 0;
     }
 
     /**
@@ -168,8 +170,13 @@ public:
      */
     bool lockLost() const
     {
-        return newLoss;
+        return (events & EVENT_LOSS) != 0;
     }
+
+    /**
+     * @return the physical layer of the mode.
+     */
+    static const struct Modem::modemProfile &profile();
 
     static constexpr uint32_t RX_SAMPLE_RATE = 24000;
     static constexpr size_t SAMPLES_PER_SYMBOL = RX_SAMPLE_RATE / SYMBOL_RATE;
@@ -182,81 +189,47 @@ public:
 
 private:
     /**
-     * Internal state.
+     * What the bit stream carries at present.
      */
     enum class State : uint8_t {
-        INIT,       ///< Letting the filters settle.
-        UNLOCKED,   ///< Looking for a sync.
-        PICK_PHASE, ///< Sync found, picking the best sampling phase.
-        HEADER,     ///< Collecting the coded header.
-        DATA,       ///< Collecting frames.
+        HEADER, ///< The coded header.
+        DATA,   ///< Frames.
     };
 
     /**
-     * Restart from the unlocked state.
-     */
-    void reset();
-
-    /**
-     * Go back to looking for a sync.
-     */
-    void unlock();
-
-    /**
-     * Remove the DC and run a sample through the receive filter.
+     * Forget the transmission, Modem::demod_ops::reset.
      *
-     * @param sample: baseband sample.
-     * @param invertPhase: turn the baseband over.
-     * @return the filtered sample.
+     * @param priv: the demodulator.
      */
-    int16_t filterSample(const int16_t sample, const bool invertPhase);
+    static void resetStream(void *priv);
 
     /**
-     * Run a filtered sample through the state machine.
+     * Start a transmission on the pattern found, Modem::demod_ops::acquired.
      *
-     * @param sample: filtered sample.
+     * @param priv: the demodulator.
+     * @param pattern: index of the pattern in PATTERNS.
+     * @param bits: hard bits that matched, the last in bit 0.
      */
-    void process(const int16_t sample);
+    static void acquired(void *priv, size_t pattern, uint32_t bits);
 
     /**
-     * Look for a sync on the sampling phase of a sample.
+     * Take a bit, Modem::demod_ops::stream.
      *
-     * @param sample: filtered sample.
+     * @param priv: the demodulator.
+     * @param value: filtered sample at the middle of the bit.
+     * @param levels: symbol levels.
+     * @return a combination of Modem::streamFlags.
      */
-    void unlockedState(const int16_t sample);
-
-    /**
-     * Correlate a sample's sync and keep the best phase.
-     */
-    void pickPhaseState();
-
-    /**
-     * Follow the timing and take a bit at each bit middle.
-     *
-     * @param sample: filtered sample.
-     */
-    void lockedState(const int16_t sample);
-
-    /**
-     * Steer the sampling from a zero crossing.
-     *
-     * @param sample: filtered sample.
-     */
-    void trackTiming(const int16_t sample);
-
-    /**
-     * Take a bit.
-     *
-     * @param sample: filtered sample at the middle of the bit.
-     */
-    void bit(const int16_t sample);
+    static uint8_t bit(void *priv, float value,
+                       const struct Modem::modemLevels *levels);
 
     /**
      * Take a bit of a frame.
      *
      * @param one: the bit is a 1.
+     * @return a combination of Modem::streamFlags.
      */
-    void dataBit(const bool one);
+    uint8_t dataBit(const bool one);
 
     /**
      * Complete a frame.
@@ -276,9 +249,21 @@ private:
      * Get the soft bit of a sample.
      *
      * @param sample: filtered sample at the middle of a bit.
+     * @param levels: symbol levels.
      * @return 0 for a sure 0 to 255 for a sure 1.
      */
-    uint8_t softBit(const int16_t sample);
+    static uint8_t softBit(const int16_t sample,
+                           const struct Modem::modemLevels &levels);
+
+    /**
+     * What the last sample or block brought.
+     */
+    enum event : uint8_t {
+        EVENT_HEADER = 0x01, ///< A header.
+        EVENT_FRAME = 0x02,  ///< A frame.
+        EVENT_END = 0x04,    ///< The end pattern.
+        EVENT_LOSS = 0x08,   ///< The loss of the lock.
+    };
 
     /// Bits of the sync window, before and after its place.
     static constexpr size_t SYNC_SEARCH = 2;
@@ -286,48 +271,20 @@ private:
     /// findDataSync() found none.
     static constexpr size_t SYNC_NOT_FOUND = SIZE_MAX;
 
-    /// Bits correlated to pick the sampling phase.
-    static constexpr size_t PICK_BITS = 24;
+    static const struct Modem::modemProfile PROFILE; ///< Physical layer.
+    static const struct Modem::demod_ops OPS;        ///< Engine hooks.
 
-    /// Samples the phase picking correlator holds.
-    static constexpr size_t PICK_SAMPLES = PICK_BITS * SAMPLES_PER_SYMBOL;
-
-    /// Samples of baseband read at a time: 10 ms.
-    static constexpr size_t BLOCK_SAMPLES = RX_SAMPLE_RATE / 100;
-
-    Modem::BasebandInput input;           ///< Baseband on its way in.
+    Modem::Demodulator engine;                       ///< Sampling and timing.
     std::unique_ptr<softHeader_t> header; ///< Soft bits of the header.
-    Fir<float, 15> filter;                ///< Gaussian receive filter.
-    Modem::Correlator correlator;         ///< Phase picking correlator.
-    std::array<int16_t, PICK_SAMPLES> corrStorage;      ///< Its memory.
-    Modem::DevEstimator devEstimator;                   ///< Soft bit scale.
-    struct dcBlock dcBlock;                             ///< DC removal.
-    std::array<int8_t, PICK_BITS> frameSyncSymbols;     ///< Frame sync, +/-1.
-    std::array<int8_t, PICK_BITS> dataSyncSymbols;      ///< Data sync, +/-1.
-    std::array<uint32_t, SAMPLES_PER_SYMBOL> phaseBits; ///< Unlocked bits.
-    const std::array<int8_t, PICK_BITS> *pickSymbols;   ///< Sync to pick.
     uint64_t historyLow;  ///< Last 64 bits, the newest in bit 0.
     uint64_t historyHigh; ///< The 64 bits before them.
-    uint32_t sampleCount; ///< Free running sample counter.
-    uint32_t bestSample;  ///< Sample of the best correlation.
-    int32_t bestCorr;     ///< Best correlation of the phase pick.
-    float timingError;    ///< Mean zero crossing error, in samples.
     frame_t frame;        ///< Last frame.
     uint16_t bitCount;    ///< Bits of the header or frame so far.
-    int16_t lastSample;   ///< Filtered sample before this one.
-    uint8_t phase;        ///< Sampling phase of this sample.
-    uint8_t countdown;    ///< Samples to the next step.
-    uint8_t sinceBit;     ///< Samples since the last bit.
-    uint8_t triggerPhase; ///< Phase that found the sync.
     uint8_t frameNumber;  ///< Position of the frame in its superframe.
     uint8_t lostFrames;   ///< Frames since the last data sync.
-    State state;          ///< Demodulator state.
-    State target;         ///< State after the phase pick.
+    State state;          ///< What the bit stream carries.
     bool synced;          ///< A data sync came since the lock.
-    bool newHeader;       ///< A header came.
-    bool newFrame;        ///< A frame came.
-    bool newEnd;          ///< The end pattern came.
-    bool newLoss;         ///< The lock went.
+    uint8_t events;       ///< Events of the last sample or block.
 };
 
 } /* DStar */

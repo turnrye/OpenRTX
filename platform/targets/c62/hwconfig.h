@@ -51,6 +51,9 @@ enum AdcChannels {
 /* Device supports D-STAR mode, on the M17 baseband path */
 #define CONFIG_DSTAR
 
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* Message inbox and M17 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS

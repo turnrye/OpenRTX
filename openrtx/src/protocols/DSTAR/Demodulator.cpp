@@ -11,6 +11,7 @@
  */
 
 #include "protocols/DSTAR/Demodulator.hpp"
+#include "core/fir.hpp"
 #include "core/utils.h"
 #include "protocols/modem/Gmsk.hpp"
 #include <climits>
@@ -23,8 +24,8 @@ constexpr size_t Demodulator::FIRST_SYNC_FRAMES;
 constexpr size_t Demodulator::SYNC_SEARCH;
 constexpr size_t Demodulator::SYNC_NOT_FOUND;
 
-/// Samples the filters settle for after a reset: 20 ms.
-static constexpr uint32_t INIT_SAMPLES = Demodulator::RX_SAMPLE_RATE / 50;
+/// Bits correlated to pick the sampling phase.
+static constexpr size_t PICK_BITS = 24;
 
 /// Bits of bit sync matched before the frame sync.
 static constexpr size_t FRAME_SYNC_LEAD = 17;
@@ -47,14 +48,6 @@ static constexpr uint8_t END_ERRORS = 1;
 
 /// Gain of the mean zero crossing error.
 static constexpr float TIMING_GAIN = 0.05f;
-
-/// Mean zero crossing error that moves the sampling by a sample. Above half
-/// a sample, so that a steady error of half a sample does not dither.
-static constexpr float TIMING_STEP = 0.6f;
-
-/// Zero crossings further than this from the middle between two bits are
-/// noise, in samples.
-static constexpr float CROSSING_WINDOW = 2.0f;
 
 /// Bit sync, to take the bits before the frame sync from.
 static constexpr std::array<uint8_t, 4> BIT_SYNC = {
@@ -115,26 +108,75 @@ static uint8_t bitErrors(const uint64_t bits, const uint64_t pattern,
     return static_cast<uint8_t>(__builtin_popcountll((bits ^ pattern) & mask));
 }
 
+/// The patterns the engine looks for, the first first: the frame sync before
+/// a header, the data sync of a transmission going on.
+static constexpr size_t PATTERN_HEADER = 0;
+static constexpr struct Modem::syncPattern PATTERNS[] = {
+    { FRAME_SYNC_PATTERN, FRAME_SYNC_MATCH, FRAME_SYNC_ERRORS },
+    { DATA_SYNC_PATTERN, DATA_SYNC_BITS, DATA_SYNC_ACQUIRE_ERRORS },
+};
+
+static_assert(PICK_BITS <= DATA_SYNC_BITS, "A pattern is too short to pick");
+
 /**
- * Turn the last bits of a pattern into symbols, the first one first.
- *
- * @param pattern: pattern.
- * @param out: its last out.size() bits as +1 and -1.
+ * Receive filter: Gaussian, BT 0.5.
  */
-template <size_t N>
-static void symbolsOf(const uint64_t pattern, std::array<int8_t, N> &out)
+static float rxFilter(const float *hist)
 {
-    for (size_t i = 0; i < N; i++)
-        out[i] = (((pattern >> (N - 1 - i)) & 1u) != 0) ? +1 : -1;
+    return Fir<float, Modem::GMSK_RX_TAPS_24K.size()>::dot(
+        hist, Modem::GMSK_RX_TAPS_24K.data());
 }
 
-Demodulator::Demodulator() : filter(Modem::GMSK_RX_TAPS_24K)
+const struct Modem::modemProfile Demodulator::PROFILE = {
+    rxFilter,                       // rxFilter
+    PATTERNS,                       // patterns
+    nullptr,                        // sync
+    RX_SAMPLE_RATE,                 // sampleRate
+    SYMBOL_RATE,                    // symbolRate
+    1200,                           // deviation
+    12000,                          // ifBandwidth
+    0.0f,                           // syncThreshold
+    TIMING_GAIN,                    // trackGain
+    0.0f,                           // foldTurn
+    Modem::GMSK_RX_TAPS_24K.size(), // rxTapsLen
+    0,                              // frameSymbols
+    FRAME_BITS,                     // maxFrameSymbols
+    PICK_BITS,                      // syncSymbols
+    2,                              // levels
+    0,                              // softBytes
+    0,                              // lockLoss
+    1,                              // slots
+    0,                              // equaliserTaps
+    ARRAY_SIZE(PATTERNS),           // patternCount
+    Modem::Input::DISCRIMINATOR,    // input
+    Modem::Detector::SAMPLE_SLICE,  // detector
+    Modem::Pulse::GAUSSIAN,         // pulse
+    Modem::LineCode::NRZ,           // lineCode
+    Modem::DcRemoval::BLOCK,        // dcRemoval
+    Modem::Timing::CROSSING_LOOP,   // timing
+    Modem::Acquire::PATTERN,        // acquire
+    Modem::Equaliser::NONE,         // equaliser
+    false,                          // bipolarSync
+};
+
+const struct Modem::demod_ops Demodulator::OPS = {
+    nullptr,                  // slice
+    nullptr,                  // syncCheck
+    nullptr,                  // frameLength
+    nullptr,                  // unlock
+    Demodulator::resetStream, // reset
+    Demodulator::acquired,    // acquired
+    Demodulator::bit,         // stream
+};
+
+const struct Modem::modemProfile &Demodulator::profile()
 {
-    symbolsOf(FRAME_SYNC_PATTERN, frameSyncSymbols);
-    symbolsOf(DATA_SYNC_PATTERN, dataSyncSymbols);
-    pickSymbols = &frameSyncSymbols;
-    correlator.init(corrStorage.data(), PICK_BITS, SAMPLES_PER_SYMBOL);
-    reset();
+    return PROFILE;
+}
+
+Demodulator::Demodulator() : engine(PROFILE, OPS, this)
+{
+    resetStream(this);
 }
 
 Demodulator::~Demodulator()
@@ -145,270 +187,108 @@ Demodulator::~Demodulator()
 void Demodulator::init()
 {
     header = std::unique_ptr<softHeader_t>(new softHeader_t());
-    input.init(BLOCK_SAMPLES);
-    reset();
+    engine.init();
 }
 
 void Demodulator::terminate()
 {
-    input.terminate();
+    engine.terminate();
     header.reset();
 }
 
 void Demodulator::startBasebandSampling()
 {
-    input.start(RX_SAMPLE_RATE);
-    reset();
+    engine.startBasebandSampling();
 }
 
 void Demodulator::stopBasebandSampling()
 {
-    input.stop();
+    engine.stopBasebandSampling();
 }
 
 bool Demodulator::update(const bool invertPhase)
 {
-    newHeader = false;
-    newFrame = false;
-    newEnd = false;
-    newLoss = false;
+    events = 0;
+    engine.update(invertPhase);
 
-    // No data with the audio path closed
-    dataBlock_t baseband = input.read();
-    if (baseband.data == NULL)
-        return false;
-
-    for (size_t i = 0; i < baseband.len; i++)
-        process(filterSample(baseband.data[i], invertPhase));
-
-    return newHeader || newFrame || newEnd || newLoss;
+    return events != 0;
 }
 
 bool Demodulator::sample(const int16_t sample, const bool invertPhase)
 {
-    newHeader = false;
-    newFrame = false;
-    newEnd = false;
-    newLoss = false;
+    events = 0;
+    engine.sample(sample, invertPhase);
 
-    process(filterSample(sample, invertPhase));
-
-    return newHeader || newFrame || newEnd || newLoss;
+    return events != 0;
 }
 
-void Demodulator::reset()
+void Demodulator::resetStream(void *priv)
 {
-    dsp_resetState(dcBlock);
-    filter.reset();
-    correlator.reset();
-    phaseBits.fill(0);
-    frame.fill(0);
-    historyLow = 0;
-    historyHigh = 0;
-    sampleCount = 0;
-    bestSample = 0;
-    bestCorr = 0;
-    timingError = 0.0f;
-    bitCount = 0;
-    lastSample = 0;
-    phase = 0;
-    countdown = 0;
-    sinceBit = 0;
-    triggerPhase = 0;
-    frameNumber = 0;
-    lostFrames = 0;
-    state = State::INIT;
-    target = State::HEADER;
-    synced = false;
-    newHeader = false;
-    newFrame = false;
-    newEnd = false;
-    newLoss = false;
+    Demodulator *demod = static_cast<Demodulator *>(priv);
+
+    demod->frame.fill(0);
+    demod->historyLow = 0;
+    demod->historyHigh = 0;
+    demod->bitCount = 0;
+    demod->frameNumber = 0;
+    demod->lostFrames = 0;
+    demod->state = State::HEADER;
+    demod->synced = false;
+    demod->events = 0;
 }
 
-int16_t Demodulator::filterSample(const int16_t sample, const bool invertPhase)
+void Demodulator::acquired(void *priv, size_t pattern, uint32_t bits)
 {
-    const int16_t clean = dsp_dcBlockFilter(&dcBlock, sample);
-    float filtered = filter(static_cast<float>(clean));
+    Demodulator *demod = static_cast<Demodulator *>(priv);
 
-    if (invertPhase)
-        filtered = 0.0f - filtered;
+    demod->bitCount = 0;
+    demod->lostFrames = 0;
+    demod->synced = false;
+    demod->historyLow = bits;
+    demod->historyHigh = 0;
 
-    if (filtered > INT16_MAX)
-        filtered = INT16_MAX;
-    if (filtered < INT16_MIN)
-        filtered = INT16_MIN;
-
-    return static_cast<int16_t>(filtered);
-}
-
-void Demodulator::process(const int16_t sample)
-{
-    correlator.sample(sample);
-
-    switch (state) {
-        case State::INIT:
-            if (sampleCount >= INIT_SAMPLES)
-                state = State::UNLOCKED;
-            break;
-
-        case State::UNLOCKED:
-            unlockedState(sample);
-            break;
-
-        case State::PICK_PHASE:
-            pickPhaseState();
-            break;
-
-        case State::HEADER:
-        case State::DATA:
-            lockedState(sample);
-            break;
-    }
-
-    lastSample = sample;
-    sampleCount += 1;
-    phase = (phase + 1) % SAMPLES_PER_SYMBOL;
-}
-
-void Demodulator::unlock()
-{
-    state = State::UNLOCKED;
-    phaseBits.fill(0);
-}
-
-void Demodulator::unlockedState(const int16_t sample)
-{
-    uint32_t &bits = phaseBits[phase];
-    bits = (bits << 1) | ((sample > 0) ? 1u : 0u);
-
-    if (bitErrors(bits, FRAME_SYNC_PATTERN, FRAME_SYNC_MATCH)
-        <= FRAME_SYNC_ERRORS) {
-        target = State::HEADER;
-        pickSymbols = &frameSyncSymbols;
-    } else if (bitErrors(bits, DATA_SYNC_PATTERN, DATA_SYNC_BITS)
-               <= DATA_SYNC_ACQUIRE_ERRORS) {
-        target = State::DATA;
-        pickSymbols = &dataSyncSymbols;
-    } else {
-        return;
-    }
-
-    triggerPhase = phase;
-    countdown = SAMPLES_PER_SYMBOL;
-    bestCorr = INT32_MIN;
-    state = State::PICK_PHASE;
-    pickPhaseState();
-}
-
-void Demodulator::pickPhaseState()
-{
-    const int32_t corr = correlator.convolve(pickSymbols->data());
-    if (corr > bestCorr) {
-        bestCorr = corr;
-        bestSample = sampleCount;
-    }
-
-    countdown -= 1;
-    if (countdown > 0)
-        return;
-
-    // The next bit comes a bit after the best phase
-    devEstimator.init(correlator.maxDeviation(bestSample % SAMPLES_PER_SYMBOL));
-    countdown =
-        static_cast<uint8_t>(bestSample + SAMPLES_PER_SYMBOL - sampleCount);
-    sinceBit = static_cast<uint8_t>(sampleCount - bestSample);
-    timingError = 0.0f;
-    bitCount = 0;
-    lostFrames = 0;
-    synced = false;
-    historyLow = phaseBits[triggerPhase];
-    historyHigh = 0;
-
-    if (target == State::HEADER) {
-        state = State::HEADER;
+    if (pattern == PATTERN_HEADER) {
+        demod->state = State::HEADER;
         return;
     }
 
     // Joined a transmission going on: the frame of the data sync ended
-    state = State::DATA;
-    emitFrame(0);
-    frameNumber = 1;
+    demod->state = State::DATA;
+    demod->emitFrame(0);
+    demod->frameNumber = 1;
 }
 
-void Demodulator::lockedState(const int16_t sample)
+uint8_t Demodulator::bit(void *priv, float value,
+                         const struct Modem::modemLevels *levels)
 {
-    sinceBit += 1;
-    trackTiming(sample);
+    Demodulator *demod = static_cast<Demodulator *>(priv);
+    const int16_t sample = static_cast<int16_t>(value);
 
-    countdown -= 1;
-    if (countdown > 0)
-        return;
+    if (demod->state == State::DATA)
+        return demod->dataBit(sample > 0);
 
-    countdown = SAMPLES_PER_SYMBOL;
-    sinceBit = 0;
-    bit(sample);
-}
-
-void Demodulator::trackTiming(const int16_t sample)
-{
-    if ((lastSample > 0) == (sample > 0))
-        return;
-
-    // Where the crossing falls, in samples after the last bit
-    const float before = static_cast<float>(lastSample);
-    const float after = static_cast<float>(sample);
-    const float crossing = static_cast<float>(sinceBit - 1)
-                         + (before / (before - after));
-    const float error = crossing - (SAMPLES_PER_SYMBOL / 2.0f);
-
-    if ((error >= CROSSING_WINDOW) || (error <= -CROSSING_WINDOW))
-        return;
-
-    timingError += TIMING_GAIN * (error - timingError);
-
-    // Late crossings: the bits are later than the sampling
-    if (timingError > TIMING_STEP) {
-        countdown += 1;
-        timingError -= 1.0f;
-    } else if ((timingError < -TIMING_STEP) && (countdown > 1)) {
-        countdown -= 1;
-        timingError += 1.0f;
-    }
-}
-
-void Demodulator::bit(const int16_t sample)
-{
-    devEstimator.sample(sample);
-
-    if (state == State::DATA) {
-        dataBit(sample > 0);
-        return;
-    }
-
-    (*header)[bitCount] = softBit(sample);
-    bitCount += 1;
-    if (bitCount < HEADER_CODED_BITS)
-        return;
+    (*demod->header)[demod->bitCount] = softBit(sample, *levels);
+    demod->bitCount += 1;
+    if (demod->bitCount < HEADER_CODED_BITS)
+        return 0;
 
     // The first frame carries the data sync
-    newHeader = true;
-    state = State::DATA;
-    bitCount = 0;
-    frameNumber = 0;
-    devEstimator.update();
+    demod->events |= EVENT_HEADER;
+    demod->state = State::DATA;
+    demod->bitCount = 0;
+    demod->frameNumber = 0;
+    return Modem::STREAM_LEVELS;
 }
 
-void Demodulator::dataBit(const bool one)
+uint8_t Demodulator::dataBit(const bool one)
 {
     historyHigh = (historyHigh << 1) | (historyLow >> 63);
     historyLow = (historyLow << 1) | (one ? 1u : 0u);
     bitCount += 1;
 
     if (bitErrors(historyLow, END_PATTERN, END_BITS) <= END_ERRORS) {
-        newEnd = true;
-        unlock();
-        return;
+        events |= EVENT_END;
+        return Modem::STREAM_UNLOCK;
     }
 
     // Until a data sync confirms the lock, a header may still start
@@ -417,12 +297,12 @@ void Demodulator::dataBit(const bool one)
             <= FRAME_SYNC_ERRORS)) {
         state = State::HEADER;
         bitCount = 0;
-        return;
+        return 0;
     }
 
     // A frame is cut a few bits late, to look for the data sync both sides
     if (bitCount < (FRAME_BITS + SYNC_SEARCH))
-        return;
+        return 0;
 
     size_t age = SYNC_SEARCH;
     lostFrames += 1;
@@ -438,13 +318,14 @@ void Demodulator::dataBit(const bool one)
     emitFrame(age);
     bitCount = static_cast<uint16_t>(age);
     frameNumber = (frameNumber + 1) % SUPERFRAME_FRAMES;
-    devEstimator.update();
 
     const size_t limit = synced ? MAX_FRAMES : FIRST_SYNC_FRAMES;
     if (lostFrames > limit) {
-        newLoss = true;
-        unlock();
+        events |= EVENT_LOSS;
+        return Modem::STREAM_LEVELS | Modem::STREAM_UNLOCK;
     }
+
+    return Modem::STREAM_LEVELS;
 }
 
 size_t Demodulator::findDataSync() const
@@ -481,13 +362,13 @@ void Demodulator::emitFrame(const size_t age)
             frame[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
     }
 
-    newFrame = true;
+    events |= EVENT_FRAME;
 }
 
-uint8_t Demodulator::softBit(const int16_t sample)
+uint8_t Demodulator::softBit(const int16_t sample,
+                             const struct Modem::modemLevels &levels)
 {
-    const auto outer = devEstimator.outerDeviation();
-    const int32_t span = (outer.first - outer.second) / 2;
+    const int32_t span = (levels.outerPos - levels.outerNeg) / 2;
     if (span <= 0)
         return (sample > 0) ? UINT8_MAX : 0;
 

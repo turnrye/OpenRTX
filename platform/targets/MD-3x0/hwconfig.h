@@ -65,6 +65,9 @@ extern const struct Adc adc1;
 /* Device supports D-STAR mode, on the M17 baseband path */
 #define CONFIG_DSTAR
 
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8

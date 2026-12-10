@@ -66,6 +66,9 @@ extern const struct gpsDevice gps;
 /* Device supports D-STAR mode, on the M17 baseband path */
 #define CONFIG_DSTAR
 
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* Device has a GPS chip */
 #define CONFIG_GPS
 #define CONFIG_GPS_STM32_USART6

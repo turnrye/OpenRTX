@@ -17,6 +17,11 @@
 extern mod17Calib_t mod17CalData;
 #endif
 
+// The D-STAR demodulator acquires with the modem engine's Acquire::PATTERN
+#if defined(CONFIG_DSTAR) && !defined(CONFIG_MODEM_PATTERN)
+#error "A target with D-STAR must define CONFIG_MODEM_PATTERN"
+#endif
+
 using namespace DStar;
 
 // A target's modem tuning comes from its hwconfig.h. Without one the level
@@ -74,12 +79,11 @@ struct rxPath OpMode_DSTAR::rxPath()
 {
     // GMSK at 4800 bit/s with a modulation index of 0.5: +/-1.2 kHz,
     // received through the same +/-6 kHz IF as the other sampled modes.
-    static constexpr uint16_t DSTAR_IF_BANDWIDTH = 12000;
-    static constexpr uint16_t DSTAR_DEVIATION = 1200;
+    const struct Modem::modemProfile &profile = DStar::Demodulator::profile();
     struct rxPath path;
 
-    path.ifBandwidth = DSTAR_IF_BANDWIDTH;
-    path.deviation = DSTAR_DEVIATION;
+    path.ifBandwidth = static_cast<uint16_t>(profile.ifBandwidth);
+    path.deviation = static_cast<uint16_t>(profile.deviation);
 
     return path;
 }
