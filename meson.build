@@ -181,6 +181,7 @@ tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
              'openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
              'openrtx/src/protocols/TETRA/MobileUplink.cpp',
              'openrtx/src/protocols/TETRA/Mobile.cpp',
+             'openrtx/src/protocols/TETRA/MobileTransmitter.cpp',
              'openrtx/src/protocols/TETRA/Speech.cpp',
              'openrtx/src/protocols/TETRA/MessageSource.c',
              'openrtx/src/rtx/OpMode_TETRA.cpp']

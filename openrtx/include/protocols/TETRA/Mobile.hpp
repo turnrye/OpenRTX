@@ -153,9 +153,11 @@ public:
      * The message to send to the cell, if one is due.
      *
      * @param blocks: number of its blocks.
+     * @param reserved: true if the station has a slot of its own to send
+     * it in, so that it does not wait as a random access does.
      * @return the blocks, or nullptr if nothing is to be sent now.
      */
-    const MobileUplink *pending(size_t &blocks);
+    const MobileUplink *pending(size_t &blocks, const bool reserved);
 
     /**
      * The message given by pending() was sent: its first block if it has

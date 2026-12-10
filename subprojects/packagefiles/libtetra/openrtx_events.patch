@@ -3,8 +3,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Make the receiver report what a mobile station needs to transmit: the
 basic link headers that number or acknowledge, the broadcasts with the
-random access parameters and the slot granting element.
+random access parameters, the slot granting element and the slot being
+received. For the base station side of the tests, the uplink receiver
+reports the capacity a mobile asks for.
 
+--- a/include/tetra/tetra_tmo.h
++++ b/include/tetra/tetra_tmo.h
+@@ -361,6 +361,18 @@
+  */
+ bool tetra_tmo_locked(const struct tetra_tmo_rx *rx);
+ 
++/**
++ * \brief The slot being received (OpenRTX): what a mobile station times its
++ * uplink by.
++ *
++ * @param rx: receiver context.
++ * @param time: number of the slot whose bits are coming in.
++ * @param bits: bits received since that slot started.
++ * @return false while not locked.
++ */
++bool tetra_tmo_slot_time(const struct tetra_tmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits);
++
+ #ifdef __cplusplus
+ }
+ #endif
 --- a/src/l2/tmo_mac.c
 +++ b/src/l2/tmo_mac.c
 @@ -22,6 +22,33 @@
@@ -69,6 +92,63 @@ random access parameters and the slot granting element.
              break;
          }
          case 3:
+--- a/src/l2/tmo_ul_mac.c
++++ b/src/l2/tmo_ul_mac.c
+@@ -89,13 +89,34 @@
+     }
+ }
+ 
++/*
++ * OpenRTX: a mobile asks for slots, for the base station side of a test.
++ * A TETRA_PROTO_MGMT PDU of type 3 with the reservation requirement.
++ */
++static void emit_capacity_request(struct tetra_tmo_rx *rx, uint32_t ssi,
++                                  unsigned requirement)
++{
++    struct tetra_event ev;
++    uint8_t data = (uint8_t)(requirement << 4);
++
++    memset(&ev, 0, sizeof(ev));
++    ev.type = TETRA_EV_PDU;
++    ev.uplink = true;
++    ev.u.pdu.proto = TETRA_PROTO_MGMT;
++    ev.u.pdu.type = 3;
++    ev.u.pdu.addr = ssi;
++    ev.u.pdu.data = &data;
++    ev.u.pdu.nbits = 4;
++    tmo_emit(rx, &ev);
++}
++
+ /* MAC-ACCESS on SCH/HU. */
+ static void mac_access(struct tetra_tmo_rx *rx, const uint8_t *blk,
+                        unsigned nbits)
+ {
+     struct bitrd b;
+-    unsigned fill, end = nbits, sdu_end;
+-    bool enc, frag = false;
++    unsigned fill, end = nbits, sdu_end, requirement = 0;
++    bool enc, frag = false, asks = false;
+     uint32_t ssi;
+ 
+     br_init(&b, blk, 1, nbits);
+@@ -112,13 +133,16 @@
+                 end = li * 8;
+         } else {
+             frag = br_get(&b, 1); /* capacity request */
+-            br_skip(&b, 4);       /* reservation requirement */
++            requirement = br_get(&b, 4);
++            asks = true;
+         }
+     }
+     if (b.err || b.pos > end)
+         return;
+     sdu_end = fill ? bits_strip_fill(blk, b.pos, end) : end;
+     ul_sdu(rx, ssi, enc, frag, blk, b.pos, sdu_end);
++    if (asks)
++        emit_capacity_request(rx, ssi, requirement);
+ }
+ 
+ /* MAC-END-HU on SCH/HU. */
 --- a/src/l3/tmo_l3.c
 +++ b/src/l3/tmo_l3.c
 @@ -810,6 +810,9 @@
@@ -81,3 +161,22 @@ random access parameters and the slot granting element.
      if (type & 4) {
          unsigned fcs_pos;
          uint32_t fcs = 0;
+--- a/src/tmo_rx.c
++++ b/src/tmo_rx.c
+@@ -113,6 +113,16 @@
+     return rx->locked;
+ }
+ 
++bool tetra_tmo_slot_time(const struct tetra_tmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits)
++{
++    if (!rx->locked)
++        return false;
++    *time = rx->t;
++    *bits = (int32_t)(rx->core.wr - rx->slot_start);
++    return true;
++}
++
+ /* follow: ask to return to the main carrier when the lock is lost. */
+ static void set_lock(struct tetra_tmo_rx *rx, bool locked, bool follow)
+ {

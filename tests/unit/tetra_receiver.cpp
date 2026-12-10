@@ -213,9 +213,37 @@ TEST_CASE("TETRA receiver follows a trunked cell behind the radio's front end",
     DqpskChannel channel(noisy());
     channel.transmit(cell.take());
 
+    // The slots are told with the sample they started at: the cell's first
+    // one, slot 1 of frame 17, at the first sample
+    static constexpr int32_t SLOT_SAMPLES = 680;
+    static constexpr int32_t FIRST_FRAME = 17;
     TETRA::Receiver rx;
     rx.init(TETRA::Mode::TMO, config(*h), dqpskRxCalibration);
-    receive(rx, channel);
+    const std::vector<int16_t> baseband = channel.samples();
+    int32_t worst = 0;
+    size_t timed = 0;
+    for (size_t pos = 0; pos < baseband.size();) {
+        // Blocks of all sizes, as a radio gives them
+        const size_t len = std::min(baseband.size() - pos,
+                                    200 + ((pos * 7) % 1000));
+        rx.process(&baseband[pos], len);
+        pos += len;
+
+        struct tetra_time time;
+        int32_t ago;
+        if (rx.slotTime(time, ago) == false)
+            continue;
+
+        const int32_t slot =
+            (((((time.mn - 1) * 18) + time.fn - FIRST_FRAME) * 4) + time.tn
+             - 1);
+        const int32_t error = (static_cast<int32_t>(pos) - ago)
+                            - (slot * SLOT_SAMPLES);
+        worst = std::max(worst, std::abs(error));
+        timed++;
+    }
+    REQUIRE(timed > 100);
+    REQUIRE(worst <= 1);
 
     REQUIRE(h->locks == 1);
     REQUIRE(rx.locked());

@@ -111,6 +111,17 @@ public:
     uint32_t blocks() const;
 
     /**
+     * The time slot of the downlink being received in trunked mode: the
+     * time base of the uplink.
+     *
+     * @param time: number of the slot.
+     * @param ago: samples at SAMPLE_RATE between the start of that slot
+     * and the end of the last block given to process().
+     * @return false while the frame structure is not followed.
+     */
+    bool slotTime(struct tetra_time &time, int32_t &ago) const;
+
+    /**
      * @return the cell received in trunked mode, or nullptr.
      */
     const struct tetra_cell *cell() const;
@@ -163,6 +174,9 @@ private:
      */
     void startStack();
 
+    /// Samples the signal takes through the receiver ahead of the
+    /// demodulator: with the model of the CS7000-PLUS front end.
+    static constexpr int32_t FRONT_DELAY = 15;
     static constexpr size_t SOFT_MAX =
         Modem::DqpskDemodulator::softCapacity(BLOCK_MAX);
 

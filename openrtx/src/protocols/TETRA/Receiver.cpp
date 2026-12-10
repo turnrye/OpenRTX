@@ -100,6 +100,18 @@ uint32_t Receiver::blocks() const
     return tetra_dmo_crc_ok(dmo.get());
 }
 
+bool Receiver::slotTime(struct tetra_time &time, int32_t &ago) const
+{
+    int32_t bits;
+
+    if ((mode != Mode::TMO)
+        || (tetra_tmo_slot_time(tmo.get(), &time, &bits) == false))
+        return false;
+
+    ago = demodulator.lag(bits) + FRONT_DELAY;
+    return true;
+}
+
 const struct tetra_cell *Receiver::cell() const
 {
     if (mode != Mode::TMO)

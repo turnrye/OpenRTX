@@ -145,6 +145,18 @@ int32_t DqpskDemodulator::meanHz() const
         (static_cast<int64_t>(meanHalf) * 2 * SYMBOL_RATE) / TURN);
 }
 
+int32_t DqpskDemodulator::lag(const int32_t bits) const
+{
+    // The detector gives a symbol when it has seen those that follow it
+    const int32_t symbols = (bits / 2)
+                          + static_cast<int32_t>(MlseDetector::LATENCY);
+    const int32_t fine = static_cast<int32_t>(written - nextSymbol)
+                       + (symbols * static_cast<int32_t>(SYMBOL_SAMPLES));
+    const int32_t ratio = DiffPhaseFrontEnd::INTERPOLATION;
+
+    return (fine + (ratio / 2)) / ratio;
+}
+
 bool DqpskDemodulator::carrierOffset(int32_t &hz)
 {
     bool fresh = offsetNew;

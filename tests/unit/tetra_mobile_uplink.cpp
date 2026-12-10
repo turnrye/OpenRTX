@@ -40,7 +40,8 @@ struct heard {
     std::vector<std::string> texts;
     std::vector<struct tetra_sds> sds;
     std::vector<uint8_t> references;
-    std::vector<uint8_t> links; // link headers: type, then the number
+    std::vector<uint8_t> links;    // link headers: type, then the number
+    std::vector<uint8_t> requests; // slots asked for the rest of a message
 };
 
 static void onEvent(void *user, const struct tetra_event *ev)
@@ -55,6 +56,8 @@ static void onEvent(void *user, const struct tetra_event *ev)
             // The link headers are reported next to what they carry
             if (ev->u.pdu.proto == TETRA_PROTO_LLC)
                 h->links.push_back(ev->u.pdu.data[0] >> 3);
+            else if (ev->u.pdu.proto == TETRA_PROTO_MGMT)
+                h->requests.push_back(ev->u.pdu.data[0] >> 4);
             else
                 h->pdus.push_back(ev->u.pdu);
             break;
@@ -235,6 +238,7 @@ TEST_CASE("TETRA mobile's mobility messages reach a base station's layer 3",
     h = receive(uplink, count);
     REQUIRE(h->links.size() == 1);
     REQUIRE(h->links[0] == BL_DATA_ONE);
+    REQUIRE(h->requests == std::vector<uint8_t>{ 1 });
     REQUIRE(h->pdus.size() == 1);
     REQUIRE(h->pdus[0].proto == TETRA_PROTO_MM);
     REQUIRE(h->pdus[0].type == PDU_GROUP_ATTACH);

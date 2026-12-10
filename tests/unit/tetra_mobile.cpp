@@ -8,6 +8,8 @@
 
 #include <tetra/tetra.h>
 #include <tetra/tetra_sds.h>
+#include <tetra/tetra_speech.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -20,9 +22,10 @@ extern "C" {
 }
 
 #include "TetraSignal.hpp"
-#include "protocols/TETRA/Mobile.hpp"
+#include "protocols/TETRA/MobileTransmitter.hpp"
 
 using TETRA::Mobile;
+using TETRA::MobileTransmitter;
 using TETRA::MobileUplink;
 
 static constexpr uint16_t MCC = 901;
@@ -44,6 +47,8 @@ static constexpr size_t SECOND = 18;        // frames, about
 static constexpr size_t SENDINGS = 5;       // Nu of the test cell
 static constexpr uint8_t LLC_BL_DATA = 1;   // link header types
 static constexpr uint8_t LLC_BL_ACK = 3;
+static constexpr uint8_t MAC_CAPACITY_REQUEST = 3; // as libtetra reports it
+static constexpr size_t SLOT_BITS = 510;
 static const char TEXT[] = "On my way, ten minutes";
 
 // How the base station of the test treats a registration
@@ -53,7 +58,8 @@ enum class Admission {
     AUTHENTICATE,
 };
 
-// A cell and the mobile under test, joined at the level of bits and blocks
+// A cell and the mobile under test, joined at the level of bits: the
+// downlink into the mobile's receiver, its bursts into the cell's
 struct world {
     world() : downlink(MCC, MNC, COLOUR, CARRIER)
     {
@@ -62,7 +68,17 @@ struct world {
     TetraDownlink downlink;
     std::unique_ptr<struct tetra_tmo_rx> mobileRx; // receiver of the mobile
     std::unique_ptr<struct tetra_tmo_rx> cellRx;   // uplink side of the cell
-    Mobile mobile;
+    MobileTransmitter tx;
+    Mobile &mobile = tx.station();
+    std::vector<uint8_t> uplink; // bits of the uplink not yet heard
+    size_t uplinkAt = 0;         // bit of the uplink they start at
+    size_t downAt = 0;           // bits of the downlink sent
+    size_t mistimed = 0;         // bursts not at the time of their slot
+    size_t spoken = 0;           // speech frames given to the mobile
+    bool silent = false;         // the microphone gives nothing
+    std::vector<MobileTransmitter::Burst> kinds; // bursts the mobile sent
+    std::vector<struct tetra_speech> speech;     // speech the cell heard
+    struct tetra_speech_ws speechWs;
     Admission admission = Admission::ACCEPT;
     uint32_t group = GROUP;
     bool mute = false;            // the cell acknowledges nothing in the link
@@ -82,7 +98,31 @@ struct world {
 // The downlink as the mobile's receiver decodes it
 static void onDownlink(void *user, const struct tetra_event *ev)
 {
-    static_cast<struct world *>(user)->mobile.event(*ev);
+    static_cast<struct world *>(user)->tx.event(*ev);
+}
+
+// The slot of a call the cell assigns, as the operating mode follows it
+static bool onRetune(void *user, const struct tetra_retune *retune)
+{
+    struct world *w = static_cast<struct world *>(user);
+    uint8_t slot = 0;
+    if (retune->reason == TETRA_RETUNE_CALL) {
+        while ((slot < SLOTS) && ((retune->timeslots & (1u << slot)) == 0))
+            slot++;
+        slot++;
+    }
+    w->tx.setCallSlot(slot);
+
+    return true;
+}
+
+static std::vector<uint8_t> speechFrame(const size_t seed)
+{
+    std::vector<uint8_t> frame(MobileTransmitter::SPEECH_BITS);
+    for (size_t i = 0; i < frame.size(); i++)
+        frame[i] = (((i * ((seed % 13) + 3)) + seed) % 7) < 3;
+
+    return frame;
 }
 
 // What the cell hears on its uplink, and what it answers
@@ -91,7 +131,21 @@ static void onUplink(void *user, const struct tetra_event *ev)
     struct world *w = static_cast<struct world *>(user);
 
     switch (ev->type) {
+        case TETRA_EV_TRAFFIC: {
+            struct tetra_speech frames;
+            tetra_speech_decode(&w->speechWs, &ev->u.traffic, &frames);
+            w->speech.push_back(frames);
+            break;
+        }
+
         case TETRA_EV_PDU:
+            if (ev->u.pdu.proto == TETRA_PROTO_MGMT) {
+                // A request for slots, which the cell grants
+                if ((ev->u.pdu.type == MAC_CAPACITY_REQUEST) && w->grants)
+                    w->downlink.slotGrant(ev->u.pdu.addr);
+                break;
+            }
+
             if (ev->u.pdu.proto == TETRA_PROTO_LLC) {
                 // Type and number of a link header: a BL-DATA is
                 // acknowledged, a BL-ACK noted
@@ -159,6 +213,57 @@ static void onUplink(void *user, const struct tetra_event *ev)
     }
 }
 
+// A burst of the mobile: kept for the uplink of the cell, at its time
+static void onBurst(void *user, const MobileTransmitter::Burst kind,
+                    const uint8_t *bits, const size_t count,
+                    const struct tetra_time &slot, const uint32_t start)
+{
+    struct world *w = static_cast<struct world *>(user);
+
+    // The uplink slot starts two slots after the one of the downlink with
+    // the same number; the cell began with slot 1 of frame 17
+    const uint32_t index =
+        (((((slot.mn - 1u) * 18) + slot.fn - 17) * 4) + slot.tn - 1);
+    if (start != ((index + 2) * SLOT_BITS))
+        w->mistimed++;
+
+    w->kinds.push_back(kind);
+    if (kind == MobileTransmitter::Burst::NORMAL) {
+        if (w->hearing == false)
+            return;
+    } else if (kind != MobileTransmitter::Burst::TRAFFIC) {
+        // The messages the cell is to miss are lost with all their blocks
+        w->uplinkMessages++;
+        w->hearing = (w->deaf == 0);
+        if (w->deaf > 0)
+            w->deaf--;
+        if (w->hearing == false)
+            return;
+    }
+
+    const size_t at = start + MobileTransmitter::GUARD_BITS;
+    REQUIRE(at >= w->uplinkAt);
+    if (w->uplink.size() < (at + count - w->uplinkAt))
+        w->uplink.resize(at + count - w->uplinkAt, 0);
+    std::copy(bits, bits + count, w->uplink.begin() + (at - w->uplinkAt));
+}
+
+// The speech of the mobile: frames told apart by their bits
+static bool onSpeech(void *user, uint8_t *frames, size_t count)
+{
+    struct world *w = static_cast<struct world *>(user);
+    if (w->silent)
+        return false;
+
+    for (size_t i = 0; i < count; i++) {
+        const std::vector<uint8_t> bits = speechFrame(w->spoken++);
+        std::copy(bits.begin(), bits.end(),
+                  &frames[i * MobileTransmitter::SPEECH_BITS]);
+    }
+
+    return true;
+}
+
 static std::unique_ptr<struct world> makeWorld(const uint32_t group = GROUP)
 {
     auto w = std::make_unique<struct world>();
@@ -172,6 +277,7 @@ static std::unique_ptr<struct world> makeWorld(const uint32_t group = GROUP)
     cfg.issi = OUR_ISSI;
     cfg.groups = &w->group;
     cfg.ngroups = (group != 0) ? 1 : 0;
+    cfg.retune = onRetune;
     w->mobileRx = std::make_unique<struct tetra_tmo_rx>();
     tetra_tmo_init(w->mobileRx.get(), &cfg);
 
@@ -181,66 +287,42 @@ static std::unique_ptr<struct world> makeWorld(const uint32_t group = GROUP)
     cellCfg.promiscuous = true;
     w->cellRx = std::make_unique<struct tetra_tmo_rx>();
     tetra_tmo_init(w->cellRx.get(), &cellCfg);
-    w->cellRx->in_uplink = true;
+    tetra_tmo_set_uplink_cell(w->cellRx.get(), MCC, MNC, COLOUR);
 
-    w->mobile.init(OUR_ISSI, group);
+    w->tx.init(OUR_ISSI, group, onBurst, onSpeech, w.get(), SLOT_BITS);
     return w;
 }
 
-// Give a message of the mobile to the uplink of the cell
-static void uplink(struct world &w, const MobileUplink &message,
-                   const size_t blocks, const bool rest)
+// The cell hears its uplink up to the time the downlink is at
+static void hearUplink(struct world &w)
 {
-    if (rest == false) {
-        w.uplinkMessages++;
-        w.hearing = (w.deaf == 0);
-        if (w.deaf > 0)
-            w.deaf--;
-    }
+    if (w.uplink.size() < (w.downAt - w.uplinkAt))
+        w.uplink.resize(w.downAt - w.uplinkAt, 0);
 
-    if (w.hearing == false)
-        return;
-
-    // The first block goes by random access; the others in the slot the
-    // cell grants for them
-    const size_t begin = rest ? 1 : 0;
-    const size_t end = rest ? blocks : 1;
-    if ((rest == false) && (blocks > 1) && w.grants)
-        w.downlink.slotGrant(OUR_ISSI);
-
-    for (size_t i = begin; i < end; i++) {
-        const MobileUplink::Block &block = message[i];
-        uint8_t packed[(MobileUplink::FULL_BITS + 7) / 8] = {};
-        for (size_t bit = 0; bit < block.length; bit++)
-            packed[bit / 8] |= block.bits[bit] << (7 - (bit % 8));
-
-        const bool half = (block.length == MobileUplink::HALF_BITS);
-        tmo_ul_block(w.cellRx.get(), half ? TMO_UL_SCH_HU : TMO_UL_SCH_F,
-                     packed, block.length);
-    }
+    const size_t count = w.downAt - w.uplinkAt;
+    tetra_tmo_push_bits(w.cellRx.get(), w.uplink.data(), count);
+    w.uplink.erase(w.uplink.begin(), w.uplink.begin() + count);
+    w.uplinkAt = w.downAt;
 }
 
-// Let frames go by: the downlink to the mobile, its messages to the cell
+// Let frames go by: the downlink to the mobile, its bursts to the cell
 static void run(struct world &w, const size_t frames)
 {
-    for (size_t i = 0; i < frames; i++) {
-        w.downlink.run(SLOTS);
+    for (size_t i = 0; i < (frames * SLOTS); i++) {
+        w.downlink.run(1);
         const std::vector<uint8_t> bits = w.downlink.take();
         tetra_tmo_push_bits(w.mobileRx.get(), bits.data(), bits.size());
+        w.downAt += bits.size();
 
-        w.mobile.frame();
-        size_t blocks = 0;
-        const MobileUplink *message = w.mobile.pending(blocks);
-        if (message != nullptr) {
-            uplink(w, *message, blocks, false);
-            w.mobile.sent();
-        }
+        // The slot coming in, and the bit of the downlink it started at
+        struct tetra_time time;
+        int32_t since;
+        if (tetra_tmo_slot_time(w.mobileRx.get(), &time, &since))
+            w.tx.slot(time, static_cast<uint32_t>(w.downAt - since));
+        else
+            w.tx.lost();
 
-        message = w.mobile.continuation(blocks);
-        if (message != nullptr) {
-            uplink(w, *message, blocks, true);
-            w.mobile.continued();
-        }
+        hearUplink(w);
     }
 }
 
@@ -611,7 +693,7 @@ TEST_CASE("TETRA mobile follows the random access parameters of the cell",
 
         // Not at once: the first sending waits for its draw
         size_t blocks = 0;
-        REQUIRE(w->mobile.pending(blocks) == nullptr);
+        REQUIRE(w->mobile.pending(blocks, false) == nullptr);
         run(*w, 4 * SECOND);
         REQUIRE(w->uplinkMessages == before + THRICE);
     }
@@ -635,4 +717,82 @@ TEST_CASE("TETRA mobile keeps the rest of a long message for a granted slot",
     REQUIRE(w->texts.size() == 1);
     REQUIRE(w->texts[0] == TEXT);
     REQUIRE(w->mobile.delivery() == Mobile::Delivery::DELIVERED);
+}
+
+static size_t count(const struct world &w, const MobileTransmitter::Burst kind)
+{
+    return static_cast<size_t>(
+        std::count(w.kinds.begin(), w.kinds.end(), kind));
+}
+
+TEST_CASE("TETRA mobile's bursts go in their slots of the uplink",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+    REQUIRE(w->mobile.sendText(UNIT, TEXT));
+    run(*w, 2 * SECOND);
+
+    // Three random accesses; the attachment and the text each had their
+    // rest in a slot granted
+    REQUIRE(count(*w, MobileTransmitter::Burst::CONTROL) == 3);
+    REQUIRE(count(*w, MobileTransmitter::Burst::NORMAL) == 2);
+    REQUIRE(w->texts.size() == 1);
+    REQUIRE(w->mistimed == 0);
+}
+
+TEST_CASE("TETRA mobile talks in the slot of its call", "[tetra][mobile]")
+{
+    using Burst = MobileTransmitter::Burst;
+    auto w = registered();
+
+    w->downlink.setup(GROUP, UNIT, true, OTHER_CALL, TRAFFIC_CARRIER, 2, 5);
+    run(*w, SECOND);
+    w->downlink.txCeased(GROUP, OTHER_CALL);
+    run(*w, SECOND);
+    REQUIRE(w->tx.talking() == false);
+
+    REQUIRE(w->mobile.ptt(true, GROUP, true));
+    run(*w, 3 * SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::TALKING);
+    REQUIRE(w->tx.talking());
+
+    // Two speech frames a burst, in order, none in the control frame
+    const size_t bursts = count(*w, Burst::TRAFFIC);
+    REQUIRE(bursts >= 2 * 17);
+    REQUIRE(w->spoken == 2 * bursts);
+    REQUIRE(w->speech.size() == bursts);
+    for (size_t i = 0; i < w->speech.size(); i++) {
+        for (size_t half = 0; half < 2; half++) {
+            const std::vector<uint8_t> sent = speechFrame((2 * i) + half);
+            REQUIRE(w->speech[i].bfi[half] == false);
+            REQUIRE(memcmp(w->speech[i].bits[half], sent.data(), sent.size())
+                    == 0);
+        }
+    }
+
+    // The microphone gives nothing for a while: no burst, the call holds
+    w->silent = true;
+    run(*w, SECOND);
+    REQUIRE(count(*w, Burst::TRAFFIC) <= bursts + 1);
+    REQUIRE(w->mobile.state() == Mobile::State::TALKING);
+    w->silent = false;
+
+    // The talk ends with a message that steals half a burst
+    const size_t before = w->speech.size();
+    REQUIRE(w->mobile.ptt(false, GROUP, true));
+    run(*w, SECOND);
+    REQUIRE(count(*w, Burst::STEALING) == 1);
+    REQUIRE(w->tx.talking() == false);
+    const struct tetra_call *ceased = last(*w, TETRA_CALL_TX_CEASED);
+    REQUIRE(ceased != nullptr);
+    REQUIRE(ceased->call_id == OTHER_CALL);
+    REQUIRE(w->speech.size() == before + 1);
+    REQUIRE(w->speech.back().bfi[0]);
+    REQUIRE(w->speech.back().bfi[1] == false);
+    REQUIRE(w->mistimed == 0);
+
+    // Its acknowledgement came: nothing is sent again
+    const size_t sent = w->kinds.size();
+    run(*w, 2 * SECOND);
+    REQUIRE(w->kinds.size() == sent);
 }

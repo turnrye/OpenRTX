@@ -108,6 +108,16 @@ public:
     int32_t meanHz() const;
 
     /**
+     * How far behind the input the soft bits are, with continuous timing:
+     * what a transmitter timed by the received signal needs.
+     *
+     * @param bits: soft bits back from the ones that come next.
+     * @return samples at SAMPLE_RATE from the start of the symbol of those
+     * bits to the last sample given to process().
+     */
+    int32_t lag(const int32_t bits) const;
+
+    /**
      * Carrier offset of the received signal. The mean of the discriminator
      * does not give it, as a receiver adds a bias of its own there. What
      * does is the IF filter: off its centre it distorts the two sidebands

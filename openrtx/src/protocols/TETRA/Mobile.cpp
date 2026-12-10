@@ -267,7 +267,7 @@ bool Mobile::sendText(const uint32_t dst, const char *text)
     return true;
 }
 
-const MobileUplink *Mobile::pending(size_t &blocks)
+const MobileUplink *Mobile::pending(size_t &blocks, const bool reserved)
 {
     const bool busy = awaiting || needGrant || granted;
 
@@ -280,7 +280,7 @@ const MobileUplink *Mobile::pending(size_t &blocks)
         return &uplink;
     }
 
-    if ((queued == 0) || busy || (wait > 0))
+    if ((queued == 0) || busy || ((wait > 0) && (reserved == false)))
         return nullptr;
 
     if (builtBlocks == 0)
