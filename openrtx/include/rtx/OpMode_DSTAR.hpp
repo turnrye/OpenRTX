@@ -118,6 +118,8 @@ public:
         return OPMODE_DSTAR;
     }
 
+    virtual struct rxPath rxPath() override;
+
     /**
      * Check if RX squelch is open.
      *

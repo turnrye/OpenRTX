@@ -115,7 +115,7 @@ struct modemProfile {
     uint32_t sampleRate;      ///< Baseband sample rate, in Hz
     uint32_t symbolRate;      ///< Symbol rate, in symbols per second
     uint32_t deviation;       ///< Outer symbol deviation, in Hz
-    uint32_t ifBandwidth;     ///< IF bandwidth the signal needs, in Hz
+    uint32_t ifBandwidth;     ///< IF bandwidth to receive with, in Hz
     float syncThreshold;      ///< Sync trigger, times the mean |sample|
     float trackGain;          ///< SYNC_PEAK, 5 samples a symbol: see below
     float foldTurn;           ///< One phase turn in outer levels, see below

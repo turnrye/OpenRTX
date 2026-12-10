@@ -51,7 +51,7 @@ void radio_terminate()
     at1846s.terminate();
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     switch(mode)
     {
@@ -73,6 +73,8 @@ void radio_setOpmode(const enum opmode mode)
         default:
             break;
     }
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()

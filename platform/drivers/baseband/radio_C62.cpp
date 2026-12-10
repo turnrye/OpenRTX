@@ -177,7 +177,7 @@ void radio_terminate()
     radio_disableRtx();
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     // The core calls this before disabling the old mode: unkey first
     radio_disableRtx();
@@ -196,6 +196,8 @@ void radio_setOpmode(const enum opmode mode)
     }
 
     radioMode = mode;
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()

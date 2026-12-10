@@ -115,6 +115,17 @@ void OpMode_M17::getHeard(Heard &heard)
     heard = rxHeard;
 }
 
+struct rxPath OpMode_M17::rxPath()
+{
+    const struct Modem::modemProfile &profile = M17::Demodulator::profile();
+    struct rxPath path;
+
+    path.ifBandwidth = static_cast<uint16_t>(profile.ifBandwidth);
+    path.deviation = static_cast<uint16_t>(profile.deviation);
+
+    return path;
+}
+
 void OpMode_M17::enable()
 {
     codec_init();

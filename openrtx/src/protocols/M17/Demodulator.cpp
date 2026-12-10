@@ -42,7 +42,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
     24000,                         // sampleRate
     SYMBOL_RATE,                   // symbolRate
     2400,                          // deviation
-    12500,                         // ifBandwidth
+    12000,                         // ifBandwidth
     33.0f,                         // syncThreshold
     0.0f,                          // trackGain
     0.0f,                          // foldTurn
@@ -73,6 +73,11 @@ const struct Modem::demod_ops Demodulator::OPS = {
     nullptr,                // unlock
     nullptr,                // reset
 };
+
+const struct Modem::modemProfile &Demodulator::profile()
+{
+    return PROFILE;
+}
 
 Demodulator::Demodulator() : engine(PROFILE, OPS, this)
 {

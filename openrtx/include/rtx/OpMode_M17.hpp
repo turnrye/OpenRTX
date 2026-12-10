@@ -131,6 +131,8 @@ public:
         return dataValid;
     }
 
+    virtual struct rxPath rxPath() override;
+
     /**
      * Submit a packet reception request.
      *

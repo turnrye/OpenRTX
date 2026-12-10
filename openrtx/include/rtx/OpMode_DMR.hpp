@@ -59,6 +59,8 @@ public:
         return false;
     }
 
+    virtual struct rxPath rxPath() override;
+
     virtual int addPacketRx(struct pktDesc *packet) override;
 
     virtual int addPacketTx(struct pktDesc *packet) override;

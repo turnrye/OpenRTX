@@ -70,6 +70,20 @@ void OpMode_DSTAR::getStats(Stats &stats)
     stats = rxStats;
 }
 
+struct rxPath OpMode_DSTAR::rxPath()
+{
+    // GMSK at 4800 bit/s with a modulation index of 0.5: +/-1.2 kHz,
+    // received through the same +/-6 kHz IF as the other sampled modes.
+    static constexpr uint16_t DSTAR_IF_BANDWIDTH = 12000;
+    static constexpr uint16_t DSTAR_DEVIATION = 1200;
+    struct rxPath path;
+
+    path.ifBandwidth = DSTAR_IF_BANDWIDTH;
+    path.deviation = DSTAR_DEVIATION;
+
+    return path;
+}
+
 void OpMode_DSTAR::enable()
 {
     modulator.init();

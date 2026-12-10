@@ -30,9 +30,11 @@ void radio_terminate()
     radioStatus = OFF;
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     (void) mode;
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()

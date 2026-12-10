@@ -77,7 +77,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
     24000,                         // sampleRate
     SYMBOL_RATE,                   // symbolRate
     1800,                          // deviation
-    12500,                         // ifBandwidth
+    12000,                         // ifBandwidth
     SYNC_THRESHOLD,                // syncThreshold
     C4FM_TIMING_GAIN,              // trackGain
     0.0f,                          // foldTurn
@@ -111,7 +111,7 @@ const struct Modem::modemProfile Demodulator::CQPSK = {
     24000,                       // sampleRate
     SYMBOL_RATE,                 // symbolRate
     1800,                        // deviation
-    12500,                       // ifBandwidth
+    12000,                       // ifBandwidth
     SYNC_THRESHOLD,              // syncThreshold
     CQPSK_TIMING_GAIN,           // trackGain
     FOLD_TURN,                   // foldTurn
@@ -142,6 +142,11 @@ const struct Modem::demod_ops Demodulator::OPS = {
     Demodulator::unlock,      // unlock
     Demodulator::resetUnits,  // reset
 };
+
+const struct Modem::modemProfile &Demodulator::profile()
+{
+    return PROFILE;
+}
 
 Demodulator::Demodulator() : engine(PROFILE, OPS, this)
 {

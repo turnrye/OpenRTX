@@ -20,7 +20,7 @@ void radio_terminate()
     puts("radio_linux: terminate() called");
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     std::string mStr(" ");
     if(mode == OPMODE_NONE) mStr = "NONE";
@@ -32,6 +32,8 @@ void radio_setOpmode(const enum opmode mode)
     if(mode == OPMODE_TETRA) mStr = "TETRA";
 
     printf("radio_linux: setting opmode to %s\n", mStr.c_str());
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()

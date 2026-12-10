@@ -34,6 +34,17 @@ extern "C" {
 #endif
 
 /**
+ * What an operating mode needs from the receive path. The radio driver maps
+ * it to its IF filter and detector, or refuses the mode. Zero in a field
+ * leaves the driver's default.
+ */
+struct rxPath {
+    uint16_t ifBandwidth; /**< IF bandwidth to receive with, in Hz       */
+    uint16_t deviation;   /**< Peak deviation of the sampled baseband, in
+                           *   Hz; 0 when the mode does not sample it   */
+};
+
+/**
  * A directed call to us, a private call to our ID, as the operating mode
  * heard it. A new configuration does not overwrite it.
  */
@@ -52,6 +63,8 @@ typedef struct {
     uint8_t scan       : 1; /**< Scan enabled                   */
     uint8_t opStatus   : 2; /**< Operating status (OFF, ...)    */
     uint8_t            : 1; /**< Padding to 8 bits              */
+
+    struct rxPath rxPath;   /**< Set by rtx from the opMode    */
 
     freq_t rxFrequency;     /**< RX frequency, in Hz           */
     freq_t txFrequency;     /**< TX frequency, in Hz           */

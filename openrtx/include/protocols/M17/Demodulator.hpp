@@ -108,6 +108,12 @@ public:
      */
     void reset();
 
+    /**
+     * @return the physical layer of the mode, for the layers around the
+     * demodulator.
+     */
+    static const struct Modem::modemProfile &profile();
+
 private:
     /**
      * demod_ops::slice: slice an M17 symbol into its two bits and their

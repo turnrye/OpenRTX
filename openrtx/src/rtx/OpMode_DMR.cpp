@@ -639,6 +639,19 @@ static void startDataRx()
     dmrDataRx_init(&dataRx, &data->packet, data->work, sizeof(data->work));
 }
 
+struct rxPath OpMode_DMR::rxPath()
+{
+    // The narrower IF of the stock firmwares, +/-4.5 kHz; the baseband
+    // chip demodulates, nothing is sampled.
+    static constexpr uint16_t DMR_IF_BANDWIDTH = 9000;
+    struct rxPath path;
+
+    path.ifBandwidth = DMR_IF_BANDWIDTH;
+    path.deviation = 0;
+
+    return path;
+}
+
 void OpMode_DMR::enable()
 {
     /*

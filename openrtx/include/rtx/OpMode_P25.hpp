@@ -181,6 +181,8 @@ public:
         return dataValid;
     }
 
+    virtual struct rxPath rxPath() override;
+
     /**
      * Provide a packet buffer to receive the next data packet into.
      *

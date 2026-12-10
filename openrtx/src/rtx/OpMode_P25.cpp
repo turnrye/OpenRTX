@@ -162,6 +162,17 @@ void OpMode_P25::setTuning(const Tuning &tuning)
     modemTuning = tuning;
 }
 
+struct rxPath OpMode_P25::rxPath()
+{
+    const struct Modem::modemProfile &profile = P25::Demodulator::profile();
+    struct rxPath path;
+
+    path.ifBandwidth = static_cast<uint16_t>(profile.ifBandwidth);
+    path.deviation = static_cast<uint16_t>(profile.deviation);
+
+    return path;
+}
+
 void OpMode_P25::enable()
 {
     AudioCodec::init();
