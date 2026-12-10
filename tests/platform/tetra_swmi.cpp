@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "DqpskChannel.hpp"
+#include "TetraRecords.hpp"
 #include "TetraSignal.hpp"
 
 static constexpr uint16_t MCC = 901;
@@ -83,24 +84,11 @@ struct options {
 };
 
 /**
- * A burst as the emulator wrote it.
- */
-struct record {
-    uint32_t start;             ///< Sample of the downlink its slot starts at.
-    uint32_t frequency;         ///< Frequency it is sent on, Hz.
-    uint8_t mn;                 ///< Multiframe.
-    uint8_t fn;                 ///< Frame.
-    uint8_t tn;                 ///< Slot.
-    uint8_t kind;               ///< Kind of burst.
-    std::vector<int16_t> hertz; ///< Frequency of each sample.
-    std::vector<int16_t> amplitude; ///< Amplitude of each sample.
-};
-
-/**
  * The cell and what it knows of the mobile.
  */
 struct swmi {
-    swmi() : cell(MCC, MNC, COLOUR, MAIN_CARRIER)
+    explicit swmi(const char *uplink) :
+        cell(MCC, MNC, COLOUR, MAIN_CARRIER), uplink(uplink)
     {
     }
 
@@ -109,22 +97,21 @@ struct swmi {
     struct tetra_speech_ws speechWs;         ///< Speech channel decoder.
     struct options opts;
     FILE *log;
-    FILE *uplink;                 ///< Bursts of the emulator.
-    FILE *commands;               ///< Commands.
-    std::vector<uint8_t> pending; ///< Bytes of a record not complete yet.
-    std::string line;             ///< Command line not complete yet.
-    size_t slot;                  ///< Slots of the downlink written.
-    size_t speechSlots;           ///< Traffic slots of speech left to send.
-    uint32_t ceasedDst;           ///< Who to tell when the speech ends.
-    uint16_t callId;              ///< Call in progress, or zero.
-    uint16_t nextCall;            ///< Identifier for the next call.
-    uint32_t frames;              ///< Speech frames heard.
-    uint32_t badFrames;           ///< Of which with bad parity.
-    uint32_t bursts;              ///< Bursts heard.
-    uint32_t mistimed;            ///< Of which not in their slot.
-    uint32_t offFrequency;        ///< Of which not on the uplink frequency.
-    double worstTiming;           ///< Largest timing error, samples.
-    bool talking;                 ///< The cell sends speech.
+    TetraRecords uplink;   ///< Bursts of the emulator.
+    FILE *commands;        ///< Commands.
+    std::string line;      ///< Command line not complete yet.
+    size_t slot;           ///< Slots of the downlink written.
+    size_t speechSlots;    ///< Traffic slots of speech left to send.
+    uint32_t ceasedDst;    ///< Who to tell when the speech ends.
+    uint16_t callId;       ///< Call in progress, or zero.
+    uint16_t nextCall;     ///< Identifier for the next call.
+    uint32_t frames;       ///< Speech frames heard.
+    uint32_t badFrames;    ///< Of which with bad parity.
+    uint32_t bursts;       ///< Bursts heard.
+    uint32_t mistimed;     ///< Of which not in their slot.
+    uint32_t offFrequency; ///< Of which not on the uplink frequency.
+    double worstTiming;    ///< Largest timing error, samples.
+    bool talking;          ///< The cell sends speech.
     bool quit;
 };
 
@@ -345,7 +332,7 @@ static double rootRaisedCosine(const double t)
  * @param bits: its bits, if not null.
  * @return how well the phase steps fit pi/4-DQPSK, 1 at best.
  */
-static double demodulate(const struct record &burst, const double shift,
+static double demodulate(const TetraRecords::Burst &burst, const double shift,
                          std::vector<uint8_t> *bits)
 {
     static constexpr double SYMBOL = 48000.0 / 18000.0; // samples
@@ -397,7 +384,7 @@ static double demodulate(const struct record &burst, const double shift,
 /**
  * Hear a burst of the emulator: check where it lies, and decode it.
  */
-static void hearBurst(struct swmi &s, const struct record &burst)
+static void hearBurst(struct swmi &s, const TetraRecords::Burst &burst)
 {
     static constexpr double STEP = 0.25; // samples, of the timing search
     static constexpr int STEPS = 8;      // either side
@@ -463,51 +450,13 @@ static void hearBurst(struct swmi &s, const struct record &burst)
  */
 static void readUplink(struct swmi &s)
 {
-    static constexpr size_t HEADER = 20;
-    uint8_t chunk[4096];
+    std::vector<TetraRecords::Burst> bursts;
 
-    if (s.uplink == nullptr) {
-        s.uplink = fopen(s.opts.uplink, "rb");
-        if (s.uplink == nullptr)
-            return;
-    }
+    if (s.uplink.read(bursts) == false)
+        say(s, "bad record");
 
-    size_t got;
-    clearerr(s.uplink);
-    while ((got = fread(chunk, 1, sizeof(chunk), s.uplink)) > 0)
-        s.pending.insert(s.pending.end(), chunk, chunk + got);
-
-    while (s.pending.size() >= HEADER) {
-        const uint8_t *p = s.pending.data();
-        uint32_t samples;
-        memcpy(&samples, p + 16, sizeof(samples));
-        if (memcmp(p, "TUB1", 4) != 0) {
-            say(s, "bad record");
-            s.pending.clear();
-            return;
-        }
-
-        const size_t size = HEADER + (samples * 2 * sizeof(int16_t));
-        if (s.pending.size() < size)
-            return;
-
-        struct record burst;
-        memcpy(&burst.start, p + 4, sizeof(burst.start));
-        memcpy(&burst.frequency, p + 8, sizeof(burst.frequency));
-        burst.mn = p[12];
-        burst.fn = p[13];
-        burst.tn = p[14];
-        burst.kind = p[15];
-        for (size_t i = 0; i < samples; i++) {
-            int16_t pair[2];
-            memcpy(pair, p + HEADER + (i * sizeof(pair)), sizeof(pair));
-            burst.hertz.push_back(pair[0]);
-            burst.amplitude.push_back(pair[1]);
-        }
-
-        s.pending.erase(s.pending.begin(), s.pending.begin() + size);
+    for (const TetraRecords::Burst &burst : bursts)
         hearBurst(s, burst);
-    }
 }
 
 static void stats(struct swmi &s)
@@ -680,35 +629,35 @@ static int run(struct swmi &s)
 
 int main(int argc, char *argv[])
 {
-    auto s = std::make_unique<struct swmi>();
-    s->opts = { nullptr, nullptr, nullptr, nullptr, 25.0, 1001, 5000, 300 };
+    struct options opts = { nullptr, nullptr, nullptr, nullptr,
+                            25.0,    1001,    5000,    300 };
 
     int opt;
     while ((opt = getopt(argc, argv, "d:u:c:l:i:g:e:s:h")) != -1) {
         switch (opt) {
             case 'd':
-                s->opts.downlink = optarg;
+                opts.downlink = optarg;
                 break;
             case 'u':
-                s->opts.uplink = optarg;
+                opts.uplink = optarg;
                 break;
             case 'c':
-                s->opts.commands = optarg;
+                opts.commands = optarg;
                 break;
             case 'l':
-                s->opts.log = optarg;
+                opts.log = optarg;
                 break;
             case 'i':
-                s->opts.issi = static_cast<uint32_t>(atol(optarg));
+                opts.issi = static_cast<uint32_t>(atol(optarg));
                 break;
             case 'g':
-                s->opts.gssi = static_cast<uint32_t>(atol(optarg));
+                opts.gssi = static_cast<uint32_t>(atol(optarg));
                 break;
             case 'e':
-                s->opts.esN0 = atof(optarg);
+                opts.esN0 = atof(optarg);
                 break;
             case 's':
-                s->opts.seconds = static_cast<unsigned>(atoi(optarg));
+                opts.seconds = static_cast<unsigned>(atoi(optarg));
                 break;
             case 'h':
                 printHelp();
@@ -719,13 +668,15 @@ int main(int argc, char *argv[])
         }
     }
 
-    if ((s->opts.downlink == nullptr) || (s->opts.uplink == nullptr)
-        || (s->opts.commands == nullptr) || (s->opts.log == nullptr)) {
+    if ((opts.downlink == nullptr) || (opts.uplink == nullptr)
+        || (opts.commands == nullptr) || (opts.log == nullptr)) {
         puts("Error: -d, -u, -c and -l are needed");
         printHelp();
         return -1;
     }
 
+    auto s = std::make_unique<struct swmi>(opts.uplink);
+    s->opts = opts;
     s->log = fopen(s->opts.log, "w");
     if (s->log == nullptr) {
         puts("Error: cannot write the log");
@@ -742,7 +693,6 @@ int main(int argc, char *argv[])
 
     // What is for the mobile alone goes in the acknowledged service
     s->cell.setAcknowledged(s->opts.issi);
-    s->uplink = nullptr;
     s->commands = nullptr;
     s->slot = 0;
     s->speechSlots = 0;

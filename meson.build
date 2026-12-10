@@ -1615,6 +1615,7 @@ dqpsk_modulator_test = executable('dqpsk_modulator_test',
                             kwargs: unit_test_opts)
 
 tetra_signal_src = ['tests/platform/TetraSignal.cpp']
+tetra_records_src = ['tests/platform/TetraRecords.cpp']
 tetra_test_opts  = unit_test_opts + {
     'include_directories' : m17_signal_inc,
     'dependencies'        : unit_test_opts['dependencies'] + [dmo_scenario_dep]}
@@ -1634,10 +1635,17 @@ tetra_baseband = executable('tetra_baseband',
 # Host tool that plays the base station of a trunked cell for the emulator,
 # in step with it, see scripts/tetra_emu_check.py
 tetra_swmi = executable('tetra_swmi',
-                        sources : ['tests/platform/tetra_swmi.cpp'] + dqpsk_channel_src + tetra_signal_src,
+                        sources : ['tests/platform/tetra_swmi.cpp'] + dqpsk_channel_src + tetra_signal_src + tetra_records_src,
                         include_directories : [openrtx_inc, 'tests/platform'],
                         dependencies : [libtetra_dep, dmo_scenario_dep],
                         build_by_default : false)
+
+# Host tool that stands for the channel between emulators in direct mode,
+# in step with them, see scripts/tetra_emu_check.py
+tetra_air = executable('tetra_air',
+                       sources : ['tests/platform/tetra_air.cpp'] + dqpsk_channel_src + tetra_records_src,
+                       include_directories : [openrtx_inc, 'tests/platform'],
+                       build_by_default : false)
 
 # Direct mode slots, modulated and through the model of the receiver
 tetra_direct_tx_test = executable('tetra_direct_tx_test',
