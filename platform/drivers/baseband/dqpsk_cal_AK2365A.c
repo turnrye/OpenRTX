@@ -39,6 +39,15 @@
  * -60 Hz on a second capture at the centre: the sign is right, the scale
  * is short by a third. The sources of the HackRF and of the radio drift by
  * some hundred Hz, so the steps themselves are not known better.
+ *
+ * Two more captures 500 Hz below (v0.5.0-803 on the radio, both whole)
+ * fit tableCentre to 0.42 and 0.44 rad rms and their own tables to 0.35:
+ * twice as poor as the earlier ones, and a tableBelow made of them reads a
+ * centre capture as +158 Hz. The mirror stays. Over five seconds of each
+ * capture, tetra_replay reads with these tables +208 Hz 500 Hz above, -194,
+ * -169 and -284 Hz 500 Hz below and +30 Hz at the centre; the radio read
+ * +240 to +300 and -194 to -222 Hz on the bench. The readout is 0.42 to
+ * 0.48 of the true offset either side, hence offsetGainQ8.
  */
 
 #include "calibration/calibInfo_DQPSK.h"
@@ -742,6 +751,7 @@ const struct dqpskCalibration dqpskRxCalibration = {
     .above = tableAbove,
     .hzPerLsbQ16 = 335547, // 5.12 Hz per LSB of the 12 bit ADC
     .offsetStepHz = 500,
+    .offsetGainQ8 = 568, // 2.22: the offset read is 0.45 of the true one
     .biasHz = 9852,
     .burstTaps = { 6527, 2499, -1878, -449, 638, -146, },
 };

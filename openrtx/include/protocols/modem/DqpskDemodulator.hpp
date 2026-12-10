@@ -365,6 +365,7 @@ private:
     static constexpr uint32_t LOSS_RESIDUAL = 60000; ///< Poor signal.
     static constexpr uint32_t TIMING_WINDOW = 512;   ///< Symbols a decision.
     static constexpr uint32_t OFFSET_WINDOW = 9000;  ///< Symbols an estimate.
+    static constexpr int64_t OFFSET_GAIN_ONE = 256;  ///< offsetGainQ8 of 1.
     static constexpr uint32_t LOSS_SYMBOLS = 18000;  ///< Poor before a search.
     static constexpr uint32_t QUIET_SYMBOLS = 27000; ///< Without signalOk()
                                                      ///< before a search.

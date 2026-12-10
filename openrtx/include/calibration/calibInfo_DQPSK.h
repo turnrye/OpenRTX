@@ -34,6 +34,14 @@ struct dqpskCalibration {
     int16_t offsetStepHz; ///< Carrier offset of the tables either side.
 
     /**
+     * What the carrier offset found between the tables is multiplied by,
+     * Q8: the fit of a real receiver's tables does not grow as a parabola
+     * about its best, and the offset read falls short of the true one by
+     * as much as the tables tell. 256 where it does not.
+     */
+    uint16_t offsetGainQ8;
+
+    /**
      * What the baseband reads, as a deviation, on a carrier that is exactly
      * on frequency: the offset of the FM detector and of what follows it.
      * It is not a carrier offset and the demodulator does not take it for

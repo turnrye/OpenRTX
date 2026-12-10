@@ -16,7 +16,8 @@ FM tones, 5 % of a TETRA signal still on the rails. With the measured
 centre table the radio holds a cell down to about -112 dBm. The table for
 a carrier 500 Hz above is measured too; the one below is its mirror, since
 the recording made for it lost a block of samples. The carrier offset the
-radio reports has the right sign and about two thirds of the right size.
+radio reports has the right sign and, read between the tables, 0.42 to
+0.48 of the right size: the calibration's `offsetGainQ8` scales it up.
 
 Check a recording before using it: one multiframe played in a loop repeats
 after 48960 samples, and a recording that does not has lost samples on the

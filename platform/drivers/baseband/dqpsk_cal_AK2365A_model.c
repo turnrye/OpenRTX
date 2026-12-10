@@ -725,6 +725,7 @@ const struct dqpskCalibration dqpskRxCalibration = {
     .above = tableAbove,
     .hzPerLsbQ16 = 41502,
     .offsetStepHz = 500,
+    .offsetGainQ8 = 256,
     .biasHz = 0,
     .burstTaps = { 2504, 5519, 1367, -1971, -315, 522, },
 };

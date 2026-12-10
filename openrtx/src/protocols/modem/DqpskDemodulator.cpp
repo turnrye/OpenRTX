@@ -25,6 +25,7 @@ constexpr uint32_t DqpskDemodulator::ACQ_LOOK_MAX;
 constexpr uint32_t DqpskDemodulator::LOSS_RESIDUAL;
 constexpr uint32_t DqpskDemodulator::TIMING_WINDOW;
 constexpr uint32_t DqpskDemodulator::OFFSET_WINDOW;
+constexpr int64_t DqpskDemodulator::OFFSET_GAIN_ONE;
 constexpr uint32_t DqpskDemodulator::LOSS_SYMBOLS;
 constexpr uint32_t DqpskDemodulator::QUIET_SYMBOLS;
 constexpr size_t DqpskDemodulator::BURST_SUM;
@@ -386,6 +387,7 @@ void DqpskDemodulator::estimateOffset(const uint16_t pattern, const uint32_t at)
         hz = cal->offsetStepHz;
     if (hz < -cal->offsetStepHz)
         hz = -cal->offsetStepHz;
+    hz = (hz * cal->offsetGainQ8) / OFFSET_GAIN_ONE;
 
     offsetHz = static_cast<int32_t>(hz);
     offsetNew = true;

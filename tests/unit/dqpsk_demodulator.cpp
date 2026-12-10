@@ -55,15 +55,16 @@ static std::vector<uint8_t> randomBits(const size_t count, const uint32_t seed)
     return bits;
 }
 
-static struct reception receive(DqpskChannel &channel,
-                                const DqpskDemodulator::Timing timing)
+static struct reception
+receive(DqpskChannel &channel, const DqpskDemodulator::Timing timing,
+        const struct dqpskCalibration &calibration = dqpskRxCalibration)
 {
     std::vector<int16_t> baseband = channel.samples();
     std::vector<int8_t> block(DqpskDemodulator::softCapacity(BLOCK));
     struct reception result = {};
     DqpskDemodulator demodulator;
 
-    demodulator.init(dqpskRxCalibration, timing);
+    demodulator.init(calibration, timing);
     for (size_t i = 0; (i + BLOCK) <= baseband.size(); i += BLOCK) {
         size_t count = demodulator.process(&baseband[i], BLOCK, block.data());
         result.soft.insert(result.soft.end(), block.begin(),
@@ -126,14 +127,16 @@ static double errorRate(const std::vector<int8_t> &soft,
 }
 
 /* Receive a continuous transmission of random bits */
-static struct reception continuous(const struct dqpskChannelSetup &setup,
-                                   const size_t symbols, double &ber)
+static struct reception
+continuous(const struct dqpskChannelSetup &setup, const size_t symbols,
+           double &ber,
+           const struct dqpskCalibration &calibration = dqpskRxCalibration)
 {
     std::vector<uint8_t> bits = randomBits(2 * symbols, 3);
     DqpskChannel channel(setup);
     channel.transmit(bits);
-    struct reception result = receive(channel,
-                                      DqpskDemodulator::Timing::CONTINUOUS);
+    struct reception result =
+        receive(channel, DqpskDemodulator::Timing::CONTINUOUS, calibration);
     ber = errorRate(result.soft, bits);
 
     return result;
@@ -258,6 +261,19 @@ TEST_CASE("DQPSK demodulator measures the carrier offset", "[modem][dqpsk]")
         REQUIRE(result.estimates > 0);
         REQUIRE(result.offsetHz < -200);
         REQUIRE(result.offsetHz > -550);
+    }
+
+    SECTION("scaled by the gain of the calibration")
+    {
+        static constexpr uint16_t DOUBLE_Q8 = 512;
+        struct dqpskCalibration doubled = dqpskRxCalibration;
+        doubled.offsetGainQ8 = DOUBLE_Q8;
+        setup.carrierHz = -OFFSET;
+        struct reception plain = continuous(setup, 27000, ber);
+        struct reception scaled = continuous(setup, 27000, ber, doubled);
+        REQUIRE(plain.estimates > 0);
+        REQUIRE(scaled.estimates == plain.estimates);
+        REQUIRE(scaled.offsetHz == (2 * plain.offsetHz));
     }
 }
 
