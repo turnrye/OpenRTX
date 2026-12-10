@@ -640,6 +640,20 @@ TEST_CASE("CAT debug records the baseband", "[cat][debug]")
     }
 }
 
+TEST_CASE("CAT debug reports the transmitter", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // Nobody holds the PTT: who holds it, transmitting, barred, timed out,
+    // the timeout and the time left
+    Text tx = cat("ZZSP;");
+    REQUIRE(strncmp(tx.data(), "ZZSP 0 0 ", 9) == 0);
+    REQUIRE(strlen(tx.data()) == (4 + (4 * 2) + (2 * 4) + 1));
+    REQUIRE(answers("ZZSP1;", "?;"));
+}
+
 TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
 {
     REQUIRE(cat_init(&loopDev) == 0);

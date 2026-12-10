@@ -36,6 +36,10 @@
  *   until the next one or a change of mode; ZZBB reads how many are
  *   recorded, the length asked for and the sample rate; ZZBB <offset>
  *   <count> reads up to 10 samples from an offset, 16-bit two's complement;
+ * - ZZSP: the transmitter: who holds the PTT (0 nobody, 1 a remote
+ *   controller, 2 the radio), transmitting, the channel barred from
+ *   transmitting, the transmission cut by the timeout, then the timeout
+ *   and how long the transmission may still last, in seconds;
  * - ZZSY: the health of the system: uptime in seconds, the heap's size,
  *   free space and least free space since boot, the RTX thread's stack size
  *   and least free space since it started, in bytes.
@@ -154,6 +158,7 @@
 #include "core/baseband_capture.h"
 #include "core/cat/debug.hpp"
 #include "core/memory_profiling.h"
+#include "interfaces/platform.h"
 #include "interfaces/delays.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
@@ -2115,10 +2120,57 @@ static int catDebugBitErrors(const CatRequest &req, CatAnswer &answer)
     return 0;
 }
 
+// Hexadecimal digits of a time in seconds of the transmitter
+static constexpr size_t TX_SECONDS_DIGITS = 3;
+
+/**
+ * ZZSP: the transmitter: who holds the PTT (0 nobody, 1 a remote
+ * controller, 2 the radio's own PTT), transmitting, the channel barred from
+ * transmitting, the transmission cut by the transmit timeout, then the
+ * timeout and how long the transmission in progress may still last, in
+ * seconds.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTransmit(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    uint32_t left = 0;
+    bool timedOut = false;
+    uint32_t ptt = 0;
+    int ret = cat_debugOnRtx([&snap, &left, &timedOut, &ptt]() {
+        snap.status = *rtx_getStatus();
+        left = rtx_txTimeLeft();
+        timedOut = rtx_txTimedOut();
+        if (platform_getPttStatus())
+            ptt = 2;
+        else if (rtx_pttActive())
+            ptt = 1;
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZSP", 4);
+    appendHex(answer, ptt, 1);
+    appendFlag(answer, snap.status.opStatus == TX);
+    appendFlag(answer, snap.status.txDisable);
+    appendFlag(answer, timedOut);
+    appendHex(answer, snap.status.txTimeout, TX_SECONDS_DIGITS);
+    appendHex(answer, (left + MS_PER_S - 1) / MS_PER_S, TX_SECONDS_DIGITS);
+    return 0;
+}
+
 static CatDebugCommand rtxCommands[] = {
     { { 'C', 'L' }, catDebugClear, nullptr },
     { { 'S', 'Y' }, catDebugSystem, nullptr },
     { { 'B', 'B' }, catDebugBaseband, nullptr },
+    { { 'S', 'P' }, catDebugTransmit, nullptr },
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'B' }, catDebugBitErrors, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
