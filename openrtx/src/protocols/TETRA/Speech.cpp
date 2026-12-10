@@ -109,6 +109,21 @@ bool Speech::popFrame(uint8_t *bits)
     return true;
 }
 
+bool Speech::popFrames(uint8_t *bits, const size_t frames)
+{
+    // The only reader: what waits now is still there when it is taken
+    if (waiting() < frames)
+        return false;
+
+    Frame frame;
+    for (size_t i = 0; i < frames; i++) {
+        take(frame);
+        memcpy(&bits[i * FRAME_BITS], frame.bits.data(), FRAME_BITS);
+    }
+
+    return true;
+}
+
 bool Speech::queueEmpty()
 {
     return waiting() == 0;

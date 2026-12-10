@@ -109,7 +109,7 @@ int cat_cmdZZ(const CatRequest &req, CatAnswer &answer);
 /**
  * Register the debug commands reporting what the RTX receives, ZZRS, ZZRM,
  * ZZRD, ZZRA, ZZRG and ZZRP, the one replacing the P25 modem tuning,
- * ZZPT, and those of TETRA, ZZTS, ZZTC, ZZTA and ZZTB.
+ * ZZPT, and those of TETRA, ZZTS, ZZTC, ZZTA, ZZTB, ZZTM and ZZTH.
  */
 void cat_debugRtxInit();
 

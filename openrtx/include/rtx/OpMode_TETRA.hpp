@@ -16,6 +16,7 @@
 #include <memory>
 #include "OpMode.hpp"
 #include "core/audio_path.h"
+#include "protocols/TETRA/MobileTransmitter.hpp"
 
 /**
  * TETRA operating mode: trunked mode reception of a base station with its
@@ -46,6 +47,13 @@ public:
         int32_t offsetHz;      ///< Carrier offset of the signal.
         int32_t meanHz;        ///< Mean of the baseband, as a deviation.
         uint32_t txSlots;      ///< Slots sent with a burst in them.
+        uint32_t txSpeech;     ///< Speech frames sent to a cell.
+        uint32_t delivered;    ///< Texts a cell reported as delivered.
+        uint16_t callId;       ///< Call of the station on a cell.
+        uint8_t station;       ///< A TETRA::Mobile::State, on a cell.
+        uint8_t delivery;      ///< A TETRA::Mobile::Delivery.
+        bool attached;         ///< The cell accepted our group.
+        bool talking;          ///< Speech is being sent to a cell.
     };
 
     /**
@@ -92,6 +100,15 @@ public:
      * @return samples recorded so far, and the length asked for.
      */
     static size_t captured(size_t &wanted);
+
+    /**
+     * Leave the call on a trunked cell, or refuse the one that rings. To
+     * be called from the RTX thread.
+     *
+     * @return 0 on success, -ENOENT if there is no call, -ENOTSUP if the
+     * mode does not transmit on a cell.
+     */
+    static int hangUp();
 
     static constexpr size_t CAPTURE_MAX = 96000; ///< Two seconds.
 
@@ -226,6 +243,43 @@ private:
     void sendPacket(rtxStatus_t *const status);
 
     /**
+     * @return true if the station registers and transmits on a cell.
+     */
+    bool trunkedTx() const;
+
+    /**
+     * The part of reception that transmits on a cell: the PTT, the time of
+     * the uplink, the microphone and the messages to send.
+     *
+     * @param status: status of the RTX.
+     */
+    void trunked(rtxStatus_t *const status);
+
+    /**
+     * Give a message to the station on the cell, and tell the messaging
+     * layer what became of the one given before.
+     */
+    void trunkedPacket();
+
+    /**
+     * Take a burst for the uplink of the cell.
+     *
+     * @param kind: kind of burst.
+     * @param bits: its bits.
+     * @param count: number of bits.
+     * @param slot: slot of the uplink it goes in.
+     * @param start: sample of the reception that slot starts at.
+     */
+    void onBurst(const TETRA::MobileTransmitter::Burst kind,
+                 const uint8_t *bits, const size_t count,
+                 const struct tetra_time &slot, const uint32_t start);
+
+    static void burstHook(void *user, TETRA::MobileTransmitter::Burst kind,
+                          const uint8_t *bits, size_t count,
+                          const struct tetra_time &slot, uint32_t start);
+    static bool speechHook(void *user, uint8_t *frames, size_t count);
+
+    /**
      * Modulate a slot of the transmitter and send it to the radio.
      *
      * @param bits: the slot, one bit per byte.
@@ -303,6 +357,7 @@ private:
     std::unique_ptr<Context> ctx;           ///< Receive chain, while enabled.
     std::atomic<struct pktDesc *> rxPacket; ///< Descriptor to receive into.
     std::atomic<struct pktDesc *> txPacket; ///< Descriptor to transmit.
+    struct pktDesc *reportPacket;           ///< Text whose report is awaited.
     rtxStatus_t *current;                   ///< Status of this update.
     Setup setup;                            ///< What the receiver is for.
     Call call;                              ///< Call being heard.
@@ -311,12 +366,16 @@ private:
     uint32_t homeTx;                        ///< Channel TX frequency.
     uint32_t trafficRx;                     ///< Traffic channel followed.
     uint32_t trafficTx;                     ///< Its uplink.
+    uint32_t cellTx;                        ///< Uplink of the cell, or 0.
+    uint32_t rxSamples;                     ///< Samples received so far.
+    uint32_t reportDeadline;                ///< Sample the report is due by.
     pathId rxAudioPath;                     ///< Speaker path, or -1.
     pathId txAudioPath;                     ///< Microphone path, or -1.
     uint8_t trafficAge;                     ///< Blocks since a traffic slot.
     uint8_t posSeq;                         ///< Positions received.
     bool startRx;                           ///< Reception has to start.
     bool startCall;                         ///< The call set-up is to send.
+    bool pttHeld;                           ///< The PTT as the cell knows it.
     bool following;                         ///< On a traffic channel.
     bool receiving;                         ///< Speech is being received.
     bool txRefused;                         ///< The PTT held was refused.

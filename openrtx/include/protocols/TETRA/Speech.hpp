@@ -103,6 +103,15 @@ public:
     bool popFrame(uint8_t *bits);
 
     /**
+     * Take encoded frames without waiting for them: all of them or none.
+     *
+     * @param bits: the frames one after the other, one bit per element.
+     * @param frames: number of frames wanted.
+     * @return true if that many were taken.
+     */
+    bool popFrames(uint8_t *bits, const size_t frames);
+
+    /**
      * @return true when no frame waits in the queue.
      */
     bool queueEmpty();

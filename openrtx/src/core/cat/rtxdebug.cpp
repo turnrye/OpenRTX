@@ -76,6 +76,12 @@
  * - ZZTB: baseband recording for the calibration. ZZTB <n> starts one of n
  *   samples; ZZTB reads how many are recorded and asked for; ZZTB <offset>
  *   <count> reads up to 10 samples from an offset, 16-bit two's complement.
+ * - ZZTM: the station on a trunked cell: its state with the cell (a
+ *   TETRA::Mobile::State), what became of the last text (a
+ *   TETRA::Mobile::Delivery), group attached, talking; then the call
+ *   identifier, and the counters of bursts sent, speech frames sent and
+ *   texts reported as delivered.
+ * - ZZTH: leave the call on a trunked cell, or refuse the one that rings.
  *
  * The TETRA counters are six digits wide and wrap.
  *
@@ -1433,6 +1439,55 @@ static int catDebugTetraAudio(const CatRequest &req, CatAnswer &answer)
 }
 
 /**
+ * ZZTM: the TETRA station on a trunked cell.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraMobile(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_TETRA::Stats stats;
+    int ret = tetraStats(req, stats);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZTM ", 5);
+    answer.appendNumber(stats.station, 1, 16);
+    answer.appendNumber(stats.delivery, 1, 16);
+    answer.append(stats.attached ? '1' : '0');
+    answer.append(stats.talking ? '1' : '0');
+    answer.append(' ');
+    answer.appendNumber(stats.callId, 4, 16);
+
+    const uint32_t values[] = { stats.txSlots, stats.txSpeech,
+                                stats.delivered };
+    for (const uint32_t value : values) {
+        answer.append(' ');
+        answer.appendNumber(value, COUNTER_DIGITS, 16);
+    }
+
+    return 0;
+}
+
+/**
+ * ZZTH: leave the call of the TETRA station on a trunked cell.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraHangUp(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+
+    if (req.len != 0)
+        return -EINVAL;
+
+    return cat_debugOnRtx([]() { return OpMode_TETRA::hangUp(); });
+}
+
+/**
  * ZZTB: record the baseband of the TETRA receiver and read it back.
  *
  * @param req: request: nothing, a length, or an offset and a count.
@@ -1534,6 +1589,8 @@ static CatDebugCommand rtxCommands[] = {
     { { 'T', 'C' }, catDebugTetraReceiver, nullptr },
     { { 'T', 'A' }, catDebugTetraAudio, nullptr },
     { { 'T', 'B' }, catDebugTetraBaseband, nullptr },
+    { { 'T', 'M' }, catDebugTetraMobile, nullptr },
+    { { 'T', 'H' }, catDebugTetraHangUp, nullptr },
 #endif
 };
 

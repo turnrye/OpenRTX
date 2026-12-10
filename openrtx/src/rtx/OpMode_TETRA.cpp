@@ -46,6 +46,7 @@ struct OpMode_TETRA::Context {
     TETRA::DirectTransmitter slots;     ///< Calls and messages to slots.
     Modem::DqpskModulator modulator;    ///< Slots to baseband.
     Modem::BasebandOutput output;       ///< Baseband to the radio.
+    TETRA::MobileTransmitter uplink;    ///< The station on a cell.
 #endif
 };
 
@@ -60,6 +61,15 @@ static constexpr size_t SLOT_SAMPLES = 680;
 static constexpr size_t BURST_START = 17;
 static constexpr size_t BURST_SYMBOLS = 235;
 static constexpr size_t SPEECH_BITS = 137;
+
+/*
+ * On a cell: the samples of a slot at the rate of the receiver, the wait
+ * for the report of a text, and the symbols that end the pulses of a burst.
+ */
+static constexpr uint32_t RX_SLOT_SAMPLES =
+    (TETRA::Receiver::SAMPLE_RATE * SLOT_SYMBOLS) / 18000;
+static constexpr uint32_t REPORT_SAMPLES = 15 * TETRA::Receiver::SAMPLE_RATE;
+static constexpr size_t BURST_TAIL = 6;
 
 static_assert(sizeof(struct tetraPacket) <= MSG_PKT_MAX_SIZE,
               "TETRA messages must fit in an inbox packet buffer");
@@ -93,11 +103,12 @@ static void setPacketError(struct pktDesc *packet, const int error)
 }
 
 OpMode_TETRA::OpMode_TETRA() :
-    rxPacket(nullptr), txPacket(nullptr), current(nullptr), setup(), call(),
-    stats(), homeRx(0), homeTx(0), trafficRx(0), trafficTx(0), rxAudioPath(-1),
-    txAudioPath(-1), trafficAge(0), posSeq(0), startRx(false), startCall(false),
-    following(false), receiving(false), txRefused(false), rejectTone(false),
-    haveMessage(false)
+    rxPacket(nullptr), txPacket(nullptr), reportPacket(nullptr),
+    current(nullptr), setup(), call(), stats(), homeRx(0), homeTx(0),
+    trafficRx(0), trafficTx(0), cellTx(0), rxSamples(0), reportDeadline(0),
+    rxAudioPath(-1), txAudioPath(-1), trafficAge(0), posSeq(0), startRx(false),
+    startCall(false), pttHeld(false), following(false), receiving(false),
+    txRefused(false), rejectTone(false), haveMessage(false)
 {
 }
 
@@ -120,6 +131,14 @@ void OpMode_TETRA::getStats(Stats &stats)
     stats.meanHz = ctx.receiver.meanHz();
     stats.played = ctx.speech.getStats().played;
     stats.concealed = ctx.speech.getStats().concealed;
+#ifdef CONFIG_TETRA_TX
+    TETRA::Mobile &station = active->ctx->uplink.station();
+    stats.station = static_cast<uint8_t>(station.state());
+    stats.delivery = static_cast<uint8_t>(station.delivery());
+    stats.callId = station.callId();
+    stats.attached = station.attached();
+    stats.talking = ctx.uplink.talking();
+#endif
 }
 
 int OpMode_TETRA::startCapture(const size_t samples)
@@ -180,6 +199,10 @@ void OpMode_TETRA::enable()
     posSeq = 0;
     startRx = true;
     startCall = false;
+    pttHeld = false;
+    reportPacket = nullptr;
+    cellTx = 0;
+    rxSamples = 0;
     txAudioPath = -1;
     following = false;
     receiving = false;
@@ -298,6 +321,28 @@ bool OpMode_TETRA::mayTransmit() const
 #endif
 }
 
+bool OpMode_TETRA::trunkedTx() const
+{
+#ifdef CONFIG_TETRA_TX
+    return (setup.direct == false) && (setup.issi != 0);
+#else
+    return false;
+#endif
+}
+
+int OpMode_TETRA::hangUp()
+{
+#ifdef CONFIG_TETRA_TX
+    if ((active == nullptr) || (active->ctx == nullptr)
+        || (active->trunkedTx() == false))
+        return -ENOTSUP;
+
+    return active->ctx->uplink.station().hangUp() ? 0 : -ENOENT;
+#else
+    return -ENOTSUP;
+#endif
+}
+
 #ifdef CONFIG_TETRA_TX
 #ifdef PLATFORM_LINUX
 /**
@@ -315,6 +360,43 @@ static void writeBaseband(const int16_t *hertz, const int16_t *amplitude,
     if (outfile == NULL)
         return;
 
+    for (size_t i = 0; i < count; i++) {
+        fwrite(&hertz[i], sizeof(int16_t), 1, outfile);
+        fwrite(&amplitude[i], sizeof(int16_t), 1, outfile);
+    }
+    fclose(outfile);
+}
+
+/**
+ * On the emulator, keep the bursts sent to a cell in a file, each with the
+ * time it is sent at: a header, then for each sample the frequency in Hz
+ * and the amplitude. The samples start with the slot.
+ *
+ * @param kind: kind of burst, a TETRA::MobileTransmitter::Burst.
+ * @param slot: slot of the uplink.
+ * @param start: sample of the reception the slot starts at.
+ * @param frequency: frequency it is sent on, Hz.
+ * @param hertz: frequency samples.
+ * @param amplitude: amplitude samples.
+ * @param count: number of samples.
+ */
+static void writeUplink(const uint8_t kind, const struct tetra_time &slot,
+                        const uint32_t start, const uint32_t frequency,
+                        const int16_t *hertz, const int16_t *amplitude,
+                        const size_t count)
+{
+    static const char MAGIC[4] = { 'T', 'U', 'B', '1' };
+    FILE *outfile = fopen("/tmp/tetra_uplink.raw", "ab");
+    if (outfile == NULL)
+        return;
+
+    const uint8_t numbers[4] = { slot.mn, slot.fn, slot.tn, kind };
+    const uint32_t samples = static_cast<uint32_t>(count);
+    fwrite(MAGIC, sizeof(MAGIC), 1, outfile);
+    fwrite(&start, sizeof(start), 1, outfile);
+    fwrite(&frequency, sizeof(frequency), 1, outfile);
+    fwrite(numbers, sizeof(numbers), 1, outfile);
+    fwrite(&samples, sizeof(samples), 1, outfile);
     for (size_t i = 0; i < count; i++) {
         fwrite(&hertz[i], sizeof(int16_t), 1, outfile);
         fwrite(&amplitude[i], sizeof(int16_t), 1, outfile);
@@ -474,6 +556,150 @@ void OpMode_TETRA::slotHook(void *user, const uint8_t *bits, bool active)
 {
     static_cast<OpMode_TETRA *>(user)->onSlot(bits, active);
 }
+
+void OpMode_TETRA::trunked(rtxStatus_t *const status)
+{
+    TETRA::MobileTransmitter &uplink = ctx->uplink;
+    TETRA::Mobile &station = uplink.station();
+    struct tetra_time time;
+    int32_t ago;
+
+    const bool held = pttAsksTx(status);
+    if (ctx->receiver.slotTime(time, ago) == false) {
+        uplink.lost();
+        return;
+    }
+
+    // The PTT asks for the talk, or answers the call that rings
+    if (held != pttHeld) {
+        pttHeld = held;
+        const bool rings = (station.state() == TETRA::Mobile::State::RINGING);
+        const bool taken = (held && rings) ?
+                               station.answer() :
+                               station.ptt(held, setup.dstId,
+                                           setup.privateCall == false);
+        if (held && (taken == false))
+            refuseTx();
+    }
+
+    uplink.slot(time, rxSamples - static_cast<uint32_t>(ago));
+
+    // The microphone is encoded while the station talks
+    if (uplink.talking() && (txAudioPath < 0)) {
+        stopAudio();
+        txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
+        ctx->speech.startEncode(txAudioPath);
+    } else if ((uplink.talking() == false) && (txAudioPath >= 0)) {
+        ctx->speech.stop();
+        audioPath_release(txAudioPath);
+        txAudioPath = -1;
+    }
+
+    trunkedPacket();
+}
+
+void OpMode_TETRA::trunkedPacket()
+{
+    using Delivery = TETRA::Mobile::Delivery;
+    TETRA::Mobile &station = ctx->uplink.station();
+
+    // The text sent before: done when the cell reports its delivery
+    if (reportPacket != nullptr) {
+        const Delivery delivery = station.delivery();
+        const bool late = (static_cast<int32_t>(rxSamples - reportDeadline)
+                           > 0);
+        if ((delivery == Delivery::WAITING) && (late == false))
+            return;
+
+        if (delivery == Delivery::DELIVERED) {
+            stats.delivered += 1;
+            reportPacket->res = static_cast<ssize_t>(reportPacket->size);
+            reportPacket->status = PKT_STATUS_DONE;
+        } else {
+            setPacketError(reportPacket, late ? -ETIMEDOUT : -EIO);
+        }
+        reportPacket = nullptr;
+    }
+
+    struct pktDesc *descriptor = txPacket.exchange(nullptr);
+    if (descriptor == nullptr)
+        return;
+
+    const struct tetraPacket *packet =
+        static_cast<const struct tetraPacket *>(descriptor->buffer);
+    const uint32_t dst = strtoul(packet->dst, nullptr, 10);
+    if (packet->kind == TETRA_SDS_KIND_STATUS) {
+        // A status has no report: it is done once the station has it
+        if (station.sendStatus(dst, packet->status) == false) {
+            setPacketError(descriptor, -EBUSY);
+            return;
+        }
+
+        descriptor->res = static_cast<ssize_t>(descriptor->size);
+        descriptor->status = PKT_STATUS_DONE;
+        return;
+    }
+
+    char text[TETRA::MobileUplink::TEXT_MAX + 1];
+    toLatin1(packet->text, text, sizeof(text));
+    if (station.sendText(dst, text) == false) {
+        setPacketError(descriptor, -EBUSY);
+        return;
+    }
+
+    reportPacket = descriptor;
+    reportDeadline = rxSamples + REPORT_SAMPLES;
+}
+
+void OpMode_TETRA::onBurst(const TETRA::MobileTransmitter::Burst kind,
+                           const uint8_t *bits, const size_t count,
+                           const struct tetra_time &slot, const uint32_t start)
+{
+    using Burst = TETRA::MobileTransmitter::Burst;
+
+    // The guard period of the slot, less what the pulses take to come
+    // out, then the burst and the end of its last pulses
+    static constexpr size_t GUARD = (TETRA::MobileTransmitter::GUARD_BITS / 2)
+                                  - Modem::DqpskModulator::DELAY;
+    int16_t hertz[SLOT_SAMPLES];
+    int16_t amplitude[SLOT_SAMPLES];
+    Modem::DqpskModulator &mod = ctx->modulator;
+
+    mod.init(TX_DECIMATION);
+    size_t n = mod.modulateFm(nullptr, GUARD, hertz, amplitude);
+    n += mod.modulateFm(bits, count / 2, &hertz[n], &amplitude[n]);
+    n += mod.modulateFm(nullptr, BURST_TAIL, &hertz[n], &amplitude[n]);
+
+    stats.txSlots += 1;
+    if (kind == Burst::TRAFFIC)
+        stats.txSpeech += 2;
+    else if (kind == Burst::STEALING)
+        stats.txSpeech += 1;
+
+#ifdef PLATFORM_LINUX
+    writeUplink(static_cast<uint8_t>(kind), slot, start, current->txFrequency,
+                hertz, amplitude, n);
+#else
+    // No radio keys its transmitter for one slot at a given sample yet
+    (void)slot;
+    (void)start;
+#endif
+}
+
+void OpMode_TETRA::burstHook(void *user, TETRA::MobileTransmitter::Burst kind,
+                             const uint8_t *bits, size_t count,
+                             const struct tetra_time &slot, uint32_t start)
+{
+    static_cast<OpMode_TETRA *>(user)->onBurst(kind, bits, count, slot, start);
+}
+
+bool OpMode_TETRA::speechHook(void *user, uint8_t *frames, size_t count)
+{
+    OpMode_TETRA *mode = static_cast<OpMode_TETRA *>(user);
+
+    return (mode->txAudioPath >= 0)
+        && mode->ctx->speech.popFrames(frames, count);
+}
 #else
 void OpMode_TETRA::txState(rtxStatus_t *const status)
 {
@@ -503,6 +729,7 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
         ctx->input.start(TETRA::Receiver::SAMPLE_RATE);
         radio_enableRx();
         ctx->receiver.restart();
+        rxSamples = 0;
         call = {};
         following = false;
         trafficAge = TRAFFIC_HOLD;
@@ -527,6 +754,7 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
     }
 
     ctx->receiver.process(block.data, block.len);
+    rxSamples += block.len;
 
     int32_t offset;
     if (ctx->receiver.carrierOffset(offset))
@@ -543,6 +771,14 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
         stopAudio();
 
     deliverMessage();
+
+#ifdef CONFIG_TETRA_TX
+    // On a cell the station transmits between the slots it receives
+    if (trunkedTx()) {
+        trunked(status);
+        return;
+    }
+#endif
 
     if (pttAsksTx(status)) {
         if (mayTransmit()) {
@@ -606,7 +842,12 @@ void OpMode_TETRA::configure(rtxStatus_t *const status, const bool newCfg)
     ctx->built = true;
     call = {};
     following = false;
+    cellTx = 0;
     stats.offsetHz = 0;
+#ifdef CONFIG_TETRA_TX
+    ctx->uplink.init(setup.issi, setup.privateCall ? 0 : setup.dstId, burstHook,
+                     speechHook, this, RX_SLOT_SAMPLES);
+#endif
 }
 
 void OpMode_TETRA::report(rtxStatus_t *const status)
@@ -639,13 +880,29 @@ void OpMode_TETRA::report(rtxStatus_t *const status)
 
 void OpMode_TETRA::tune(rtxStatus_t *const status)
 {
+    // A station that transmits on a cell does so where the cell says
+    const uint32_t mainTx = (trunkedTx() && (cellTx != 0)) ? cellTx : homeTx;
     status->rxFrequency = following ? trafficRx : homeRx;
-    status->txFrequency = following ? trafficTx : homeTx;
+    status->txFrequency = following ? trafficTx : mainTx;
     radio_updateConfiguration();
 }
 
 void OpMode_TETRA::onEvent(const struct tetra_event *ev)
 {
+#ifdef CONFIG_TETRA_TX
+    if (trunkedTx() && (ev->uplink == false)) {
+        ctx->uplink.event(*ev);
+
+        // The uplink of the cell is where its system information puts it
+        if ((ev->type == TETRA_EV_CELL) && ev->u.cell->have_sysinfo
+            && (ev->u.cell->ul_freq_hz != cellTx)) {
+            cellTx = ev->u.cell->ul_freq_hz;
+            if (following == false)
+                tune(current);
+        }
+    }
+#endif
+
     switch (ev->type) {
         case TETRA_EV_CALL:
             // What mobiles send to the base station is not a call to hear
@@ -718,7 +975,9 @@ void OpMode_TETRA::onCall(const struct tetra_call &event)
 void OpMode_TETRA::onTraffic(const struct tetra_traffic &traffic)
 {
     stats.trafficSlots += 1;
-    if (call.valid == false)
+
+    // What comes down while we talk is not played
+    if ((call.valid == false) || (txAudioPath >= 0))
         return;
 
     trafficAge = 0;
@@ -801,6 +1060,14 @@ bool OpMode_TETRA::onRetune(const struct tetra_retune &retune)
         following = false;
     }
 
+#ifdef CONFIG_TETRA_TX
+    // The slot of the call is where the station talks
+    uint8_t slot = 0;
+    while (following && (slot < 4) && ((retune.timeslots & (1u << slot)) == 0))
+        slot++;
+    ctx->uplink.setCallSlot(following ? (slot + 1) : 0);
+#endif
+
     stats.retunes += 1;
     tune(current);
 
@@ -843,6 +1110,8 @@ void OpMode_TETRA::cancelPackets()
 {
     setPacketError(rxPacket.exchange(nullptr), -ECANCELED);
     setPacketError(txPacket.exchange(nullptr), -ECANCELED);
+    setPacketError(reportPacket, -ECANCELED);
+    reportPacket = nullptr;
 }
 
 bool OpMode_TETRA::pttAsksTx(const rtxStatus_t *const status)
