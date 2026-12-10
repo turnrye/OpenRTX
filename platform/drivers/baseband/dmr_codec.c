@@ -26,6 +26,7 @@
 
 #include "interfaces/dmr_codec.h"
 #include "core/dmr_debug.h"
+#include "core/crc.h"
 #include <pthread.h>
 #include <string.h>
 
@@ -145,33 +146,6 @@ static uint8_t decEccState[ECC_STATE_SIZE] __attribute__((aligned(4)));
 static uint8_t fecStats[FEC_STATS_SIZE] __attribute__((aligned(4)));
 static bool ready = false;
 
-#if defined(PLATFORM_CS7000P)
-/**
- * CRC32 as zlib computes it, four bits at a time to keep the table small.
- *
- * @param data: data to check.
- * @param len: its length, in bytes.
- * @return the CRC32.
- */
-static uint32_t crc32(const uint8_t *data, size_t len)
-{
-    static const uint32_t table[16] = {
-        0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4,
-        0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C,
-        0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C
-    };
-    uint32_t crc = 0xFFFFFFFF;
-
-    for (size_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        crc = (crc >> 4) ^ table[crc & 0x0F];
-        crc = (crc >> 4) ^ table[crc & 0x0F];
-    }
-
-    return ~crc;
-}
-#endif
-
 bool dmr_codec_available(void)
 {
 #if defined(PLATFORM_CS7000P)
@@ -184,7 +158,7 @@ bool dmr_codec_available(void)
     if (found == 0) {
         const uint8_t *region = (const uint8_t *)AMBE_REGION_START;
         size_t len = AMBE_REGION_END - AMBE_REGION_START;
-        found = (crc32(region, len) == AMBE_REGION_CRC32) ? 1 : 2;
+        found = (crc_32(region, len) == AMBE_REGION_CRC32) ? 1 : 2;
     }
 
     return found == 1;

@@ -51,6 +51,16 @@ uint16_t crc_ccitt(const void *data, const size_t len);
  */
 uint8_t crc_oneWire(const uint8_t *data, const size_t len);
 
+/**
+ * Compute the 32-bit CRC of zlib, Ethernet and PNG over a given block of data:
+ * polynomial 0x04C11DB7, reflected, initial value and final XOR 0xFFFFFFFF.
+ *
+ * @param data: input data.
+ * @param len: data length, in bytes.
+ * @return 32-bit CRC.
+ */
+uint32_t crc_32(const void *data, const size_t len);
+
 #ifdef __cplusplus
 }
 #endif
