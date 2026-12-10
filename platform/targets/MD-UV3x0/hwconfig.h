@@ -60,6 +60,9 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
 /*
  * P25 modem tuning, not yet measured on the bench. P25 runs the same baseband
  * path as M17 and both map dibit 01 to +3, so the inversions are those M17

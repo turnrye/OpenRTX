@@ -125,6 +125,8 @@ UiText modeLabel(uint8_t mode)
             return STR(dmr);
         case OPMODE_P25:
             return STR(p25);
+        case OPMODE_DSTAR:
+            return STR(dstar);
         default:
             return STR(fm);
     }

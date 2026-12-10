@@ -65,6 +65,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/core/call_session.c',
+               'openrtx/src/core/vocoder_none.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -108,6 +109,26 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/MessageSource.cpp']
 
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
+
+##
+## D-STAR protocol sources, layers 1 to 3
+##
+dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp',
+             'openrtx/src/protocols/DSTAR/SlowDataEncoder.cpp',
+             'openrtx/src/protocols/DSTAR/SlowDataDecoder.cpp',
+             'openrtx/src/protocols/DSTAR/HeaderFec.cpp',
+             'openrtx/src/protocols/DSTAR/FrameEncoder.cpp',
+             'openrtx/src/protocols/DSTAR/FrameDecoder.cpp']
+
+# GMSK modem, on the baseband streams
+dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',
+                   'openrtx/src/protocols/DSTAR/Demodulator.cpp']
+
+openrtx_src += dstar_src + dstar_modem_src
+
+# Operating mode and its station list, on the targets with D-STAR
+dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp',
+                 'openrtx/src/core/dstar_stations.c']
 
 ##
 ## P25 (TIA-102 Phase 1) sources
@@ -241,6 +262,7 @@ cat_src = ['openrtx/src/core/cat/cat.cpp',
            'openrtx/src/core/cat/levels.cpp',
            'openrtx/src/core/cat/m17.cpp',
            'openrtx/src/core/cat/digital.cpp',
+           'openrtx/src/core/cat/dstar.cpp',
            'openrtx/src/core/cat/messages.cpp',
            'openrtx/src/core/cat/system.cpp',
            'openrtx/src/core/cat/vfo.cpp']
@@ -564,6 +586,7 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
+linux_src  += dstar_rtx_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''}
 linux_def  += cat_def
@@ -651,6 +674,7 @@ md3x0_inc = ['platform/targets/MD-3x0']
 md3x0_def = {'PLATFORM_MD3x0': '', 'timegm': 'mktime'}
 
 md3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src
+md3x0_src += dstar_rtx_src
 md3x0_inc += openrtx_inc + stm32f405_inc
 md3x0_def += openrtx_def + stm32f405_def
 
@@ -679,6 +703,7 @@ mduv3x0_inc = ['platform/targets/MD-UV3x0']
 mduv3x0_def =  {'PLATFORM_MDUV3x0': '', 'timegm': 'mktime'}
 
 mduv3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src + p25_src + p25_src_com + p25_modem_src
+mduv3x0_src += dstar_rtx_src
 mduv3x0_inc += openrtx_inc + stm32f405_inc
 mduv3x0_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 mduv3x0_src += cat_src
@@ -749,6 +774,7 @@ mod17_inc = ['platform/targets/Module17']
 mod17_def = {'PLATFORM_MOD17': ''}
 
 mod17_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
+mod17_src += dstar_rtx_src
 mod17_inc += openrtx_inc + stm32f405_inc
 mod17_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 
@@ -782,6 +808,7 @@ cs7000_inc = ['platform/targets/CS7000']
 cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
+cs7000_src += dstar_rtx_src
 cs7000_inc += openrtx_inc + stm32f405_inc
 cs7000_def += openrtx_def + stm32f405_def
 
@@ -819,6 +846,7 @@ cs7000p_inc = ['platform/targets/CS7000-PLUS']
 cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
+cs7000p_src += dstar_rtx_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
 cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 cs7000p_src += cat_src
@@ -843,6 +871,7 @@ dm1701_inc = ['platform/targets/DM-1701']
 dm1701_def = {'PLATFORM_DM1701': '', 'timegm': 'mktime'}
 
 dm1701_src += openrtx_src + stm32f405_src + ui_src + mdx_src
+dm1701_src += dstar_rtx_src
 dm1701_inc += openrtx_inc + stm32f405_inc
 dm1701_def += openrtx_def + stm32f405_def
 
@@ -1832,6 +1861,7 @@ rtttl_test = executable('rtttl_test',
 tones_test = executable('tones_test',
                         sources : ['tests/unit/tones_test.cpp',
                                    'openrtx/src/core/tones.c',
+               'openrtx/src/core/vocoder_none.c',
                                    'openrtx/src/core/rtttl.c'],
                         c_args  : linux_c_args,
                         cpp_args: linux_cpp_args,
@@ -2215,6 +2245,11 @@ dmr_stations_test = executable('dmr_stations_test',
                                          + ['tests/unit/dmr_stations_test.cpp'],
                                kwargs  : unit_test_opts)
 
+dstar_stations_test = executable('dstar_stations_test',
+                                 sources : unit_test_src
+                                           + ['tests/unit/dstar_stations_test.cpp'],
+                                 kwargs  : unit_test_opts)
+
 m17_gnss_test = executable('m17_gnss_test',
                            sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
                            kwargs  : unit_test_opts)
@@ -2251,6 +2286,41 @@ messages_sources_test = executable('messages_sources_test',
                                               'openrtx/src/protocols/P25/SmsPacket.cpp',
                                               'tests/unit/messages_sources.cpp'],
                                    kwargs  : unit_test_opts)
+
+crc_test = executable('crc_test',
+                      sources : ['openrtx/src/core/crc.c', 'tests/unit/crc.cpp'],
+                      kwargs  : unit_test_opts)
+
+viterbi_test = executable('viterbi_test',
+                          sources : ['tests/unit/viterbi.cpp'],
+                          kwargs  : unit_test_opts)
+
+gmsk_test = executable('gmsk_test',
+                       sources : ['tests/unit/gmsk.cpp'],
+                       kwargs  : unit_test_opts)
+
+dstar_header_test = executable('dstar_header_test',
+                               sources : ['openrtx/src/core/crc.c',
+                                          'tests/unit/DSTAR_header.cpp']
+                                         + dstar_src,
+                               kwargs  : unit_test_opts)
+
+dstar_slowdata_test = executable('dstar_slowdata_test',
+                                 sources : ['openrtx/src/core/crc.c',
+                                            'tests/unit/DSTAR_slowdata.cpp']
+                                           + dstar_src,
+                                 kwargs  : unit_test_opts)
+
+dstar_frame_test = executable('dstar_frame_test',
+                              sources : ['openrtx/src/core/crc.c',
+                                         'tests/unit/DSTAR_frame.cpp']
+                                        + dstar_src,
+                              kwargs  : unit_test_opts)
+
+dstar_modem_test = executable('dstar_modem_test',
+                              sources : unit_test_src
+                                        + ['tests/unit/DSTAR_modem.cpp'],
+                              kwargs  : unit_test_opts)
 
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
@@ -2376,8 +2446,16 @@ test('M17 GNSS Meta Test', m17_gnss_test)
 test('Stations Test', stations_test)
 test('M17 Stations Test', m17_stations_test)
 test('DMR Stations Test', dmr_stations_test)
+test('D-STAR Stations Test', dstar_stations_test)
 test('P25 PDU Packet Test', p25_pdu_test)
 test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
 test('P25 SMS Packet Test', p25_sms_packet_test)
 test('P25 SMS Source Test', p25_sms_test)
 test('Message Sources Test', messages_sources_test)
+test('CRC Unit Test', crc_test)
+test('Viterbi Unit Test', viterbi_test)
+test('GMSK Unit Test', gmsk_test)
+test('D-STAR Header Unit Test', dstar_header_test)
+test('D-STAR Slow Data Unit Test', dstar_slowdata_test)
+test('D-STAR Frame Unit Test', dstar_frame_test)
+test('D-STAR Modem Loopback Test', dstar_modem_test)

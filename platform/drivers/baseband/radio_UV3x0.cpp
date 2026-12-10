@@ -213,6 +213,7 @@ void radio_setOpmode(const enum opmode mode)
             break;
 
         case OPMODE_M17:
+        case OPMODE_DSTAR:
             at1846s.setOpMode(AT1846S_OpMode::DMR); // AT1846S in DMR mode, disables RX filter
             at1846s.setBandwidth(AT1846S_BW::_25);  // Set bandwidth to 25kHz for proper deviation
             C6000.fmMode();                         // HR_C6000 in FM mode
@@ -326,6 +327,7 @@ void radio_enableTx()
             break;
 
         case OPMODE_M17:
+        case OPMODE_DSTAR:
             C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 

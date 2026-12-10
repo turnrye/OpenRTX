@@ -75,3 +75,23 @@ uint32_t crc_32(const void *data, const size_t len)
 
     return ~crc;
 }
+
+uint16_t crc_x25(const void *data, const size_t len)
+{
+    static const uint16_t POLY_REFLECTED = 0x8408;
+    uint16_t crc = 0xFFFF;
+    const uint8_t *buf = ((const uint8_t *)data);
+
+    for (size_t i = 0; i < len; i++) {
+        crc ^= buf[i];
+
+        for (uint8_t bit = 0; bit < 8; bit++) {
+            if ((crc & 0x0001) != 0)
+                crc = (crc >> 1) ^ POLY_REFLECTED;
+            else
+                crc = crc >> 1;
+        }
+    }
+
+    return (uint16_t)~crc;
+}

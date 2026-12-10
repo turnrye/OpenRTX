@@ -291,5 +291,7 @@ const stringsTable_t englishStrings =
     // i18n: P25 modulation name, used by simulcast (LSM) systems; usually
     // kept as is
     .cqpsk             = N_("CQPSK"),
+    // i18n: the D-STAR digital mode, as JARL names it
+    .dstar             = N_("D-STAR"),
 };
 #endif  // ENGLISHSTRINGS_H

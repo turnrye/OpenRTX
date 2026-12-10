@@ -102,6 +102,9 @@ static constexpr uint8_t MODES[] = {
 #ifdef CONFIG_P25
     OPMODE_P25,
 #endif
+#ifdef CONFIG_DSTAR
+    OPMODE_DSTAR,
+#endif
 };
 
 /**
@@ -137,7 +140,8 @@ UiText bandwidthLabel(uint8_t bandwidth);
 /**
  * Get the label of an operating mode.
  *
- * @param mode: OPMODE_FM, OPMODE_DMR, OPMODE_M17 or OPMODE_P25.
+ * @param mode: OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_P25 or
+ * OPMODE_DSTAR.
  * @return the label.
  */
 UiText modeLabel(uint8_t mode);

@@ -872,3 +872,8 @@ msgstr ""
 #: openrtx/include/ui/EnglishStrings.h
 msgid "CQPSK"
 msgstr ""
+
+#. i18n: the D-STAR digital mode, as JARL names it
+#: openrtx/include/ui/EnglishStrings.h
+msgid "D-STAR"
+msgstr ""

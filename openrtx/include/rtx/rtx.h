@@ -176,6 +176,23 @@ typedef struct {
     } p25Trunk;
 #endif
 
+#ifdef CONFIG_DSTAR
+    char dstarSuffix[5];         /**< D-STAR own callsign suffix     */
+    char dstarUr[9];             /**< D-STAR UR to send              */
+    char dstarRpt1[9];           /**< D-STAR RPT1 to send            */
+    char dstarRpt2[9];           /**< D-STAR RPT2 to send            */
+    char dstarMessage[21];       /**< D-STAR text message to send    */
+    char dstarRxMy[9];           /**< D-STAR received MY             */
+    char dstarRxSuffix[5];       /**< D-STAR received MY suffix      */
+    char dstarRxUr[9];           /**< D-STAR received UR             */
+    char dstarRxRpt1[9];         /**< D-STAR received RPT1           */
+    char dstarRxRpt2[9];         /**< D-STAR received RPT2           */
+    char dstarRxText[21];        /**< D-STAR received text message   */
+    uint8_t dstarRxFlags[3];     /**< D-STAR received header flags   */
+    uint8_t dstarRxFastData : 1; /**< D-STAR frames carry fast data */
+    uint8_t                 : 7;
+#endif
+
     struct {
         uint8_t seq;      /**< Bumped for each GNSS metadata received   */
         uint8_t valid;    /**< Bit 0 coordinates, 1 altitude, 2 velocity */
@@ -208,7 +225,8 @@ enum opmode {
     OPMODE_FM = 1,   /**< Analog FM          */
     OPMODE_DMR = 2,  /**< DMR                */
     OPMODE_M17 = 3,  /**< M17                */
-    OPMODE_P25 = 4   /**< P25                */
+    OPMODE_P25 = 4,  /**< P25                */
+    OPMODE_DSTAR = 5 /**< D-STAR             */
 };
 
 /**

@@ -15,6 +15,9 @@
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
+#ifdef CONFIG_DSTAR
+#include "rtx/OpMode_DSTAR.hpp"
+#endif
 
 #include <atomic>
 #include "interfaces/platform.h"
@@ -36,6 +39,9 @@ static OpMode_DMR dmrMode; // DMR mode handler
 #endif
 #ifdef CONFIG_P25
 static OpMode_P25 p25Mode; // P25 mode handler
+#endif
+#ifdef CONFIG_DSTAR
+static OpMode_DSTAR dstarMode; // D-STAR mode handler
 #endif
 
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
@@ -202,6 +208,11 @@ void rtx_task()
 #ifdef CONFIG_P25
                 case OPMODE_P25:
                     newMode = &p25Mode;
+                    break;
+#endif
+#ifdef CONFIG_DSTAR
+                case OPMODE_DSTAR:
+                    newMode = &dstarMode;
                     break;
 #endif
                 default:

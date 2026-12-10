@@ -25,4 +25,7 @@
 
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
 #endif /* HWCONFIG_H */

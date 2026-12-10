@@ -136,8 +136,10 @@ target_sources(app
     openrtx/src/core/stations.c
     openrtx/src/core/m17_stations.c
     openrtx/src/core/dmr_stations.c
+    openrtx/src/core/dstar_stations.c
     openrtx/src/core/dmr_debug.c
     openrtx/src/core/dmr_audio.c
+    openrtx/src/core/vocoder_none.c
     openrtx/src/core/rtttl.c
     openrtx/src/core/tones.c
     openrtx/src/core/data_slicer.c
@@ -148,6 +150,7 @@ target_sources(app
     openrtx/src/rtx/TxTimeout.cpp
     openrtx/src/rtx/OpMode_FM.cpp
     openrtx/src/rtx/OpMode_M17.cpp
+    openrtx/src/rtx/OpMode_DSTAR.cpp
     openrtx/src/protocols/modem/BasebandInput.cpp
     openrtx/src/protocols/modem/BasebandOutput.cpp
     openrtx/src/protocols/modem/GardnerTed.cpp
@@ -164,6 +167,14 @@ target_sources(app
     openrtx/src/protocols/M17/PacketFramer.cpp
     openrtx/src/protocols/M17/SmsPacket.cpp
     openrtx/src/protocols/M17/MessageSource.cpp
+    openrtx/src/protocols/DSTAR/Header.cpp
+    openrtx/src/protocols/DSTAR/SlowDataEncoder.cpp
+    openrtx/src/protocols/DSTAR/SlowDataDecoder.cpp
+    openrtx/src/protocols/DSTAR/HeaderFec.cpp
+    openrtx/src/protocols/DSTAR/FrameEncoder.cpp
+    openrtx/src/protocols/DSTAR/FrameDecoder.cpp
+    openrtx/src/protocols/DSTAR/Modulator.cpp
+    openrtx/src/protocols/DSTAR/Demodulator.cpp
 
     openrtx/src/ui/app/ui_shim.cpp
     openrtx/src/ui/base/Object.cpp

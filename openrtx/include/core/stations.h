@@ -41,6 +41,7 @@ enum stationValid {
 enum stationCarrier {
     STATION_CARRIER_M17 = 0, ///< M17 voice or packet stream.
     STATION_CARRIER_DMR,     ///< DMR call or packet data.
+    STATION_CARRIER_DSTAR,   ///< D-STAR transmission.
 };
 
 struct station {

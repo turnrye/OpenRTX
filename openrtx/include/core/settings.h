@@ -165,6 +165,11 @@ struct settings
     uint8_t  call_hang       : 5,  ///< Private call hang time, enum callHang
              call_answer_off : 1,  ///< Do not answer a private call received
              _call_reserved  : 2;  ///< Reserved for future use, keep set to 0
+    char     dstar_suffix[5];      ///< D-STAR suffix of the callsign
+    char     dstar_ur[9];          ///< D-STAR UR: CQCQCQ, a callsign or command
+    char     dstar_rpt1[9];        ///< D-STAR RPT1: the repeater, or DIRECT
+    char     dstar_rpt2[9];        ///< D-STAR RPT2: its gateway, or DIRECT
+    char     dstar_message[21];    ///< D-STAR slow data text message
 }
 __attribute__((packed));
 
@@ -212,6 +217,11 @@ static const struct settings default_settings =
     CALL_HANG_DEFAULT,            // Private call hang time, 10 s
     0,                            // Answer private calls received
     0,                            // not used
+    "",                           // No D-STAR suffix
+    "CQCQCQ",                     // D-STAR UR, a call to all
+    "DIRECT",                     // D-STAR RPT1, simplex
+    "DIRECT",                     // D-STAR RPT2, simplex
+    "OpenRTX",                    // Default D-STAR message
 };
 
 /**

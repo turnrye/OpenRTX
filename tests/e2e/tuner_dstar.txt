@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+
+# The tuner in D-STAR: MONI+5 steps the mode FM -> M17 -> DMR -> P25 ->
+# D-STAR. D-STAR shows the UR it calls, CQCQCQ by default, which '#' picks
+# or types in.
+rssi 0
+wait_stable 5000 3
+keycombo MONI 5
+wait_stable
+keycombo MONI 5
+wait_stable
+keycombo MONI 5
+wait_stable
+keycombo MONI 5
+wait_stable
+screenshot_sync tuner_dstar.bmp
+# The UR picker, CQCQCQ first.
+key HASH
+wait_stable
+screenshot_sync tuner_dstar_ur_pick.bmp
+key ESC
+wait_stable
+# And back to FM.
+keycombo MONI 5
+wait_stable
+screenshot_sync tuner_dstar_fm.bmp
+quit

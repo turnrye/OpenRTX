@@ -215,6 +215,7 @@ typedef struct
     const char* modulation;
     const char* c4fm;
     const char* cqpsk;
+    const char* dstar;
 }
 stringsTable_t;
 

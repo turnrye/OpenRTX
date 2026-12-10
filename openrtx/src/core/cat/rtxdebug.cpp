@@ -48,6 +48,20 @@
  * - ZZPT: TX preamble, TX level, TX inversion, RX inversion; with the four
  *   values, sets them.
  *
+ * And D-STAR, received and tuned:
+ *
+ * - ZZRX: header valid, then MY, its suffix and UR, space padded to 8, 4
+ *   and 8 characters;
+ * - ZZRY: RPT1 and RPT2, space padded to 8 characters, and the three flag
+ *   bytes of the header;
+ * - ZZRT: fast data received, then the text message as 20 bytes of
+ *   hexadecimal ASCII, padded with 00;
+ * - ZZRC: reception counters since boot, 16 bits each: headers valid and
+ *   bad, frames, data syncs, text messages, fast data blocks, ends and
+ *   lost locks;
+ * - ZZXT: TX level, TX inversion, RX inversion, the inversions on top of
+ *   M17's; with the three values, sets them.
+ *
  * Numbers are hexadecimal, as in every debug answer; the RSSI is a 16-bit
  * two's complement value in dBm.
  *
@@ -88,6 +102,9 @@
 #ifdef CONFIG_P25
 #include "protocols/P25/modem/AudioCodec.hpp"
 #include "rtx/OpMode_P25.hpp"
+#endif
+#ifdef CONFIG_DSTAR
+#include "rtx/OpMode_DSTAR.hpp"
 #endif
 #include <algorithm>
 #include <array>
@@ -1035,6 +1052,205 @@ static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
 }
 #endif
 
+#ifdef CONFIG_DSTAR
+// Characters of a D-STAR callsign field, and of the suffix
+static constexpr size_t DSTAR_CALL_CHARS = 8;
+static constexpr size_t DSTAR_SUFFIX_CHARS = 4;
+
+// Bytes of the D-STAR text message
+static constexpr size_t DSTAR_TEXT_BYTES = 20;
+
+// Hexadecimal digits of a D-STAR counter, and the bits sent
+static constexpr size_t DSTAR_COUNT_DIGITS = 4;
+static constexpr uint32_t DSTAR_COUNT_MASK = 0xFFFF;
+
+// Hexadecimal digits of the D-STAR TX level, and its range
+static constexpr size_t DSTAR_LEVEL_DIGITS = 4;
+static constexpr uint32_t DSTAR_LEVEL_MIN = 1;
+static constexpr uint32_t DSTAR_LEVEL_MAX = INT16_MAX;
+
+/**
+ * Append a D-STAR field after a space, padded with spaces to its width.
+ *
+ * @param answer: answer to append to.
+ * @param text: field, null-terminated within width + 1 bytes.
+ * @param width: width of the field.
+ */
+static void appendField(CatAnswer &answer, const char *text, const size_t width)
+{
+    const size_t len = strnlen(text, width);
+
+    answer.append(' ');
+    answer.append(text, len);
+    for (size_t i = len; i < width; i++)
+        answer.append(' ');
+}
+
+/**
+ * ZZRX: D-STAR header valid, MY, suffix and UR.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDstarCall(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    const bool valid = (snap.status.opMode == OPMODE_DSTAR)
+                    && snap.status.lsfOk;
+    answer.append("ZZRX", 4);
+    appendFlag(answer, valid);
+    appendField(answer, snap.status.dstarRxMy, DSTAR_CALL_CHARS);
+    appendField(answer, snap.status.dstarRxSuffix, DSTAR_SUFFIX_CHARS);
+    appendField(answer, snap.status.dstarRxUr, DSTAR_CALL_CHARS);
+    return 0;
+}
+
+/**
+ * ZZRY: D-STAR RPT1, RPT2 and header flags.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDstarRoute(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRY", 4);
+    appendField(answer, snap.status.dstarRxRpt1, DSTAR_CALL_CHARS);
+    appendField(answer, snap.status.dstarRxRpt2, DSTAR_CALL_CHARS);
+    answer.append(' ');
+    for (const uint8_t flag : snap.status.dstarRxFlags)
+        answer.appendNumber(flag, 2, 16);
+    return 0;
+}
+
+/**
+ * ZZRT: D-STAR fast data and text message.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDstarText(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    const char *text = snap.status.dstarRxText;
+    const size_t len = strnlen(text, DSTAR_TEXT_BYTES);
+
+    answer.append("ZZRT", 4);
+    appendFlag(answer, snap.status.dstarRxFastData != 0);
+    answer.append(' ');
+    for (size_t i = 0; i < DSTAR_TEXT_BYTES; i++) {
+        const uint8_t c = (i < len) ? static_cast<uint8_t>(text[i]) : 0;
+        answer.appendNumber(c, 2, 16);
+    }
+    return 0;
+}
+
+/**
+ * ZZRC: D-STAR reception counters.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDstarCounters(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    OpMode_DSTAR::Stats stats;
+    int ret = cat_debugOnRtx([&stats]() {
+        OpMode_DSTAR::getStats(stats);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    const uint32_t values[] = {
+        stats.headers, stats.badHeaders, stats.frames, stats.syncs,
+        stats.texts,   stats.fastData,   stats.ends,   stats.losses,
+    };
+
+    answer.append("ZZRC", 4);
+    for (const uint32_t value : values) {
+        answer.append(' ');
+        answer.appendNumber(value & DSTAR_COUNT_MASK, DSTAR_COUNT_DIGITS, 16);
+    }
+    return 0;
+}
+
+/**
+ * ZZXT: the D-STAR modem tuning, TX level, TX inversion and RX inversion;
+ * with those three values, replaces it.
+ *
+ * @param req: request, without parameters or with the three values.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDstarTuning(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_DSTAR::Tuning tuning;
+
+    if (req.len == 0) {
+        int ret = cat_debugOnRtx([&tuning]() {
+            tuning = OpMode_DSTAR::tuning();
+            return 0;
+        });
+        if (ret < 0)
+            return ret;
+
+        answer.append("ZZXT ", 5);
+        answer.appendNumber(tuning.txLevel, DSTAR_LEVEL_DIGITS, 16);
+        appendFlag(answer, tuning.txInvert);
+        appendFlag(answer, tuning.rxInvert);
+        return 0;
+    }
+
+    std::array<uint32_t, 3> values;
+    if (cat_debugParseHex(req, values.data(), values.size())
+        != static_cast<int>(values.size()))
+        return -EINVAL;
+
+    bool valid = (values[0] >= DSTAR_LEVEL_MIN)
+              && (values[0] <= DSTAR_LEVEL_MAX) && (values[1] <= 1)
+              && (values[2] <= 1);
+    if (valid == false)
+        return -EINVAL;
+
+    tuning.txLevel = static_cast<uint16_t>(values[0]);
+    tuning.txInvert = (values[1] == 1);
+    tuning.rxInvert = (values[2] == 1);
+
+    return cat_debugOnRtx([&tuning]() {
+        OpMode_DSTAR::setTuning(tuning);
+        return 0;
+    });
+}
+#endif
+
 static CatDebugCommand rtxCommands[] = {
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
@@ -1063,6 +1279,13 @@ static CatDebugCommand rtxCommands[] = {
     { { 'P', 'O' }, catDebugP25Offset, nullptr },
     { { 'P', 'F' }, catDebugP25Follow, nullptr },
     { { 'P', 'E' }, catDebugP25Ends, nullptr },
+#endif
+#ifdef CONFIG_DSTAR
+    { { 'R', 'X' }, catDebugDstarCall, nullptr },
+    { { 'R', 'Y' }, catDebugDstarRoute, nullptr },
+    { { 'R', 'T' }, catDebugDstarText, nullptr },
+    { { 'R', 'C' }, catDebugDstarCounters, nullptr },
+    { { 'X', 'T' }, catDebugDstarTuning, nullptr },
 #endif
 };
 

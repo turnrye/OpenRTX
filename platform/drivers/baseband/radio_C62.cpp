@@ -88,7 +88,8 @@ static struct C62CalPoint txCal; // TX calibration at the TX frequency
  */
 static bool basebandMode(const uint8_t mode)
 {
-    return (mode == OPMODE_M17) || (mode == OPMODE_DMR);
+    return (mode == OPMODE_M17) || (mode == OPMODE_DMR)
+        || (mode == OPMODE_DSTAR);
 }
 
 /**

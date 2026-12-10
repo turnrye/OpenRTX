@@ -115,9 +115,9 @@ TEST_CASE("Settings default to sending the DMR talker alias", "[settings]")
  * P25 trunking byte, in one byte: settings saved before them read back with
  * it set to whatever was there, which the state checks.
  */
-static_assert(offsetof(struct settings, tx_timeout) + 3
-                  == sizeof(struct settings),
-              "the private call settings take the last byte");
+static_assert(offsetof(struct settings, dstar_suffix)
+                  == offsetof(struct settings, tx_timeout) + 3,
+              "the private call settings take the byte after the trunking");
 
 TEST_CASE("Settings default to a 10 s call hang time, answering calls",
           "[settings]")
@@ -125,4 +125,18 @@ TEST_CASE("Settings default to a 10 s call hang time, answering calls",
     REQUIRE(default_settings.call_hang * CALL_HANG_STEP_S == 10);
     REQUIRE(default_settings.call_answer_off == 0);
     REQUIRE(default_settings._call_reserved == 0);
+}
+
+static_assert(sizeof(struct settings)
+                  == offsetof(struct settings, dstar_message)
+                         + sizeof(settings::dstar_message),
+              "the D-STAR message is the last setting");
+
+TEST_CASE("Settings default to a D-STAR simplex call to all", "[settings]")
+{
+    REQUIRE(strcmp(default_settings.dstar_suffix, "") == 0);
+    REQUIRE(strcmp(default_settings.dstar_ur, "CQCQCQ") == 0);
+    REQUIRE(strcmp(default_settings.dstar_rpt1, "DIRECT") == 0);
+    REQUIRE(strcmp(default_settings.dstar_rpt2, "DIRECT") == 0);
+    REQUIRE(strcmp(default_settings.dstar_message, "OpenRTX") == 0);
 }

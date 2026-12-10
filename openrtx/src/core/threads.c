@@ -27,6 +27,9 @@
 #include "core/stations.h"
 #include "core/m17_stations.h"
 #include "core/dmr_stations.h"
+#if defined(CONFIG_DSTAR)
+#include "core/dstar_stations.h"
+#endif
 #include "protocols/M17/MessageSource.h"
 #include "protocols/DMR/MessageSource.h"
 #include "protocols/P25/MessageSource.h"
@@ -160,6 +163,10 @@ void *ui_threadFunc(void *arg)
         dmrStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
         #endif
 
+        #if defined(CONFIG_DSTAR) && defined(CONFIG_STATIONS)
+        dstarStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
+        #endif
+
         #if defined(CONFIG_CAT_DEBUG) && defined(CONFIG_STATIONS)
         cat_debugStationsService();
         #endif
@@ -215,6 +222,20 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.callActive = callSession_active(&state.call)
                               && (state.call.mode == state.channel.mode);
             strncpy(rtx_cfg.callPeer, state.call.peer, CALL_PEER_LEN);
+
+            // Copy new D-STAR routing and message
+            #if defined(CONFIG_DSTAR)
+            strncpy(rtx_cfg.dstarSuffix,  state.settings.dstar_suffix,
+                    sizeof(rtx_cfg.dstarSuffix));
+            strncpy(rtx_cfg.dstarUr,      state.settings.dstar_ur,
+                    sizeof(rtx_cfg.dstarUr));
+            strncpy(rtx_cfg.dstarRpt1,    state.settings.dstar_rpt1,
+                    sizeof(rtx_cfg.dstarRpt1));
+            strncpy(rtx_cfg.dstarRpt2,    state.settings.dstar_rpt2,
+                    sizeof(rtx_cfg.dstarRpt2));
+            strncpy(rtx_cfg.dstarMessage, state.settings.dstar_message,
+                    sizeof(rtx_cfg.dstarMessage));
+            #endif
 
             pthread_mutex_unlock(&rtx_mutex);
 

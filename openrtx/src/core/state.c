@@ -158,6 +158,29 @@ static void updatePersistentStorage()
     }
 }
 
+/**
+ * Settings saved before a text field existed carry anything in its place:
+ * fall back to the default unless the field holds a terminated string of
+ * printable characters.
+ *
+ * @param text: the field.
+ * @param size: its size, terminator included.
+ * @param fallback: its default.
+ */
+static void sanitizeText(char *text, const size_t size, const char *fallback)
+{
+    const char *end = memchr(text, '\0', size);
+    bool valid = (end != NULL);
+
+    for (const char *c = text; valid && (c < end); c++)
+        valid = (*c >= ' ') && (*c <= '~');
+
+    if (valid == false) {
+        strncpy(text, fallback, size - 1);
+        text[size - 1] = '\0';
+    }
+}
+
 void state_init()
 {
     settings_t oldSettings;
@@ -237,6 +260,18 @@ void state_init()
         state.settings.call_answer_off = 0;
         state.settings._call_reserved = 0;
     }
+    sanitizeText(state.settings.dstar_suffix,
+                 sizeof(state.settings.dstar_suffix),
+                 default_settings.dstar_suffix);
+    sanitizeText(state.settings.dstar_ur, sizeof(state.settings.dstar_ur),
+                 default_settings.dstar_ur);
+    sanitizeText(state.settings.dstar_rpt1, sizeof(state.settings.dstar_rpt1),
+                 default_settings.dstar_rpt1);
+    sanitizeText(state.settings.dstar_rpt2, sizeof(state.settings.dstar_rpt2),
+                 default_settings.dstar_rpt2);
+    sanitizeText(state.settings.dstar_message,
+                 sizeof(state.settings.dstar_message),
+                 default_settings.dstar_message);
 
     /*
      * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most

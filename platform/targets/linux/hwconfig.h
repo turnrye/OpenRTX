@@ -36,6 +36,9 @@ enum Mod17Flags {
 /* Device supports DMR mode */
 #define CONFIG_DMR
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
 /* CAT control over a pseudo-terminal */
 #define CONFIG_CAT
 extern const struct chardev_ops cat_chardev;
