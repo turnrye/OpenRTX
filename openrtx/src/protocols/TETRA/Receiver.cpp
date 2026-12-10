@@ -104,8 +104,15 @@ bool Receiver::slotTime(struct tetra_time &time, int32_t &ago) const
 {
     int32_t bits;
 
-    if ((mode != Mode::TMO)
-        || (tetra_tmo_slot_time(tmo.get(), &time, &bits) == false))
+    if (mode == Mode::TMO) {
+        if (tetra_tmo_slot_time(tmo.get(), &time, &bits) == false)
+            return false;
+
+        ago = demodulator.lag(bits) + FRONT_DELAY;
+        return true;
+    }
+
+    if (tetra_dmo_slot_time(dmo.get(), &time, &bits) == false)
         return false;
 
     ago = demodulator.lag(bits) + FRONT_DELAY;

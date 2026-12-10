@@ -111,8 +111,9 @@ public:
     uint32_t blocks() const;
 
     /**
-     * The time slot of the downlink being received in trunked mode: the
-     * time base of the uplink.
+     * The time slot being received: of the downlink in trunked mode, the
+     * time base of the uplink; of the master heard in direct mode, the time
+     * base of a station that answers it.
      *
      * @param time: number of the slot.
      * @param ago: samples at SAMPLE_RATE between the start of that slot

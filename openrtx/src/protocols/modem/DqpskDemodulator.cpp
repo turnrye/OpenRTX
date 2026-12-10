@@ -147,12 +147,19 @@ int32_t DqpskDemodulator::meanHz() const
 
 int32_t DqpskDemodulator::lag(const int32_t bits) const
 {
-    // The detector gives a symbol when it has seen those that follow it
-    const int32_t symbols = (bits / 2)
-                          + static_cast<int32_t>(MlseDetector::LATENCY);
-    const int32_t fine = static_cast<int32_t>(written - nextSymbol)
-                       + (symbols * static_cast<int32_t>(SYMBOL_SAMPLES));
     const int32_t ratio = DiffPhaseFrontEnd::INTERPOLATION;
+    int32_t symbols = bits / 2;
+    int32_t fine;
+
+    if (watch != nullptr) {
+        // The soft bits given so far reach a sample that is kept
+        fine = static_cast<int32_t>(written - watch->emitted);
+    } else {
+        // The detector gives a symbol when it has seen those that follow
+        symbols += static_cast<int32_t>(MlseDetector::LATENCY);
+        fine = static_cast<int32_t>(written - nextSymbol);
+    }
+    fine += symbols * static_cast<int32_t>(SYMBOL_SAMPLES);
 
     return (fine + (ratio / 2)) / ratio;
 }

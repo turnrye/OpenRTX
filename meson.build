@@ -179,6 +179,7 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
 # TETRA: the receiver that joins the pi/4-DQPSK modem to libtetra
 tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
              'openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
+             'openrtx/src/protocols/TETRA/DirectStation.cpp',
              'openrtx/src/protocols/TETRA/MobileUplink.cpp',
              'openrtx/src/protocols/TETRA/Mobile.cpp',
              'openrtx/src/protocols/TETRA/MobileTransmitter.cpp',
@@ -1643,6 +1644,11 @@ tetra_direct_tx_test = executable('tetra_direct_tx_test',
                             sources: unit_test_src + dqpsk_channel_src + ['tests/unit/tetra_direct_tx.cpp'],
                             kwargs: tetra_test_opts)
 
+# The stations of a direct mode channel, joined at the level of bits
+tetra_direct_station_test = executable('tetra_direct_station_test',
+                            sources: unit_test_src + ['tests/unit/tetra_direct_station.cpp'],
+                            kwargs: tetra_test_opts)
+
 # The messages of a trunked mobile, read by the uplink side of libtetra
 tetra_mobile_uplink_test = executable('tetra_mobile_uplink_test',
                             sources: unit_test_src + ['tests/unit/tetra_mobile_uplink.cpp'],
@@ -2423,6 +2429,7 @@ test('DQPSK Demodulator Test', dqpsk_demodulator_test)
 test('TETRA Receiver Test', tetra_receiver_test)
 test('DQPSK Modulator Test', dqpsk_modulator_test)
 test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test)
+test('TETRA Direct Mode Station Test', tetra_direct_station_test)
 test('TETRA Mobile Uplink Test', tetra_mobile_uplink_test)
 test('TETRA Mobile Test', tetra_mobile_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)

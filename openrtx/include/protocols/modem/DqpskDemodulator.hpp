@@ -108,8 +108,9 @@ public:
     int32_t meanHz() const;
 
     /**
-     * How far behind the input the soft bits are, with continuous timing:
-     * what a transmitter timed by the received signal needs.
+     * How far behind the input the soft bits are: what a transmitter timed
+     * by the received signal needs. With burst timing the bits between the
+     * bursts keep the timing of the last one.
      *
      * @param bits: soft bits back from the ones that come next.
      * @return samples at SAMPLE_RATE from the start of the symbol of those

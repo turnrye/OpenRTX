@@ -5,8 +5,41 @@ Make the receiver report what a mobile station needs to transmit: the
 basic link headers that number or acknowledge, the broadcasts with the
 random access parameters, the slot granting element and the slot being
 received. For the base station side of the tests, the uplink receiver
-reports the capacity a mobile asks for.
+reports the capacity a mobile asks for. The direct mode receiver
+reports every message with its source and frame countdown.
 
+--- a/include/tetra/tetra_common.h
++++ b/include/tetra/tetra_common.h
+@@ -335,6 +335,8 @@
+     enum tetra_proto proto;
+     uint8_t type;        /**< Protocol specific PDU type. */
+     uint32_t addr;       /**< MAC layer address (destination). */
++    uint32_t src;        /**< OpenRTX: DMO source address, else 0. */
++    uint8_t countdown;   /**< OpenRTX: DMO frame countdown element. */
+     bool encrypted;      /**< Content is encrypted, not parsed. */
+     const uint8_t *data; /**< Packed PDU, starting at the PDU type. */
+     uint16_t nbits;
+--- a/include/tetra/tetra_dmo.h
++++ b/include/tetra/tetra_dmo.h
+@@ -194,6 +194,18 @@
+ bool tetra_dmo_locked(const struct tetra_dmo_rx *rx);
+ 
+ /**
++ * \brief OpenRTX: the slot being received, for a station that transmits
++ * in step with the master it hears.
++ *
++ * @param rx: receiver context.
++ * @param time: slot and frame of the slot coming in.
++ * @param bits: bits received since that slot started.
++ * @return false while no DM timing reference is held.
++ */
++bool tetra_dmo_slot_time(const struct tetra_dmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits);
++
++/**
+  * \brief Number of blocks that passed their CRC since initialisation.
+  *
+  * @param rx: receiver context.
 --- a/include/tetra/tetra_tmo.h
 +++ b/include/tetra/tetra_tmo.h
 @@ -361,6 +361,18 @@
@@ -28,6 +61,26 @@ reports the capacity a mobile asks for.
  #ifdef __cplusplus
  }
  #endif
+--- a/src/dmo_rx.c
++++ b/src/dmo_rx.c
+@@ -68,6 +68,17 @@
+     return rx->locked;
+ }
+ 
++bool tetra_dmo_slot_time(const struct tetra_dmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits)
++{
++    if (!rx->locked)
++        return false;
++    *time = rx->t;
++    time->mn = 0;
++    *bits = (int32_t)(rx->core.wr - rx->slot_start);
++    return true;
++}
++
+ uint32_t tetra_dmo_crc_ok(const struct tetra_dmo_rx *rx)
+ {
+     return rx->crc_ok;
 --- a/src/l2/tmo_mac.c
 +++ b/src/l2/tmo_mac.c
 @@ -22,6 +22,33 @@
@@ -149,6 +202,54 @@ reports the capacity a mobile asks for.
  }
  
  /* MAC-END-HU on SCH/HU. */
+--- a/src/l3/dmo_cc.c
++++ b/src/l3/dmo_cc.c
+@@ -106,6 +106,36 @@
+     ev.u.pdu.proto = TETRA_PROTO_DMCC;
+     ev.u.pdu.type = h->msg_type;
+     ev.u.pdu.addr = h->dst;
++    ev.u.pdu.src = h->src;
++    ev.u.pdu.countdown = h->frame_countdown;
++    ev.u.pdu.encrypted = h->aie != 0;
++    ev.u.pdu.data = tmp;
++    ev.u.pdu.nbits = (uint16_t)n;
++    dmo_emit(rx, &ev);
++}
++
++/*
++ * OpenRTX: every message as it came, with its source and frame countdown,
++ * for a station that answers on the channel. Repeats are not suppressed.
++ */
++static void emit_raw(struct tetra_dmo_rx *rx, const struct tetra_dmo_hdr *h,
++                     const uint8_t *buf, unsigned s, unsigned e)
++{
++    struct tetra_event ev;
++    uint8_t tmp[64];
++    unsigned n = e > s ? e - s : 0;
++
++    if (n > sizeof(tmp) * 8)
++        n = sizeof(tmp) * 8;
++    memset(tmp, 0, sizeof(tmp));
++    bits_copy(tmp, 0, buf, s, n);
++    memset(&ev, 0, sizeof(ev));
++    ev.type = TETRA_EV_PDU;
++    ev.u.pdu.proto = TETRA_PROTO_MGMT;
++    ev.u.pdu.type = h->msg_type;
++    ev.u.pdu.addr = h->dst;
++    ev.u.pdu.src = h->src;
++    ev.u.pdu.countdown = h->frame_countdown;
+     ev.u.pdu.encrypted = h->aie != 0;
+     ev.u.pdu.data = tmp;
+     ev.u.pdu.nbits = (uint16_t)n;
+@@ -428,6 +458,8 @@
+         key = (uint8_t)(32 + br_get(&g, 5));
+     }
+     rx->frames_idle = 0;
++    if (rx->comm == TETRA_DMO_DIRECT)
++        emit_raw(rx, h, buf, start + 5, end);
+ 
+     if (is_copy(rx, h, key))
+         return;
 --- a/src/l3/tmo_l3.c
 +++ b/src/l3/tmo_l3.c
 @@ -810,6 +810,9 @@

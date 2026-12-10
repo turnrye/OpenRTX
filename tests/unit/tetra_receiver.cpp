@@ -317,7 +317,39 @@ TEST_CASE("TETRA receiver hears a direct mode call and its messages",
     cfg.promiscuous = true;
     TETRA::Receiver rx;
     rx.init(TETRA::Mode::DMO, cfg, dqpskRxCalibration);
-    receive(rx, channel);
+
+    // The slots of the master are told with the sample they started at:
+    // its first one, slot 1 of frame 1, after the idle time
+    static constexpr int32_t SLOT_SAMPLES = 680;
+    static constexpr int32_t MULTIFRAME_SAMPLES = 72 * SLOT_SAMPLES;
+    static constexpr int32_t FIRST_SAMPLE = 24000;
+    const std::vector<int16_t> baseband = channel.samples();
+    int32_t worst = 0;
+    size_t timed = 0;
+    for (size_t pos = 0; pos < baseband.size();) {
+        const size_t len = std::min(baseband.size() - pos,
+                                    200 + ((pos * 7) % 1000));
+        rx.process(&baseband[pos], len);
+        pos += len;
+
+        struct tetra_time time;
+        int32_t ago;
+        if (rx.slotTime(time, ago) == false)
+            continue;
+
+        const int32_t slot = ((time.fn - 1) * 4) + time.tn - 1;
+        int32_t error = (static_cast<int32_t>(pos) - ago - FIRST_SAMPLE
+                         - (slot * SLOT_SAMPLES))
+                      % MULTIFRAME_SAMPLES;
+        if (error > (MULTIFRAME_SAMPLES / 2))
+            error -= MULTIFRAME_SAMPLES;
+        if (error < -(MULTIFRAME_SAMPLES / 2))
+            error += MULTIFRAME_SAMPLES;
+        worst = std::max(worst, std::abs(error));
+        timed++;
+    }
+    REQUIRE(timed > 100);
+    REQUIRE(worst <= 1);
 
     REQUIRE(h->locks >= 1);
     REQUIRE(count(*h, TETRA_CALL_SETUP) >= 1);
