@@ -1621,6 +1621,12 @@ tetra_baseband = executable('tetra_baseband',
                             dependencies : [libtetra_dep, dmo_scenario_dep],
                             build_by_default : false)
 
+# The direct mode transmit side exists on the host only: see docs/tetra.md
+tetra_direct_tx_test = executable('tetra_direct_tx_test',
+                            sources: unit_test_src + dqpsk_channel_src + ['openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
+                                                                          'tests/unit/tetra_direct_tx.cpp'],
+                            kwargs: tetra_test_opts)
+
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
 dqpsk_caltable = executable('dqpsk_caltable',
@@ -2386,6 +2392,7 @@ test('M17 RRC Test',          m17_rrc_test)
 test('Modulator Test',        modulator_test)
 test('DQPSK Demodulator Test', dqpsk_demodulator_test)
 test('TETRA Receiver Test', tetra_receiver_test)
+test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
