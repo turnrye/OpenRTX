@@ -654,6 +654,29 @@ TEST_CASE("CAT debug reports the transmitter", "[cat][debug]")
     REQUIRE(answers("ZZSP1;", "?;"));
 }
 
+TEST_CASE("CAT debug reports the carriers the radio is tuned to",
+          "[cat][debug]")
+{
+    static pthread_mutex_t rtxMutex = PTHREAD_MUTEX_INITIALIZER;
+    static rtxStatus_t cfg;
+
+    rtx_init(&rtxMutex);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.opMode = OPMODE_NONE;
+    cfg.rxFrequency = 430012500;
+    cfg.txFrequency = 439012500;
+    rtx_configure(&cfg);
+    rtx_task();
+
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // 430.0125 MHz and 439.0125 MHz in hexadecimal
+    REQUIRE(answers("ZZFQ;", "ZZFQ 19A17854 1A2ACC94;"));
+    REQUIRE(answers("ZZFQ1;", "?;"));
+}
+
 TEST_CASE("CAT debug presses keys", "[cat][debug]")
 {
     REQUIRE(cat_init(&loopDev) == 0);

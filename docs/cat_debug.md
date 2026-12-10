@@ -22,6 +22,7 @@ This table is the reference for the answers' layout: a field is written
 | `ZZCL;` | nothing: clears the counters |
 | `ZZSY;` | `ZZSY uptime_s:8 heap:6 heap_free:6 heap_min_free:6 rtx_stack:5 rtx_stack_min_free:5`; sizes in bytes, 0 where the platform does not measure them |
 | `ZZRS;` | `ZZRS mode:1 rtx:1 squelch:flag rssi:4` (RSSI in dBm, 16-bit two's complement) |
+| `ZZFQ;` | `ZZFQ rx_hz:8 tx_hz:8`: the carriers the radio is tuned to; a trunked mode (TETRA, P25) tunes off the channel to the traffic it follows, while `FA` still reads the channel |
 | `ZZRB;` | `ZZRB unit:1 errors:8 total:8` since the last `ZZCL`: unit 0 bits, 1 blocks. M17: coded bits of the stream frames accepted that differ from the payload encoded again. P25: bits the IMBE FEC corrected, out of 144 per voice frame. D-STAR: bits the header FEC corrected, out of 660 per good header. TETRA: blocks with a bad CRC, out of all blocks. `?` in FM and DMR |
 | `ZZSP;` | `ZZSP ptt:1 tx:flag barred:flag timed_out:flag timeout_s:3 left_s:3`: ptt 0 nobody, 1 a remote controller, 2 the radio's PTT; barred is the channel's TX lockout; left is how long the transmission in progress may still last |
 | `ZZBB n;` | nothing: starts a recording of n samples (1 to 17700, two seconds at 48 kHz) of the baseband the soft modem is given, freed when the mode changes |

@@ -9,6 +9,8 @@
  * check reception without listening to it:
  *
  * - ZZRS: operating mode, RTX state, squelch open, RSSI;
+ * - ZZFQ: the carriers the radio is tuned to, which a trunked mode moves
+ *   off the channel's;
  * - ZZRM: M17 link setup frame valid, source and destination;
  * - ZZMS: the same, then the channel access number, stream (1) or packet
  *   (0), data type and encryption type of the last link setup;
@@ -194,6 +196,9 @@ static constexpr size_t ALGID_DIGITS = 2;
 
 // Hexadecimal digits of the RSSI, a 16-bit two's complement value
 static constexpr size_t RSSI_DIGITS = 4;
+
+// Hexadecimal digits of a frequency in Hz
+static constexpr size_t FREQ_DIGITS = 8;
 
 // RSSI bits sent
 static constexpr uint32_t RSSI_MASK = 0xFFFF;
@@ -641,6 +646,32 @@ static int catDebugStatus(const CatRequest &req, CatAnswer &answer)
     answer.append(' ');
     answer.appendNumber(static_cast<uint32_t>(snap.rssi) & RSSI_MASK,
                         RSSI_DIGITS, 16);
+    return 0;
+}
+
+/**
+ * ZZFQ: the receive and transmit carriers the radio is tuned to, in Hz.
+ * A trunked mode tunes off the channel to the traffic it follows, where
+ * FA still reads the channel.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugFrequency(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZFQ ", 5);
+    answer.appendNumber(snap.status.rxFrequency, FREQ_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.txFrequency, FREQ_DIGITS, 16);
     return 0;
 }
 
@@ -2172,6 +2203,7 @@ static CatDebugCommand rtxCommands[] = {
     { { 'B', 'B' }, catDebugBaseband, nullptr },
     { { 'S', 'P' }, catDebugTransmit, nullptr },
     { { 'R', 'S' }, catDebugStatus, nullptr },
+    { { 'F', 'Q' }, catDebugFrequency, nullptr },
     { { 'R', 'B' }, catDebugBitErrors, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
 #ifdef CONFIG_M17
