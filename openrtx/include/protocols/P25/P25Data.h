@@ -119,6 +119,19 @@ public:
     unsigned int getDstId() const;
 
     /**
+     * Copy the link control word of the last LDU1 whose Reed-Solomon code
+     * decoded, whatever its LCF and MFID: a trunked voice channel carries
+     * more than the call in it.
+     *
+     * @param lc: the word, LC_BYTES octets.
+     * @return true if an LDU1 gave a word since the last reset.
+     */
+    bool getLinkControl(unsigned char *lc) const;
+
+    /// Octets of a link control word.
+    static constexpr size_t LC_BYTES = 9;
+
+    /**
      * Start the link control of a clear voice call from scratch: a group
      * call (LCF $00) to a talkgroup, or a unit-to-unit call (LCF $03) to a
      * unit ID, whose header then carries the null TGID (TIA-102.BAAD-B
@@ -139,7 +152,9 @@ private:
     unsigned int m_kId;
     unsigned char m_lcf;
     bool m_emergency;
-    bool m_essValid; ///< The MI, ALGID and KID were received
+    bool m_essValid;              ///< The MI, ALGID and KID were received
+    bool m_lcValid;               ///< m_lc holds a word
+    unsigned char m_lc[LC_BYTES]; ///< Last link control word of an LDU1
     unsigned int m_srcId;
     unsigned int m_dstId;
     CRS241213 m_rs241213;

@@ -73,8 +73,8 @@ const unsigned char BIT_MASK_TABLE[] = { 0x80U, 0x40U, 0x20U, 0x10U,
 
 CP25Data::CP25Data() :
     m_mi(NULL), m_mfId(0U), m_algId(P25_ALGO_UNENCRYPT), m_kId(0U),
-    m_lcf(0x00U), m_emergency(false), m_essValid(false), m_srcId(0U),
-    m_dstId(0U), m_rs241213()
+    m_lcf(0x00U), m_emergency(false), m_essValid(false), m_lcValid(false),
+    m_srcId(0U), m_dstId(0U), m_rs241213()
 {
     m_mi = new unsigned char[P25_MI_LENGTH_BYTES];
 }
@@ -189,6 +189,9 @@ bool CP25Data::decodeLDU1(const unsigned char *data, const uint8_t *soft)
     bool ret = m_rs241213.decode(rs);
     if (!ret)
         return false;
+
+    ::memcpy(m_lc, rs, LC_BYTES);
+    m_lcValid = true;
 
     // Any 24-bit unit ID is valid: hotspots and reflectors use short ones
     // such as 9998, and the RS code above already rejects a damaged LC.
@@ -399,6 +402,15 @@ void CP25Data::reset()
     m_dstId = 0U;
     m_emergency = false;
     m_essValid = false;
+    m_lcValid = false;
+}
+
+bool CP25Data::getLinkControl(unsigned char *lc) const
+{
+    if (m_lcValid)
+        ::memcpy(lc, m_lc, LC_BYTES);
+
+    return m_lcValid;
 }
 
 void CP25Data::decodeLDUHamming(const unsigned char *data, unsigned char *raw,

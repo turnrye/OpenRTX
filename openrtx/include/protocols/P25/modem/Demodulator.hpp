@@ -165,6 +165,17 @@ public:
      */
     bool isLocked();
 
+    /**
+     * Estimate the frequency offset of the signal received, from the DC of
+     * the discriminator and the symbol levels: the offset of the zero level
+     * as a share of the outer deviation, 1800 Hz (TIA-102.BAAA-B 7.2, table
+     * 14). It measures how far the receiver is tuned from the transmitter.
+     *
+     * @return the offset, in Hz, positive when the signal sits above the
+     * frequency received; 0 until the symbol levels are known.
+     */
+    int32_t frequencyOffset();
+
 private:
     /**
      * Quantize a given sample to its corresponding symbol and append it to
@@ -308,6 +319,9 @@ private:
      */
     static constexpr float SOFT_FULL = 1.0f;
 
+    /// Deviation of the outer symbols, in Hz.
+    static constexpr float OUTER_DEVIATION_HZ = 1800.0f;
+
     DemodState demodState;               ///< Demodulator state
     Modem::BasebandInput input;          ///< Baseband on its way in.
     std::unique_ptr<frame_t> demodFrame; ///< Frame being demodulated.
@@ -345,6 +359,7 @@ private:
     uint32_t initCount;    ///< Downcounter for initialization
     float corrThreshold;   ///< Correlation threshold
     float dcEstimate;      ///< Discriminator DC estimate
+    bool inverted;         ///< The baseband is inverted before decoding
     uint32_t dcCount;      ///< Samples seen by the DC estimate since reset
     std::array<int16_t, 4> history; ///< Last filtered samples, newest last
     std::array<int32_t, SAMPLES_PER_SYMBOL> fsCorr; ///< FS correlations

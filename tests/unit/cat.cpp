@@ -467,6 +467,21 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
         REQUIRE(answers("ZE1677721600000091011101;", "?;"));
     }
 
+    SECTION("ZK carries the P25 trunking settings")
+    {
+        REQUIRE(answers("ZK21;ZK;", "ZK21;"));
+        REQUIRE(state.settings.p25_trunk == P25_TRUNK_FOLLOW);
+        REQUIRE(state.settings.p25_net_time_off == 0);
+        REQUIRE(answers("ZK10;ZK;", "ZK10;"));
+        REQUIRE(state.settings.p25_trunk == P25_TRUNK_MONITOR);
+        REQUIRE(state.settings.p25_net_time_off == 1);
+
+        // A mode of 3, a flag of 2, a short record
+        REQUIRE(answers("ZK31;", "?;"));
+        REQUIRE(answers("ZK02;", "?;"));
+        REQUIRE(answers("ZK0;", "?;"));
+    }
+
     SECTION("ZF carries the P25 settings in one record")
     {
         REQUIRE(

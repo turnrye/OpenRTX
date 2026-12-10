@@ -260,5 +260,16 @@ const stringsTable_t englishStrings =
     .emergencyShort    = N_("EMRG"),
     // i18n: P25 emergency state: our calls go out as emergency calls
     .emergency         = N_("Emergency"),
+    // i18n: a P25 trunking system is received, shown before its system
+    // and site IDs; keep it short
+    .trunkSystemShort  = N_("SYS"),
+    // i18n: P25 trunking: off, watch the control channel, or follow calls
+    .trunking          = N_("Trunking"),
+    // i18n: P25 trunking: show the control channel, follow no calls
+    .trunkWatch        = N_("Watch"),
+    // i18n: P25 trunking: retune to the calls granted on the control channel
+    .trunkFollow       = N_("Follow"),
+    // i18n: set the clock from the time a P25 trunking system broadcasts
+    .networkTime       = N_("Network Time"),
 };
 #endif  // ENGLISHSTRINGS_H

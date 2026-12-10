@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-03 22:34-0600\n"
+"POT-Creation-Date: 2026-12-04 18:34-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -801,4 +801,30 @@ msgstr ""
 #. i18n: P25 emergency state: our calls go out as emergency calls
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Emergency"
+msgstr ""
+
+#. i18n: a P25 trunking system is received, shown before its system
+#. and site IDs; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "SYS"
+msgstr ""
+
+#. i18n: P25 trunking: off, watch the control channel, or follow calls
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Trunking"
+msgstr ""
+
+#. i18n: P25 trunking: show the control channel, follow no calls
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Watch"
+msgstr ""
+
+#. i18n: P25 trunking: retune to the calls granted on the control channel
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Follow"
+msgstr ""
+
+#. i18n: set the clock from the time a P25 trunking system broadcasts
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Network Time"
 msgstr ""

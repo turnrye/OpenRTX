@@ -22,6 +22,8 @@
 #include "core/tones.h"
 #include "protocols/P25/modem/AudioCodec.hpp"
 #include "protocols/P25/modem/Nid.hpp"
+#include "protocols/P25/modem/DataUnit.hpp"
+#include "protocols/P25/modem/Trellis.hpp"
 
 #ifdef PLATFORM_MOD17
 #include "calibration/calibInfo_Mod17.h"
@@ -149,6 +151,8 @@ void OpMode_P25::enable()
     startTx = false;
     txRefused = false;
     inbound.reset();
+    trunk.reset();
+    controlFrequency = 0;
 
     // Descriptors submitted while the mode was disabled are handed back.
     pktDeframer.reset();
@@ -186,7 +190,7 @@ void OpMode_P25::disable()
 
 void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
 {
-    (void)newCfg;
+    configureTrunk(status, newCfg);
 
     // The monitor switch can change at any time, not only with the config
     configureSquelch(status);
@@ -266,7 +270,7 @@ void OpMode_P25::offState(rtxStatus_t *const status)
         // Packet TX bypasses pttDisable (caller authorization via
         // addPacketTx() is sufficient), but the hard RF lockout must still
         // be respected.
-        if (status->txDisable) {
+        if (status->txDisable || trunking(status)) {
             struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
             setPktError(pkt, -EPERM);
             currTxPkt.store(nullptr, std::memory_order_release);
@@ -322,6 +326,10 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
 
     if (newUnit)
         handleUnit(status);
+
+    followTrunk(status);
+    if (newUnit)
+        reportTrunk(status);
 
     // Lock lost, for whatever cause: invalidate the call data. Keep the
     // codec and the speaker path until the queued audio played out,
@@ -386,7 +394,8 @@ bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
                                                      P25_TALKGROUP_MAX;
     const bool dstValid = (status->p25DstId != 0)
                        && (status->p25DstId <= dstMax);
-    if (unitValid && dstValid && (channelBusy(status) == false))
+    if (unitValid && dstValid && (channelBusy(status) == false)
+        && (trunking(status) == false))
         return false;
 
     txRefused = true;
@@ -423,6 +432,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
         return;
 
     status->p25RxNac = nac;
+    trunkVoiceUnit(duid);
 
     switch (duid) {
         case Nid::DUID_HDU:
@@ -430,6 +440,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             callForUs = false;
             rxData.decodeHeader(unit.data());
             reportEncryption(status);
+            trunkCallData(duid);
             break;
 
         case Nid::DUID_LDU1:
@@ -460,6 +471,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                 reportEncryption(status);
             }
 
+            trunkCallData(duid);
+
             dataValid = true;
             status->lsfOk = true;
 
@@ -468,7 +481,10 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             // Encrypted voice is never played: it may not be decrypted on
             // amateur radio, and decoded as clear it is loud noise. A call
             // entered late stays muted until an LDU2 gives its ALGID.
-            if ((callForUs == false) || (rxData.isClear() == false)) {
+            const bool clear = rxData.isClear()
+                            || (trunk.clearTrusted()
+                                && (rxData.isEncrypted() == false));
+            if ((callForUs == false) || (clear == false)) {
                 if ((rxAudioPath >= 0) && (callForUs == false))
                     rxStats.stopNotUs += 1;
                 else if (rxAudioPath >= 0)
@@ -512,9 +528,169 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                 handlePdu(status);
             break;
 
+        case Nid::DUID_TSDU:
+            handleTsdu();
+            break;
+
         default:
             break;
     }
+}
+
+void OpMode_P25::handleTsdu()
+{
+    // The demodulator framed the unit block by block, checking each CRC:
+    // every block it holds is valid, the last one flagged.
+    const uint8_t *unit = demodulator.getRawUnit();
+    const size_t bytes = demodulator.getFrameLength();
+    const uint32_t now = static_cast<uint32_t>(getTick());
+
+    for (size_t i = 0; i < DataUnit::MAX_TSBK; i++) {
+        if ((DataUnit::symbols(i + 1) / 4) > bytes)
+            break;
+
+        uint8_t block[Trellis::DATA_BYTES];
+        if (DataUnit::readBlock(unit, i, block) == false)
+            break;
+
+        trunk.controlBlock(block, demodulator.getNac(), now);
+        if (DataUnit::lastBlock(block))
+            break;
+    }
+}
+
+void OpMode_P25::reportTrunk(rtxStatus_t *const status)
+{
+    const SiteInfo &site = trunk.site();
+    const TrunkTracker::Call &grant = trunk.lastGrant();
+    const TrunkTracker::Counters &counters = trunk.counters();
+    auto &t = status->p25Trunk;
+
+    t.wacn = site.wacn;
+    t.sysId = site.sysId;
+    t.nac = site.nac;
+    t.rfss = site.rfss;
+    t.site = site.site;
+    t.siteValid = (site.networkKnown && site.siteKnown) ? 1 : 0;
+    t.idens = static_cast<uint8_t>(trunk.plan().count());
+    t.alternates = site.alternateCount;
+    t.freqOffset = demodulator.frequencyOffset();
+
+    t.blocks = counters.blocks;
+    t.grants = counters.grants;
+    t.grantTarget = grant.target;
+    t.grantSource = grant.source;
+    t.grantFrequency = grant.frequency;
+    t.grantGroup = grant.group ? 1 : 0;
+    t.grantCrypt = grant.options.encrypted;
+
+    t.follow = static_cast<uint8_t>(trunk.state());
+    t.follows = static_cast<uint16_t>(counters.follows);
+    t.acquired = static_cast<uint16_t>(counters.acquired);
+    t.timeouts = static_cast<uint16_t>(counters.timeouts);
+    t.terminated = static_cast<uint16_t>(counters.terminated);
+    t.lost = static_cast<uint16_t>(counters.lost);
+    t.overs = static_cast<uint16_t>(counters.overs);
+    t.preempted = static_cast<uint16_t>(counters.preempted);
+    t.encrypted = static_cast<uint16_t>(counters.encrypted);
+
+    // The day of the week is left out, as the GPS leaves it
+    t.timeSeq = static_cast<uint8_t>(counters.syncs);
+    t.timeValid = site.time.valid ? 1 : 0;
+    if (site.time.valid) {
+        t.time.year = static_cast<uint8_t>(site.time.year % 100);
+        t.time.month = static_cast<int8_t>(site.time.month);
+        t.time.date = static_cast<int8_t>(site.time.day);
+        t.time.day = 0;
+        t.time.hour = static_cast<int8_t>(site.time.hour);
+        t.time.minute = static_cast<int8_t>(site.time.minute);
+        t.time.second = static_cast<int8_t>(site.time.second);
+    }
+}
+
+void OpMode_P25::configureTrunk(rtxStatus_t *const status, const bool newCfg)
+{
+    if (newCfg || (controlFrequency == 0))
+        controlFrequency = status->rxFrequency;
+
+    TrunkTracker::Config cfg;
+    cfg.control = controlFrequency;
+    cfg.talkgroup = status->p25PrivateCall ? 0 : status->p25DstId;
+    cfg.unit = status->p25SrcId;
+    cfg.follow = (status->p25Trunking == P25_TRUNK_FOLLOW);
+    if (rtx_monitorActive())
+        cfg.policy = TrunkTracker::Policy::MONITOR;
+    else if (status->p25DstCheck)
+        cfg.policy = TrunkTracker::Policy::SELECTIVE;
+    else
+        cfg.policy = TrunkTracker::Policy::NORMAL;
+
+    trunk.configure(cfg);
+
+    // The configuration retuned the radio to the control channel
+    if (newCfg && (trunk.state() != TrunkTracker::State::CONTROL)) {
+        status->rxFrequency = trunk.call().frequency;
+        radio_updateConfiguration();
+    }
+}
+
+void OpMode_P25::followTrunk(rtxStatus_t *const status)
+{
+    trunk.tick(static_cast<uint32_t>(getTick()));
+
+    freq_t frequency;
+    if (trunk.retune(frequency) == false)
+        return;
+
+    status->rxFrequency = frequency;
+    radio_updateConfiguration();
+
+    // What was received belongs to the channel left
+    stopRxAudio();
+    rxData.reset();
+    callForUs = false;
+    dataValid = false;
+    status->lsfOk = false;
+    reportEncryption(status);
+    reportTrunk(status);
+}
+
+void OpMode_P25::trunkVoiceUnit(const uint8_t duid)
+{
+    if (trunk.state() == TrunkTracker::State::CONTROL)
+        return;
+
+    const uint32_t now = static_cast<uint32_t>(getTick());
+    trunk.voiceUnit(duid, now);
+    if (duid != Nid::DUID_TDULC)
+        return;
+
+    uint8_t octets[LinkControl::BYTES];
+    LinkControl lc;
+    if (LinkControl::fromTdulc(demodulator.getFrame().data(), octets)
+        && lc.decode(octets))
+        trunk.linkControl(lc, now);
+}
+
+void OpMode_P25::trunkCallData(const uint8_t duid)
+{
+    if (trunk.state() == TrunkTracker::State::CONTROL)
+        return;
+
+    const uint32_t now = static_cast<uint32_t>(getTick());
+    if (rxData.isEncrypted())
+        trunk.voiceEncrypted(now);
+
+    uint8_t octets[LinkControl::BYTES];
+    LinkControl lc;
+    if ((duid == Nid::DUID_LDU1) && rxData.getLinkControl(octets)
+        && lc.decode(octets))
+        trunk.linkControl(lc, now);
+}
+
+bool OpMode_P25::trunking(const rtxStatus_t *const status)
+{
+    return status->p25Trunking != P25_TRUNK_OFF;
 }
 
 void OpMode_P25::getRxAudioStats(RxAudioStats &stats)

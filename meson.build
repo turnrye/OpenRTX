@@ -128,7 +128,11 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
                'openrtx/src/protocols/P25/PacketDeframer.cpp',
                'openrtx/src/protocols/P25/SmsPacket.cpp',
                'openrtx/src/protocols/P25/MessageSource.cpp',
-               'openrtx/src/protocols/P25/InboundStatus.cpp']
+               'openrtx/src/protocols/P25/InboundStatus.cpp',
+               'openrtx/src/protocols/P25/Tsbk.cpp',
+               'openrtx/src/protocols/P25/ChannelPlan.cpp',
+               'openrtx/src/protocols/P25/TrunkTracker.cpp',
+               'openrtx/src/protocols/P25/LinkControl.cpp']
 
 # Operating mode
 p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
@@ -1607,9 +1611,41 @@ p25_inbound_status_test = executable('p25_inbound_status_test',
                                      sources : unit_test_src + ['tests/unit/P25_inbound_status.cpp'],
                                      kwargs  : unit_test_opts)
 
+p25_tsbk_test = executable('p25_tsbk_test',
+                           sources : unit_test_src + ['tests/unit/P25_tsbk.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_trunk_follow_test = executable('p25_trunk_follow_test',
+                                   sources : unit_test_src + ['tests/unit/P25_trunk_follow.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_link_control_test = executable('p25_link_control_test',
+                                   sources : unit_test_src + ['tests/unit/P25_link_control.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_trunk_loopback_test = executable('p25_trunk_loopback_test',
+                                     sources : unit_test_src + ['tests/unit/P25_trunk_loopback.cpp'],
+                                     kwargs  : unit_test_opts)
+
+p25_frequency_offset_test = executable('p25_frequency_offset_test',
+                                       sources : unit_test_src + ['tests/unit/P25_frequency_offset.cpp'],
+                                       kwargs  : unit_test_opts)
+
+p25_trunk_site_test = executable('p25_trunk_site_test',
+                                 sources : unit_test_src + ['tests/unit/P25_trunk_site.cpp'],
+                                 kwargs  : unit_test_opts)
+
+p25_channel_plan_test = executable('p25_channel_plan_test',
+                                   sources : unit_test_src + ['tests/unit/P25_channel_plan.cpp'],
+                                   kwargs  : unit_test_opts)
+
 p25_o25_replay = executable('p25_o25_replay',
                             sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
                             kwargs  : unit_test_opts + {'cpp_args' : linux_cpp_args + ['-DP25_SOFT_STATS']})
+
+p25_trunk_replay = executable('p25_trunk_replay',
+                              sources : unit_test_src + ['tests/unit/P25_trunk_replay.cpp'],
+                              kwargs  : unit_test_opts)
 
 minmea_conversion_test = executable('minmea_conversion_test',
                                      sources : unit_test_src + ['tests/unit/convert_minmea_coord.cpp'],
@@ -2217,6 +2253,13 @@ test('P25 IMBE FEC Unit Test', p25_imbe_fec_test)
 test('P25 IMBE Concealment Unit Test', p25_imbe_concealment_test)
 test('P25 Inbound Status Unit Test', p25_inbound_status_test)
 test('P25 Squelch Unit Test', p25_squelch_test)
+test('P25 TSBK Unit Test', p25_tsbk_test)
+test('P25 Channel Plan Unit Test', p25_channel_plan_test)
+test('P25 Trunk Site Unit Test', p25_trunk_site_test)
+test('P25 Trunk Control Channel Loopback Test', p25_trunk_loopback_test)
+test('P25 Trunk Follow Unit Test', p25_trunk_follow_test)
+test('P25 Link Control Unit Test', p25_link_control_test)
+test('P25 Frequency Offset Unit Test', p25_frequency_offset_test)
 test('CAT Test',              cat_test)
 test('TX Timeout Test',       tx_timeout_test)
 test('CAT Debug Test',        cat_debug_test)

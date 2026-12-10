@@ -169,6 +169,48 @@ TEST_CASE("Settings that reach the radio request an rtx sync", "[ui][settings]")
     slot.destroy();
 }
 
+TEST_CASE("P25 trunking steps its mode and the network time", "[ui][settings]")
+{
+    resetState();
+    ViewSlot slot;
+    View *v = slot.build(ViewId::P25);
+
+    /* Trunking is the row after Emergency, the sixth of the P25 rows. */
+    for (int i = 0; i < 6; i++)
+        press(v, KEY_DOWN);
+    press(v, KEY_ENTER);
+    REQUIRE(state.settings.p25_trunk == P25_TRUNK_OFF);
+
+    /* Off, Watch, Follow, then held at Follow. */
+    press(v, KEY_UP);
+    REQUIRE(state.settings.p25_trunk == P25_TRUNK_MONITOR);
+    REQUIRE(v->takeSyncRtx());
+    press(v, KEY_UP);
+    press(v, KEY_UP);
+    REQUIRE(state.settings.p25_trunk == P25_TRUNK_FOLLOW);
+
+    /* Back down to Off, and held there. */
+    press(v, KEY_DOWN);
+    press(v, KEY_DOWN);
+    press(v, KEY_DOWN);
+    REQUIRE(state.settings.p25_trunk == P25_TRUNK_OFF);
+    press(v, KEY_ENTER);
+
+#ifdef CONFIG_RTC
+    /* Network Time is the next row, on by default; the UI thread reads it,
+     * so it needs no rtx sync. */
+    v->takeSyncRtx();
+    press(v, KEY_DOWN);
+    press(v, KEY_ENTER);
+    REQUIRE(state.settings.p25_net_time_off == 1);
+    REQUIRE_FALSE(v->takeSyncRtx());
+    press(v, KEY_ENTER);
+    REQUIRE(state.settings.p25_net_time_off == 0);
+#endif
+
+    slot.destroy();
+}
+
 TEST_CASE("Accessibility steps the voice prompt level", "[ui][settings]")
 {
     resetState();

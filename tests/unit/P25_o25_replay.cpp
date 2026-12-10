@@ -13,7 +13,11 @@
  * Captures come from HackRF IQ via
  * ham-digital-modes/scripts/cs8_to_discriminator.py.
  *
- * usage: p25_o25_replay <baseband.s16> [--invert]
+ * With --tsbk the TSDUs go to the trunk tracker instead, and only aggregate
+ * figures are printed: signalling blocks by opcode, grants by frequency and
+ * what the site broadcasts, without any unit or talkgroup.
+ *
+ * usage: p25_o25_replay <baseband.s16> [--invert] [--tsbk]
  */
 
 #include <cstdio>
@@ -26,6 +30,10 @@
 #include "protocols/P25/modem/Nid.hpp"
 #include "protocols/P25/P25Data.h"
 #include "protocols/P25/P25Audio.h"
+#include "protocols/P25/LinkControl.hpp"
+#include "protocols/P25/TrunkTracker.hpp"
+#include "protocols/P25/modem/DataUnit.hpp"
+#include "protocols/P25/modem/Trellis.hpp"
 
 using namespace P25;
 
@@ -42,12 +50,15 @@ static const char *duidName(uint8_t duid)
             return "LDU2";
         case Nid::DUID_TDULC:
             return "TDULC";
+        case Nid::DUID_TSDU:
+            return "TSDU";
         default:
             return "?";
     }
 }
 
 static bool softHist = false;
+static bool tsbkMode = false;
 static bool noSoft = false;
 static unsigned long softHistB[32];
 static unsigned good20 = 0, good24 = 0, good28 = 0, good32 = 0;
@@ -59,6 +70,8 @@ int main(int argc, char **argv)
             softHist = true;
         if (strcmp(argv[ai], "--nosoft") == 0)
             noSoft = true;
+        if (strcmp(argv[ai], "--tsbk") == 0)
+            tsbkMode = true;
     }
     if (argc < 2) {
         fprintf(stderr, "usage: %s <baseband.s16> [--invert]\n", argv[0]);
@@ -96,6 +109,14 @@ int main(int argc, char **argv)
     unsigned lcBad = 0;
     unsigned lastSrc = 0, lastDst = 0;
     unsigned lastLcf = 0;
+    TrunkTracker trunk;
+    std::map<uint16_t, unsigned> opcodes;
+    std::map<uint8_t, unsigned> tdulcLcf;
+    unsigned tdulcBad = 0;
+    std::map<uint32_t, unsigned> grantFreqs;
+    uint32_t lastGrants = 0;
+    int32_t offsetMin = 0, offsetMax = 0;
+    bool offsetSeen = false;
 
     for (size_t i = 0; i < bb.size(); i++) {
         if (dem.sample(bb[i], invert) == false)
@@ -106,6 +127,34 @@ int main(int argc, char **argv)
         nacs[dem.getNac()] += 1;
 
         const frame_t &frame = dem.getFrame();
+        if (tsbkMode) {
+            if (duid != Nid::DUID_TSDU)
+                continue;
+
+            const uint8_t *unit = dem.getRawUnit();
+            for (size_t b = 0; b < DataUnit::MAX_TSBK; b++) {
+                if ((DataUnit::symbols(b + 1) / 4) > dem.getFrameLength())
+                    break;
+                uint8_t octets[Trellis::DATA_BYTES];
+                if (DataUnit::readBlock(unit, b, octets) == false)
+                    break;
+                opcodes[(octets[1] << 8) | (octets[0] & 0x3F)] += 1;
+                trunk.controlBlock(octets, dem.getNac(), i / 24);
+                if (trunk.counters().grants != lastGrants) {
+                    lastGrants = trunk.counters().grants;
+                    grantFreqs[trunk.lastGrant().frequency] += 1;
+                }
+                if (DataUnit::lastBlock(octets))
+                    break;
+            }
+
+            const int32_t off = dem.frequencyOffset();
+            offsetMin = offsetSeen ? std::min(offsetMin, off) : off;
+            offsetMax = offsetSeen ? std::max(offsetMax, off) : off;
+            offsetSeen = true;
+            continue;
+        }
+
         if ((duid == Nid::DUID_LDU1) || (duid == Nid::DUID_LDU2)) {
             if (softHist) {
                 const soft_t &sf = dem.getFrameSoft();
@@ -150,6 +199,38 @@ int main(int argc, char **argv)
             printf("  t=%7.3f s  %-5s nac $%03X\n", i / 24000.0, duidName(duid),
                    dem.getNac());
         }
+
+        // The link control of the terminators: its LCF only, no address
+        if (duid == Nid::DUID_TDULC) {
+            uint8_t lc[LinkControl::BYTES];
+            if (LinkControl::fromTdulc(frame.data(), lc))
+                tdulcLcf[lc[0]] += 1;
+            else
+                tdulcBad += 1;
+        }
+    }
+
+    if (tsbkMode) {
+        const double secs = bb.size() / 24000.0;
+        const TrunkTracker::Counters &c = trunk.counters();
+        const SiteInfo &site = trunk.site();
+        const unsigned tsdus = units[static_cast<uint8_t>(Nid::DUID_TSDU)];
+        printf("\nTSDUs %u (%.1f/min), blocks %u, decoded %u, grants %u\n",
+               tsdus, tsdus * 60.0 / secs, c.blocks, c.decoded, c.grants);
+        printf("site identity known: %s, identifiers %zu, alternates %u, "
+               "network time %s\n",
+               (site.networkKnown && site.siteKnown) ? "yes" : "no",
+               trunk.plan().count(), site.alternateCount,
+               site.time.valid ? "yes" : "no");
+        printf("frequency offset %d to %d Hz\n", offsetMin, offsetMax);
+        printf("blocks by MFID:opcode:");
+        for (auto &o : opcodes)
+            printf(" %02X:%02X x%u", o.first >> 8, o.first & 0x3F, o.second);
+        printf("\ngrants by frequency:");
+        for (auto &g : grantFreqs)
+            printf(" %.5f MHz x%u", g.first / 1e6, g.second);
+        printf("\n");
+        return (c.blocks > 0) ? 0 : 2;
     }
 
     printf("\nunits:");
@@ -162,6 +243,10 @@ int main(int argc, char **argv)
            "%u bits)\n",
            ldus, fecErrors, ldus ? (double)fecErrors / ldus : 0.0, worstLdu,
            9 * 144);
+    printf("TDULC link control: %u failed, LCF", tdulcBad);
+    for (auto &l : tdulcLcf)
+        printf(" $%02X x%u", l.first, l.second);
+    printf("\n");
     printf("LDU1 link control: %u decoded, %u failed; last src %u dst %u "
            "lcf 0x%02X\n",
            lcOk, lcBad, lastSrc, lastDst, lastLcf);

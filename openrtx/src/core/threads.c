@@ -43,10 +43,43 @@ pthread_mutex_t rtx_mutex;
 /* RTX sync asked from outside the UI, guarded by state_mutex */
 static bool rtxSyncRequested = false;
 
+#if defined(CONFIG_RTC) && defined(CONFIG_P25)
+/* The clock has been set from the network time of a P25 trunked system */
+static bool p25TimeSet = false;
+#endif
+
 void threads_requestRtxSync()
 {
     rtxSyncRequested = true;
 }
+
+#if defined(CONFIG_RTC) && defined(CONFIG_P25)
+/**
+ * \internal Set the clock once from the network time a P25 control channel
+ * broadcasts, and again once the setting is turned back on. The rtx thread
+ * writes the time: read it twice to tell it did not change meanwhile.
+ */
+static void syncP25Time()
+{
+    if (state.settings.p25_net_time_off) {
+        p25TimeSet = false;
+        return;
+    }
+
+    const rtxStatus_t *status = rtx_getStatus();
+    if (p25TimeSet || (status->opMode != OPMODE_P25)
+        || (status->p25Trunk.timeValid == 0))
+        return;
+
+    const uint8_t seq = status->p25Trunk.timeSeq;
+    const datetime_t time = status->p25Trunk.time;
+    if (seq != status->p25Trunk.timeSeq)
+        return;
+
+    platform_setTime(time);
+    p25TimeSet = true;
+}
+#endif
 
 /**
  * \internal Thread managing user input and UI
@@ -176,12 +209,17 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.p25DstCheck = state.settings.p25_dst_check;
             rtx_cfg.p25PrivateCall = state.settings.p25_private_call;
             rtx_cfg.p25Emergency = state.settings.p25_emergency;
+            rtx_cfg.p25Trunking = state.settings.p25_trunk;
 
             pthread_mutex_unlock(&rtx_mutex);
 
             rtx_configure(&rtx_cfg);
             sync_rtx = false;
         }
+
+        #if defined(CONFIG_RTC) && defined(CONFIG_P25)
+        syncP25Time();
+        #endif
 
         // Update UI and render on screen, if necessary
         ui_updateGUI();
