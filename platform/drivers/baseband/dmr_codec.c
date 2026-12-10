@@ -12,9 +12,13 @@
  *   installer merges into the image at the address the donor runs it from;
  * - on the CS7000 Plus, the copy in the radio's own stock firmware. A factory
  *   unit keeps the stock firmware in flash bank 1 while OpenRTX runs from bank
- *   2, so the codec is left where it is.
+ *   2, so the codec is left where it is;
+ * - on radios with a vocoder partition (CONFIG_DMR_CODEC_IMAGE), a vocoder
+ *   image scripts/dmr_vocoder_tool.py made from a firmware the user owns,
+ *   the codec relocated to run from the partition. Its header gives the
+ *   entry points.
  *
- * Both are the same codec with the same calling convention, at different
+ * All are the same codec with the same calling convention, at different
  * addresses. This file contains no codec bytes: only the addresses of the
  * codec's functions and the fixed parameters to drive them. The codec uses only
  * the state pointers we pass it, so its state lives in our RAM.
@@ -26,6 +30,7 @@
 
 #include "interfaces/dmr_codec.h"
 #include "core/dmr_debug.h"
+#include "hwconfig.h"
 #include "core/crc.h"
 #include <pthread.h>
 #include <string.h>
@@ -33,7 +38,33 @@
 /* Thumb entry points inside the codec (bit 0 set marks a Thumb target). */
 #define THUMB(a) ((a) | 1u)
 
-#if defined(PLATFORM_CS7000P)
+#if defined(CONFIG_DMR_CODEC_IMAGE)
+
+#include "dmr_codec_image.h"
+
+/*
+ * The codec of a vocoder image, in the partition at
+ * CONFIG_DMR_CODEC_IMAGE_ADDR, CONFIG_DMR_CODEC_IMAGE_SIZE bytes long. The
+ * entry points are known once the image has been checked.
+ */
+static struct dmrCodecImage image;
+
+#define AMBE_REGION_START CONFIG_DMR_CODEC_IMAGE_ADDR
+
+#define AMBE_INIT_ENC image.entries[DMR_CODEC_INIT_ENC]
+#define AMBE_INIT_DEC image.entries[DMR_CODEC_INIT_DEC]
+#define AMBE_CFG_ENC image.entries[DMR_CODEC_CFG_ENC]
+#define AMBE_CFG_A image.entries[DMR_CODEC_CFG_A]
+#define AMBE_CFG_B image.entries[DMR_CODEC_CFG_B]
+#define AMBE_ENCODE image.entries[DMR_CODEC_ENCODE]
+#define AMBE_ENCODE_ECC image.entries[DMR_CODEC_ENCODE_ECC]
+#define AMBE_DECODE image.entries[DMR_CODEC_DECODE]
+#define AMBE_ECC_INIT image.entries[DMR_CODEC_ECC_INIT]
+#define AMBE_FEC_DEC image.entries[DMR_CODEC_FEC_DEC]
+#define AMBE_FEC_STATS image.entries[DMR_CODEC_FEC_STATS]
+#define AMBE_DEC_SETSTATS image.entries[DMR_CODEC_DEC_SETSTATS]
+
+#elif defined(PLATFORM_CS7000P)
 
 /*
  * The codec of the CS7000 Plus stock firmware V9.00.96. It lies in flash bank 1
@@ -148,7 +179,19 @@ static bool ready = false;
 
 bool dmr_codec_available(void)
 {
-#if defined(PLATFORM_CS7000P)
+#if defined(CONFIG_DMR_CODEC_IMAGE)
+    // The partition only changes when the radio is flashed: check it once
+    static uint8_t found = 0; // 0 until checked, then 1 if found, 2 if not
+
+    if (found == 0) {
+        const uint8_t *part = (const uint8_t *)CONFIG_DMR_CODEC_IMAGE_ADDR;
+        int ret = dmrCodecImage_check(part, CONFIG_DMR_CODEC_IMAGE_SIZE,
+                                      &image);
+        found = (ret == 0) ? 1 : 2;
+    }
+
+    return found == 1;
+#elif defined(PLATFORM_CS7000P)
     /*
      * Another stock firmware version keeps the codec at other addresses, so the
      * whole region is checked. It is read once, the answer kept.
