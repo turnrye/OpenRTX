@@ -22,6 +22,7 @@
 #include "protocols/modem/Correlator.hpp"
 #include "protocols/modem/DevEstimator.hpp"
 #include "protocols/modem/ModemProfile.hpp"
+#include "protocols/modem/SequenceSupervisor.hpp"
 #include "protocols/modem/Synchronizer.hpp"
 
 namespace Modem
@@ -109,6 +110,22 @@ public:
     }
 
     /**
+     * Give an Equaliser::MLSE profile its sequence detector, before init().
+     * The engine resets the detector and reloads its table as
+     * SequenceSupervisor tells, on a target that defines CONFIG_MODEM_MLSE.
+     *
+     * @param ops: the hooks of the detector.
+     * @param ctx: the detector, given to every hook.
+     */
+    void setSequenceDetector(const struct seqdet_ops &ops, void *ctx);
+
+    /**
+     * Tell the engine that what it delivers decodes. Under an MLSE profile
+     * a lock without it for 1.5 s is dropped.
+     */
+    void signalOk();
+
+    /**
      * Switch to another profile of the same mode, with the same sample
      * rate, symbol rate, syncword and frame storage: what may differ is
      * how the symbols are detected. The lock is dropped and the stream
@@ -192,6 +209,14 @@ private:
      * @param sample: filtered sample.
      */
     void timingSample(const int16_t sample);
+
+    /**
+     * Count a frame received under the lock towards the time an MLSE
+     * profile allows without signalOk(), and drop the lock past it.
+     *
+     * @param symbols: symbols of the frame.
+     */
+    void countQuiet(const size_t symbols);
 
     /**
      * Run a filtered sample through the state machine of Acquire::PATTERN
@@ -463,6 +488,7 @@ private:
     Synchronizer synchronizer;                ///< Syncword peak finder
     ClockRecovery clockRec;                   ///< Zero crossing clock recovery
     DevEstimator devEstimator;                ///< Symbol levels
+    SequenceSupervisor sequence;              ///< MLSE: detector contract
     Iir<3> thresholdFilter;                   ///< Mean |sample|
     struct dcBlock dcBlock;                   ///< DcRemoval::BLOCK state
 

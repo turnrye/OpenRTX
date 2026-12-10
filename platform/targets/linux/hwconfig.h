@@ -42,6 +42,9 @@ enum Mod17Flags {
 /* D-STAR acquires on bit patterns: the modem engine builds that path */
 #define CONFIG_MODEM_PATTERN
 
+/* The modem engine runs the sequence detector of Equaliser::MLSE profiles */
+#define CONFIG_MODEM_MLSE
+
 /* CAT control over a pseudo-terminal */
 #define CONFIG_CAT
 extern const struct chardev_ops cat_chardev;

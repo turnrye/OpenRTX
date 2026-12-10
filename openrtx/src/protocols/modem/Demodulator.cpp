@@ -28,6 +28,21 @@ static constexpr bool PATTERNS = false;
 #endif
 
 /*
+ * The contract of the sequence detector of Equaliser::MLSE likewise, on a
+ * target that defines CONFIG_MODEM_MLSE.
+ */
+#ifdef CONFIG_MODEM_MLSE
+static constexpr bool MLSE = true;
+#else
+static constexpr bool MLSE = false;
+#endif
+
+static inline bool hasSequence(const struct modemProfile *profile)
+{
+    return MLSE && (profile->equaliser == Equaliser::MLSE);
+}
+
+/*
  * Timing::SYNC_PEAK gathers the syncword correlation at the instants from
  * PEAK_CENTRE samples before the base instant of the last syncword symbol
  * to PEAK_CENTRE after it.
@@ -135,6 +150,16 @@ void Demodulator::terminate()
     capacity = 0;
 }
 
+void Demodulator::setSequenceDetector(const struct seqdet_ops &ops, void *ctx)
+{
+    sequence.init(ops, ctx, profile->symbolRate);
+}
+
+void Demodulator::signalOk()
+{
+    sequence.signalOk();
+}
+
 void Demodulator::startBasebandSampling()
 {
     input.start(profile->sampleRate);
@@ -191,6 +216,9 @@ void Demodulator::reset()
     thresholdFilter.reset();
     devEstimator.init({ 0, 0 });
     clockRec.reset();
+
+    if (hasSequence(profile))
+        sequence.reset();
 
     if (ops.reset != nullptr)
         ops.reset(priv);
@@ -724,6 +752,8 @@ void Demodulator::lockedState(const float value)
             frameIndex = 0;
             updateSampPoint = (profile->timing == Timing::ZERO_CROSSING);
             state = State::SYNC_UPDATE;
+            if (hasSequence(profile))
+                countQuiet(readySymbols);
         }
 
         return;
@@ -748,6 +778,9 @@ void Demodulator::lockedState(const float value)
         readySymbols = frameIndex;
         newFrame = true;
     }
+
+    if (hasSequence(profile))
+        countQuiet(frameIndex);
 
     frameIndex = 0;
 }
@@ -781,8 +814,17 @@ void Demodulator::unlock()
     phaseBits.fill(0);
     state = State::UNLOCKED;
 
+    if (hasSequence(profile))
+        sequence.unlock();
+
     if (ops.unlock != nullptr)
         ops.unlock(priv);
+}
+
+void Demodulator::countQuiet(const size_t symbols)
+{
+    if (sequence.elapse(static_cast<uint32_t>(symbols)))
+        unlock();
 }
 
 inline float Demodulator::detect(const float value) const

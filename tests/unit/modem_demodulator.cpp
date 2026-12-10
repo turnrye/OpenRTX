@@ -17,6 +17,7 @@
 #include "protocols/P25/modem/Demodulator.hpp"
 #include "protocols/P25/modem/Modulator.hpp"
 #include "protocols/P25/modem/Nid.hpp"
+#include "protocols/modem/SequenceSupervisor.hpp"
 
 using namespace M17Signal;
 
@@ -78,7 +79,7 @@ static std::vector<int16_t> otherChannel(const std::vector<int16_t> &signal,
     return channel.samples();
 }
 
-static std::vector<int16_t> p25Voice()
+static std::vector<int16_t> p25Voice(const uint32_t frames = 6)
 {
     std::vector<int16_t> wire;
     P25::Modulator mod;
@@ -93,7 +94,7 @@ static std::vector<int16_t> p25Voice()
     mod.sendPreamble();
 
     uint32_t rng = 0x1234;
-    for (uint32_t i = 0; i < 6; i++) {
+    for (uint32_t i = 0; i < frames; i++) {
         P25::frame_t f;
         for (auto &b : f) {
             rng = 0x41C64E6D * rng + 0x3039;
@@ -284,5 +285,238 @@ TEST_CASE("P25 demodulator frames every session of a conversation",
             REQUIRE(receive(through, sessions[s], deliver).frames.size()
                     >= expected.frames.size());
         }
+    }
+}
+
+/*
+ * A sequence detector that only counts what the engine asks of it, under a
+ * mode that frames P25 voice with fixed-length frames: enough for the
+ * engine to lock, to lose the lock and to hear signalOk().
+ */
+struct seqCount {
+    uint32_t resets;
+    uint32_t reloads;
+};
+
+static void seqCountReset(void *ctx)
+{
+    static_cast<struct seqCount *>(ctx)->resets++;
+}
+
+static void seqCountReload(void *ctx)
+{
+    static_cast<struct seqCount *>(ctx)->reloads++;
+}
+
+static bool seqCountStep(void *ctx, const int16_t first, const int16_t second,
+                         struct Modem::mlseSymbol *out)
+{
+    (void)ctx;
+    (void)first;
+    (void)second;
+    (void)out;
+    return false;
+}
+
+static const struct Modem::seqdet_ops SEQ_COUNT_OPS = {
+    seqCountReset,  // reset
+    seqCountReload, // reload
+    seqCountStep,   // step
+};
+
+static uint8_t seqSlice(void *priv, float value,
+                        const struct Modem::modemLevels *levels, uint8_t *soft)
+{
+    (void)priv;
+    soft[0] = 0;
+    soft[1] = 0;
+
+    // TIA dibit map: +3 = 01, +1 = 00, -1 = 10, -3 = 11.
+    if (value > (2.0f * levels->outerPos) / 3.0f)
+        return 0x01;
+    if (value < (2.0f * levels->outerNeg) / 3.0f)
+        return 0x03;
+    if (value > levels->zero)
+        return 0x00;
+    return 0x02;
+}
+
+static uint8_t seqSyncCheck(void *priv, const uint8_t *frame)
+{
+    (void)priv;
+    size_t errors = 0;
+    for (size_t i = 0; i < P25::FS_SYNC_BYTES.size(); i++)
+        errors += __builtin_popcount(frame[i] ^ P25::FS_SYNC_BYTES[i]);
+
+    if (errors > P25::FS_MAX_DISTANCE)
+        return 0;
+
+    return Modem::SYNC_LEVELS | Modem::SYNC_LOCK;
+}
+
+static struct Modem::frameStatus seqFrameLength(void *priv,
+                                                const uint8_t *frame,
+                                                const uint8_t *soft,
+                                                size_t symbols)
+{
+    (void)priv;
+    (void)frame;
+    (void)soft;
+    (void)symbols;
+    return { P25::FRAME_SYMBOLS, true, false };
+}
+
+static const struct Modem::demod_ops SEQ_MODE_OPS = {
+    seqSlice,       // slice
+    seqSyncCheck,   // syncCheck
+    seqFrameLength, // frameLength
+    nullptr,        // unlock
+    nullptr,        // reset
+    nullptr,        // acquired
+    nullptr,        // stream
+};
+
+/* Feed a baseband; count the frames, the locks taken and the locks lost */
+struct seqRun {
+    size_t frames;
+    size_t locks;
+    size_t unlocks;
+};
+
+static struct seqRun seqReceive(Modem::Demodulator &demod,
+                                const std::vector<int16_t> &rx,
+                                const bool confirm)
+{
+    struct seqRun run = { 0, 0, 0 };
+    bool locked = demod.isLocked();
+
+    for (size_t i = 0; i < rx.size(); i++) {
+        if (demod.sample(rx[i], false)) {
+            demod.consume();
+            run.frames++;
+            if (confirm)
+                demod.signalOk();
+        }
+
+        if (demod.isLocked() != locked) {
+            locked = demod.isLocked();
+            if (locked)
+                run.locks++;
+            else
+                run.unlocks++;
+        }
+    }
+
+    return run;
+}
+
+TEST_CASE("Modem engine resets and reloads a sequence detector",
+          "[modem][mlse]")
+{
+    struct Modem::modemProfile profile = P25::Demodulator::profile();
+    profile.equaliser = Modem::Equaliser::MLSE;
+    struct seqCount count = { 0, 0 };
+    Modem::Demodulator demod(profile, SEQ_MODE_OPS, nullptr);
+    demod.setSequenceDetector(SEQ_COUNT_OPS, &count);
+    demod.init();
+
+    SECTION("a retune resets it and reloads its table")
+    {
+        const struct seqCount before = count;
+        demod.reset();
+        REQUIRE(count.resets == before.resets + 1);
+        REQUIRE(count.reloads == before.reloads + 1);
+    }
+
+    SECTION("a lost lock reloads its table")
+    {
+        // Six frames, 1.1 s: under the quiet limit
+        const std::vector<int16_t> signal = p25Voice(6);
+        std::vector<int16_t> silence(24000, 0);
+        const struct seqCount before = count;
+        struct seqRun run = seqReceive(demod, signal, false);
+        REQUIRE(run.locks == 1);
+        REQUIRE(run.unlocks == 0);
+        run = seqReceive(demod, silence, false);
+        REQUIRE(run.unlocks == 1);
+        REQUIRE(count.reloads == before.reloads + 1);
+        REQUIRE(count.resets == before.resets);
+    }
+
+    SECTION("a lock the mode does not confirm for 1.5 s is dropped")
+    {
+        // Twelve frames, 2.2 s
+        const std::vector<int16_t> signal = p25Voice(12);
+        const struct seqCount before = count;
+        struct seqRun run = seqReceive(demod, signal, false);
+        REQUIRE(run.unlocks >= 1);
+        REQUIRE(count.reloads >= before.reloads + 1);
+
+        // The same with every frame confirmed: the lock holds
+        Modem::Demodulator confirmed(profile, SEQ_MODE_OPS, nullptr);
+        struct seqCount kept = { 0, 0 };
+        confirmed.setSequenceDetector(SEQ_COUNT_OPS, &kept);
+        confirmed.init();
+        const uint32_t reloads = kept.reloads;
+        run = seqReceive(confirmed, signal, true);
+        REQUIRE(run.locks == 1);
+        REQUIRE(run.unlocks == 0);
+        REQUIRE(kept.reloads == reloads);
+    }
+}
+
+TEST_CASE("Sequence supervisor keeps what bursts teach while they decode",
+          "[modem][mlse]")
+{
+    static constexpr uint16_t BURSTS = 36;
+    struct seqCount count = { 0, 0 };
+    Modem::SequenceSupervisor supervisor;
+    supervisor.init(SEQ_COUNT_OPS, &count, 18000, BURSTS);
+    supervisor.reset();
+    const uint32_t reloads = count.reloads;
+
+    SECTION("bursts that go on not decoding reload the table")
+    {
+        for (uint16_t i = 0; i < BURSTS; i++)
+            supervisor.burst();
+        REQUIRE(count.reloads == reloads);
+        supervisor.burst();
+        REQUIRE(count.reloads == reloads + 1);
+
+        // The count starts again from the reload
+        for (uint16_t i = 0; i < BURSTS; i++)
+            supervisor.burst();
+        REQUIRE(count.reloads == reloads + 1);
+    }
+
+    SECTION("a burst that decodes starts the count again")
+    {
+        for (uint32_t i = 0; i < 4u * BURSTS; i++) {
+            supervisor.burst();
+            if ((i % BURSTS) == (BURSTS - 1u))
+                supervisor.signalOk();
+        }
+        REQUIRE(count.reloads == reloads);
+    }
+
+    SECTION("a retune starts the count again")
+    {
+        for (uint16_t i = 0; i < BURSTS; i++)
+            supervisor.burst();
+        supervisor.reset();
+        const uint32_t after = count.reloads;
+        for (uint16_t i = 0; i < BURSTS; i++)
+            supervisor.burst();
+        REQUIRE(count.reloads == after);
+    }
+
+    SECTION("with no bursts allowed every burst reloads the table")
+    {
+        Modem::SequenceSupervisor strict;
+        strict.init(SEQ_COUNT_OPS, &count, 18000);
+        const uint32_t before = count.reloads;
+        strict.burst();
+        strict.burst();
+        REQUIRE(count.reloads == before + 2);
     }
 }

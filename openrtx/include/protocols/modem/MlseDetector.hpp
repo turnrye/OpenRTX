@@ -11,6 +11,7 @@
 #error This header is C++ only!
 #endif
 
+#include "protocols/modem/ModemProfile.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -151,6 +152,12 @@ public:
      * well above as not being a signal at all.
      */
     static constexpr uint32_t RESIDUAL_GOOD = 6000;
+
+    /**
+     * The detector as a sequence detector of the modem engine: the context
+     * of the hooks is the MlseDetector.
+     */
+    static const struct seqdet_ops OPS;
 
 private:
     /**

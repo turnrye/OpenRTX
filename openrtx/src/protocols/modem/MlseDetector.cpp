@@ -31,6 +31,28 @@ static constexpr uint8_t SECOND_BIT[4] = { 1, 0, 0, 1 };
 /* Soft bits below this do not move the table */
 static constexpr int8_t ADAPT_MIN_SOFT = 48;
 
+static void opsReset(void *ctx)
+{
+    static_cast<MlseDetector *>(ctx)->reset();
+}
+
+static void opsReload(void *ctx)
+{
+    static_cast<MlseDetector *>(ctx)->reload();
+}
+
+static bool opsStep(void *ctx, int16_t first, int16_t second,
+                    struct mlseSymbol *out)
+{
+    return static_cast<MlseDetector *>(ctx)->step(first, second, *out);
+}
+
+const struct seqdet_ops MlseDetector::OPS = {
+    opsReset,  // reset
+    opsReload, // reload
+    opsStep,   // step
+};
+
 MlseDetector::MlseDetector() :
     calibration(nullptr), count(0), residualAvg(0), outPattern(0), adapt(true)
 {

@@ -286,6 +286,41 @@ struct demod_ops {
                       const struct modemLevels *levels);
 };
 
+struct mlseSymbol;
+
+/**
+ * The hooks of the sequence detector of an Equaliser::MLSE profile. Every
+ * hook gets the detector's context. When they are called is the engine's
+ * business, see SequenceSupervisor.
+ */
+struct seqdet_ops {
+    /**
+     * Forget the received signal, keep what the table learnt.
+     *
+     * @param ctx: the detector.
+     */
+    void (*reset)(void *ctx);
+
+    /**
+     * Load the calibration again, dropping what the table learnt.
+     *
+     * @param ctx: the detector.
+     */
+    void (*reload)(void *ctx);
+
+    /**
+     * Take the two observations of a symbol.
+     *
+     * @param ctx: the detector.
+     * @param first: observation over the first half of the symbol.
+     * @param second: observation over the second half.
+     * @param out: the symbol decided, a fixed latency back.
+     * @return true when out was written.
+     */
+    bool (*step)(void *ctx, int16_t first, int16_t second,
+                 struct mlseSymbol *out);
+};
+
 } // namespace Modem
 
 #endif // MODEM_PROFILE_H
