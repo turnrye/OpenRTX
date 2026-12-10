@@ -141,6 +141,17 @@ public:
     }
 
     /**
+     * The receive path of a TETRA signal: its symbols take the whole 25 kHz
+     * channel and the pi/4-DQPSK calibration is made for the +/-7.5 kHz IF
+     * filter. With the detector's narrow level the ADC clips at +/-4.75 kHz
+     * of deviation, a third of the samples of a TETRA signal (measured on a
+     * CS7000-PLUS, 2.32 Hz per ADC LSB); the wide one is 4.66 Hz per LSB.
+     *
+     * @return the receive path.
+     */
+    virtual struct rxPath rxPath() override;
+
+    /**
      * @return true while the speech of a call is being received.
      */
     virtual bool rxSquelchOpen() override
@@ -382,7 +393,9 @@ private:
     static void eventHook(void *user, const struct tetra_event *ev);
     static bool retuneHook(void *user, const struct tetra_retune *retune);
 
-    static constexpr size_t BLOCK_SAMPLES = 1440; ///< 30 ms of baseband.
+    static constexpr size_t BLOCK_SAMPLES = 1440;   ///< 30 ms of baseband.
+    static constexpr uint16_t IF_BANDWIDTH = 15000; ///< Whole channel, Hz.
+    static constexpr uint16_t DEVIATION = 6000;     ///< Wide level, in Hz.
 
     /*
      * The groups whose calls are ours: the one of the settings, those of

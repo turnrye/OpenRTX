@@ -157,6 +157,16 @@ void OpMode_TETRA::getStats(Stats &stats)
 #endif
 }
 
+struct rxPath OpMode_TETRA::rxPath()
+{
+    struct rxPath path;
+
+    path.ifBandwidth = IF_BANDWIDTH;
+    path.deviation = DEVIATION;
+
+    return path;
+}
+
 void OpMode_TETRA::enable()
 {
     ctx = std::make_unique<Context>();

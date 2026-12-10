@@ -15,6 +15,7 @@
 #include "drivers/audio/stm32_adc.h"
 #include "hwconfig.h"
 #include <algorithm>
+#include <errno.h>
 #include "core/utils.h"
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/SKY72310.h"
@@ -43,6 +44,8 @@ static struct paRampShape dmrRamp;              // PA ramp of the DMR bursts
 static bool dmrRampOk = false;                  // DMR ramp calibration usable
 #endif
 static enum opmode currentMode = OPMODE_NONE;   // Mode the baseband is set up for
+static uint8_t rxFilter = AK2365A_BPF_6;       // IF filter the mode receives with
+static uint8_t rxLevel  = AK2365A_BAND_NARROW; // Detector level the mode samples
 
 static int16_t __attribute__((section(".bss2"))) ctcssSamples[128];
 static streamCtx ctcssCtx;
@@ -272,8 +275,36 @@ void radio_terminate()
 #endif
 }
 
+/**
+ * IF filter and detector level of a receive path. The default filter is the
+ * +/-6kHz one every mode but DMR received with, the default level is the
+ * narrow one.
+ */
+static int receivePath(const struct rxPath *path, uint8_t *filter,
+                       uint8_t *level)
+{
+    int f = AK2365A_BPF_6;
+    int l = AK2365A_BAND_NARROW;
+
+    if(path->ifBandwidth != 0)
+        f = AK2365A_filterFor(path->ifBandwidth);
+    if(path->deviation != 0)
+        l = AK2365A_levelFor(path->deviation);
+
+    if((f < 0) || (l < 0))
+        return -ENOTSUP;
+
+    *filter = f;
+    *level  = l;
+    return 0;
+}
+
 int radio_setOpmode(const enum opmode mode)
 {
+    // A mode the radio cannot receive changes nothing
+    if(receivePath(&config->rxPath, &rxFilter, &rxLevel) < 0)
+        return -ENOTSUP;
+
     currentMode = mode;
 
     switch(mode)
@@ -391,25 +422,13 @@ void radio_enableRx()
     // Enable RX LNA and first IF stage
     gpioDev_set(RX_PWR_EN);
 
-    // Configure FM detector. DMR gets a narrower IF filter, as in the stock
-    // firmware.
+    // Configure FM detector with the receive path of the mode: DMR asks
+    // for the narrower IF filter of the stock firmware.
     AK2365A_init(&detector);
-    // TETRA gets the widest one: its symbols take the whole 25 kHz channel
-    // and the pi/4-DQPSK calibration is made for this filter.
-    if(config->opMode == OPMODE_DMR)
-        AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_4p5);
-    else if(config->opMode == OPMODE_TETRA)
-    {
-        // The detector's wide output level: with the narrow one the ADC
-        // clips at +/-4.75 kHz of deviation, a third of the samples of a
-        // TETRA signal (measured on a CS7000-PLUS, 2.32 Hz per ADC LSB).
-        // With the wide one it is 4.66 Hz per LSB and clips at +/-9.5 kHz.
-        // The other modes keep the level their receivers were made for.
-        AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_7p5);
-        AK2365A_setDemodLevel(&detector, AK2365A_BPF_7p5, AK2365A_BAND_WIDE);
-    }
-    else
-        AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_6);
+    AK2365A_setFilterBandwidth(&detector, rxFilter);
+    if(rxLevel != AK2365A_BAND_NARROW)
+        AK2365A_setDemodLevel(&detector, rxFilter,
+                              static_cast<enum AK2365A_BAND>(rxLevel));
 
     // HR_C6000 RX audio filters for the channel bandwidth
     if(config->opMode == OPMODE_FM)
