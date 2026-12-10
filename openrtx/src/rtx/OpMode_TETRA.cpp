@@ -1214,6 +1214,9 @@ void OpMode_TETRA::endCall()
 void OpMode_TETRA::leaveCall(rtxStatus_t *const status)
 {
     endCall();
+#ifdef CONFIG_TETRA_TX
+    ctx->uplink.station().releaseLost();
+#endif
     if (following == false)
         return;
 

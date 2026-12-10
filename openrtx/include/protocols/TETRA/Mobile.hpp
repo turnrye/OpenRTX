@@ -132,6 +132,12 @@ public:
     bool hangUp();
 
     /**
+     * The release of the call in progress was not heard: forget the call
+     * as the release would have, without a word to the cell.
+     */
+    void releaseLost();
+
+    /**
      * Send a pre-coded status.
      *
      * @param dst: unit or group it is for.

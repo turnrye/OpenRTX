@@ -543,6 +543,34 @@ TEST_CASE("TETRA mobile joins a group call and is granted the talk",
     REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
 }
 
+TEST_CASE("TETRA mobile forgets a call whose release was lost",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+
+    w->downlink.setup(GROUP, UNIT, true, OTHER_CALL, TRAFFIC_CARRIER, 2, 5);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
+
+    // Idle again without a word to the cell, and ready for the next call
+    const size_t sent = w->uplinkMessages;
+    w->mobile.releaseLost();
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+    REQUIRE(w->mobile.callId() == 0);
+    run(*w, SECOND);
+    REQUIRE(w->uplinkMessages == sent);
+
+    w->downlink.setup(GROUP, UNIT, true, OTHER_CALL + 1, TRAFFIC_CARRIER, 2, 5);
+    run(*w, SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IN_CALL);
+    REQUIRE(w->mobile.callId() == OTHER_CALL + 1);
+
+    // Nothing to forget when idle
+    REQUIRE(w->mobile.hangUp());
+    w->mobile.releaseLost();
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+}
+
 TEST_CASE("TETRA mobile answers an individual call", "[tetra][mobile]")
 {
     auto w = registered();

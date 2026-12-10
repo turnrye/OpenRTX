@@ -239,6 +239,18 @@ bool Mobile::hangUp()
     return true;
 }
 
+void Mobile::releaseLost()
+{
+    if ((current != State::IN_CALL) && (current != State::DEMANDING)
+        && (current != State::TALKING))
+        return;
+
+    clearQueue();
+    timer = 0;
+    call = 0;
+    current = State::IDLE;
+}
+
 bool Mobile::sendStatus(const uint32_t dst, const uint16_t status)
 {
     if ((current < State::IDLE) || (current >= State::REJECTED))
