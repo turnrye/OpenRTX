@@ -272,6 +272,7 @@ def direct_pair(binary, build, work):
         ok &= wait("pair", "a gave way and listens",
                    lambda: a.state(Air.LISTENING)
                    and a.call() == "3003>G5000")
+        ok &= wait("pair", "a shows an emergency call", a.emergency, 10)
         a.cat("TX0;")
         b.cat("TX0;")
         ok &= wait("pair", "b keeps the channel reserved",
@@ -343,20 +344,26 @@ class Radio:
         (in direct mode the requests for the channel), bursts, speech
         frames, texts delivered."""
         fields = self.ask("ZZTM;")
-        if len(fields) != 6:
+        if len(fields) != 7:
             return None
         flags = fields[1]
         return {"state": int(flags[0], 16), "delivery": int(flags[1], 16),
                 "attached": flags[2] == "1", "talking": flags[3] == "1",
                 "call": int(fields[2], 16), "bursts": int(fields[3], 16),
                 "speech": int(fields[4], 16),
-                "delivered": int(fields[5], 16)}
+                "delivered": int(fields[5], 16),
+                "dynamic": int(fields[6], 16)}
 
     def audio(self):
         """Traffic slots, bad frames, played, concealed, messages, carrier
         changes."""
         fields = self.ask("ZZTA;")[1:]
         return [int(v, 16) for v in fields] if len(fields) == 6 else [0] * 6
+
+    def emergency(self):
+        """True while the call heard is an emergency call."""
+        fields = self.ask("ZZTS;")
+        return len(fields) == 8 and fields[1][2] == "1" and fields[1][6] == "1"
 
     def call(self):
         """The call heard, as 2002>G5000, or nothing."""
@@ -548,11 +555,53 @@ def trunked_station(binary, build, work):
         ok &= cell.wait("delivery reported",
                         lambda: cell.station()["delivered"] == 1)
 
-        # A text from 2002
+        # A text from 2002, then one whose receipt 2002 wants reported
         cell.tell("text 2002 Hello mobile")
         ok &= cell.wait("text received", lambda: cell.audio()[4] >= 1)
         ok &= cell.wait("in the inbox",
                         lambda: inbox(cat(cell.port, "ZI;")) >= 1, 10)
+        cell.tell("ask 2002 Got it?")
+        ok &= cell.wait("second text received",
+                        lambda: cell.audio()[4] >= 2)
+        ok &= cell.wait("its receipt reported to the cell",
+                        lambda: cell.heard("first 821000"), 20)
+
+        # A group of the scan list, and one the cell assigns: their calls
+        # are heard, the call of a group that is neither is not
+        cell.cat("ZJ100007000;")
+        ok &= cell.wait("registered with the scan list",
+                        lambda: len(cell.heard("location 1001")) == 2
+                        and cell.state(Cell.IDLE))
+        cell.tell("assign 6000 0")
+        ok &= cell.wait("group 6000 assigned by the cell",
+                        lambda: cell.station()["dynamic"] == 6000
+                        and cell.heard("groupack 1001"))
+        for group, heard in ((8000, False), (7000, True), (6000, True)):
+            spoken = len(cell.heard("speech sent"))
+            cell.tell(f"callto {group} 2002")
+            if heard:
+                ok &= cell.wait(f"call to group {group} heard",
+                                lambda: cell.call() == f"2002>G{group}")
+            cell.wait("its speech sent",
+                      lambda: len(cell.heard("speech sent")) > spoken)
+            if not heard:
+                ok &= check("cell", [(f"call to group {group} not ours",
+                                      cell.call() == "")])
+            # The receiver takes a moment to be back on the main carrier
+            cell.tell("release")
+            ok &= cell.wait("back from the call", lambda: cell.call() == "")
+            time.sleep(8.0)
+        cell.tell("assign 6000 1")
+        ok &= cell.wait("group 6000 taken back",
+                        lambda: cell.station()["dynamic"] == 0)
+
+        # An emergency call to our group
+        cell.tell("priority 15")
+        cell.tell("groupcall 2002 40")
+        ok &= cell.wait("emergency call shown", cell.emergency)
+        cell.tell("priority 0")
+        cell.tell("release")
+        ok &= cell.wait("call released", lambda: cell.state(Cell.IDLE))
 
         # An individual call from 2002: the PTT answers it
         cell.tell("ring 2002")
@@ -573,7 +622,7 @@ def trunked_station(binary, build, work):
         # An individual call to 2002
         cell.cat("ZA0000100100002002090109999010;")
         ok &= cell.wait("registered again",
-                        lambda: len(cell.heard("location 1001")) == 2
+                        lambda: len(cell.heard("location 1001")) == 3
                         and cell.state(Cell.IDLE))
         cell.cat("TX1;")
         ok &= cell.wait("call to 2002 connected", lambda: cell.heard(

@@ -12,7 +12,9 @@
 #endif
 
 #include <tetra/tetra.h>
+#include <array>
 #include <atomic>
+#include <cstring>
 #include <memory>
 #include "OpMode.hpp"
 #include "core/audio_path.h"
@@ -55,6 +57,7 @@ public:
         uint8_t station;       ///< A TETRA::Mobile::State on a cell, a
                                ///< TETRA::DirectStation::State in direct mode.
         uint8_t delivery;      ///< The Delivery of the same station.
+        uint32_t dynamicGroup; ///< Group a cell assigned to us, or zero.
         bool attached;         ///< The cell accepted our group.
         bool talking;          ///< Speech is being sent.
     };
@@ -187,13 +190,14 @@ private:
      * What of the configuration the receiver is built from.
      */
     struct Setup {
-        uint32_t frequency; ///< Channel frequency.
-        uint32_t issi;      ///< Our identity.
-        uint32_t dstId;     ///< Our group.
-        uint32_t mni;       ///< Our network.
-        bool direct;        ///< Direct mode.
-        bool rxAll;         ///< Play every call.
-        bool privateCall;   ///< dstId is a unit, not a group of ours.
+        uint32_t frequency;            ///< Channel frequency.
+        uint32_t issi;                 ///< Our identity.
+        uint32_t dstId;                ///< Our group.
+        uint32_t mni;                  ///< Our network.
+        uint32_t scan[TETRA_SCAN_MAX]; ///< Groups heard besides ours.
+        bool direct;                   ///< Direct mode.
+        bool rxAll;                    ///< Play every call.
+        bool privateCall; ///< dstId is a unit, not a group of ours.
 
         /**
          * @return true if the two are the same.
@@ -202,6 +206,7 @@ private:
         {
             return (frequency == other.frequency) && (issi == other.issi)
                 && (dstId == other.dstId) && (mni == other.mni)
+                && (memcmp(scan, other.scan, sizeof(scan)) == 0)
                 && (direct == other.direct) && (rxAll == other.rxAll)
                 && (privateCall == other.privateCall);
         }
@@ -325,6 +330,16 @@ private:
     bool onRetune(const struct tetra_retune &retune);
 
     /**
+     * Keep the position a unit sent, for the stations list.
+     *
+     * @param src: the unit.
+     * @param latitude: latitude, microdegrees.
+     * @param longitude: longitude, microdegrees.
+     */
+    void onPosition(const uint32_t src, const int32_t latitude,
+                    const int32_t longitude);
+
+    /**
      * Forget the call and let its audio play out.
      */
     void endCall();
@@ -358,9 +373,19 @@ private:
     static bool retuneHook(void *user, const struct tetra_retune *retune);
 
     static constexpr size_t BLOCK_SAMPLES = 1440; ///< 30 ms of baseband.
-    static constexpr uint8_t TRAFFIC_HOLD = 12;   ///< Blocks a slot lasts.
 
-    static OpMode_TETRA *active;            ///< Enabled instance, or null.
+    /*
+     * The groups whose calls are ours: the one of the settings, those of
+     * the scan list, and the one a cell assigned. A place not used holds
+     * what no group can be.
+     */
+    static constexpr size_t GROUP_SCAN = 1;
+    static constexpr size_t GROUP_DYNAMIC = GROUP_SCAN + TETRA_SCAN_MAX;
+    static constexpr size_t GROUPS = GROUP_DYNAMIC + 1;
+    static constexpr uint32_t NO_GROUP = 0xFFFFFFFF;
+    static constexpr uint8_t TRAFFIC_HOLD = 12; ///< Blocks a slot lasts.
+
+    static OpMode_TETRA *active;                ///< Enabled instance, or null.
 
     std::unique_ptr<Context> ctx;           ///< Receive chain, while enabled.
     std::atomic<struct pktDesc *> rxPacket; ///< Descriptor to receive into.

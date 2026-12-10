@@ -61,12 +61,13 @@ static constexpr size_t SLOT_SAMPLES = 680;
 static constexpr size_t SLOTS = 4;
 static constexpr size_t FRAMES = 18;
 static constexpr size_t MULTIFRAMES = 60;
-static constexpr size_t FIRST_FRAME = 17; // the cell starts at its slot 1
-static constexpr size_t UPLINK_SLOTS = 2; // uplink after downlink
-static constexpr size_t GUARD_BITS = 34;  // of a slot before a burst
+static constexpr size_t FIRST_FRAME = 17;  // the cell starts at its slot 1
+static constexpr size_t UPLINK_SLOTS = 2;  // uplink after downlink
+static constexpr size_t GUARD_BITS = 34;   // of a slot before a burst
 static constexpr int FIFO_BYTES = 4096;
-static constexpr uint8_t MM_LOCATION = 2; // U-LOCATION UPDATE DEMAND
-static constexpr uint8_t MM_ATTACH = 7;   // U-ATTACH/DETACH GROUP IDENTITY
+static constexpr uint8_t MM_LOCATION = 2;  // U-LOCATION UPDATE DEMAND
+static constexpr uint8_t MM_ATTACH = 7;    // U-ATTACH/DETACH GROUP IDENTITY
+static constexpr uint8_t MM_GROUP_ACK = 8; // its acknowledgement
 static constexpr uint8_t LLC_BL_DATA = 1;
 static constexpr uint8_t LLC_BL_ACK = 3;
 static constexpr uint8_t MAC_CAPACITY_REQUEST = 3;
@@ -214,6 +215,8 @@ static void onUplink(void *user, const struct tetra_event *ev)
                 } else if (pdu.type == MM_ATTACH) {
                     say(s, "attach %u", pdu.addr);
                     cell.groupAck(pdu.addr, false);
+                } else if (pdu.type == MM_GROUP_ACK) {
+                    say(s, "groupack %u", pdu.addr);
                 }
             }
             break;
@@ -494,10 +497,23 @@ static void command(struct swmi &s, const std::string &line)
     } else if (strcmp(word, "release") == 0) {
         s.cell.release(s.opts.issi, s.callId);
         s.cell.release(s.opts.gssi, s.callId);
+        if ((s.ceasedDst != s.opts.issi) && (s.ceasedDst != s.opts.gssi))
+            s.cell.release(s.ceasedDst, s.callId);
         endCall(s);
-    } else if (strcmp(word, "text") == 0) {
+    } else if ((strcmp(word, "text") == 0) || (strcmp(word, "ask") == 0)) {
+        // "ask" wants the mobile to report the receipt
         const char *text = strchr(line.c_str() + strlen(word) + 1, ' ');
-        s.cell.sdsText(s.opts.issi, a, (text != nullptr) ? text + 1 : "");
+        s.cell.sdsText(s.opts.issi, a, (text != nullptr) ? text + 1 : "",
+                       word[0] == 'a');
+    } else if (strcmp(word, "priority") == 0) {
+        s.cell.setPriority(static_cast<uint8_t>(a));
+    } else if (strcmp(word, "assign") == 0) {
+        s.cell.groupAssign(s.opts.issi, a, b != 0);
+    } else if (strcmp(word, "callto") == 0) {
+        // A call to another group than the mobile's own
+        s.callId = s.nextCall++;
+        s.cell.setup(a, b, true, s.callId, CALL_CARRIER, CALL_SLOT, MARKER);
+        sendSpeech(s, 60, a);
     } else if (strcmp(word, "stats") == 0) {
         stats(s);
     } else if (strcmp(word, "quit") == 0) {

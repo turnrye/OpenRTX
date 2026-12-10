@@ -65,7 +65,8 @@
  * And those of TETRA:
  *
  * - ZZTS: what is heard: synchronised, cell known, call heard, group call,
- *   encrypted, on a traffic channel; then the cell's country code, network
+ *   encrypted, on a traffic channel, emergency call; then the cell's
+ *   country code, network
  *   code and colour code, the talker and the called party of the call, and
  *   the carrier offset in Hz as a 16-bit two's complement value.
  * - ZZTC: the receiver's counters: blocks with a good checksum, signals
@@ -80,7 +81,8 @@
  *   the cell (a TETRA::Mobile::State), what became of the last text (a
  *   TETRA::Mobile::Delivery), group attached, talking; then the call
  *   identifier, and the counters of bursts sent, speech frames sent and
- *   texts reported as delivered. In direct mode the state is a
+ *   texts reported as delivered, and the group the cell assigned by
+ *   DGNA, or zero. In direct mode the state is a
  *   TETRA::DirectStation::State, the delivery a
  *   TETRA::DirectStation::Delivery, and the requests for the channel sent
  *   take the place of the call identifier.
@@ -1357,6 +1359,7 @@ static int catDebugTetra(const CatRequest &req, CatAnswer &answer)
     answer.append(st.tetraRxGroup ? '1' : '0');
     answer.append(st.tetraRxEncrypted ? '1' : '0');
     answer.append(st.tetraRxTraffic ? '1' : '0');
+    answer.append(st.tetraRxEmergency ? '1' : '0');
     answer.append(' ');
     answer.appendNumber(st.tetraRxMcc, TETRA_MCC_DIGITS, 16);
     answer.append(' ');
@@ -1471,6 +1474,8 @@ static int catDebugTetraMobile(const CatRequest &req, CatAnswer &answer)
         answer.append(' ');
         answer.appendNumber(value, COUNTER_DIGITS, 16);
     }
+    answer.append(' ');
+    answer.appendNumber(stats.dynamicGroup, COUNTER_DIGITS, 16);
 
     return 0;
 }

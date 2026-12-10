@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <minmea.h>
 #include <tetra/tetra_sds.h>
 #include <tetra/tetra_speech.h>
 #include <algorithm>
@@ -73,6 +74,10 @@ static_assert(sizeof(tetraPacket::src) <= MSG_ADDR_MAX_LEN,
 
 constexpr size_t OpMode_TETRA::CAPTURE_MAX;
 constexpr size_t OpMode_TETRA::BLOCK_SAMPLES;
+constexpr size_t OpMode_TETRA::GROUP_SCAN;
+constexpr size_t OpMode_TETRA::GROUP_DYNAMIC;
+constexpr size_t OpMode_TETRA::GROUPS;
+constexpr uint32_t OpMode_TETRA::NO_GROUP;
 constexpr uint8_t OpMode_TETRA::TRAFFIC_HOLD;
 
 OpMode_TETRA *OpMode_TETRA::active = nullptr;
@@ -141,6 +146,7 @@ void OpMode_TETRA::getStats(Stats &stats)
     stats.callId = station.callId();
     stats.attached = station.attached();
     stats.talking = ctx.uplink.talking();
+    stats.dynamicGroup = station.dynamicGroup();
 #endif
 }
 
@@ -555,6 +561,11 @@ void OpMode_TETRA::trunked(rtxStatus_t *const status)
 
     uplink.slot(time, rxSamples - static_cast<uint32_t>(ago));
 
+    // The calls of a group the cell assigned are ours while it is
+    const uint32_t assigned = station.dynamicGroup();
+    ctx->receiver.setGroup(GROUP_DYNAMIC,
+                           (assigned != 0) ? assigned : NO_GROUP);
+
     microphone(uplink.talking());
     trunkedPacket();
 }
@@ -784,6 +795,7 @@ void OpMode_TETRA::configure(rtxStatus_t *const status, const bool newCfg)
     wanted.direct = status->tetraDirect;
     wanted.rxAll = status->tetraRxAll;
     wanted.privateCall = status->tetraPrivateCall;
+    memcpy(wanted.scan, status->tetraScan, sizeof(wanted.scan));
 
     if (ctx->built && (wanted == setup)) {
         // Nothing of ours changed: stay on the traffic channel
@@ -799,8 +811,16 @@ void OpMode_TETRA::configure(rtxStatus_t *const status, const bool newCfg)
     config.user = this;
     config.issi = setup.issi;
     config.mni = setup.mni;
-    config.groups = &setup.dstId;
-    config.ngroups = setup.privateCall ? 0 : 1;
+    std::array<uint32_t, GROUPS> groups;
+    groups.fill(NO_GROUP);
+    if (setup.privateCall == false)
+        groups[0] = setup.dstId;
+    for (size_t i = 0; i < TETRA_SCAN_MAX; i++) {
+        if (setup.scan[i] != 0)
+            groups[GROUP_SCAN + i] = setup.scan[i];
+    }
+    config.groups = groups.data();
+    config.ngroups = GROUPS;
     config.promiscuous = setup.rxAll;
     config.retune = retuneHook;
 
@@ -983,17 +1003,92 @@ void OpMode_TETRA::onTraffic(const struct tetra_traffic &traffic)
     }
 }
 
+/**
+ * Read the position of an NMEA sentence: RMC, GGA or GLL with a fix.
+ *
+ * @param sentence: the sentence, NUL terminated.
+ * @param latitude: latitude, microdegrees.
+ * @param longitude: longitude, microdegrees.
+ * @return true if the sentence holds a position.
+ */
+static bool nmeaPosition(const char *sentence, int32_t &latitude,
+                         int32_t &longitude)
+{
+    struct minmea_float lat;
+    struct minmea_float lon;
+
+    switch (minmea_sentence_id(sentence, false)) {
+        case MINMEA_SENTENCE_RMC: {
+            struct minmea_sentence_rmc rmc;
+            if ((minmea_parse_rmc(&rmc, sentence) == false)
+                || (rmc.valid == false))
+                return false;
+            lat = rmc.latitude;
+            lon = rmc.longitude;
+            break;
+        }
+
+        case MINMEA_SENTENCE_GGA: {
+            struct minmea_sentence_gga gga;
+            if ((minmea_parse_gga(&gga, sentence) == false)
+                || (gga.fix_quality == 0))
+                return false;
+            lat = gga.latitude;
+            lon = gga.longitude;
+            break;
+        }
+
+        case MINMEA_SENTENCE_GLL: {
+            struct minmea_sentence_gll gll;
+            if ((minmea_parse_gll(&gll, sentence) == false)
+                || (gll.status != MINMEA_GLL_STATUS_DATA_VALID))
+                return false;
+            lat = gll.latitude;
+            lon = gll.longitude;
+            break;
+        }
+
+        default:
+            return false;
+    }
+
+    latitude = minmea_tofixedpoint(&lat);
+    longitude = minmea_tofixedpoint(&lon);
+    return true;
+}
+
+void OpMode_TETRA::onPosition(const uint32_t src, const int32_t latitude,
+                              const int32_t longitude)
+{
+    ctx->posSrcId = src;
+    ctx->latitude = latitude;
+    ctx->longitude = longitude;
+    posSeq = static_cast<uint8_t>(posSeq + 1);
+    if (posSeq == 0)
+        posSeq = 1;
+}
+
 void OpMode_TETRA::onSds(const struct tetra_sds &sds)
 {
     // Positions are kept for the stations list, whoever they were sent to
     struct tetra_lip lip;
     if ((tetra_sds_parse_lip(&sds, &lip) == 0) && lip.has_position) {
-        ctx->posSrcId = sds.src_ssi;
-        ctx->latitude = lip.lat_e7 / E7_PER_MICRODEGREE;
-        ctx->longitude = lip.lon_e7 / E7_PER_MICRODEGREE;
-        posSeq = static_cast<uint8_t>(posSeq + 1);
-        if (posSeq == 0)
-            posSeq = 1;
+        onPosition(sds.src_ssi, lip.lat_e7 / E7_PER_MICRODEGREE,
+                   lip.lon_e7 / E7_PER_MICRODEGREE);
+        return;
+    }
+
+    // So are those of the location system, which come as NMEA sentences
+    struct tetra_sds_location location;
+    if (tetra_sds_parse_location(&sds, &location) == 0) {
+        char sentence[MINMEA_MAX_LENGTH + 1];
+        int32_t latitude;
+        int32_t longitude;
+        if ((location.coding == TETRA_LCS_NMEA)
+            && (tetra_sds_location_ascii(&location, sentence, sizeof(sentence))
+                > 0)
+            && nmeaPosition(sentence, latitude, longitude))
+            onPosition(sds.src_ssi, latitude, longitude);
         return;
     }
 
@@ -1008,6 +1103,16 @@ void OpMode_TETRA::onSds(const struct tetra_sds &sds)
         message.kind = TETRA_SDS_KIND_STATUS;
         message.status = sds.status;
         message.text[0] = '\0';
+    } else if (sds.type != TETRA_SDS_UDD4) {
+        // User defined data of 16, 32 or 64 bits means what its users
+        // agreed on: it is shown as it is
+        message.kind = TETRA_SDS_KIND_TEXT;
+        message.status = 0;
+        size_t len = 0;
+        for (size_t i = 0;
+             (i < (sds.nbits / 8u)) && ((len + 3) < sizeof(message.text)); i++)
+            len += snprintf(&message.text[len], sizeof(message.text) - len,
+                            "%02X", sds.data[i]);
     } else if (tetra_sds_parse_text(&sds, &text) == 0) {
         message.kind = TETRA_SDS_KIND_TEXT;
         message.status = 0;

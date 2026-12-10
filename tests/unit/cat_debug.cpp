@@ -554,7 +554,7 @@ TEST_CASE("CAT debug reports the TETRA receiver, idle", "[cat][debug]")
     RtxThread rtx;
 
     // Not in TETRA: no flag set, no cell, no call, no offset
-    REQUIRE(answers("ZZTS;", "ZZTS 000000 000 0000 00 000000 000000 0000;"));
+    REQUIRE(answers("ZZTS;", "ZZTS 0000000 000 0000 00 000000 000000 0000;"));
     REQUIRE(answers("ZZTS1;", "?;"));
     REQUIRE(answers("ZZTC;", "ZZTC 000000 000000 000000 0000;"));
     REQUIRE(
