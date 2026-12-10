@@ -97,7 +97,8 @@
  * And those of TETRA:
  *
  * - ZZTS: what is heard: synchronised, cell known, call heard, group call,
- *   encrypted, on a traffic channel, emergency call; then the cell's
+ *   encrypted, traffic (followed on its carrier or heard on the cell's),
+ *   emergency call; then the cell's
  *   country code, network
  *   code and colour code, the talker and the called party of the call, and
  *   the carrier offset in Hz as a 16-bit two's complement value.

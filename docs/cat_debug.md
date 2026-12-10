@@ -70,7 +70,9 @@ The D-STAR readouts moved from `ZZR*` to `ZZX*`, beside `ZZXT`.
 ## TETRA
 
 `ZZTC`, `ZZTA` and `ZZTL` keep their layout and count from the last
-`ZZCL`. `ZZTB` is gone: `ZZBB` records the baseband of every soft modem.
+`ZZCL`. The traffic flag of `ZZTS` is set while a traffic carrier is
+followed and while traffic is heard on the carrier of the cell, as on a
+cell of one carrier; `ZZFQ` tells the two apart. `ZZTB` is gone: `ZZBB` records the baseband of every soft modem.
 
 ## Not debug
 

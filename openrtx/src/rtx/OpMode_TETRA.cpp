@@ -846,7 +846,8 @@ void OpMode_TETRA::report(rtxStatus_t *const status)
     status->tetraRxGroup = call.group;
     status->tetraRxEncrypted = call.encrypted;
     status->tetraRxEmergency = call.emergency;
-    status->tetraRxTraffic = following;
+    // On a traffic carrier, or traffic heard on the one of the cell
+    status->tetraRxTraffic = following || receiving;
     status->tetraRxOffset = static_cast<int16_t>(stats.offsetHz);
     status->tetraRxPosSeq = posSeq;
     status->tetraRxPosSrcId = ctx->posSrcId;

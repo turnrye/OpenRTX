@@ -116,7 +116,7 @@ calls. `ZJ<n>;` reads entry n (1 to 4) of the scan list and
 
 | Command | Answer |
 |---|---|
-| `ZZTS;` | flags (synchronised, cell known, call heard, group, encrypted, on a traffic channel, emergency), country code, network code, colour code, talker, called party, carrier offset in Hz; all but the flags in hexadecimal |
+| `ZZTS;` | flags (synchronised, cell known, call heard, group, encrypted, traffic: a traffic carrier followed or traffic heard on the one of the cell, emergency), country code, network code, colour code, talker, called party, carrier offset in Hz; all but the flags in hexadecimal |
 | `ZZFQ;` | receive and transmit carriers the radio is tuned to, in Hz, hexadecimal: the traffic carrier while a call is followed, where `FA` still reads the control carrier |
 | `ZZTC;` | blocks with a good checksum, acquisitions, residual of the detector, mean of the baseband in Hz, less the one of the calibration |
 | `ZZTA;` | traffic slots, speech frames with bad parity, frames played, frames concealed, messages, changes of carrier |

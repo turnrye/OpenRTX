@@ -223,7 +223,7 @@ typedef struct {
     uint8_t tetraRxCall      : 1; /**< TETRA call fields are valid     */
     uint8_t tetraRxGroup     : 1; /**< TETRA call heard is to a group  */
     uint8_t tetraRxEncrypted : 1; /**< TETRA call heard is encrypted   */
-    uint8_t tetraRxTraffic   : 1; /**< TETRA on a traffic channel      */
+    uint8_t tetraRxTraffic   : 1; /**< TETRA traffic received          */
     uint8_t tetraRxEmergency : 1; /**< TETRA call heard is an emergency */
     uint8_t                  : 1;
 #endif
