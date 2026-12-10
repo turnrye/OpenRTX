@@ -2273,6 +2273,8 @@ test('DMR Encode Level Test', dmr_audio_level_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('DMR Installer Test', find_program('python3'),
      args : files('tests/unit/dmr_installer.py'))
+test('DMR Vocoder Image Tool Test', find_program('python3'),
+     args : files('tests/unit/dmr_vocoder_tool.py'))
 test('DSP AGC Test',         dsp_agc_test)
 test('GFX Text Test',        gfx_text_test)
 test('Radio Band Detection Test', radio_band_test)
