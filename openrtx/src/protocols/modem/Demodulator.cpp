@@ -7,7 +7,6 @@
 #include "protocols/modem/Demodulator.hpp"
 #include "protocols/modem/GardnerTed.hpp"
 #include "protocols/modem/Interpolation.hpp"
-#include "core/dsp_kernels.h"
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -253,7 +252,7 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
     firPos = (firPos == 0) ? (taps - 1) : (firPos - 1);
     firHist[firPos] = elem;
     firHist[firPos + taps] = elem;
-    elem = dspKernels.firF32(&firHist[firPos], profile->rxTaps, taps);
+    elem = profile->rxFilter(&firHist[firPos]);
     elem = fold(elem);
 
     if (elem > 32767.0f)

@@ -28,12 +28,20 @@ static constexpr int8_t LSF_SYNC_SYMBOLS[SYNCWORD_SYMBOLS] = {
  */
 static constexpr uint8_t SOFT_BYTES = 2 * sizeof(uint16_t);
 
+/*
+ * Receive filter: the root raised cosine matched to the transmit pulse.
+ */
+static float rxFilter(const float *hist)
+{
+    return Fir<float, rrc_taps_24k.size()>::dot(hist, rrc_taps_24k.data());
+}
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpragmas"
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wc++20-extensions"
 const struct Modem::modemProfile Demodulator::PROFILE = {
-    .rxTaps = &rrc_taps_24k[0],
+    .rxFilter = rxFilter,
     .sync = LSF_SYNC_SYMBOLS,
     .sampleRate = 24000,
     .symbolRate = SYMBOL_RATE,

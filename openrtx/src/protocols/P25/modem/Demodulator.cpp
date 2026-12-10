@@ -63,12 +63,20 @@ static constexpr float FOLD_TURN = 8.0f / 3.0f;
 static constexpr float C4FM_TIMING_GAIN = -0.05f;
 static constexpr float CQPSK_TIMING_GAIN = -0.15f;
 
+/*
+ * Receive filter: the integrate and dump response of the P25 receiver.
+ */
+static float rxFilter(const float *hist)
+{
+    return Fir<float, rx_filter_24k.size()>::dot(hist, rx_filter_24k.data());
+}
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpragmas"
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wc++20-extensions"
 const struct Modem::modemProfile Demodulator::PROFILE = {
-    .rxTaps = rx_filter_24k.data(),
+    .rxFilter = rxFilter,
     .sync = FS_SYNC_WORD.data(),
     .sampleRate = 24000,
     .symbolRate = SYMBOL_RATE,
@@ -102,7 +110,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
  * filter sums it over the symbol and the fold takes it into one turn.
  */
 const struct Modem::modemProfile Demodulator::CQPSK = {
-    .rxTaps = rx_filter_24k.data(),
+    .rxFilter = rxFilter,
     .sync = FS_SYNC_WORD.data(),
     .sampleRate = 24000,
     .symbolRate = SYMBOL_RATE,

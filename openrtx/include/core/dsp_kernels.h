@@ -23,17 +23,6 @@ extern "C" {
  */
 struct dspKernels {
     /**
-     * Dot product of a filter history and its taps, accumulated from the
-     * first element to the last.
-     *
-     * @param hist: filter history, newest sample first.
-     * @param taps: filter taps.
-     * @param len: number of taps.
-     * @return the filter output.
-     */
-    float (*firF32)(const float *hist, const float *taps, size_t len);
-
-    /**
      * Correlation of a circular buffer of samples with a pattern of
      * symbols, one sample every stride, accumulated from the first symbol
      * of the pattern to the last.

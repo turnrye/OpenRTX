@@ -93,6 +93,11 @@ enum class Equaliser : uint8_t {
  * the engine: the radio driver maps the IF bandwidth to its filters and
  * can refuse a profile it cannot receive.
  *
+ * The receive filter is the mode's own function, so that its length is a
+ * constant the compiler builds the loop for: it gets the last rxTapsLen
+ * samples, newest first, and returns the filter output, accumulated from
+ * the newest sample to the oldest. Fir<>::dot() of core/fir.hpp does it.
+ *
  * trackGain is the timing correction, in samples, of a unit Gardner error
  * between syncwords (negative, against the error), 0 for none; the tracker
  * reads the half-way sample at five samples per symbol. foldTurn is one
@@ -101,7 +106,7 @@ enum class Equaliser : uint8_t {
  * into one turn once the levels are known; 0 for no folding.
  */
 struct modemProfile {
-    const float *rxTaps;      ///< Receive filter taps, at the sample rate
+    float (*rxFilter)(const float *hist); ///< Receive filter, see below
     const int8_t *sync;       ///< Acquisition syncword, one symbol per element
 
     uint32_t sampleRate;      ///< Baseband sample rate, in Hz

@@ -227,13 +227,6 @@ TEST_CASE("M17 demodulator forgets everything at a retune", "[modem][retune]")
 
 TEST_CASE("DSP kernels accumulate in order", "[modem][kernels]")
 {
-    static constexpr float HIST[] = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f };
-    static constexpr float TAPS[] = { 0.5f, -1.0f, 0.25f, 2.0f, -0.125f };
-    float expected = 0.0f;
-    for (size_t i = 0; i < 5; i++)
-        expected += HIST[i] * TAPS[i];
-    REQUIRE(dspKernels.firF32(HIST, TAPS, 5) == expected);
-
     // A circular buffer read from index 3, every second sample.
     static constexpr int16_t BUF[] = { 10, 20, 30, 40, 50, 60 };
     static constexpr int8_t PATTERN[] = { +3, -1, +1 };
