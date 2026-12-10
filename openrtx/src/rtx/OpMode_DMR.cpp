@@ -8,6 +8,7 @@
 #include "interfaces/platform.h"
 #include "interfaces/radio.h"
 #include "interfaces/dmr.h"
+#include "interfaces/dmr_codec.h"
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
 #include "core/gps.h"
@@ -1480,6 +1481,15 @@ void OpMode_DMR::txState(rtxStatus_t *const status)
          */
         refuseTx(status, "no DMR voice on this radio");
         return;
+#elif defined(CONFIG_DMR_CODEC_IMAGE)
+        /*
+         * The vocoder is an image the user installs: refuse the PTT, as
+         * above, until there is one.
+         */
+        if (dmr_codec_available() == false) {
+            refuseTx(status, "no DMR vocoder image installed");
+            return;
+        }
 #endif
 
         /*
