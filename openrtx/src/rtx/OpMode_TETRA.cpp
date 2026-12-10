@@ -78,6 +78,7 @@ constexpr size_t OpMode_TETRA::GROUPS;
 constexpr uint32_t OpMode_TETRA::NO_GROUP;
 constexpr uint8_t OpMode_TETRA::TRAFFIC_HOLD;
 constexpr uint32_t OpMode_TETRA::RESELECT_SAMPLES;
+constexpr uint32_t OpMode_TETRA::CALL_IDLE_SAMPLES;
 
 OpMode_TETRA *OpMode_TETRA::active = nullptr;
 
@@ -105,10 +106,11 @@ OpMode_TETRA::OpMode_TETRA() :
     rxPacket(nullptr), txPacket(nullptr), reportPacket(nullptr),
     current(nullptr), setup(), call(), stats(), homeRx(0), homeTx(0),
     trafficRx(0), trafficTx(0), cellTx(0), rxSamples(0), heardAt(0),
-    neighbourCount(0), nextNeighbour(0), reportDeadline(0), rxAudioPath(-1),
-    txAudioPath(-1), trafficAge(0), posSeq(0), txPriority(0), startRx(false),
-    wasBusy(false), pttHeld(false), following(false), receiving(false),
-    txRefused(false), rejectTone(false), haveMessage(false), neighbours()
+    callHeardAt(0), neighbourCount(0), nextNeighbour(0), reportDeadline(0),
+    rxAudioPath(-1), txAudioPath(-1), trafficAge(0), posSeq(0), txPriority(0),
+    startRx(false), wasBusy(false), pttHeld(false), following(false),
+    receiving(false), txRefused(false), rejectTone(false), haveMessage(false),
+    neighbours()
 {
 }
 
@@ -712,6 +714,11 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
     if (call.unheralded && (trafficAge >= TRAFFIC_HOLD))
         endCall();
 
+    // A call whose release was lost ends when it stays quiet too long
+    if (call.valid && (txAudioPath < 0)
+        && ((rxSamples - callHeardAt) >= CALL_IDLE_SAMPLES))
+        leaveCall(status);
+
     receiving = call.valid && (trafficAge < TRAFFIC_HOLD);
 
     // The audio of a call that ended plays out before its path closes
@@ -947,6 +954,7 @@ void OpMode_TETRA::onCall(const struct tetra_call &event)
                                              PRIORITY_EMERGENCY;
     call.valid = true;
     call.unheralded = false;
+    callHeardAt = rxSamples;
     call.group = event.group;
     call.encrypted = event.encrypted;
     if ((event.what == TETRA_CALL_SETUP)
@@ -961,6 +969,7 @@ void OpMode_TETRA::onCall(const struct tetra_call &event)
 void OpMode_TETRA::onTraffic(const struct tetra_traffic &traffic)
 {
     stats.trafficSlots += 1;
+    callHeardAt = rxSamples;
 
     // What comes down while we talk is not played
     if (txAudioPath >= 0)
@@ -1200,6 +1209,21 @@ void OpMode_TETRA::endCall()
 {
     call = {};
     trafficAge = TRAFFIC_HOLD;
+}
+
+void OpMode_TETRA::leaveCall(rtxStatus_t *const status)
+{
+    endCall();
+    if (following == false)
+        return;
+
+    following = false;
+#ifdef CONFIG_TETRA_TX
+    ctx->uplink.setCallSlot(0);
+#endif
+    ctx->receiver.restart();
+    stats.retunes += 1;
+    tune(status);
 }
 
 void OpMode_TETRA::stopAudio()

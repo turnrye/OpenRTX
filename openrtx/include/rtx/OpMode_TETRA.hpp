@@ -347,6 +347,14 @@ private:
     void endCall();
 
     /**
+     * End a call whose release was not heard and go back to the main
+     * carrier from its traffic channel.
+     *
+     * @param status: the RTX status, retuned.
+     */
+    void leaveCall(rtxStatus_t *const status);
+
+    /**
      * Close the speaker path.
      */
     void stopAudio();
@@ -390,6 +398,10 @@ private:
     /// Samples without the cell before one of its neighbours is tried: 5 s.
     static constexpr uint32_t RESELECT_SAMPLES = 240000;
 
+    /// Samples a call stays without traffic, its release not heard: 10 s,
+    /// longer than a network holds a call between its overs.
+    static constexpr uint32_t CALL_IDLE_SAMPLES = 480000;
+
     static OpMode_TETRA *active;            ///< Enabled instance, or null.
 
     std::unique_ptr<Context> ctx;           ///< Receive chain, while enabled.
@@ -407,6 +419,7 @@ private:
     uint32_t cellTx;                        ///< Uplink of the cell, or 0.
     uint32_t rxSamples;                     ///< Samples received so far.
     uint32_t heardAt;                       ///< rxSamples with a cell heard.
+    uint32_t callHeardAt;                   ///< rxSamples with the call heard.
     uint8_t neighbourCount;                 ///< Neighbour cells known.
     uint8_t nextNeighbour;                  ///< The one tried next.
     uint32_t reportDeadline;                ///< Sample the report is due by.
