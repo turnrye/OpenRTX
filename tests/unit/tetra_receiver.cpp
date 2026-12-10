@@ -5,21 +5,29 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <SDL2/SDL.h>
 
+#include <openacelp.h>
 #include <tetra/tetra.h>
 #include <tetra/tetra_sds.h>
 #include <tetra/tetra_speech.h>
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "DqpskChannel.hpp"
 #include "TetraSignal.hpp"
+#include "TetraVoice.hpp"
 #include "calibration/calibInfo_DQPSK.h"
 #include "core/utils.h"
 #include "protocols/TETRA/Receiver.hpp"
+#include "protocols/TETRA/Speech.hpp"
 
 static constexpr uint16_t MCC = 901;
 static constexpr uint16_t MNC = 9999;
@@ -207,6 +215,50 @@ static void receive(TETRA::Receiver &rx, const std::vector<int16_t> &baseband,
                               TETRA::Receiver::BLOCK_MAX + 0);
         rx.process(&baseband[pos], len);
     }
+}
+
+// What the speaker test hears: every speech frame in order, given to the
+// decoder of the firmware as the operating mode gives them
+struct listener {
+    struct tetra_speech_ws ws;
+    TETRA::Speech *speech;
+    std::vector<std::vector<uint8_t>> frames;
+    size_t badFrames;
+    bool released;
+};
+
+static void onSpeech(void *user, const struct tetra_event *ev)
+{
+    struct listener *l = static_cast<struct listener *>(user);
+
+    if ((ev->type == TETRA_EV_CALL) && (ev->u.call.what == TETRA_CALL_RELEASE))
+        l->released = true;
+    if (ev->type != TETRA_EV_TRAFFIC)
+        return;
+
+    struct tetra_speech out;
+    tetra_speech_decode(&l->ws, &ev->u.traffic, &out);
+    for (size_t i = 0; i < 2; i++) {
+        l->badFrames += out.bfi[i] ? 1 : 0;
+        l->frames.emplace_back(out.bits[i],
+                               out.bits[i] + TetraVoice::FRAME_BITS);
+        l->speech->pushFrame(out.bits[i], out.bfi[i]);
+    }
+}
+
+// What OpenACELP makes of frames, all good, from a decoder just started
+static std::vector<int16_t>
+decode(const std::vector<std::vector<uint8_t>> &frames)
+{
+    std::vector<int16_t> audio(frames.size() * TetraVoice::FRAME_SAMPLES);
+    oa_dec_t decoder;
+
+    oa_dec_init(&decoder, &oa_tables_tetra);
+    for (size_t i = 0; i < frames.size(); i++)
+        oa_dec_frame(&decoder, frames[i].data(), 0,
+                     &audio[i * TetraVoice::FRAME_SAMPLES]);
+
+    return audio;
 }
 
 TEST_CASE("TETRA receiver finds a cell again after it jumped or went away",
@@ -445,4 +497,119 @@ TEST_CASE("TETRA receiver starts again after a change of channel",
         REQUIRE(rx.locked() == false);
         REQUIRE(rx.blocks() == 0);
     }
+}
+
+TEST_CASE("TETRA speech of a call plays as it was sent", "[tetra][speech]")
+{
+    static constexpr size_t MULTIFRAMES = 3;
+    static constexpr size_t FRAMES = MULTIFRAMES * 34;
+    static constexpr auto BLOCK_TIME = std::chrono::microseconds(
+        (1000000 * TETRA::Receiver::BLOCK_MAX) / TETRA::Receiver::SAMPLE_RATE);
+    static constexpr int DRAIN_MS = 2000;
+    const char *speaker = "tetra_speaker.raw";
+
+    // The speaker writes what it plays to a file, in real time
+    remove(speaker);
+    SDL_setenv("SDL_AUDIODRIVER", "disk", 1);
+    SDL_setenv("SDL_DISKAUDIOFILE", speaker, 1);
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_AUDIO) == 0);
+
+    // A cell, then a group call of a voice
+    TetraVoice voice;
+    TetraDownlink cell(MCC, MNC, COLOUR, MAIN_CARRIER);
+    cell.run(4 * 18 * 2);
+    cell.setup(OUR_GROUP, CALLER, true, CALL_ID, CALL_CARRIER, 2, MARKER);
+    cell.run(4 * 4);
+    std::vector<std::vector<uint8_t>> sent;
+    for (size_t i = 0; i < FRAMES; i++) {
+        uint8_t frame[TetraVoice::FRAME_BITS];
+        voice.encode(frame);
+        sent.emplace_back(frame, frame + sizeof(frame));
+        cell.speech(frame);
+    }
+    cell.traffic(2, MARKER);
+    cell.run(4 * 18 * MULTIFRAMES);
+    cell.traffic(0, 0);
+    cell.release(OUR_GROUP, CALL_ID);
+    cell.run(4 * 18);
+
+    DqpskChannel channel(DqpskChannel::clean());
+    channel.transmit(cell.take());
+    const std::vector<int16_t> baseband = channel.samples();
+
+    pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+    REQUIRE(path > 0);
+    TETRA::Speech speech;
+    REQUIRE(speech.startDecode(path));
+
+    // The baseband at the pace a radio receives it
+    auto h = std::make_unique<struct heard>();
+    auto l = std::make_unique<struct listener>();
+    l->speech = &speech;
+    struct tetra_rx_config cfg = config(*h);
+    cfg.cb = onSpeech;
+    cfg.user = l.get();
+    cfg.retune = nullptr;
+    TETRA::Receiver rx;
+    rx.init(TETRA::Mode::TMO, cfg, dqpskRxCalibration);
+    auto due = std::chrono::steady_clock::now();
+    for (size_t pos = 0; pos < baseband.size();
+         pos += TETRA::Receiver::BLOCK_MAX) {
+        const size_t len = std::min(baseband.size() - pos,
+                                    TETRA::Receiver::BLOCK_MAX + 0);
+        rx.process(&baseband[pos], len);
+        due += BLOCK_TIME;
+        std::this_thread::sleep_until(due);
+    }
+    speech.finish();
+    for (int i = 0; (i < DRAIN_MS) && (speech.queueEmpty() == false); i++)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const TETRA::Speech::Stats stats = speech.getStats();
+    speech.stop();
+    audioPath_release(path);
+    rx.terminate();
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+
+    // Every frame sent came, in order, and none twice: the same bits but
+    // for a few of the lowest class, which nothing protects
+    REQUIRE(l->released);
+    REQUIRE(l->badFrames == 0);
+    REQUIRE(l->frames.size() >= FRAMES);
+    size_t errors = 0;
+    for (size_t i = 0; i < FRAMES; i++) {
+        for (size_t b = 0; b < TetraVoice::FRAME_BITS; b++)
+            errors += (sent[i][b] != l->frames[i][b]) ? 1 : 0;
+    }
+    REQUIRE(errors <= (FRAMES / 4));
+
+    // The speaker played them one after the other, from the first: what a
+    // decoder makes of the frames heard, after the silence it started with
+    std::vector<int16_t> played;
+    FILE *file = fopen(speaker, "rb");
+    REQUIRE(file != nullptr);
+    int16_t block[TetraVoice::FRAME_SAMPLES];
+    size_t n;
+    while ((n = fread(block, sizeof(int16_t), ARRAY_SIZE(block), file)) > 0)
+        played.insert(played.end(), block, block + n);
+    fclose(file);
+    remove(speaker);
+
+    const std::vector<int16_t> expected = decode(l->frames);
+    const auto nonZero = [](const int16_t s) { return s != 0; };
+    const size_t start = std::find_if(played.begin(), played.end(), nonZero)
+                       - played.begin();
+    const size_t lead = std::find_if(expected.begin(), expected.end(), nonZero)
+                      - expected.begin();
+    REQUIRE(start >= lead);
+    const size_t at = start - lead;
+    INFO("started after " << at << " samples; played " << stats.played
+                          << ", concealed " << stats.concealed
+                          << ", bit errors " << errors);
+    REQUIRE((played.size() - at) >= expected.size());
+    size_t wrong = 0;
+    for (size_t i = 0; i < expected.size(); i++)
+        wrong += (played[at + i] != expected[i]) ? 1 : 0;
+    REQUIRE(wrong == 0);
+    REQUIRE(stats.played == l->frames.size());
 }

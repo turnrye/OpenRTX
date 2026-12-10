@@ -1633,7 +1633,7 @@ tetra_test_opts  = unit_test_opts + {
     'dependencies'        : unit_test_opts['dependencies'] + [dmo_scenario_dep]}
 
 tetra_receiver_test = executable('tetra_receiver_test',
-                            sources: unit_test_src + dqpsk_channel_src + tetra_signal_src + ['tests/unit/tetra_receiver.cpp'],
+                            sources: unit_test_src + dqpsk_channel_src + tetra_signal_src + tetra_voice_src + ['tests/unit/tetra_receiver.cpp'],
                             kwargs: tetra_test_opts)
 
 # Host tool that writes the baseband of a synthetic TETRA signal for the

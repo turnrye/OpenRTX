@@ -427,7 +427,7 @@ where `CONFIG_TETRA_TX` is set.
 |---|---|
 | Demodulator behind the model of the receive path: sensitivity, carrier offsets, bias, bursts | `meson test -C build_linux "DQPSK Demodulator Test"` |
 | Modulator: symbols recovered, adjacent channel power, frequency output, burst edges | `"DQPSK Modulator Test"` |
-| Receiver: cell, calls, traffic channel changes, speech frames, messages, direct mode | `"TETRA Receiver Test"` |
+| Receiver: cell, calls, traffic channel changes, speech frames, messages, direct mode; a call of a voice made by `tests/platform/TetraVoice.cpp`, received in real time and played through the speech decoder, is what OpenACELP makes of the frames heard, with nothing missing or repeated | `"TETRA Receiver Test"` |
 | Direct mode slots sent are received, as bits and through the modulator in three forms | `"TETRA Direct Mode Transmitter Test"` |
 | Stations of a direct mode channel: overs, late entry, pre-emption, presence, acknowledged data | `"TETRA Direct Mode Station Test"` |
 | The speech encoder gives the bits of the unpatched one | `"TETRA Speech Encoder Test"` |
