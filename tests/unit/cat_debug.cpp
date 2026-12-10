@@ -654,6 +654,18 @@ TEST_CASE("CAT debug reports the transmitter", "[cat][debug]")
     REQUIRE(answers("ZZSP1;", "?;"));
 }
 
+TEST_CASE("CAT debug presses keys", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugUiInit();
+
+    REQUIRE(answers("ZZKP 1 0;", ""));
+    REQUIRE(answers("ZZKP 1;", "?;"));
+    REQUIRE(answers("ZZKP 0 0;", "?;"));
+    REQUIRE(answers("ZZKP 20000000 0;", "?;"));
+    REQUIRE(answers("ZZKP 1 2;", "?;"));
+}
+
 TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
 {
     REQUIRE(cat_init(&loopDev) == 0);

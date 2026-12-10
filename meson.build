@@ -288,7 +288,8 @@ cat_src = ['openrtx/src/core/cat/cat.cpp',
 cat_def       = {}
 cat_debug_src = ['openrtx/src/core/cat/debug.cpp',
                  'openrtx/src/core/cat/rtxdebug.cpp',
-                 'openrtx/src/core/cat/stationsdebug.cpp']
+                 'openrtx/src/core/cat/stationsdebug.cpp',
+                 'openrtx/src/core/cat/uidebug.cpp']
 if get_option('cat_debug')
   cat_src += cat_debug_src
   cat_def += {'CONFIG_CAT_DEBUG': ''}

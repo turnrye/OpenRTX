@@ -121,4 +121,9 @@ void cat_debugRtxInit();
  */
 void cat_debugStationsInit();
 
+/**
+ * Register the debug commands driving the UI, ZZKP.
+ */
+void cat_debugUiInit();
+
 #endif // CAT_DEBUG_H
