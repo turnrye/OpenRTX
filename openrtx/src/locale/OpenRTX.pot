@@ -907,3 +907,23 @@ msgstr ""
 #: openrtx/include/ui/EnglishStrings.h
 msgid "MNC"
 msgstr ""
+
+#. i18n: first TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 1"
+msgstr ""
+
+#. i18n: second TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 2"
+msgstr ""
+
+#. i18n: third TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 3"
+msgstr ""
+
+#. i18n: fourth TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 4"
+msgstr ""

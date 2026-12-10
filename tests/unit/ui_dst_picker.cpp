@@ -167,6 +167,15 @@ TEST_CASE("TETRA offers the group set and the default one", "[ui][dstpicker]")
     REQUIRE(s.rowCount() == 3);
     REQUIRE(strcmp(valueAt(s, 2), "2002") == 0);
     REQUIRE(s.shown(2)->kind == Kind::Individual);
+
+    // So are the groups of the scan list, before the units
+    state.settings.tetra_scan[1] = 7000;
+    DstPicker::suggest(s, OPMODE_TETRA);
+    REQUIRE(s.rowCount() == 4);
+    REQUIRE(strcmp(valueAt(s, 2), "7000") == 0);
+    REQUIRE(s.shown(2)->kind == Kind::Group);
+    REQUIRE(strcmp(valueAt(s, 3), "2002") == 0);
+    state.settings.tetra_scan[1] = 0;
     stations_terminate();
 }
 

@@ -15,6 +15,8 @@
 namespace ortxui
 {
 
+static_assert(TETRA_SCAN_MAX == 4, "a row for each group of the scan list");
+
 void TetraView::build()
 {
     items[RowId].label = STR(radioId);
@@ -28,6 +30,10 @@ void TetraView::build()
     items[RowAllCalls].checked = state.settings.tetra_rx_all;
     items[RowMcc].label = STR(countryCode);
     items[RowMnc].label = STR(networkCode);
+    items[RowScan1].label = STR(scanGroup1);
+    items[RowScan2].label = STR(scanGroup2);
+    items[RowScan3].label = STR(scanGroup3);
+    items[RowScan4].label = STR(scanGroup4);
     buildList(STR(tetra), items.data(), RowCount);
 }
 
@@ -104,8 +110,13 @@ void TetraView::idField(uint8_t row, IdField &f) const
             f.value = st.tetra_mnc;
             f.max = TETRA_MNC_MAX;
             break;
-        default:
+        case RowId:
             f.value = st.tetra_issi;
+            f.max = TETRA_SSI_MAX;
+            break;
+        default:
+            // A group of the scan list, 0 when the entry is not used
+            f.value = st.tetra_scan[row - RowScan1];
             f.max = TETRA_SSI_MAX;
             break;
     }
@@ -122,8 +133,11 @@ void TetraView::storeId(uint8_t row, uint32_t value)
         case RowMnc:
             st.tetra_mnc = static_cast<uint16_t>(value);
             break;
-        default:
+        case RowId:
             st.tetra_issi = value;
+            break;
+        default:
+            st.tetra_scan[row - RowScan1] = value;
             break;
     }
 

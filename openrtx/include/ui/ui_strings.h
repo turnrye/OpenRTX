@@ -222,6 +222,10 @@ typedef struct
     const char* trunkedShort;
     const char* countryCode;
     const char* networkCode;
+    const char* scanGroup1;
+    const char* scanGroup2;
+    const char* scanGroup3;
+    const char* scanGroup4;
 }
 stringsTable_t;
 

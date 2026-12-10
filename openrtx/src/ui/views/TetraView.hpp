@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include "core/settings.h"
 #include "views/IdSettingsView.hpp"
 
 namespace ortxui
@@ -38,8 +39,9 @@ public:
 
 private:
     /**
-     * The identity and the network codes are Custom, the talkgroup an
-     * Action, direct mode and all calls Checkboxes, the call type a Stepper.
+     * The identity, the network codes and the scan list are Custom, the
+     * talkgroup an Action, direct mode and all calls Checkboxes, the call
+     * type a Stepper.
      */
     RowKind rowKind(uint8_t row) const override;
 
@@ -55,10 +57,10 @@ private:
     /** Apply direct mode or all calls. */
     void onToggle(uint8_t row, bool on) override;
 
-    /** Describe the identity or a network code. */
+    /** Describe the identity, a network code or a group of the scan list. */
     void idField(uint8_t row, IdField &f) const override;
 
-    /** Store the identity or a network code. */
+    /** Store the identity, a network code or a group of the scan list. */
     void storeId(uint8_t row, uint32_t value) override;
 
     /** Rows, top to bottom. */
@@ -70,8 +72,14 @@ private:
         RowAllCalls,  ///< Play every call
         RowMcc,       ///< Mobile country code
         RowMnc,       ///< Mobile network code
+        RowScan1,     ///< First group of the scan list
+        RowScan2,     ///< Second group of the scan list
+        RowScan3,     ///< Third group of the scan list
+        RowScan4,     ///< Fourth group of the scan list
         RowCount,     ///< Number of rows
     };
+
+    static_assert(RowCount <= ROWS_MAX, "a value text for every row");
 
     std::array<ListItem, RowCount> items = {}; ///< Rows
 };

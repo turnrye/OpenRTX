@@ -36,4 +36,14 @@ wait_stable
 key ENTER
 wait_stable
 screenshot_sync tetra_trunked.bmp
+# The first group of the scan list: unset -> 7000.
+key DOWN DOWN DOWN DOWN
+wait_stable
+key ENTER
+wait_stable
+key 7 0 0 0
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync tetra_scan.bmp
 quit

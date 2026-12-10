@@ -69,7 +69,7 @@ public:
     void restore() override;
 
 protected:
-    static constexpr uint8_t ROWS_MAX = 8;    ///< Most rows a screen has
+    static constexpr uint8_t ROWS_MAX = 11;   ///< Most rows a screen has
     static constexpr size_t VALUE_SIZE = 24;  ///< Value text with its brackets
     static constexpr size_t CUSTOM_EDIT = 16; ///< Largest Custom row edit state
 

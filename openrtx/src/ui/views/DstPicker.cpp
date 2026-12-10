@@ -264,14 +264,20 @@ void DstPicker::suggest(Suggestions &s, uint8_t mode)
             addStations(s, STATION_CARRIER_DSTAR, Kind::Plain);
             break;
 
+#ifdef CONFIG_TETRA
         case OPMODE_TETRA:
             addId(s, st.tetra_dstId, nullptr,
                   (st.tetra_private_call != 0u) ? Kind::Individual :
                                                   Kind::Group);
             addId(s, default_settings.tetra_dstId, nullptr, Kind::Group);
+            for (size_t i = 0; i < TETRA_SCAN_MAX; i++) {
+                if (st.tetra_scan[i] != 0u)
+                    addId(s, st.tetra_scan[i], nullptr, Kind::Group);
+            }
             addPeers(s, mode);
             addStations(s, STATION_CARRIER_TETRA, Kind::Individual);
             break;
+#endif
 
         default:
             break;
@@ -383,6 +389,7 @@ static bool storeP25(const char *text, const Suggestions::Entry *picked)
     return true;
 }
 
+#ifdef CONFIG_TETRA
 /**
  * Store the TETRA destination: a group or a unit, any identity but the
  * broadcast one. A suggestion picked brings its call type.
@@ -404,6 +411,7 @@ static bool storeTetra(const char *text, const Suggestions::Entry *picked)
     st.tetra_dstId = dst;
     return true;
 }
+#endif
 
 /**
  * Store the recipient of the message being composed, a DMR talkgroup with
@@ -468,6 +476,7 @@ bool DstPicker::open(uint8_t mode)
                                         storeDstar, /*rtx=*/true);
             break;
 
+#ifdef CONFIG_TETRA
         case OPMODE_TETRA:
             sniprintf(id, sizeof(id), "%lu",
                       static_cast<unsigned long>(st.tetra_dstId));
@@ -475,6 +484,7 @@ bool DstPicker::open(uint8_t mode)
                                         CHARSET_DIGITS, MTAP_DIGITS, storeTetra,
                                         /*rtx=*/true);
             break;
+#endif
 
         default:
             break;
@@ -523,12 +533,14 @@ bool DstPicker::openRecipient()
         s->clear();
         s->add(P25_BROADCAST_ADDR, STR(allShort).str(), Kind::Plain);
         addPeers(*s, mode);
+#ifdef CONFIG_TETRA
     } else if (mode == OPMODE_TETRA) {
         /* TETRA text goes to an identity, a group's or a unit's alike. */
         s->clear();
         addId(*s, state.settings.tetra_dstId, nullptr, Kind::Plain);
         addPeers(*s, mode);
         addStations(*s, STATION_CARRIER_TETRA, Kind::Plain);
+#endif
     } else {
         suggest(*s, mode);
     }

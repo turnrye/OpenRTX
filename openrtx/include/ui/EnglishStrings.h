@@ -305,5 +305,13 @@ const stringsTable_t englishStrings =
     .countryCode       = N_("MCC"),
     // i18n: mobile network code of the TETRA network; keep it short
     .networkCode       = N_("MNC"),
+    // i18n: first TETRA group heard besides the talkgroup; keep it short
+    .scanGroup1        = N_("Scan 1"),
+    // i18n: second TETRA group heard besides the talkgroup; keep it short
+    .scanGroup2        = N_("Scan 2"),
+    // i18n: third TETRA group heard besides the talkgroup; keep it short
+    .scanGroup3        = N_("Scan 3"),
+    // i18n: fourth TETRA group heard besides the talkgroup; keep it short
+    .scanGroup4        = N_("Scan 4"),
 };
 #endif  // ENGLISHSTRINGS_H
