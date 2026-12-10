@@ -45,6 +45,9 @@ static constexpr uint32_t RX_RATE = 24000; ///< Demodulator input rate, Hz.
 static constexpr size_t P25_PDU_NID_SLOTS =
     57; ///< Unit slots before a PDU's header block.
 
+/* Where -w writes the basebands. */
+static FILE *dumpFile = nullptr;
+
 /**
  * FNV-1a, 64 bit.
  */
@@ -85,6 +88,7 @@ static void printHelp()
     puts("Options:");
     puts("-m\t Mode to run: m17 or p25 (default: both)");
     puts("-r\t Repeat each vector this many times, for timing (default: 1)");
+    puts("-w\t Append every baseband run, 24 kHz int16, to this file");
     puts("-h\t Print this help");
 }
 
@@ -117,11 +121,21 @@ static std::vector<int16_t> readRaw(const char *path)
     return samples;
 }
 
+/**
+ * Write a baseband to the -w file, if any.
+ */
+static void dump(const std::vector<int16_t> &rx)
+{
+    if (dumpFile != nullptr)
+        fwrite(rx.data(), sizeof(rx[0]), rx.size(), dumpFile);
+}
+
 static Result runM17(const std::vector<int16_t> &rx, const bool invert)
 {
     Result r;
     M17::Demodulator demod;
     demod.init();
+    dump(rx);
 
     bool locked = false;
     auto start = std::chrono::steady_clock::now();
@@ -156,6 +170,7 @@ static Result runP25(const std::vector<int16_t> &rx, const bool invert)
     Result r;
     P25::Demodulator demod;
     demod.init();
+    dump(rx);
 
     bool locked = false;
     auto start = std::chrono::steady_clock::now();
@@ -492,7 +507,7 @@ int main(int argc, char *argv[])
     int repeats = 1;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:r:h")) != -1) {
+    while ((opt = getopt(argc, argv, "m:r:w:h")) != -1) {
         switch (opt) {
             case 'm':
                 m17 = (std::strcmp(optarg, "m17") == 0);
@@ -507,6 +522,14 @@ int main(int argc, char *argv[])
                 repeats = std::max(1, std::atoi(optarg));
                 break;
 
+            case 'w':
+                dumpFile = fopen(optarg, "wb");
+                if (dumpFile == nullptr) {
+                    puts("Error: cannot open the -w file");
+                    return -1;
+                }
+                break;
+
             case 'h':
             default:
                 printHelp();
@@ -518,6 +541,8 @@ int main(int argc, char *argv[])
         m17Vectors(repeats);
     if (p25)
         p25Vectors(repeats);
+    if (dumpFile != nullptr)
+        fclose(dumpFile);
 
     return 0;
 }
