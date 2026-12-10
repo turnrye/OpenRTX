@@ -40,6 +40,11 @@ namespace ortxui
  * is none. Once the text is edited, the list shows only the suggestions
  * matching it (see Suggestions); a key that edits the text after the list was
  * scrolled drops the selection and edits the text, as if it had not been.
+ *
+ * A picker over two kinds of value, such as a talkgroup and a unit ID,
+ * switches between them with '#', which a number field has no use for, or,
+ * on a keypad without '#', a long press of LEFT. The text typed stays; the
+ * title and the suggestions follow the kind.
  */
 class TextInputView : public View
 {
@@ -159,12 +164,26 @@ private:
     /** Show the suggestions matching the text, none selected. */
     void refilter();
 
+    /**
+     * Check whether an event switches the kind of value of a picker over
+     * two, and swallow the repeats of a long press that did.
+     *
+     * @param e: event.
+     * @param swallow: set if the event is to be ignored.
+     * @return true to switch.
+     */
+    bool switchesKind(const Event &e, bool &swallow);
+
+    /** Switch the kind of value, its title and suggestions. */
+    void switchKind();
+
     Screen tree;      ///< Screen of the editor
     Flex root;        ///< Column of title, field and hint or suggestions
     Label titleLabel; ///< What is being edited
     TextInput field;  ///< The text
     Label hint;       ///< Keys that edit it
     List suggestions; ///< Values a picker offers
+    bool kindHeld;    ///< LEFT held since it switched the kind
 };
 
 } // namespace ortxui

@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include "core/datetime.h"
+#include "core/call_session.h"
 #include <stdint.h>
 #include "core/cps.h"
 #include <pthread.h>
@@ -30,6 +31,16 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * A directed call to us, a private call to our ID, as the operating mode
+ * heard it. A new configuration does not overwrite it.
+ */
+struct callRx {
+    char peer[CALL_PEER_LEN]; /**< Its caller, in the format of the mode */
+    uint16_t seq;             /**< Bumped on each new call                */
+    uint8_t active;           /**< The call is being received             */
+};
 
 typedef struct {
     uint8_t opMode;         /**< Operating mode (FM, DMR, ...) */
@@ -113,16 +124,16 @@ typedef struct {
     uint32_t P25_SrcId;         /**< P25 received call source ID    */
     uint32_t P25_DstId;         /**< P25 received call destination  */
     uint32_t p25SrcId;          /**< P25 own ID                     */
-    uint32_t p25DstId;          /**< P25 destination ID (talkgroup) */
+    uint32_t p25DstId;          /**< P25 talkgroup                  */
     uint16_t p25Nac;            /**< P25 network access code        */
     uint16_t p25RxNac;          /**< P25 received call NAC          */
     uint8_t p25DstCheck    : 1; /**< P25 play only calls to us   */
     uint8_t p25RxEncrypted : 1; /**< P25 received call encrypted */
     uint8_t p25RxGroupCall : 1; /**< P25 received call to a group */
     uint8_t p25RxEmergency : 1; /**< P25 received emergency call */
-    uint8_t p25PrivateCall : 1; /**< P25 TX unit-to-unit call    */
     uint8_t p25Emergency   : 1; /**< P25 send emergency calls    */
     uint8_t p25Trunking    : 2; /**< P25 trunking, enum p25Trunk */
+    uint8_t                : 1;
     uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
 
 #ifdef CONFIG_P25
@@ -172,6 +183,11 @@ typedef struct {
         uint16_t speed;   /**< km/h                                     */
         uint16_t bearing; /**< Degrees                                  */
     } M17_gnss;           /**< Last M17 GNSS metadata, from M17_src     */
+
+    char callPeer[CALL_PEER_LEN]; /**< Peer of the private call session */
+    uint8_t callActive : 1;       /**< A private call session is up     */
+    uint8_t            : 7;       /**< Padding to 8 bits                */
+    struct callRx callRx;         /**< Last directed call to us heard   */
 } rtxStatus_t;
 
 /**

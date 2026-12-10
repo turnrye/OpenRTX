@@ -37,6 +37,10 @@ static constexpr uint8_t CARD_PAD_Y = 6;   ///< Content inset, top and bottom
 /** Side slots of a card's name row, for the number and the RX/TX badge. */
 static constexpr uint8_t HEADER_SIDE = LARGE ? 32 : 20;
 
+/* Width of the CAN or CTCSS detail: the longest tagged value, "CTCSS 254.1". */
+static constexpr uint16_t DETAIL_W_REGULAR = 70;     ///< On the roomy screen
+static constexpr uint16_t DETAIL_W_COMPACT = 48;     ///< On the compact one
+
 static constexpr uint16_t BADGE_W = LARGE ? 26 : 16; ///< Number and RX badge
 static constexpr uint16_t BADGE_RADIUS = 4;          ///< Badge corner radius
 
@@ -122,6 +126,9 @@ void Tuner::setup(Style s, uint8_t num)
     chanName.setFont(nameFont);
     chanName.setAlign(TEXT_ALIGN_LEFT);
     chanName.setColor(Sem::Primary);
+    /* It takes the room left whatever its text, so a relayout with the
+     * text set lays the line out as the first one did. */
+    chanName.setBasis(0);
     chanName.setGrow(1);
     /* A name wider than the line ellipsizes rather than wrapping. */
     chanName.setOverflow(Label::Overflow::Ellipsize);
@@ -130,8 +137,7 @@ void Tuner::setup(Style s, uint8_t num)
     chanDetail.setRun(0, FONT_SIZE_5PT, Sem::OnSurfaceMuted);
     chanDetail.setRun(1, chanFont, Sem::OnSurfaceMuted);
     chanDetail.setGap(3);
-    /* Wide enough for the longest tagged value, "CTCSS 254.1". */
-    chanDetail.setBasis(regular ? 70 : 48);
+    chanDetail.setBasis(regular ? DETAIL_W_REGULAR : DETAIL_W_COMPACT);
 
     /* The meter sits at the bottom under a growing spacer, tall enough for
      * the label and readout over the S-scale numbers. */
@@ -296,6 +302,27 @@ void Tuner::updateLine(const TunerState &t)
         chanName.setText(nameCache);
         chanName.invalidate();
     }
+    showBadge(t.badge);
+}
+
+void Tuner::showBadge(bool on)
+{
+    const uint8_t shown = on ? 1u : 0u;
+    if (shown == badgeShown)
+        return;
+
+    /* A Primary block with OnPrimary text, inverted on a 1 bpp panel. */
+    badgeShown = shown;
+    chanName.setFill(on);
+    chanName.setColor(on ? Sem::OnPrimary : Sem::Primary);
+    chanName.invalidate();
+
+    /* The compact line gives the badge the room of the detail. */
+    if (style == Style::Compact) {
+        chanDetail.setBasis(on ? 0 : DETAIL_W_COMPACT);
+        nameRow.onLayout();
+        nameRow.invalidate();
+    }
 }
 
 void Tuner::updateMeter(const TunerState &t)
@@ -388,6 +415,7 @@ void Tuner::showFreqEntry(const char *main, const char *sub, bool tx,
     hero.invalidate();
 
     chanIdx.setText("");
+    showBadge(false);
     chanName.setText(error ? STR(outOfBand) :
                              (tx ? STR(enterTx) : STR(enterRx)));
     chanDetail.setText(0, "");

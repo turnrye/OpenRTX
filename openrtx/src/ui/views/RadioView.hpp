@@ -37,9 +37,14 @@ namespace ortxui
  *
  *  - TX Timeout: the longest a transmission lasts, in every mode, OFF or in
  *    steps of TX_TIMEOUT_STEP_S seconds. A setting, not part of the channel.
+ *  - Call Hang: how long a private call session stays up after the last
+ *    transmission either way, in steps of CALL_HANG_STEP_S seconds. A
+ *    setting, shared by the voice modes.
+ *  - Auto Answer: a checkbox; on, a private call to us begins a session.
  *
  * Callsign, Offset and Direction reach the rtx module, as does TX Timeout,
- * so they request an rtx sync; Step only changes the VFO increment.
+ * so they request an rtx sync; Step only changes the VFO increment, and the
+ * call settings are read by the UI.
  */
 class RadioView : public SettingsListView
 {
@@ -54,13 +59,16 @@ public:
     void build() override;
 
 private:
-    /** Callsign and Offset are Custom rows, the others are Steppers. */
+    /**
+     * Callsign and Offset are Custom rows, Auto Answer a Checkbox, the others
+     * Steppers.
+     */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render Direction, Step or TX Timeout. */
+    /** Render Direction, Step, TX Timeout or Call Hang. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
 
-    /** Flip Direction, cycle Step or step TX Timeout. */
+    /** Flip Direction, cycle Step, or step TX Timeout or Call Hang. */
     void onAdjust(uint8_t row, int8_t dir) override;
 
     /** Load the callsign editor, or pre-fill the offset entry. */
@@ -72,7 +80,7 @@ private:
     /** Render the callsign or the offset, or its editor while it is open. */
     void refreshCustom(uint8_t row, bool speak) override;
 
-    /** Speak Step and TX Timeout with their unit, the others as the base. */
+    /** Speak Step and the times with their unit, the others as the base. */
     void announceValue(uint8_t row, const UiText &value,
                        vpQueueFlags flags) override;
 
@@ -83,6 +91,9 @@ private:
      * @param keys: keys pressed.
      */
     void announceKey(uint32_t keys);
+
+    /** Store Auto Answer. */
+    void onToggle(uint8_t row, bool on) override;
 
     /** Keep the callsign or the offset being entered. */
     void saveCustom(EditBlob<CUSTOM_EDIT> &e) const override;
@@ -137,6 +148,8 @@ private:
         RowDirection, ///< Sign of the split
         RowStep,      ///< VFO tuning step
         RowTimeout,   ///< Transmit timeout
+        RowCallHang,  ///< Private call hang time
+        RowAnswer,    ///< Private call auto-answer
         RowCount,     ///< Number of rows
     };
 

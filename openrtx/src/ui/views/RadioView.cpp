@@ -164,6 +164,33 @@ static void announceTimeout(vpQueueFlags flags)
                              flags);
 }
 
+/**
+ * Get the private call hang time.
+ *
+ * @return the hang time, in seconds.
+ */
+static uint16_t callHangSeconds()
+{
+    return state.settings.call_hang * CALL_HANG_STEP_S;
+}
+
+/**
+ * Speak the private call hang time: its name at the descriptive level, then
+ * the seconds.
+ *
+ * @param flags: voice prompt queue flags.
+ */
+static void announceCallHang(vpQueueFlags flags)
+{
+    if (state.settings.vpLevel < vpLow)
+        return;
+
+    char num[8];
+    sniprintf(num, sizeof(num), "%u", callHangSeconds());
+    vp_announceSettingsValue(&currentLanguage->callHang, num, PROMPT_SECONDS,
+                             flags);
+}
+
 void RadioView::build()
 {
     items[RowCallsign].label = STR(callsign);
@@ -171,13 +198,24 @@ void RadioView::build()
     items[RowDirection].label = STR(direction);
     items[RowStep].label = STR(step);
     items[RowTimeout].label = STR(txTimeout);
+    items[RowCallHang].label = STR(callHang);
+    items[RowAnswer].label = STR(autoAnswer);
+    items[RowAnswer].checkbox = true;
+    items[RowAnswer].checked = (state.settings.call_answer_off == 0u);
     buildList(STR(radio), items.data(), RowCount);
 }
 
 RadioView::RowKind RadioView::rowKind(uint8_t row) const
 {
-    return ((row == RowCallsign) || (row == RowOffset)) ? RowKind::Custom :
-                                                          RowKind::Stepper;
+    switch (row) {
+        case RowCallsign:
+        case RowOffset:
+            return RowKind::Custom;
+        case RowAnswer:
+            return RowKind::Checkbox;
+        default:
+            return RowKind::Stepper;
+    }
 }
 
 void RadioView::formatValue(uint8_t row, char *out, size_t cap)
@@ -191,6 +229,8 @@ void RadioView::formatValue(uint8_t row, char *out, size_t cap)
         sniprintf(out, cap, "%s", STR(off).str());
     else if (row == RowTimeout)
         sniprintf(out, cap, "%u s", timeoutSeconds());
+    else if (row == RowCallHang)
+        sniprintf(out, cap, "%u s", callHangSeconds());
     else
         formatFreq(freq_steps[state.step_index], out, cap);
 }
@@ -307,6 +347,11 @@ void RadioView::onAdjust(uint8_t row, int8_t dir)
             state.settings.tx_timeout = static_cast<uint8_t>(t);
             requestSyncRtx();
         }
+    } else if (row == RowCallHang) {
+        /* Read by the UI alone: no rtx sync. */
+        const int h = static_cast<int>(state.settings.call_hang) + dir;
+        if ((h >= CALL_HANG_MIN) && (h <= CALL_HANG_MAX))
+            state.settings.call_hang = static_cast<uint8_t>(h);
     } else {
         /* The tuning step only changes the VFO increment: no rtx sync. */
         const int n = static_cast<int>(n_freq_steps);
@@ -374,8 +419,17 @@ void RadioView::announceValue(uint8_t row, const UiText &value,
     else if ((row == RowTimeout)
              && (state.settings.tx_timeout != TX_TIMEOUT_OFF))
         announceTimeout(flags);
+    else if (row == RowCallHang)
+        announceCallHang(flags);
     else
         SettingsListView::announceValue(row, value, flags);
+}
+
+void RadioView::onToggle(uint8_t row, bool on)
+{
+    /* Auto Answer is the only Checkbox row; the UI reads it. */
+    (void)row;
+    state.settings.call_answer_off = on ? 0u : 1u;
 }
 
 void RadioView::announceKey(uint32_t keys)

@@ -211,6 +211,7 @@ void state_init()
     state.rtxStatus = RTX_OFF;
     state.emergency = false;
     state.pttDisable = false;
+    memset(&state.call, 0, sizeof(state.call));
     state.step_index = 4; // Default frequency step 12.5kHz
 
     // Force brightness field to be in range 0 - 100
@@ -228,13 +229,23 @@ void state_init()
         state.settings.p25_net_time_off = default_settings.p25_net_time_off;
     }
 
+    // Nor did they have the private call settings: their spare bits are set
+    if ((state.settings.call_hang < CALL_HANG_MIN)
+        || (state.settings.call_hang > CALL_HANG_MAX)
+        || (state.settings._call_reserved != 0)) {
+        state.settings.call_hang = CALL_HANG_DEFAULT;
+        state.settings.call_answer_off = 0;
+        state.settings._call_reserved = 0;
+    }
+
     /*
      * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
      * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults
-     * for values an older firmware let through.
+     * for values an older firmware let through, such as the unit ID of a
+     * unit-to-unit call, now made in a private call session.
      */
     if ((state.settings.p25_dstId == 0)
-        || (state.settings.p25_dstId > settings_p25DstMax(&state.settings))) {
+        || (state.settings.p25_dstId > P25_TALKGROUP_MAX)) {
         state.settings.p25_dstId = default_settings.p25_dstId;
     }
 

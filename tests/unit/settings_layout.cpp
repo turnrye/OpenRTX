@@ -68,22 +68,31 @@ TEST_CASE("Settings keep each DMR bit field in its place", "[settings]")
     REQUIRE(dmrFlags(s) == 0x80);
 }
 
-TEST_CASE("Settings keep the P25 call type in a spare bit", "[settings]")
+/*
+ * The retired P25 call type keeps its bit, so the emergency state after it
+ * stays where saved settings have it.
+ */
+TEST_CASE("Settings keep the retired P25 call type bit", "[settings]")
 {
     struct settings s;
     memset(&s, 0, sizeof(s));
 
-    s.p25_private_call = 1;
+    s._p25_retired = 1;
     uint8_t b;
     memcpy(&b,
            reinterpret_cast<const uint8_t *>(&s)
                + offsetof(struct settings, p25_nac) + sizeof(uint16_t),
            1);
     REQUIRE(b == 0x02);
-    REQUIRE(default_settings.p25_private_call == 0);
-    REQUIRE(settings_p25DstMax(&s) == P25_UNIT_ID_MAX);
-    s.p25_private_call = 0;
-    REQUIRE(settings_p25DstMax(&s) == P25_TALKGROUP_MAX);
+    REQUIRE(default_settings._p25_retired == 0);
+
+    s._p25_retired = 0;
+    s.p25_emergency = 1;
+    memcpy(&b,
+           reinterpret_cast<const uint8_t *>(&s)
+               + offsetof(struct settings, p25_nac) + sizeof(uint16_t),
+           1);
+    REQUIRE(b == 0x04);
 }
 
 TEST_CASE("Settings default to DMR group calls", "[settings]")
@@ -99,4 +108,21 @@ TEST_CASE("Settings default to DMR group calls", "[settings]")
 TEST_CASE("Settings default to sending the DMR talker alias", "[settings]")
 {
     REQUIRE(default_settings.dmr_alias_off == 0);
+}
+
+/*
+ * The private call settings are appended after the transmit timeout and the
+ * P25 trunking byte, in one byte: settings saved before them read back with
+ * it set to whatever was there, which the state checks.
+ */
+static_assert(offsetof(struct settings, tx_timeout) + 3
+                  == sizeof(struct settings),
+              "the private call settings take the last byte");
+
+TEST_CASE("Settings default to a 10 s call hang time, answering calls",
+          "[settings]")
+{
+    REQUIRE(default_settings.call_hang * CALL_HANG_STEP_S == 10);
+    REQUIRE(default_settings.call_answer_off == 0);
+    REQUIRE(default_settings._call_reserved == 0);
 }

@@ -120,7 +120,8 @@ OpMode_P25::OpMode_P25() :
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
     callForUs(false), txRefused(false), rejectTone(false), txNac(0),
     rxAudioPath(-1), txAudioPath(-1),
-    txStatusSymbol(InboundStatus::UNKNOWN_TALKAROUND), currRxPkt(nullptr)
+    txStatusSymbol(InboundStatus::UNKNOWN_TALKAROUND), callRx(), callRxSrc(0),
+    currRxPkt(nullptr)
 {
 }
 
@@ -150,6 +151,7 @@ void OpMode_P25::enable()
     startRx = true;
     startTx = false;
     txRefused = false;
+    callRx.active = 0;
     inbound.reset();
     trunk.reset();
     controlFrequency = 0;
@@ -167,6 +169,7 @@ void OpMode_P25::disable()
     startTx = false;
     locked = false;
     dataValid = false;
+    callRx.active = 0;
 
     if (rejectTone) {
         tones_stop();
@@ -224,6 +227,9 @@ void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
         default:
             break;
     }
+
+    // Written on every update, as a new configuration overwrites the status
+    status->callRx = callRx;
 
     // Led control logic
     switch (status->opStatus) {
@@ -344,6 +350,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
 
         dataValid = false;
         status->lsfOk = false;
+        callRx.active = 0;
     }
 
     // Keep receiving while the PTT cannot key up. Packet data is always
@@ -357,6 +364,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
         locked = false;
         dataValid = false;
         status->lsfOk = false;
+        callRx.active = 0;
         status->opStatus = OFF;
     }
 }
@@ -390,10 +398,10 @@ bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
 {
     const bool unitValid = (status->p25SrcId != 0)
                         && (status->p25SrcId <= P25_UNIT_ID_MAX);
-    const uint32_t dstMax = status->p25PrivateCall ? P25_UNIT_ID_MAX :
-                                                     P25_TALKGROUP_MAX;
-    const bool dstValid = (status->p25DstId != 0)
-                       && (status->p25DstId <= dstMax);
+    bool unitToUnit;
+    const uint32_t dst = txDestination(status, unitToUnit);
+    const uint32_t dstMax = unitToUnit ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
+    const bool dstValid = (dst != 0) && (dst <= dstMax);
     if (unitValid && dstValid && (channelBusy(status) == false)
         && (trunking(status) == false))
         return false;
@@ -401,6 +409,42 @@ bool OpMode_P25::refuseTx(const rtxStatus_t *const status)
     txRefused = true;
     rejectTone = tones_playNotes(TALK_REJECT_TONE, 1);
     return true;
+}
+
+uint32_t OpMode_P25::txDestination(const rtxStatus_t *const status,
+                                   bool &unitToUnit)
+{
+    if (status->callActive == 0) {
+        unitToUnit = false;
+        return status->p25DstId;
+    }
+
+    uint32_t peer = 0;
+    unitToUnit = true;
+    if (parseId(status->callPeer, peer) == false)
+        return 0;
+
+    return peer;
+}
+
+void OpMode_P25::noteDirectedCall(const uint32_t unitId)
+{
+    const bool toUs = (rxData.getLCF() == P25_LCF_PRIVATE) && (unitId != 0)
+                   && (rxData.getDstId() == unitId);
+    if (toUs == false) {
+        callRx.active = 0;
+        return;
+    }
+
+    const uint32_t src = rxData.getSrcId();
+    if ((callRx.active == 0) || (src != callRxSrc))
+        callRx.seq += 1;
+
+    callRxSrc = src;
+    // A unit ID is 24 bits: eight figures at most
+    snprintf(callRx.peer, sizeof(callRx.peer), "%lu",
+             static_cast<unsigned long>(src & 0xFFFFFFu));
+    callRx.active = 1;
 }
 
 bool OpMode_P25::talkaround(const rtxStatus_t *const status)
@@ -463,8 +507,9 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
                     status->p25RxEmergency = rxData.getEmergency() ? 1 : 0;
                     const bool unitToUnit = (rxData.getLCF()
                                              == P25_LCF_PRIVATE);
-                    callForUs = squelch.callPasses(unitToUnit,
-                                                   rxData.getDstId());
+                    callForUs = squelch.callPasses(
+                        unitToUnit, rxData.getDstId(), rxData.getEmergency());
+                    noteDirectedCall(status->p25SrcId);
                 }
             } else {
                 rxData.decodeLDU2(txUnit, demodulator.getFrameSoft().data());
@@ -520,6 +565,7 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             status->lsfOk = false;
             rxData.reset();
             callForUs = false;
+            callRx.active = 0;
             reportEncryption(status);
             break;
 
@@ -615,7 +661,7 @@ void OpMode_P25::configureTrunk(rtxStatus_t *const status, const bool newCfg)
 
     TrunkTracker::Config cfg;
     cfg.control = controlFrequency;
-    cfg.talkgroup = status->p25PrivateCall ? 0 : status->p25DstId;
+    cfg.talkgroup = status->p25DstId;
     cfg.unit = status->p25SrcId;
     cfg.follow = (status->p25Trunking == P25_TRUNK_FOLLOW);
     if (rtx_monitorActive())
@@ -703,6 +749,8 @@ void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
     P25Squelch::Mode mode = P25Squelch::MODE_NORMAL;
     if (rtx_monitorActive())
         mode = P25Squelch::MODE_MONITOR;
+    else if (status->callActive)
+        mode = P25Squelch::MODE_PRIVATE;
     else if (status->p25DstCheck)
         mode = P25Squelch::MODE_SELECTIVE;
 
@@ -831,12 +879,13 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         setTxChannel(status);
 
         // A group call to the talkgroup, or a unit-to-unit call to the
-        // unit ID: a factory radio shows the call type it is sent, and its
-        // screening mutes a talkgroup called as a unit. In the emergency
-        // state a group call is an emergency call, the E bit set in its link
-        // control (TIA-102.BAAD-B 6.2.1).
-        txData.setVoiceCall(status->p25SrcId, status->p25DstId,
-                            status->p25PrivateCall != 0);
+        // peer of the private call session: a factory radio shows the call
+        // type it is sent, and its screening mutes a talkgroup called as a
+        // unit. In the emergency state a group call is an emergency call,
+        // the E bit set in its link control (TIA-102.BAAD-B 6.2.1).
+        bool unitToUnit;
+        const uint32_t dst = txDestination(status, unitToUnit);
+        txData.setVoiceCall(status->p25SrcId, dst, unitToUnit);
         txData.setEmergency(status->p25Emergency != 0);
         lsd.setLSD1(0x00);
         lsd.setLSD2(0x00);

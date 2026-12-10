@@ -92,3 +92,34 @@ TEST_CASE("P25 squelch leaves Monitor for the configured mode",
     CHECK_FALSE(sq.nacPasses(OTHER_NAC));
     CHECK_FALSE(sq.callPasses(false, OTHER_TG));
 }
+
+TEST_CASE("P25 private squelch plays calls to us and emergency calls",
+          "[p25][squelch]")
+{
+    P25Squelch sq;
+    sq.configure(P25Squelch::MODE_PRIVATE, OUR_NAC, OUR_ID, OUR_TG);
+
+    CHECK(sq.nacPasses(OUR_NAC));
+    CHECK_FALSE(sq.nacPasses(OTHER_NAC));
+
+    SECTION("Unit-to-unit calls play to our ID only")
+    {
+        CHECK(sq.callPasses(true, OUR_ID));
+        CHECK_FALSE(sq.callPasses(true, OTHER_ID));
+    }
+
+    SECTION("Group calls play only as emergency calls")
+    {
+        CHECK_FALSE(sq.callPasses(false, OUR_TG));
+        CHECK_FALSE(sq.callPasses(false, ALL_CALL));
+        CHECK(sq.callPasses(false, OUR_TG, true));
+        CHECK(sq.callPasses(false, OTHER_TG, true));
+    }
+
+    SECTION("The monitor plays everything")
+    {
+        sq.configure(P25Squelch::MODE_MONITOR, OUR_NAC, OUR_ID, OUR_TG);
+        CHECK(sq.callPasses(false, OTHER_TG));
+        CHECK(sq.callPasses(true, OTHER_ID));
+    }
+}

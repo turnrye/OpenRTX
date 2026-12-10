@@ -146,10 +146,13 @@ void rtx_task()
     bool reconfigure = false;
     if (pthread_mutex_trylock(cfgMutex) == 0) {
         if (newCnf != NULL) {
-            // Copy new configuration and override opStatus flags
+            // Copy new configuration and override opStatus flags, and the
+            // directed call heard: the UI tells a new call by its sequence
             uint8_t tmp = rtxStatus.opStatus;
+            const struct callRx heard = rtxStatus.callRx;
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
+            rtxStatus.callRx = heard;
 
             reconfigure = true;
             newCnf = NULL;
@@ -213,6 +216,7 @@ void rtx_task()
 
             currMode->disable();
             rtxStatus.opStatus = OFF;
+            rtxStatus.callRx.active = 0;
             currMode = newMode;
 
             currMode->enable();

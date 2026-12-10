@@ -294,8 +294,9 @@ private:
     void playVoiceFrame(const size_t n, const uint8_t *errors);
 
     /**
-     * Set the squelch: Monitor while the monitor is on, otherwise
-     * Selective with the destination check on, else Normal.
+     * Set the squelch: Monitor while the monitor is on, otherwise Private
+     * during a private call session, Selective with the destination check
+     * on, else Normal.
      *
      * @param status: pointer to the rtxStatus_t structure containing the
      * current RTX status.
@@ -333,6 +334,27 @@ private:
      * @return true if the key-up was refused.
      */
     bool refuseTx(const rtxStatus_t *const status);
+
+    /**
+     * Get the destination of a call: the peer of the private call session,
+     * in a unit-to-unit call, or else the talkgroup.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @param unitToUnit: set for a unit-to-unit call.
+     * @return the unit ID or talkgroup, 0 if the peer is not a unit ID.
+     */
+    static uint32_t txDestination(const rtxStatus_t *const status,
+                                  bool &unitToUnit);
+
+    /**
+     * Note in the directed call record whether the call whose LDU1 was just
+     * decoded is a unit-to-unit call to our unit ID, a new one if its
+     * caller changed or the record was idle.
+     *
+     * @param unitId: our unit ID, 0 when unset.
+     */
+    void noteDirectedCall(const uint32_t unitId);
 
     /**
      * Tell whether a channel is a talk-around one, until channels carry
@@ -449,6 +471,8 @@ private:
     P25Squelch squelch;              ///< Which received calls play.
     P25::TrunkTracker trunk;         ///< What the control channel says.
     freq_t controlFrequency;         ///< Frequency of the channel.
+    struct callRx callRx;            ///< Directed call to us, published.
+    uint32_t callRxSrc;              ///< Its caller.
     uint8_t txUnit[216];             ///< Unit under construction.
 
     P25::PacketFramer pktFramer;     ///< Packet framer for TX

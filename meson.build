@@ -64,6 +64,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/data_slicer.c',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/settings.c',
+               'openrtx/src/core/call_session.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -1659,6 +1660,10 @@ ui_p25_emergency_test = executable('ui_p25_emergency_test',
                                    sources : unit_test_src + ['tests/unit/ui_p25_emergency.cpp'],
                                    kwargs  : unit_test_opts)
 
+ui_call_session_test = executable('ui_call_session_test',
+                                 sources : unit_test_src + ['tests/unit/ui_call_session.cpp'],
+                                 kwargs  : unit_test_opts)
+
 ui_monitor_test = executable('ui_monitor_test',
                              sources : unit_test_src + ['tests/unit/ui_monitor.cpp'],
                              kwargs  : unit_test_opts)
@@ -1792,6 +1797,10 @@ dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
 dmr_voice_sequence_test = executable('dmr_voice_sequence_test',
                                      sources : unit_test_src + ['tests/unit/DMR_voiceSequence.cpp'],
                                      kwargs  : unit_test_opts)
+
+call_session_test = executable('call_session_test',
+                               sources : unit_test_src + ['tests/unit/call_session.cpp'],
+                               kwargs  : unit_test_opts)
 
 settings_layout_test = executable('settings_layout_test',
                                   sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
@@ -2270,6 +2279,7 @@ test('UI Check Standby Test', ui_check_standby_test)
 test('UI PTT Gate Test', ui_ptt_gate_test)
 test('UI Monitor Test', ui_monitor_test)
 test('UI P25 Emergency Test', ui_p25_emergency_test)
+test('UI Call Session Test', ui_call_session_test)
 test('UI Event Queue Test', ui_event_queue_test)
 test('UI Strings Test', ui_strings_test)
 test('UI View Slot Test', ui_view_slot_test)
@@ -2314,6 +2324,7 @@ test('DMR Receiver Test', dmr_receiver_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('Settings Layout Test', settings_layout_test)
+test('Call Session Test', call_session_test)
 test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
 test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
 test('DMR Software Baseband Seam Test', dmr_soft_seam_test)

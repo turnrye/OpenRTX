@@ -117,6 +117,13 @@ private:
     void updateLine(const TunerState &t);
 
     /**
+     * Show the name as a badge, inverted, or as plain text.
+     *
+     * @param on: show the badge.
+     */
+    void showBadge(bool on);
+
+    /**
      * Follow the meter: RSSI on an S-scale with the squelch mark while
      * receiving, power while transmitting.
      *
@@ -165,6 +172,7 @@ private:
     uint8_t lastMode = 0xFFu;     ///< Mode on the meter: FM shows the mark
     uint8_t lastTx = 0xFFu;       ///< Meter shows RX (0), TX (1) or nothing (2)
     uint8_t cardFlags = 0;        ///< CardFlag set shown
+    uint8_t badgeShown = 0xFFu;   ///< Name drawn as a badge (1) or not (0)
     uint8_t number = 1;           ///< Tuner number shown on a card
     Style style = Style::Regular; ///< Layout
     Entry entry = Entry::None;    ///< Entry shown in place of the readout

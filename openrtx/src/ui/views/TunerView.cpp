@@ -65,6 +65,9 @@ static constexpr long long EMERGENCY_SHOW_MS = 10000;
 static uint32_t emergencySrc;
 static long long emergencyAt;
 
+/** Seconds before a private call session ends that its badge counts down. */
+static constexpr uint32_t CALL_COUNTDOWN_S = 3;
+
 /**
  * Get the digit of a bare number key (KEY_0..KEY_9 are bits 0..9).
  *
@@ -271,8 +274,7 @@ static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
 {
     const struct settings &st = state.settings;
     const bool dmr = (mode == OPMODE_DMR);
-    const bool individual = dmr ? (st.dmr_private_call != 0u) :
-                                  (st.p25_private_call != 0u);
+    const bool individual = dmr && (st.dmr_private_call != 0u);
     const uint32_t dst = dmr ? st.dmr_talkgroup : st.p25_dstId;
     sniprintf(out, sz, "%s%lu",
               (individual ? STR(idShort) : STR(talkgroupShort)).str(),
@@ -457,6 +459,38 @@ static void prefixEmergency(char *name, uint16_t sz)
     sniprintf(name, sz, "%s %s", STR(emergencyShort).str(), line);
 }
 
+/**
+ * Show a private call session on the channel line: a badge of "PVT" and the
+ * peer, with the seconds left once they are few. The compact line has room
+ * for the peer alone: "PVT" takes the place of the index, and the detail
+ * gives way.
+ *
+ * @param s: radio state.
+ * @param t: tuner model, its index and name rewritten.
+ */
+static void callBadge(const state_t &s, TunerState &t)
+{
+    t.badge = true;
+    if (sizeClass() < SizeClass::Regular) {
+        sniprintf(t.index, sizeof(t.index), "%s", STR(privateShort).str());
+        sniprintf(t.name, sizeof(t.name), "%s", s.call.peer);
+        t.detailTag = "";
+        t.detail[0] = '\0';
+        return;
+    }
+
+    const uint32_t hangMs = static_cast<uint32_t>(s.settings.call_hang)
+                          * CALL_HANG_STEP_S * 1000u;
+    const uint32_t left = callSession_remaining(&s.call, hangMs, getTick());
+    const uint32_t secs = (left + 999u) / 1000u;
+    if ((secs > 0u) && (secs <= CALL_COUNTDOWN_S))
+        sniprintf(t.name, sizeof(t.name), "%s %s %lus", STR(privateShort).str(),
+                  s.call.peer, static_cast<unsigned long>(secs));
+    else
+        sniprintf(t.name, sizeof(t.name), "%s %s", STR(privateShort).str(),
+                  s.call.peer);
+}
+
 bool TunerView::selectedLive()
 {
     return uiMemory.selectedTuner < LIVE_TUNERS;
@@ -586,6 +620,12 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
     if ((ch.mode == OPMODE_P25) && !callShown
         && (s.settings.p25_emergency != 0u))
         prefixEmergency(t.name, sizeof(t.name));
+
+    /* A private call session shows in place of the destination or the
+     * channel name, unless a call being received shows. */
+    if (!callShown && callSession_active(&s.call) && (s.call.mode == ch.mode)) {
+        callBadge(s, t);
+    }
 }
 
 void TunerView::syncFromState(const state_t &s)
@@ -661,7 +701,13 @@ NavIntent TunerView::onEvent(const Event &e)
         if ((k & KEY_ENTER) != 0u) {
             return NavIntent::push(ViewId::MainMenu);
         } else if ((k & KEY_ESC) != 0u) {
-            toggleVfoMem();
+            /* ESC ends a private call session, while one shows, rather
+             * than switching between VFO and memory. */
+            if (callSession_active(&state.call)
+                && (state.call.mode == state.channel.mode))
+                callSession_end(&state.call);
+            else
+                toggleVfoMem();
         } else if ((k & KEY_HASH) != 0u) {
             /* # opens the M17, DMR or P25 destination picker, or keys the FM
              * tone burst. */

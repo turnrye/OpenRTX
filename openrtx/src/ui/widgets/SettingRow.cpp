@@ -6,6 +6,7 @@
 
 #include "widgets/SettingRow.hpp"
 #include "render/DrawCtx.hpp"
+#include "style/Theme.hpp"
 
 namespace ortxui
 {
@@ -141,6 +142,13 @@ void SettingRow::draw(DrawCtx &d)
           static_cast<uint16_t>(bs - 2), static_cast<uint16_t>(bs - 2) },
         1, rowBg);
 
+    /* The tick is in Mark, unless the theme paints the selection in that
+     * colour too, as High Contrast does: then in the border's. */
+    const color_t mark = themeColor(Sem::Mark);
+    const color_t bg = themeColor(rowBg);
+    const bool hidden = (mark.r == bg.r) && (mark.g == bg.g)
+                     && (mark.b == bg.b);
+    const Sem tick = hidden ? border : Sem::Mark;
     if (isChecked) {
         const Point p0 = { static_cast<int16_t>(bx + 2),
                            static_cast<int16_t>(by + bs / 2) };
@@ -148,8 +156,8 @@ void SettingRow::draw(DrawCtx &d)
                            static_cast<int16_t>(by + bs - 3) };
         const Point p2 = { static_cast<int16_t>(bx + bs - 2),
                            static_cast<int16_t>(by + 2) };
-        d.lineAA(p0, p1, Sem::Mark);
-        d.lineAA(p1, p2, Sem::Mark);
+        d.lineAA(p0, p1, tick);
+        d.lineAA(p1, p2, tick);
     }
 }
 

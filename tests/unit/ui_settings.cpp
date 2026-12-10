@@ -175,8 +175,9 @@ TEST_CASE("P25 trunking steps its mode and the network time", "[ui][settings]")
     ViewSlot slot;
     View *v = slot.build(ViewId::P25);
 
-    /* Trunking is the row after Emergency, the sixth of the P25 rows. */
-    for (int i = 0; i < 6; i++)
+    /* Trunking is the row after Emergency, the sixth of the P25 rows: the
+     * call type row went with the private call session. */
+    for (int i = 0; i < 5; i++)
         press(v, KEY_DOWN);
     press(v, KEY_ENTER);
     REQUIRE(state.settings.p25_trunk == P25_TRUNK_OFF);

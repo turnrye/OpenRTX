@@ -36,6 +36,12 @@ public:
      * Open the picker on the destination of an operating mode: the M17
      * destination, the DMR talkgroup or private-call ID, or the P25
      * talkgroup. Picking a DMR talkgroup or station also sets the call type.
+     *
+     * The P25 picker switches between a talkgroup and a private call (see
+     * TextInputView): a talkgroup committed is stored and ends a private call
+     * session; a unit ID committed begins one with that unit, on a P25
+     * channel, with our unit ID set and the emergency state off. With a
+     * session up, the picker opens on its peer.
      * Call this immediately before returning
      * `NavIntent::push(ViewId::TextInput)`.
      *
@@ -63,6 +69,15 @@ public:
      * @param mode: operating mode.
      */
     static void suggest(Suggestions &s, uint8_t mode);
+
+private:
+    /**
+     * Open the P25 picker, on the peer of the private call session if one is
+     * up, else on the talkgroup.
+     *
+     * @return false if the picker could not be allocated (do not push).
+     */
+    static bool openP25();
 };
 
 } // namespace ortxui

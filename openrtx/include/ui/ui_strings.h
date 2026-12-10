@@ -207,6 +207,11 @@ typedef struct
     const char* trunkWatch;
     const char* trunkFollow;
     const char* networkTime;
+    const char* privateCallTitle;
+    const char* privateCallEnded;
+    const char* privateShort;
+    const char* callHang;
+    const char* autoAnswer;
 }
 stringsTable_t;
 

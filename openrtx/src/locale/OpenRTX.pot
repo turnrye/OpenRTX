@@ -828,3 +828,30 @@ msgstr ""
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Network Time"
 msgstr ""
+
+#. i18n: a private call session, to one station for a while: title of
+#. the destination picker starting one, and spoken when one begins
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Private Call"
+msgstr ""
+
+#. i18n: spoken when a private call session ends
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Private Call Ended"
+msgstr ""
+
+#. i18n: a private call session is up, shown before the other
+#. station's ID; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "PVT"
+msgstr ""
+
+#. i18n: how long a private call stays up after the last transmission
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Call Hang"
+msgstr ""
+
+#. i18n: a private call to us starts a private call session
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Auto Answer"
+msgstr ""

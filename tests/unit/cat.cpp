@@ -17,6 +17,7 @@
 #include "core/cat/CatAnswer.hpp"
 #include "core/cat/CatParser.hpp"
 #include "core/cat/cat.h"
+#include "core/call_session.h"
 #include "core/cps.h"
 #include "protocols/M17/MessageSource.h"
 #include "core/messages.h"
@@ -490,7 +491,6 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
         REQUIRE(state.settings.p25_dstId == 1);
         REQUIRE(state.settings.p25_nac == 0xF7E);
         REQUIRE(state.settings.p25_dst_check == 1);
-        REQUIRE(state.settings.p25_private_call == 0);
 
         // A talkgroup above 16 bits or of 0, a unit ID above 9,999,999
         REQUIRE(answers("ZF0310612300065536F7E10;", "?;"));
@@ -499,23 +499,28 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
         REQUIRE(
             answers("ZF0999999900065535F7E10;ZF;", "ZF0999999900065535F7E10;"));
 
-        // A unit-to-unit call goes to a unit ID, 1 to 9,999,999
+        // A unit-to-unit call is a private call session, on a P25 channel
+        REQUIRE(answers("ZF0310612309999999F7E11;", "?;"));
+        state.channel.mode = OPMODE_P25;
         REQUIRE(
             answers("ZF0310612309999999F7E11;ZF;", "ZF0310612309999999F7E11;"));
-        REQUIRE(state.settings.p25_dstId == 9999999);
-        REQUIRE(state.settings.p25_private_call == 1);
+        REQUIRE(callSession_active(&state.call));
+        REQUIRE(strcmp(state.call.peer, "9999999") == 0);
+        REQUIRE(state.settings.p25_dstId == 65535);
         REQUIRE(answers("ZF0310612310000000F7E11;", "?;"));
         REQUIRE(answers("ZF0310612300000000F7E11;", "?;"));
+        // ... not to our own unit, nor without a unit ID of ours
+        REQUIRE(answers("ZF0310612303106123F7E11;", "?;"));
+        REQUIRE(answers("ZF0000000009999999F7E11;", "?;"));
 
         // The record of hosts that predate the unit-to-unit flag, as the
-        // acceptance tests send it: a group call, read back in full
-        REQUIRE(answers("ZF0310612309999999F7E11;", "")); // unit-to-unit
+        // acceptance tests send it: a group call, which ends the session
         REQUIRE(
             answers("ZF03106123000001012930;ZF;", "ZF031061230000010129300;"));
+        REQUIRE_FALSE(callSession_active(&state.call));
         REQUIRE(state.settings.p25_dstId == 101);
         REQUIRE(state.settings.p25_nac == 0x293);
         REQUIRE(state.settings.p25_dst_check == 0);
-        REQUIRE(state.settings.p25_private_call == 0);
         // ... and only to a talkgroup
         REQUIRE(answers("ZF0310612300065536F7E1;", "?;"));
 

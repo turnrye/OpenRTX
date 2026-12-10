@@ -143,6 +143,7 @@ target_sources(app
     openrtx/src/core/data_slicer.c
     openrtx/src/core/settings.c
     openrtx/src/core/vfo.c
+    openrtx/src/core/call_session.c
     openrtx/src/rtx/rtx.cpp
     openrtx/src/rtx/TxTimeout.cpp
     openrtx/src/rtx/OpMode_FM.cpp

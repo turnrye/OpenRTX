@@ -38,7 +38,6 @@ void P25View::build()
     items[RowDstCheck].label = STR(tgRxCheck);
     items[RowDstCheck].checkbox = true;
     items[RowDstCheck].checked = state.settings.p25_dst_check;
-    items[RowCallType].label = STR(callType);
     items[RowEmergency].label = STR(emergency);
     items[RowEmergency].checkbox = true;
     items[RowEmergency].checked = state.settings.p25_emergency;
@@ -63,7 +62,6 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
         case RowNetTime:
 #endif
             return RowKind::Checkbox;
-        case RowCallType:
         case RowTrunking:
             return RowKind::Stepper;
         default:
@@ -74,21 +72,10 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 void P25View::formatValue(uint8_t row, char *out, size_t cap)
 {
     const struct settings &st = state.settings;
-    switch (row) {
-        case RowTalkgroup:
-            sniprintf(out, cap, "%lu",
-                      static_cast<unsigned long>(st.p25_dstId));
-            break;
-        case RowTrunking:
-            sniprintf(out, cap, "%s", TRUNK_LABELS[st.p25_trunk].str());
-            break;
-        default: {
-            const UiText type = st.p25_private_call ? STR(privateCall) :
-                                                      STR(groupCall);
-            sniprintf(out, cap, "%s", type.str());
-            break;
-        }
-    }
+    if (row == RowTrunking)
+        sniprintf(out, cap, "%s", TRUNK_LABELS[st.p25_trunk].str());
+    else
+        sniprintf(out, cap, "%lu", static_cast<unsigned long>(st.p25_dstId));
 }
 
 NavIntent P25View::onActivate(uint8_t row)
@@ -102,16 +89,12 @@ NavIntent P25View::onActivate(uint8_t row)
 
 void P25View::onAdjust(uint8_t row, int8_t dir)
 {
+    /* The trunking mode is the only Stepper row. */
+    (void)row;
     struct settings &st = state.settings;
-
-    if (row == RowTrunking) {
-        const int32_t next = st.p25_trunk + dir;
-        const int32_t mode = std::max<int32_t>(next, P25_TRUNK_OFF);
-        st.p25_trunk =
-            static_cast<uint8_t>(std::min<int32_t>(mode, P25_TRUNK_MAX));
-    } else {
-        st.p25_private_call = static_cast<uint8_t>(st.p25_private_call ^ 1u);
-    }
+    const int32_t next = st.p25_trunk + dir;
+    const int32_t mode = std::max<int32_t>(next, P25_TRUNK_OFF);
+    st.p25_trunk = static_cast<uint8_t>(std::min<int32_t>(mode, P25_TRUNK_MAX));
     requestSyncRtx();
 }
 

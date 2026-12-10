@@ -271,5 +271,17 @@ const stringsTable_t englishStrings =
     .trunkFollow       = N_("Follow"),
     // i18n: set the clock from the time a P25 trunking system broadcasts
     .networkTime       = N_("Network Time"),
+    // i18n: a private call session, to one station for a while: title of
+    // the destination picker starting one, and spoken when one begins
+    .privateCallTitle  = N_("Private Call"),
+    // i18n: spoken when a private call session ends
+    .privateCallEnded  = N_("Private Call Ended"),
+    // i18n: a private call session is up, shown before the other
+    // station's ID; keep it short
+    .privateShort      = N_("PVT"),
+    // i18n: how long a private call stays up after the last transmission
+    .callHang          = N_("Call Hang"),
+    // i18n: a private call to us starts a private call session
+    .autoAnswer        = N_("Auto Answer"),
 };
 #endif  // ENGLISHSTRINGS_H

@@ -69,6 +69,18 @@ enum p25Trunk {
     P25_TRUNK_MAX     = 2, ///< Largest value
 };
 
+/**
+ * Hang time of a private call session, in steps of CALL_HANG_STEP_S
+ * seconds: how long it lasts after the last transmission, ours or the
+ * peer's, before the radio is back on its talkgroup.
+ */
+enum callHang {
+    CALL_HANG_STEP_S  = 5,  ///< Seconds in one step
+    CALL_HANG_MIN     = 1,  ///< 5 s
+    CALL_HANG_DEFAULT = 2,  ///< 10 s
+    CALL_HANG_MAX     = 24, ///< 120 s
+};
+
 struct oldSettings
 {
     uint8_t brightness;           // Display brightness
@@ -132,13 +144,16 @@ struct settings
     uint32_t p25_dstId;            ///< P25 destination ID or talkgroup
     uint16_t p25_nac;              ///< P25 network access code, 12 bits
     uint8_t  p25_dst_check    : 1, ///< Check the P25 destination ID on RX
-             p25_private_call : 1, ///< Transmit unit-to-unit calls
+             _p25_retired     : 1, ///< Was the call type; unused
              p25_emergency    : 1, ///< P25 emergency state, off at power-on
              _p25_reserved    : 5; ///< Reserved for future use, keep set to 0
     uint8_t  tx_timeout;           ///< Transmit timeout, enum txTimeout steps
     uint8_t  p25_trunk        : 2, ///< P25 trunking, enum p25Trunk
              p25_net_time_off : 1, ///< Do not set the clock from P25 trunking
              _p25_trunk_unused: 5; ///< Reserved for future use, keep set to 0
+    uint8_t  call_hang       : 5,  ///< Private call hang time, enum callHang
+             call_answer_off : 1,  ///< Do not answer a private call received
+             _call_reserved  : 2;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -175,12 +190,15 @@ static const struct settings default_settings =
     1,                            // P25 talkgroup 1, the TIA default
     0x293,                        // P25 NAC, the default $293
     0,                            // P25 destination check off
-    0,                            // P25 group calls
+    0,                            // Was the call type
     0,                            // P25 emergency state off
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
     P25_TRUNK_OFF,                // P25 trunking off
     0,                            // Clock set from P25 trunking
+    0,                            // not used
+    CALL_HANG_DEFAULT,            // Private call hang time, 10 s
+    0,                            // Answer private calls received
     0,                            // not used
 };
 
@@ -195,18 +213,6 @@ static const struct settings default_settings =
  * (TIA-102.BAAD-B 6.1.1.1, page 24); 0 leaves the ID unset.
  */
 #define P25_UNIT_ID_MAX 9999999u
-
-/**
- * Largest P25 destination the settings can call: a unit ID for a
- * unit-to-unit call, a talkgroup for a group call.
- *
- * @param settings: the settings.
- * @return the largest destination ID.
- */
-static inline uint32_t settings_p25DstMax(const struct settings *settings)
-{
-    return settings->p25_private_call ? P25_UNIT_ID_MAX : P25_TALKGROUP_MAX;
-}
 
 /**
  * Initialize a settings storage.

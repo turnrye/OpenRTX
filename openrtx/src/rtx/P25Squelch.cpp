@@ -32,13 +32,21 @@ bool P25Squelch::nacPasses(const uint16_t nac) const
     return nac == this->nac;
 }
 
-bool P25Squelch::callPasses(const bool unitToUnit, const uint32_t dst) const
+bool P25Squelch::callPasses(const bool unitToUnit, const uint32_t dst,
+                            const bool emergency) const
 {
-    if (mode != MODE_SELECTIVE)
-        return true;
+    switch (mode) {
+        case MODE_SELECTIVE:
+            if (unitToUnit)
+                return dst == unitId;
+            return (dst == talkgroup) || (dst == TGID_ALL_CALL);
 
-    if (unitToUnit)
-        return dst == unitId;
+        case MODE_PRIVATE:
+            if (unitToUnit)
+                return dst == unitId;
+            return emergency;
 
-    return (dst == talkgroup) || (dst == TGID_ALL_CALL);
+        default:
+            return true;
+    }
 }

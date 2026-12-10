@@ -97,6 +97,9 @@ bool UiMemory::startEdit(const UiText &title, const char *text, uint16_t cap,
     edit.title = title;
     edit.dst = nullptr;
     edit.store = nullptr;
+    edit.toggle = nullptr;
+    edit.alt = false;
+    edit.typed = false;
     edit.cap = cap;
     edit.charset = &cs;
     edit.tap = &tap;
