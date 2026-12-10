@@ -90,7 +90,8 @@ TEST_CASE("NID rejects the all-ones word", "[p25][o25][nid]")
         for (int errors = 1; errors <= 11; errors++) {
             memset(nid, 0xFF, sizeof(nid));
             for (int e = 0; e < errors; e++) {
-                const int p = (lcg(rng) % 9) + (7 * e);
+                // Distinct positions inside the 63-bit codeword
+                const int p = (lcg(rng) % 5) + (5 * e);
                 nid[p / 8] ^= 0x80 >> (p % 8);
             }
             INFO(errors << " errors");
