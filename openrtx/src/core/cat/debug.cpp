@@ -26,6 +26,9 @@ struct EmitBuffer {
 // Longest parameters of a debug command
 static constexpr size_t PARAMS_MAX = 32;
 
+// Names in a page of ZZ<page>;, which answers ZZ, the page and the names
+static constexpr size_t NAMES_PER_PAGE = 22;
+
 // Longest wait for the RTX thread to take a call, in milliseconds
 static constexpr unsigned int RTX_TIMEOUT_MS = 500;
 
@@ -156,18 +159,42 @@ void cat_debugFlush(const struct chardev_ops *dev)
     }
 }
 
-int cat_cmdZZ(const CatRequest &req, CatAnswer &answer)
+/**
+ * ZZ<page>;: a page of the registered commands, as ZZ, the page digit and
+ * NAMES_PER_PAGE names at most; a page past the last one holds none.
+ *
+ * @param page: the page, a hexadecimal digit.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int listPage(const char page, CatAnswer &answer)
 {
-    if (req.len == 0) {
-        answer.append("ZZ", 2);
-        for (auto cmd = registered.load(); cmd != nullptr; cmd = cmd->next)
-            answer.append(cmd->name, 2);
+    if (isxdigit(page) == 0)
+        return -EINVAL;
 
-        return 0;
+    const char upper = static_cast<char>(toupper(page));
+    const size_t digit = (upper <= '9') ? (upper - '0') : (upper - 'A' + 10);
+    const size_t first = digit * NAMES_PER_PAGE;
+    size_t index = 0;
+
+    answer.append("ZZ", 2);
+    answer.append(upper);
+    for (auto cmd = registered.load(); cmd != nullptr; cmd = cmd->next) {
+        if ((index >= first) && (index < (first + NAMES_PER_PAGE)))
+            answer.append(cmd->name, 2);
+        index++;
     }
 
-    if (req.len < 2)
-        return -EINVAL;
+    return 0;
+}
+
+int cat_cmdZZ(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len == 0)
+        return listPage('0', answer);
+
+    if (req.len == 1)
+        return listPage(req.args[0], answer);
 
     CatDebugCommand *cmd = find(req.args);
     if (cmd == nullptr)

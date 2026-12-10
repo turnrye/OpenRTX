@@ -132,6 +132,7 @@
  */
 
 #include "core/cat/debug.hpp"
+#include "core/utils.h"
 #include "rtx/rtx.h"
 #ifdef CONFIG_DMR
 #include "rtx/OpMode_DMR.hpp"
@@ -815,6 +816,14 @@ static constexpr size_t WORD_DIGITS = 8;
 // Hexadecimal digits of a 16-bit counter
 static constexpr size_t COUNT_DIGITS = 4;
 
+// Hexadecimal digits of the channel identifiers and secondary control
+// channels known, up to 16 of each
+static constexpr size_t KNOWN_DIGITS = 2;
+
+// Counters in a page of ZZPA: ZZPA, the page and 8 of 4 digits fit in an
+// answer
+static constexpr size_t COUNTERS_PER_PAGE = 8;
+
 /**
  * Append a date and time as YYMMDDhhmmss, in decimal.
  *
@@ -889,8 +898,8 @@ static int catDebugP25Site(const CatRequest &req, CatAnswer &answer)
     appendHex(answer, t.nac, NAC_DIGITS);
     appendHex(answer, t.rfss, SITE_DIGITS);
     appendHex(answer, t.site, SITE_DIGITS);
-    appendHex(answer, t.idens, 1);
-    appendHex(answer, t.alternates, 1);
+    appendHex(answer, t.idens, KNOWN_DIGITS);
+    appendHex(answer, t.alternates, KNOWN_DIGITS);
     if (t.timeValid)
         appendTime(answer, t.time);
     else
@@ -1050,20 +1059,23 @@ static int catDebugP25Tuning(const CatRequest &req, CatAnswer &answer)
 
 #ifdef CONFIG_P25
 /**
- * ZZPA: the P25 receive audio counters since boot, in hexadecimal: demodulator
- * locks acquired and lost; audio stops at a lock acquired, after a lock lost,
- * for a call not addressed to us, for a call not known to be clear and at a
- * terminator; LDUs played and erased; then the codec's frames pushed, refused
- * by a full queue, played and silent, failed syncs, decode threads started and
- * ended by a closed path or by a missing buffer.
+ * ZZPA: the P25 receive audio counters since boot, in hexadecimal, modulo
+ * 65536, eight to a page: ZZPA <page>; reads page 0 to 2, ZZPA; page 0. The
+ * answer is the page, then its counters. Page 0: demodulator locks acquired
+ * and lost; audio stops at a lock acquired, after a lock lost, for a call not
+ * addressed to us, for a call not known to be clear and at a terminator; LDUs
+ * played. Page 1: LDUs erased, then the codec's frames pushed, refused by a
+ * full queue, played and silent, failed syncs, decode threads started and
+ * ended by a closed path. Page 2: decode threads ended by a missing buffer.
  *
- * @param req: request, without parameters.
+ * @param req: request: nothing, or the page.
  * @param answer: answer.
  * @return 0 on success, a negative error code otherwise.
  */
 static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
 {
-    if (req.len != 0)
+    uint32_t page = 0;
+    if (cat_debugParseHex(req, &page, 1) < 0)
         return -EINVAL;
 
     OpMode_P25::RxAudioStats rx;
@@ -1085,11 +1097,15 @@ static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
         codec.exitBuffer,
     };
 
+    const size_t first = page * COUNTERS_PER_PAGE;
+    if (first >= ARRAY_SIZE(values))
+        return -EINVAL;
+
+    const size_t last = std::min(first + COUNTERS_PER_PAGE, ARRAY_SIZE(values));
     answer.append("ZZPA", 4);
-    for (const uint32_t value : values) {
-        answer.append(' ');
-        answer.appendNumber(value, 1, 16);
-    }
+    appendHex(answer, page, 1);
+    for (size_t i = first; i < last; i++)
+        appendHex(answer, values[i], COUNT_DIGITS);
 
     return 0;
 }

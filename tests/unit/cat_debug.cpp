@@ -196,20 +196,35 @@ TEST_CASE("CAT debug commands are listed and dispatched", "[cat][debug]")
     SECTION("Registered once each, a taken name ignored")
     {
         // Test cases run in any order, and so register in any order; CAT
-        // registers its own commands as well
-        Text list = cat("ZZ;");
-        const char *names = list.data();
-        const size_t len = strlen(names);
-        REQUIRE(strncmp(names, "ZZ", 2) == 0);
-        REQUIRE(names[len - 1] == ';');
+        // registers its own commands as well, more than a page holds
         size_t t1 = 0;
         size_t t2 = 0;
-        for (size_t i = 2; (i + 2) < len; i += 2) {
-            t1 += (strncmp(&names[i], "T1", 2) == 0) ? 1 : 0;
-            t2 += (strncmp(&names[i], "T2", 2) == 0) ? 1 : 0;
+        size_t pages = 0;
+        for (const char page : { '0', '1', '2', '3', '4', '5', '6', '7' }) {
+            char cmd[] = "ZZ0;";
+            cmd[2] = page;
+            Text list = cat(cmd);
+            const char *names = list.data();
+            const size_t len = strlen(names);
+            REQUIRE(strncmp(names, cmd, 3) == 0);
+            REQUIRE(names[len - 1] == ';');
+            REQUIRE(len <= (3 + (2 * 22) + 1));
+            if (len == 4)
+                break;
+
+            pages++;
+            for (size_t i = 3; (i + 2) < len; i += 2) {
+                t1 += (strncmp(&names[i], "T1", 2) == 0) ? 1 : 0;
+                t2 += (strncmp(&names[i], "T2", 2) == 0) ? 1 : 0;
+            }
         }
+        REQUIRE(pages > 1);
         REQUIRE(t1 == 1);
         REQUIRE(t2 == 1);
+
+        // ZZ; is the first page
+        REQUIRE(strcmp(cat("ZZ;").data(), cat("ZZ0;").data()) == 0);
+        REQUIRE(answers("ZZG;", "?;"));
     }
 
     SECTION("Unknown or incomplete commands answer an error")
@@ -587,12 +602,20 @@ TEST_CASE("CAT debug reports the P25 control channel", "[cat][debug]")
     RtxThread rtx;
 
     // No control channel received yet
-    REQUIRE(answers("ZZPK;", "ZZPK 0 00000 000 000 00 00 0 0 -;"));
+    REQUIRE(answers("ZZPK;", "ZZPK 0 00000 000 000 00 00 00 00 -;"));
     REQUIRE(answers("ZZPG;", "ZZPG 00000000 00000000 0 0 000000 00000000;"));
     REQUIRE(answers("ZZPO;", "ZZPO 00000000;"));
     REQUIRE(answers("ZZPK1;", "?;"));
     REQUIRE(answers("ZZPG1;", "?;"));
     REQUIRE(answers("ZZPO1;", "?;"));
+
+    // The receive audio counters, eight to a page
+    REQUIRE(
+        answers("ZZPA;", "ZZPA 0 0000 0000 0000 0000 0000 0000 0000 0000;"));
+    REQUIRE(
+        answers("ZZPA1;", "ZZPA 1 0000 0000 0000 0000 0000 0000 0000 0000;"));
+    REQUIRE(answers("ZZPA2;", "ZZPA 2 0000;"));
+    REQUIRE(answers("ZZPA3;", "?;"));
 
     // Nothing followed
     REQUIRE(answers("ZZPF;", "ZZPF 0 0000 0000 0000;"));

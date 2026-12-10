@@ -21,7 +21,9 @@
  * option cat_debug) add the ZZ command, which reaches the commands drivers
  * register for low-level access to their chips.
  *
- *   ZZ;            the registered commands, ZZ followed by their names
+ *   ZZ<p>;         page p (one hexadecimal digit) of the registered
+ *                  commands: ZZ, the page and 22 names at most, none past
+ *                  the last page; ZZ; is page 0
  *   ZZxx<params>;  debug command xx, two characters, answered like any other
  *                  command: a read answers ZZxx<values>;, a set is silent
  *
