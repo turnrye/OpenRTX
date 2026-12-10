@@ -330,6 +330,7 @@ private:
     bool pduPending;       ///< PDU header block not decoded yet
     bool unitSkipped;      ///< The unit is followed, not delivered
     bool readyIsPdu;       ///< The delivered unit is a PDU
+    bool inverted;         ///< The baseband is inverted before decoding
 };
 
 } // namespace P25

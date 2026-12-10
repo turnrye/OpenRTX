@@ -125,7 +125,6 @@ void Demodulator::reset()
     syncSign = 0;
     state = State::INIT;
     newFrame = false;
-    inverted = false;
     lastSyncValid = false;
     resetClockRec = false;
     updateSampPoint = false;
@@ -246,7 +245,6 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
         elem = static_cast<float>(rawSample) - dcEstimate;
     }
 
-    inverted = invertPhase;
     if (invertPhase)
         elem = 0.0f - elem;
 
@@ -592,7 +590,7 @@ void Demodulator::unlock()
 
 inline float Demodulator::fold(const float value) const
 {
-    if (foldPeriod == 0.0f)
+    if (folding == false)
         return value;
 
     return value - foldPeriod * roundf(value * foldInverse);
@@ -601,6 +599,7 @@ inline float Demodulator::fold(const float value) const
 void Demodulator::setFold(const float period)
 {
     foldPeriod = period;
+    folding = (period != 0.0f);
     foldInverse = 0.0f;
     if (period != 0.0f)
         foldInverse = 1.0f / period;

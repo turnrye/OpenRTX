@@ -214,7 +214,8 @@ int32_t Demodulator::frequencyOffset()
     for (const float tap : rx_filter_24k)
         gain += tap;
 
-    const float zero = (engine.dcOffset() * gain) + levels.zero;
+    const float dc = inverted ? -engine.dcOffset() : engine.dcOffset();
+    const float zero = (dc * gain) + levels.zero;
     return static_cast<int32_t>(lrintf((zero / span) * OUTER_DEVIATION_HZ));
 }
 
@@ -228,11 +229,13 @@ void Demodulator::setModulation(const Modulation modulation)
 
 bool Demodulator::sample(int16_t rawSample, bool invertPhase)
 {
+    inverted = invertPhase;
     return engine.sample(rawSample, invertPhase);
 }
 
 bool Demodulator::update(const bool invertPhase)
 {
+    inverted = invertPhase;
     return engine.update(invertPhase);
 }
 
@@ -339,6 +342,7 @@ void Demodulator::resetUnits(void *priv)
     Demodulator *demod = static_cast<Demodulator *>(priv);
 
     demod->clearUnit();
+    demod->inverted = false;
     demod->frameDuid = 0;
     demod->frameNac = 0;
     demod->readyBytes = 0;

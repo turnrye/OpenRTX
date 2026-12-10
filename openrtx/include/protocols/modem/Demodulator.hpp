@@ -122,11 +122,11 @@ public:
 
     /**
      * @return the DC removed from the baseband ahead of the receive
-     * filter, with the sign the filter sees: inverted with the baseband.
+     * filter, before any inversion of the baseband.
      */
     float dcOffset() const
     {
-        return inverted ? -dcEstimate : dcEstimate;
+        return dcEstimate;
     }
 
     /**
@@ -432,7 +432,7 @@ private:
     int8_t syncSign;       ///< Sign of the last correlation peak
     State state;           ///< Demodulator state
     bool newFrame;         ///< A frame is ready and not consumed
-    bool inverted;         ///< The last sample was inverted
+    bool folding;          ///< foldPeriod is not 0
     bool lastSyncValid;    ///< The last syncword trained the levels
     bool resetClockRec;    ///< ZERO_CROSSING: reset at the next symbol
     bool updateSampPoint;  ///< ZERO_CROSSING: update the sampling point
