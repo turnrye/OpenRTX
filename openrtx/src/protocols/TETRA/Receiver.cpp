@@ -105,8 +105,28 @@ void Receiver::channelBlocks(const enum tetra_tmo_channel channel,
 {
     good = 0;
     bad = 0;
-    if (mode == Mode::TMO)
+    if (mode == Mode::TMO) {
         tetra_tmo_channel_counts(tmo.get(), channel, &good, &bad);
+        return;
+    }
+
+    // Direct mode has the same blocks but for the access assignment
+    switch (channel) {
+        case TETRA_TMO_CH_BSCH:
+            tetra_dmo_channel_counts(dmo.get(), TETRA_DMO_CH_SCH_S, &good,
+                                     &bad);
+            break;
+        case TETRA_TMO_CH_SCH_HD:
+            tetra_dmo_channel_counts(dmo.get(), TETRA_DMO_CH_SCH_H, &good,
+                                     &bad);
+            break;
+        case TETRA_TMO_CH_SCH_F:
+            tetra_dmo_channel_counts(dmo.get(), TETRA_DMO_CH_SCH_F, &good,
+                                     &bad);
+            break;
+        default:
+            break;
+    }
 }
 
 bool Receiver::slotTime(struct tetra_time &time, int32_t &ago) const

@@ -108,7 +108,8 @@
  *   parity, played and concealed, messages received, changes of carrier.
  * - ZZTL: the logical channels of a downlink, blocks good then bad of
  *   each, four hexadecimal digits that wrap: synchronisation block, half
- *   slot signalling, full slot signalling, access assignment.
+ *   slot signalling, full slot signalling, access assignment. In direct
+ *   mode the same of the channel, with no access assignment.
  * - ZZTD: signalling and speech: layer 3 messages received, protocol and
  *   type of the last, call events, the last one (a tetra_call_event plus
  *   one, zero for none), and three flags: the speech thread runs, the path

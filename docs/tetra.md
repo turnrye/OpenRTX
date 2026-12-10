@@ -114,7 +114,7 @@ calls. `ZJ<n>;` reads entry n (1 to 4) of the scan list and
 | `ZZFQ;` | receive and transmit carriers the radio is tuned to, in Hz, hexadecimal: the traffic carrier while a call is followed, where `FA` still reads the control carrier |
 | `ZZTC;` | blocks with a good checksum, acquisitions, residual of the detector, mean of the baseband in Hz, less the one of the calibration |
 | `ZZTA;` | traffic slots, speech frames with bad parity, frames played, frames concealed, messages, changes of carrier |
-| `ZZTL;` | blocks good then bad of each logical channel of a downlink: synchronisation block, half slot signalling, full slot signalling, access assignment |
+| `ZZTL;` | blocks good then bad of each logical channel of a downlink: synchronisation block, half slot signalling, full slot signalling, access assignment; in direct mode the same of the channel, the access assignment staying at zero |
 | `ZZTD;` | layer 3 messages received, protocol and type of the last, call events, the last one plus one, and three flags: speech thread runs, speaker path held, speech decoder did not start |
 | `ZZBB n;` | start a recording of n samples (hexadecimal) of the baseband, the same in every soft modem mode; `ZZBB;` tells how far it is and the sample rate; `ZZBB offset count;` reads samples back |
 | `ZZTM;` | the station that transmits: four digits (state, what became of the last text, group attached, talking), the call identifier, bursts sent, speech frames sent, texts reported as delivered, and the group the cell assigned; in direct mode the state and delivery are those of `TETRA::DirectStation` and the requests for the channel take the place of the call identifier |

@@ -124,7 +124,8 @@ public:
     /**
      * Blocks of one logical channel of a downlink since init() or
      * restart(), which tell signalling that fails while the lock holds.
-     * Both counts wrap, and stay at zero in direct mode.
+     * In direct mode the synchronisation block is that of the sync burst
+     * and there is no access assignment. Both counts wrap.
      *
      * @param channel: the logical channel.
      * @param good: blocks whose checksum passed.

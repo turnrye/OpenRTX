@@ -473,6 +473,19 @@ TEST_CASE("TETRA receiver hears a direct mode call and its messages",
     REQUIRE(h->texts.size() >= 1);
     REQUIRE(h->texts[0]
             == "Hello from libtetra! This DMO text spans SCH/F fragments.");
+
+    // Its blocks counted by logical channel; it has no access assignment
+    uint32_t good;
+    uint32_t bad;
+    rx.channelBlocks(TETRA_TMO_CH_BSCH, good, bad);
+    REQUIRE(good >= 1);
+    rx.channelBlocks(TETRA_TMO_CH_SCH_HD, good, bad);
+    REQUIRE(good >= 1);
+    rx.channelBlocks(TETRA_TMO_CH_SCH_F, good, bad);
+    REQUIRE(good >= 1);
+    rx.channelBlocks(TETRA_TMO_CH_AACH, good, bad);
+    REQUIRE(good == 0);
+    REQUIRE(bad == 0);
 }
 
 TEST_CASE("TETRA receiver starts again after a change of channel",
