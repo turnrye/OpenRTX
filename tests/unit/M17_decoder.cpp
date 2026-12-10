@@ -166,6 +166,8 @@ TEST_CASE("Soft decoder accepts a noisy but decodable stream frame",
         REQUIRE(
             memcmp(dec.getStreamFrame().data(), payload.data(), payload.size())
             == 0);
+        REQUIRE(dec.streamAccepted());
+        REQUIRE(dec.getStreamErrors() < FrameDecoder::STREAM_CODED_BITS);
     }
 }
 
@@ -184,6 +186,7 @@ TEST_CASE("Soft decoder rejects a stream payload decoded from noise",
         payload_t before;
         memcpy(before.data(), dec.getStreamFrame().data(), before.size());
         REQUIRE(dec.decodeFrame(soft) == FrameType::STREAM);
+        REQUIRE(dec.streamAccepted() == false);
         REQUIRE(
             memcmp(dec.getStreamFrame().data(), before.data(), before.size())
             == 0);
@@ -212,6 +215,7 @@ TEST_CASE("Clean symbols slice to fully confident soft bits and decode",
         REQUIRE(
             memcmp(dec.getStreamFrame().data(), payload.data(), payload.size())
             == 0);
+        REQUIRE(dec.getStreamErrors() == 0);
     }
 }
 

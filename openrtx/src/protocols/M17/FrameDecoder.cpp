@@ -30,6 +30,7 @@ void FrameDecoder::reset()
     lsfFromLich.clear();
     streamFrame.clear();
     packetFrame.clear();
+    streamErrors = 0;
 }
 
 FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
@@ -214,8 +215,14 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
     }
 
     // A rejected payload is not copied, so the previous stream frame is kept.
-    if (errors < MAX_STREAM_BIT_ERRORS)
+    streamErrors = errors;
+    if (streamAccepted())
         streamFrame = decoded;
+}
+
+bool FrameDecoder::streamAccepted() const
+{
+    return streamErrors < MAX_STREAM_BIT_ERRORS;
 }
 
 bool FrameDecoder::decodeLich(std::array<uint8_t, 6> &segment,
