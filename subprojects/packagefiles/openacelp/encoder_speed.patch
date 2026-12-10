@@ -1,0 +1,250 @@
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Make the encoder cheaper without changing a bit of what it produces:
+the closed-loop pitch search filters each lag from the lag before it,
+the algebraic codebook search works in 32 bits where the values fit
+and only correlates the distances its pulses can have, and the gain
+quantiser leaves an entry once it is worse than the best known.
+
+--- a/src/oa_enc.c
++++ b/src/oa_enc.c
+@@ -200,10 +200,11 @@
+ 
+ /* normalised correlation <x, y_k> / sqrt(<y_k, y_k>) of the filtered excitation at
+  * integer delay k; ext points at the subframe start with history before it. Q12 */
+-static int64_t norm_corr(const int32_t *ext, int k, const int32_t *x, const int32_t *h)
++static int64_t norm_corr(const int64_t *acc, const int32_t *x)
+ {
+     int32_t y[OA_L];
+-    conv(&ext[-k], h, y);
++    for (int n = 0; n < OA_L; n++)
++        y[n] = oa_sat32(oa_rshr(acc[n], 12));
+     int64_t c = dot(x, y, OA_L), en = dot(y, y, OA_L);
+     if (en <= 0)
+         return 0;
+@@ -219,8 +220,27 @@
+     if (kmax > OA_TMAX) kmax = OA_TMAX;
+     if (kmin > kmax) kmin = kmax;
+     int64_t R[OA_TMAX + 6];
+-    for (int k = kmin - 4; k <= kmax + 4; k++)
+-        R[k] = norm_corr(ext, k, x, h);
++    int64_t acc[OA_L];
++
++    /* The convolution of the excitation at lag k with h, before rounding:
++     * acc_k(n) = sum_{i=0..n} ext[i - k] h[n - i]. In full for the first
++     * lag, then acc_{k+1}(n) = acc_k(n - 1) + ext[-(k + 1)] h[n], which is
++     * the same sum with its terms in another order. */
++    for (int n = 0; n < OA_L; n++) {
++        const int32_t *e0 = &ext[-(kmin - 4)];
++        int64_t a = 0;
++        for (int i = 0; i <= n; i++)
++            a += (int64_t)e0[i] * h[n - i];
++        acc[n] = a;
++    }
++    R[kmin - 4] = norm_corr(acc, x);
++    for (int k = kmin - 3; k <= kmax + 4; k++) {
++        const int32_t first = ext[-k];
++        for (int n = OA_L - 1; n > 0; n--)
++            acc[n] = acc[n - 1] + (int64_t)first * h[n];
++        acc[0] = (int64_t)first * h[0];
++        R[k] = norm_corr(acc, x);
++    }
+     int tb = kmin;
+     for (int k = kmin + 1; k <= kmax; k++)
+         if (R[k] > R[tb]) tb = k;
+@@ -273,7 +293,7 @@
+     int psh = 0;
+     while ((p00 >> psh) > (1 << 23)) psh++;
+     memset(phi, 0, 64 * 64 * sizeof(int32_t));
+-    for (int k = 0; k < OA_L; k++) {
++    for (int k = 0; k < OA_L; k += 2) {           /* the pulses of a code are an even distance apart */
+         int64_t s = 0;
+         for (int m = k; m < OA_L; m++) {          /* S_k(M) = sum_{m=k..M} hp(m) hp(m-k) */
+             s += (int64_t)hp[m] * hp[m - k];
+@@ -284,9 +304,13 @@
+         }
+     }
+ 
+-    /* amplitudes: +1.4142, -1, +1, -1, Q14 */
+-    const int64_t A = 23170, A2 = 32767;          /* a, a^2 in Q14 */
+-    int64_t best_c = 0, best_e = 1;
++    /* amplitudes: +1.4142, -1, +1, -1, Q14. The values of the search fit in
++     * 32 bits: |d| <= 8192 keeps a correlation under 36162 and its square
++     * under 2^31, and |phi| <= 2^23 + 1 keeps an energy under 2^28. Only
++     * the products with a and a^2, and the two sides of the comparison,
++     * need 64 bits. */
++    const int32_t A = 23170, A2 = 32767;          /* a, a^2 in Q14 */
++    int32_t best_c = 0, best_c2 = 0, best_e8 = 1 >> 8;
+     int found = 0;
+ 
+     for (int shift = 0; shift < 2; shift++) {
+@@ -297,46 +321,61 @@
+             P3[i] = 4 + 8 * i + shift;     /* i = 7 -> absent (>= 60) */
+             P4[i] = 6 + 8 * i + shift;
+         }
+-        /* thresholds from the maximum two- and three-pulse correlations */
+-        int64_t max2 = 0, max3 = 0;
+-        for (int i0 = 0; i0 < 30; i0++)
++        /* thresholds from the maximum two- and three-pulse correlations:
++         * the largest |c2 + d3| of a c2 is with the largest or the
++         * smallest d3 */
++        int32_t max2 = 0, max3 = 0;
++        int32_t d3max = d[P3[0]], d3min = d[P3[0]];
++        for (int i2 = 1; i2 < 8; i2++) {
++            if (d[P3[i2]] > d3max) d3max = d[P3[i2]];
++            if (d[P3[i2]] < d3min) d3min = d[P3[i2]];
++        }
++        for (int i0 = 0; i0 < 30; i0++) {
++            const int32_t c1 = (A * d[P1[i0]]) >> 14;
+             for (int i1 = 0; i1 < 8; i1++) {
+-                int64_t c2 = ((A * d[P1[i0]]) >> 14) - d[P2[i1]];
++                const int32_t c2 = c1 - d[P2[i1]];
+                 if ((c2 < 0 ? -c2 : c2) > max2) max2 = c2 < 0 ? -c2 : c2;
+-                for (int i2 = 0; i2 < 8; i2++) {
+-                    int64_t c3 = c2 + d[P3[i2]];
+-                    if ((c3 < 0 ? -c3 : c3) > max3) max3 = c3 < 0 ? -c3 : c3;
+-                }
++                if (c2 + d3max > max3) max3 = c2 + d3max;
++                if (-(c2 + d3min) > max3) max3 = -(c2 + d3min);
+             }
+-        int64_t thr2 = (max2 * 19202) >> 15, thr3 = (max3 * 19202) >> 15;   /* 0.586 */
++        }
++        const int32_t thr2 = (max2 * 19202) >> 15;   /* 0.586 */
++        const int32_t thr3 = (max3 * 19202) >> 15;
+         int counter = 350;
+ 
+         for (int i0 = 0; i0 < 30 && counter >= 0; i0++) {
+-            int m0 = P1[i0];
+-            int64_t c1 = (A * d[m0]) >> 14;
+-            int64_t e1 = (A2 * phi[m0 * 64 + m0]) >> 14;
++            const int m0 = P1[i0];
++            const int32_t *phi0 = &phi[m0 * 64];
++            const int32_t c1 = (A * d[m0]) >> 14;
++            const int32_t e1 = (int32_t)(((int64_t)A2 * phi0[m0]) >> 14);
+             for (int i1 = 0; i1 < 8 && counter >= 0; i1++) {
+-                int m1 = P2[i1];
+-                int64_t c2 = c1 - d[m1];
+-                int64_t e2 = e1 + phi[m1 * 64 + m1] - ((2 * A * phi[m0 * 64 + m1]) >> 14);
++                const int m1 = P2[i1];
++                const int32_t *phi1 = &phi[m1 * 64];
++                const int32_t c2 = c1 - d[m1];
+                 if ((c2 < 0 ? -c2 : c2) <= thr2)
+                     continue;
++                const int32_t e2 = e1 + phi1[m1]
++                                   - (int32_t)(((int64_t)(2 * A) * phi0[m1]) >> 14);
+                 for (int i2 = 0; i2 < 8 && counter >= 0; i2++) {
+-                    int m2 = P3[i2];
+-                    int64_t c3 = c2 + d[m2];
+-                    int64_t e3 = e2 + phi[m2 * 64 + m2] + ((2 * A * phi[m0 * 64 + m2]) >> 14)
+-                                 - 2 * (int64_t)phi[m1 * 64 + m2];
++                    const int m2 = P3[i2];
++                    const int32_t c3 = c2 + d[m2];
+                     if ((c3 < 0 ? -c3 : c3) > thr3) {
++                        const int32_t *phi2 = &phi[m2 * 64];
++                        const int32_t e3 = e2 + phi2[m2]
++                                           + (int32_t)(((int64_t)(2 * A) * phi0[m2]) >> 14)
++                                           - 2 * phi1[m2];
+                         for (int i3 = 0; i3 < 8; i3++) {
+-                            int m3 = P4[i3];
+-                            int64_t c4 = c3 - d[m3];
+-                            int64_t e4 = e3 + phi[m3 * 64 + m3] - ((2 * A * phi[m0 * 64 + m3]) >> 14)
+-                                         + 2 * (int64_t)phi[m1 * 64 + m3] - 2 * (int64_t)phi[m2 * 64 + m3];
++                            const int m3 = P4[i3];
++                            const int32_t c4 = c3 - d[m3];
++                            const int32_t e4 = e3 + phi[m3 * 64 + m3]
++                                               - (int32_t)(((int64_t)(2 * A) * phi0[m3]) >> 14)
++                                               + 2 * phi1[m3] - 2 * phi2[m3];
+                             if (e4 <= 0)
+                                 continue;
+                             /* c4^2 / e4 > best_c^2 / best_e ? */
+-                            if (!found || c4 * c4 * (best_e >> 8) > best_c * best_c * (e4 >> 8)) {
+-                                best_c = c4; best_e = e4; found = 1;
++                            const int32_t c42 = c4 * c4;
++                            if (!found || (int64_t)c42 * best_e8 > (int64_t)best_c2 * (e4 >> 8)) {
++                                best_c = c4; best_c2 = c42; best_e8 = e4 >> 8; found = 1;
+                                 out->idx[0] = i0; out->idx[1] = i1; out->idx[2] = i2; out->idx[3] = i3;
+                                 out->shift = shift;
+                             }
+@@ -355,6 +394,23 @@
+     out->sign = best_c < 0;
+ }
+ 
++/* ------------------------------------------------------------- gain quantiser */
++
++/* weighted error of the excitation with the gains gp (Q12) and gc; the sum
++ * stops once it is over the bound, and is then only known to be over it */
++static int64_t gain_error(const int32_t *x, const int32_t *y, const int32_t *z, int16_t gp, int16_t gc,
++                          int64_t bound)
++{
++    int64_t err = 0;
++    for (int n = 0; n < OA_L && err <= bound; n += 4) {
++        for (int i = n; i < n + 4; i++) {
++            int64_t r = x[i] - oa_rshr((int64_t)gp * y[i], 12) - oa_rshr((int64_t)gc * z[i], 8);
++            err += r * r;
++        }
++    }
++    return err;
++}
++
+ /* ------------------------------------------------------------- frame */
+ 
+ void oa_enc_frame(oa_enc_t *e, const int16_t pcm[OA_FRAME_SAMPLES], uint8_t bits[OA_FRAME_BITS])
+@@ -483,24 +539,45 @@
+          * criterion: weighted error of the resulting (Q4) excitation */
+         int32_t ea, ef;
+         oa_xgain_logs(a16, v16, c16, &ea, &ef);
+-        int64_t best_err = INT64_MAX;
+-        int best = 0;
+-        int16_t bgp = 0, bgc = 0, bEp = 0, bEc = 0;
++        int16_t Eps[64], Ecs[64], gps[64], gcs[64];
++        int64_t xx = dot(x, x, OA_L), xz = dot(x, z, OA_L);
++        int64_t zz = dot(z, z, OA_L), yz = dot(y, z, OA_L);
++        int sh = 0;
++        while (((xx | yy | zz) >> sh) >= (1 << 30))
++            sh++;
++        int likely = -1;
++        int64_t likely_est = INT64_MAX;
+         for (int g = 0; g < 64; g++) {
+-            int16_t Ep, Ec, gp, gc;
+             oa_xgain_quant(e->e_pitch, e->e_code, e->tab->gain[2 * g], e->tab->gain[2 * g + 1], ea, ef,
+-                           &Ep, &Ec, &gp, &gc);
+-            if (gp > OA_ENC_GP_LIMIT)
++                           &Eps[g], &Ecs[g], &gps[g], &gcs[g]);
++            if (gps[g] > OA_ENC_GP_LIMIT)
+                 continue;
+-            int64_t err = 0;
+-            for (int n = 0; n < OA_L; n++) {
+-                int64_t r = x[n] - oa_rshr((int64_t)gp * y[n], 12) - oa_rshr((int64_t)gc * z[n], 8);
+-                err += r * r;
++            /* |x - gp y - gc z|^2 without the rounding of each sample */
++            const int64_t gp = gps[g], gc = gcs[g];
++            const int64_t est = (xx >> sh) - ((gp * (xy >> sh)) >> 11) - ((gc * (xz >> sh)) >> 7)
++                                + ((gp * gp * (yy >> sh)) >> 24) + ((gp * gc * (yz >> sh)) >> 19)
++                                + ((gc * gc * (zz >> sh)) >> 16);
++            if (est < likely_est) {
++                likely_est = est; likely = g;
+             }
+-            if (err < best_err) {
+-                best_err = err; best = g; bgp = gp; bgc = gc; bEp = Ep; bEc = Ec;
++        }
++        /* The search itself is as before: the first entry with the least
++         * error wins. The bound only ends early the sums that cannot. */
++        int64_t bound = likely < 0 ? INT64_MAX : gain_error(x, y, z, gps[likely], gcs[likely], INT64_MAX);
++        int64_t best_err = INT64_MAX;
++        int best = 0;
++        for (int g = 0; g < 64; g++) {
++            if (gps[g] > OA_ENC_GP_LIMIT)
++                continue;
++            const int64_t err = gain_error(x, y, z, gps[g], gcs[g], bound);
++            if (err <= bound && err < best_err) {
++                best_err = err; best = g; bound = err;
+             }
+         }
++        /* no entry within the limit of the pitch gain: all zero, as before */
++        const int won = best_err != INT64_MAX;
++        const int16_t bgp = won ? gps[best] : 0, bgc = won ? gcs[best] : 0;
++        const int16_t bEp = won ? Eps[best] : 0, bEc = won ? Ecs[best] : 0;
+         p.sub[s].gain = (uint8_t)best;
+         e->e_pitch = bEp;
+         e->e_code = bEc;

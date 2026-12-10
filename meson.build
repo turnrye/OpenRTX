@@ -1669,6 +1669,11 @@ tetra_mobile_test = executable('tetra_mobile_test',
                             kwargs: tetra_test_opts + {
                                 'dependencies' : tetra_test_opts['dependencies'] + [libtetra_internal_dep]})
 
+# The speech encoder with its speed patch, against the bits without it
+tetra_acelp_test = executable('tetra_acelp_test',
+                            sources: unit_test_src + ['tests/unit/tetra_acelp.cpp'],
+                            kwargs: tetra_test_opts)
+
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
 dqpsk_caltable = executable('dqpsk_caltable',
@@ -2439,6 +2444,7 @@ test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test)
 test('TETRA Direct Mode Station Test', tetra_direct_station_test)
 test('TETRA Mobile Uplink Test', tetra_mobile_uplink_test)
 test('TETRA Mobile Test', tetra_mobile_test)
+test('TETRA Speech Encoder Test', tetra_acelp_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
