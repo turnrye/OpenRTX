@@ -2,7 +2,7 @@
 c       = 'arm-miosix-eabi-gcc'
 cpp     = 'arm-miosix-eabi-g++'
 ld      = 'arm-miosix-eabi-ld'
-ar      = 'arm-miosix-eabi-ar'
+ar      = 'arm-miosix-eabi-gcc-ar'  # indexes LTO objects too
 as      = 'arm-miosix-eabi-as'
 size    = 'arm-miosix-eabi-size'
 objdump = 'arm-miosix-eabi-objdump'
@@ -26,6 +26,7 @@ c_args      = [
                '-mfpu=fpv5-d16',
                '-fsingle-precision-constant',
                '-Wdouble-promotion',
+               '-fno-math-errno',           # sqrtf() is one instruction
                '-Os'
               ]
 
@@ -39,6 +40,7 @@ cpp_args    = [
                '-fno-exceptions',
                '-fno-rtti',
                '-D__NO_EXCEPTIONS',
+               '-U_GLIBCXX_ASSERTIONS',     # Meson >= 1.4 defines it; keep CI's size
                '-std=c++14',
                '-mcpu=cortex-m7',           # Cortex-M7 CPU
                '-mthumb',                   # ARM Thumb2 ISA
@@ -46,6 +48,7 @@ cpp_args    = [
                '-mfpu=fpv5-d16',
                '-fsingle-precision-constant',
                '-Wdouble-promotion',
+               '-fno-math-errno',           # sqrtf() is one instruction
                '-Os'
               ]
 
@@ -60,6 +63,7 @@ c_link_args = [
                '-fno-rtti',
                '-Wl,-L../lib/miosix-kernel',
                '-Wl,--gc-sections',
+               '-Wl,--sort-section=alignment', # less padding
                '-Wl,-Map,main.map',
                '-Wl,--warn-common',
                '-nostdlib',

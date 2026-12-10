@@ -1,181 +1,164 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include "core/audio_path.h"
-#include <map>
-#include <set>
+#include "core/utils.h"
+
+/*
+ * Routes live in a fixed table and refer to each other by slot. The radios
+ * open a handful of paths at once (beeps, voice prompts, RX and TX audio), so
+ * a small table holds them all.
+ */
+static constexpr size_t MAX_ROUTES = 16;
 
 /**
  * \internal
- * Data structure representing an audio path with source, destination and
- * priority.
+ * An audio path with source, destination and priority, and the routes it
+ * suspended or is suspended by.
  */
-struct Path
-{
-    int8_t source      = -1;   ///< Source endpoint of the path.
-    int8_t destination = -1;   ///< Destination endpoint of the path.
-    int8_t priority    = -1;   ///< Path priority level.
-
-    Path(enum AudioSource src, enum AudioSink sink, enum AudioPriority prio)
-    {
-        source = static_cast<int8_t>(src);
-        destination = static_cast<int8_t>(sink);
-        priority = static_cast<int8_t>(prio);
-    }
-
-    bool isValid() const
-    {
-        return (source      != -1) &&
-               (destination != -1) &&
-               (priority    != -1);
-    }
-
-    void open() const
-    {
-        if(isValid() == false)
-            return;
-
-        enum AudioSource src  = (enum AudioSource) source;
-        enum AudioSink   sink = (enum AudioSink)   destination;
-
-        audio_connect(src, sink);
-    }
-
-    void close() const
-    {
-        if(isValid() == false)
-            return;
-
-        enum AudioSource src  = (enum AudioSource) source;
-        enum AudioSink   sink = (enum AudioSink)   destination;
-
-        audio_disconnect(src, sink);
-    }
-
-    bool isCompatible(const Path& other) const
-    {
-        if((isValid() == false) || (other.isValid() == false))
-            return false;
-
-        enum AudioSource p1Source = (enum AudioSource) source;
-        enum AudioSource p2Source = (enum AudioSource) other.source;
-        enum AudioSink   p1Sink   = (enum AudioSink)   destination;
-        enum AudioSink   p2Sink   = (enum AudioSink)   other.destination;
-
-        return audio_checkPathCompatibility(p1Source, p1Sink, p2Source, p2Sink);
-    }
-
-    bool operator<(const Path& other) const
-    {
-        if((isValid() == false) || (other.isValid() == false))
-            return false;
-
-        return (source      < other.source) &&
-               (destination < other.destination);
-    }
+struct Route {
+    pathId id;            ///< Path ID, 0 for a free slot
+    uint16_t suspendList; ///< Slots of the paths this one suspended
+    uint16_t suspendedBy; ///< Slots of the paths which suspended this one
+    int8_t source;        ///< Source endpoint of the path
+    int8_t destination;   ///< Destination endpoint of the path
+    int8_t priority;      ///< Path priority level
 };
+
+static struct Route routes[MAX_ROUTES];
+static pathId pathCounter = 1; // Counter for path ID generation
 
 /**
- * \internal
- * Data structure representing an established audio route.
+ * Connect the endpoints of a route.
+ *
+ * @param route: route to open.
  */
-struct Route
+static void openRoute(const struct Route *route)
 {
-    Path path;                    ///< Path associated to this route.
-    std::set< int > suspendList;  ///< Suspended paths with lower priority.
-    std::set< int > suspendedBy;  ///< List of paths which suspended this route.
+    audio_connect((enum AudioSource)route->source,
+                  (enum AudioSink)route->destination);
+}
 
-    bool isActive() const
-    {
-        return suspendedBy.empty();
+/**
+ * Disconnect the endpoints of a route.
+ *
+ * @param route: route to close.
+ */
+static void closeRoute(const struct Route *route)
+{
+    audio_disconnect((enum AudioSource)route->source,
+                     (enum AudioSink)route->destination);
+}
+
+/**
+ * Find the slot of a path.
+ *
+ * @param id: path ID.
+ * @return the route of the path, or nullptr if it is not open.
+ */
+static struct Route *findRoute(const pathId id)
+{
+    if (id <= 0)
+        return nullptr;
+
+    for (size_t i = 0; i < ARRAY_SIZE(routes); i++) {
+        if (routes[i].id == id)
+            return &routes[i];
     }
-};
 
-
-static std::set< int >        activePaths;      // IDs of currently active paths.
-static std::map< int, Route > routes;           // Route data of currently active paths.
-static int                    pathCounter = 1;  // Counter for path ID generation.
-
+    return nullptr;
+}
 
 pathId audioPath_request(enum AudioSource source, enum AudioSink sink,
                          enum AudioPriority prio)
 {
-    const Path path(source, sink, prio);
-    if (!path.isValid())
-        return -1;
-
-    std::set< int > pathsToSuspend;
+    struct Route *newRoute = nullptr;
+    uint16_t toSuspend = 0;
 
     // Check if this new path can be activated, otherwise return -1
-    for (const auto& id : activePaths)
-    {
-        const Path& activePath = routes.at(id).path;
-        if(path.isCompatible(activePath))
+    for (size_t i = 0; i < ARRAY_SIZE(routes); i++) {
+        const struct Route *route = &routes[i];
+
+        if (route->id == 0) {
+            if (newRoute == nullptr)
+                newRoute = &routes[i];
+
+            continue;
+        }
+
+        // Only the active paths compete with the new one
+        if (route->suspendedBy != 0)
+            continue;
+
+        if (audio_checkPathCompatibility(source, sink,
+                                         (enum AudioSource)route->source,
+                                         (enum AudioSink)route->destination))
             continue;
 
         // Not compatible where active one has higher priority
-        if(activePath.priority >= path.priority)
+        if (route->priority >= (int8_t)prio)
             return -1;
 
         // Active path has lower priority than this new one
-        pathsToSuspend.insert(id);
+        toSuspend |= (1u << i);
     }
 
-    // New path can be activated
-    const int newPathId = pathCounter;
+    if (newRoute == nullptr)
+        return -1;
+
+    const size_t newSlot = newRoute - routes;
+    newRoute->id = pathCounter;
+    newRoute->suspendList = toSuspend;
+    newRoute->suspendedBy = 0;
+    newRoute->source = (int8_t)source;
+    newRoute->destination = (int8_t)sink;
+    newRoute->priority = (int8_t)prio;
     pathCounter += 1;
-    const Route newRoute{path, pathsToSuspend, {}};
 
-    // Move active paths that should be suspended to the suspend-list and
-    // close them to free resources for the new path.
-    for(const auto& id : pathsToSuspend)
-    {
-        activePaths.erase(id);
-        routes.at(id).suspendedBy.insert(newPathId);
-        routes.at(id).path.close();
+    // Suspend the active paths in the way and close them, to free resources
+    // for the new path.
+    for (size_t i = 0; i < ARRAY_SIZE(routes); i++) {
+        if ((toSuspend & (1u << i)) == 0)
+            continue;
+
+        routes[i].suspendedBy |= (1u << newSlot);
+        closeRoute(&routes[i]);
     }
 
-    // Set this new path as active and open it
-    routes.insert(std::make_pair(newPathId, newRoute));
-    activePaths.insert(newPathId);
-    path.open();
+    openRoute(newRoute);
 
-    return newPathId;
+    return newRoute->id;
 }
 
 pathInfo_t audioPath_getInfo(const pathId id)
 {
-    pathInfo_t info = {0, 0, 0, 0};
+    pathInfo_t info = { 0, 0, 0, 0 };
 
-    const auto it = routes.find(id);
-    if(it == routes.end())
-    {
+    const struct Route *route = findRoute(id);
+    if (route == nullptr) {
         info.status = PATH_CLOSED;
         return info;
     }
 
-    info.source = it->second.path.source;
-    info.sink   = it->second.path.destination;
-    info.prio   = it->second.path.priority;
-    if(it->second.isActive())
-        info.status = PATH_OPEN;
-    else
-        info.status = PATH_SUSPENDED;
+    info.source = route->source;
+    info.sink = route->destination;
+    info.prio = route->priority;
+    info.status = (route->suspendedBy == 0) ? PATH_OPEN : PATH_SUSPENDED;
 
     return info;
 }
 
 enum PathStatus audioPath_getStatus(const pathId id)
 {
-    const auto it = routes.find(id);
+    const struct Route *route = findRoute(id);
 
-    if(it == routes.end())
+    if (route == nullptr)
         return PATH_CLOSED;
 
-    if(it->second.isActive())
+    if (route->suspendedBy == 0)
         return PATH_OPEN;
 
     return PATH_SUSPENDED;
@@ -183,30 +166,31 @@ enum PathStatus audioPath_getStatus(const pathId id)
 
 void audioPath_release(const pathId id)
 {
-    auto it = routes.find(id);
-    if(it == routes.end())  // Does not exists
+    struct Route *route = findRoute(id);
+    if (route == nullptr)
         return;
 
-    Route routeToRemove = it->second;
-    routes.erase(it);
-    activePaths.erase(id);
+    const uint16_t slotBit = 1u << (route - routes);
+    const uint16_t suspendList = route->suspendList;
+    const uint16_t suspendedBy = route->suspendedBy;
 
     // If path is active, close it
-    if(routeToRemove.isActive())
-        routeToRemove.path.close();
+    if (suspendedBy == 0)
+        closeRoute(route);
+
+    route->id = 0;
 
     /*
      * For each path that suspended the one to be removed:
      * - remove the ID from its suspend list.
      * - add to its suspend list the paths suspended by the one being removed.
      */
-    for(const auto& i : routeToRemove.suspendedBy)
-    {
-        auto& suspendList = routes.at(i).suspendList;
-        suspendList.erase(id);
+    for (size_t i = 0; i < ARRAY_SIZE(routes); i++) {
+        if ((suspendedBy & (1u << i)) == 0)
+            continue;
 
-        for(const auto& j : routeToRemove.suspendList)
-            suspendList.insert(j);
+        routes[i].suspendList &= ~slotBit;
+        routes[i].suspendList |= suspendList;
     }
 
     /*
@@ -217,25 +201,15 @@ void audioPath_release(const pathId id)
      * - if the path to be removed was not suspended by any other path, resume
      *   the path.
      */
-    for(const auto& i : routeToRemove.suspendList)
-    {
-        auto& suspendedBy = routes.at(i).suspendedBy;
-        suspendedBy.erase(id);
+    for (size_t i = 0; i < ARRAY_SIZE(routes); i++) {
+        if ((suspendList & (1u << i)) == 0)
+            continue;
 
-        if(routeToRemove.suspendedBy.empty() == false)
-        {
-            // If I was suspended, propagate who suspended me
-            for(const auto& j : routeToRemove.suspendedBy)
-                suspendedBy.insert(j);
-        }
-        else
-        {
-            // This path can be started again
-            if(suspendedBy.empty())
-            {
-                activePaths.insert(i);
-                routes.at(i).path.open();
-            }
-        }
+        routes[i].suspendedBy &= ~slotBit;
+        routes[i].suspendedBy |= suspendedBy;
+
+        // This path can be started again
+        if (routes[i].suspendedBy == 0)
+            openRoute(&routes[i]);
     }
 }

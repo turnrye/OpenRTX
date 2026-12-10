@@ -16,6 +16,12 @@
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/AT1846S.h"
 
+#ifdef CONFIG_CAT_DEBUG
+#include "core/cat/debug.hpp"
+#include <array>
+#include <cerrno>
+#endif
+
 
 static const rtxStatus_t *config;                // Pointer to data structure with radio configuration
 
@@ -31,6 +37,101 @@ static enum opstatus radioStatus;                // Current operating status
 
 HR_C6000 C6000((const struct spiDevice *) &c6000_spi, { DMR_CS }); // HR_C6000 driver
 static AT1846S& at1846s = AT1846S::instance();   // AT1846S driver
+
+#ifdef CONFIG_CAT_DEBUG
+/*
+ * CAT debug commands for the two chips, run on the RTX thread, in order with
+ * this driver's own register writes. Numbers are hexadecimal.
+ *
+ *   ZZC6<page> <reg>;          read a HR_C6000 register of page 1 (auxiliary)
+ *                              or 4 (configuration): ZZC6<page> <reg> <value>;
+ *   ZZC6<page> <reg> <value>;  write it
+ *   ZZAT<reg>;                 read an AT1846S register: ZZAT<reg> <value>;
+ *   ZZAT<reg> <value>;         write it
+ */
+
+/**
+ * ZZC6: HR_C6000 registers.
+ */
+static int catDebugC6000(const CatRequest &req, CatAnswer &answer)
+{
+    std::array<uint32_t, 3> arg;
+    int count = cat_debugParseHex(req, arg.data(), arg.size());
+
+    bool valid = (count >= 2) && ((arg[0] == 1) || (arg[0] == 4))
+              && (arg[1] <= 0xFF) && ((count == 2) || (arg[2] <= 0xFF));
+    if (valid == false)
+        return -EINVAL;
+
+    auto page = static_cast<C6000_SpiOpModes>(arg[0]);
+    uint8_t reg = arg[1];
+
+    if (count == 3) {
+        return cat_debugOnRtx([page, reg, &arg]() {
+            C6000.writeRegister(page, reg, arg[2]);
+            return 0;
+        });
+    }
+
+    uint8_t value;
+    int ret = cat_debugOnRtx([page, reg, &value]() {
+        value = C6000.readRegister(page, reg);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZC6", 4);
+    answer.appendNumber(arg[0], 1, 16);
+    answer.append(' ');
+    answer.appendNumber(reg, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(value, 2, 16);
+    return 0;
+}
+
+/**
+ * ZZAT: AT1846S registers.
+ */
+static int catDebugAt1846s(const CatRequest &req, CatAnswer &answer)
+{
+    std::array<uint32_t, 2> arg;
+    int count = cat_debugParseHex(req, arg.data(), arg.size());
+
+    bool valid = (count >= 1) && (arg[0] <= 0xFF)
+              && ((count == 1) || (arg[1] <= 0xFFFF));
+    if (valid == false)
+        return -EINVAL;
+
+    uint8_t reg = arg[0];
+
+    if (count == 2) {
+        return cat_debugOnRtx([reg, &arg]() {
+            at1846s.writeRegister(reg, arg[1]);
+            return 0;
+        });
+    }
+
+    uint16_t value;
+    int ret = cat_debugOnRtx([reg, &value]() {
+        value = at1846s.readRegister(reg);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZAT", 4);
+    answer.appendNumber(reg, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(value, 4, 16);
+    return 0;
+}
+
+static std::array<CatDebugCommand, 2> catDebugCommands = { {
+    { { 'C', '6' }, catDebugC6000, nullptr },
+    { { 'A', 'T' }, catDebugAt1846s, nullptr },
+} };
+#endif
 
 void radio_init(const rtxStatus_t *rtxState)
 {
@@ -78,6 +179,11 @@ void radio_init(const rtxStatus_t *rtxState)
      */
     at1846s.init();
     radio_disableAfOutput();
+
+#ifdef CONFIG_CAT_DEBUG
+    for (auto &cmd : catDebugCommands)
+        cat_debugRegister(cmd);
+#endif
 }
 
 void radio_terminate()
@@ -103,7 +209,7 @@ void radio_setOpmode(const enum opmode mode)
         case OPMODE_DMR:
             at1846s.setOpMode(AT1846S_OpMode::DMR);
             at1846s.setBandwidth(AT1846S_BW::_12P5);
-//             C6000.dmrMode();
+            C6000.dmrMode();                        // HR_C6000 in DMR mode
             break;
 
         case OPMODE_M17:
@@ -116,6 +222,20 @@ void radio_setOpmode(const enum opmode mode)
             #else
             C6000.setInputGain(+6);                 // Input gain in dB, found experimentally
             #endif
+            break;
+
+        case OPMODE_P25:
+            /*
+             * Same 4FSK-over-LINE_IN scheme as M17: AT1846S with the RX
+             * filter bypassed, C6000 as the FM modulator fed by the PWM
+             * baseband stream.  Deviation and polarity calibration are
+             * left to the bench (TX level, C6000 0x35, phase invert
+             * settings).
+             */
+            at1846s.setOpMode(AT1846S_OpMode::DMR); // AT1846S in DMR mode, disables RX filter
+            at1846s.setBandwidth(AT1846S_BW::_25);  // Set bandwidth to 25kHz for proper deviation
+            C6000.fmMode();                         // HR_C6000 in FM mode
+            C6000.setInputGain(+6);                 // Input gain in dB, as M17
             break;
 
         default:
@@ -154,6 +274,7 @@ void radio_enableRx()
 
     C6000.setModOffset(rxModBias);
     at1846s.setFrequency(config->rxFrequency);
+    at1846s.setDigitalModulation(false);    // Analog source, receiving
     at1846s.setFuncMode(AT1846S_FuncMode::RX);
 
     if(currRxBand == BND_VHF)
@@ -183,6 +304,7 @@ void radio_enableTx()
     gpio_clearPin(RF_APC_SW);
 
     C6000.setModOffset(txModBias);
+
     at1846s.setFrequency(config->txFrequency);
 
     // Constrain output power between 1W and 5W.
@@ -207,6 +329,10 @@ void radio_enableTx()
             C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 
+        case OPMODE_P25:
+            C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            break;
+
         default:
             break;
     }
@@ -218,6 +344,12 @@ void radio_enableTx()
     //
     sleepFor(0, 50);
 
+    /*
+     * DMR is modulated by the HR_C6000 injecting its 4FSK straight into the
+     * synthesizer, so the transmitter has to take that external digital source.
+     * The analog modes keep the internal modulator.
+     */
+    at1846s.setDigitalModulation(config->opMode == OPMODE_DMR);
     at1846s.setFuncMode(AT1846S_FuncMode::TX);
 
 
@@ -254,8 +386,9 @@ void radio_disableRtx()
     gpio_clearPin(RF_APC_SW);
     DAC->DHR12L1 = 0;
 
-    // If we are currently transmitting, stop tone and C6000 TX
-    if(radioStatus == TX)
+    // If we are currently transmitting, stop tone and C6000 TX. DMR
+    // transmits through the slot machine, not the analog path.
+    if((radioStatus == TX) && (config->opMode != OPMODE_DMR))
     {
         C6000.stopAnalogTx();
     }
@@ -286,6 +419,7 @@ void radio_updateConfiguration()
     freq_t  *txCalPoints = calData.vhfCal.txFreq;
     uint8_t *loPwrCal    = calData.vhfCal.txLowPower;
     uint8_t *hiPwrCal    = calData.vhfCal.txHighPower;
+    uint8_t *iRangeCal   = calData.vhfCal.sendIrange;
     uint8_t *qRangeCal   = (config->opMode == OPMODE_FM)
                          ? calData.vhfCal.analogSendQrange
                          : calData.vhfCal.sendQrange;
@@ -296,6 +430,7 @@ void radio_updateConfiguration()
         txCalPoints = calData.uhfCal.txFreq;
         loPwrCal    = calData.uhfCal.txLowPower;
         hiPwrCal    = calData.uhfCal.txHighPower;
+        iRangeCal   = calData.uhfCal.sendIrange;
         qRangeCal   = (config->opMode == OPMODE_FM)
                     ? calData.uhfCal.analogSendQrange
                     : calData.uhfCal.sendQrange;
@@ -310,7 +445,20 @@ void radio_updateConfiguration()
     // HR_C6000 modulation amplitude
     uint8_t Q = interpCalParameter(config->txFrequency, txCalPoints, qRangeCal,
                                                                      calPoints);
-    C6000.setModAmplitude(0, Q);
+
+    /*
+     * DMR is modulated by the chip's own two-point injection, which needs both
+     * modulation points driven: leaving MOD2 (the I gain) at zero, as the other
+     * modes do, cripples the deviation and no 4FSK survives. FM and M17 reach
+     * the modulator through the analog audio path, where the I gain is not
+     * used, so they keep MOD2 at zero.
+     */
+    uint8_t I = 0;
+    if(config->opMode == OPMODE_DMR)
+        I = interpCalParameter(config->txFrequency, txCalPoints, iRangeCal,
+                                                                  calPoints);
+
+    C6000.setModAmplitude(I, Q);
 
     // Set bandwidth, only for analog FM mode
     if(config->opMode == OPMODE_FM)

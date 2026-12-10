@@ -101,20 +101,17 @@ void HR_Cx000< C6000_SpiOpModes >::setInputGain(int8_t value)
     writeReg(C6000_SpiOpModes::CONFIG, 0xE4, regValue);
 }
 
-template <>
-void HR_Cx000< C6000_SpiOpModes >::setModLimit(const FmConfig cfg)
-{
-    uint8_t bw   = static_cast< uint8_t >(FmConfig::BW_25kHz);
-    bool    wide = (static_cast< uint8_t >(cfg) & bw) != 0;
-
-    writeReg(C6000_SpiOpModes::CONFIG, 0x3F,
-             wide ? FM_LIMIT_25 : FM_LIMIT_12P5);
-}
+/*
+ * Raised while a thread holds the control bus, so that interrupt-context
+ * accesses, which cannot take the bus mutex, can stay off it.
+ */
+static volatile bool busActiveFlag = false;
 
 ScopedChipSelect::ScopedChipSelect(const struct spiDevice *spi,
                                    const struct gpioPin& cs) : spi(spi), cs(cs)
 {
     spi_acquire(spi);
+    busActiveFlag = true;
     gpioPin_clear(&cs);
 }
 
@@ -126,7 +123,13 @@ ScopedChipSelect::~ScopedChipSelect()
     delayUs(2);
     gpioPin_set(&cs);
     delayUs(2);
+    busActiveFlag = false;
     spi_release(spi);
+}
+
+bool ScopedChipSelect::busActive()
+{
+    return busActiveFlag;
 }
 
 FmConfig operator |(FmConfig lhs, FmConfig rhs)

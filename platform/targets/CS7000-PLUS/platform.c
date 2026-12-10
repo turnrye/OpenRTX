@@ -8,6 +8,8 @@
 #include "peripherals/gpio.h"
 #include "interfaces/nvmem.h"
 #include "interfaces/audio.h"
+#include "interfaces/delays.h"
+#include "drivers/NVM/W25Qx.h"
 #include "drivers/GPIO/gpio_shiftReg.h"
 #include "drivers/SPI/spi_bitbang.h"
 #include "drivers/ADC/adc_stm32.h"
@@ -239,3 +241,39 @@ void platform_vibrateOff()
 {
     gpioDev_clear(VIBR_MOTOR);
 }
+
+#ifdef CONFIG_BOOTLOADER_ENTRY
+/*
+ * TEST ONLY: restart into the Connect Systems bootloader's robot mode, as if
+ * PTT and the orange key were held at power-on. Bootloader B7.06 reads RTC
+ * backup register 0, clears it, and enters robot mode when it held
+ * 0x5A5AA5A5: the value the stock DMR firmware writes before restarting when
+ * the Factory Tool connects. From static analysis of the published images
+ * (M17PLUS_Bootloader_B7.06_20241214.dfu, function at 0x0800C38E;
+ * M17_PLUS_HOST_V9.00.96, 0x080A7E7E), not yet confirmed on a radio. A system
+ * reset keeps the backup domain; the bootloader clears the register before
+ * comparing it, so a value that does not stick only means a normal start.
+ *
+ * The external flash is reset first: OpenRTX runs it in 4-byte address mode,
+ * a system reset leaves it there, and the bootloader speaks only 3-byte
+ * commands, so its erases and writes would land in the wrong places (seen on
+ * 2026-12-02: it overwrote the stock firmware's fonts and strings).
+ */
+extern const struct nvmDevice eflash;
+
+void platform_enterBootloader()
+{
+    W25Qx_reset(&eflash);
+    delayUs(30);
+
+    RCC->APB4ENR |= RCC_APB4ENR_RTCAPBEN;
+    __DSB();
+    PWR->CR1 |= PWR_CR1_DBP;
+    while((PWR->CR1 & PWR_CR1_DBP) == 0) ;
+
+    RTC->BKP0R = 0x5A5AA5A5;
+    __DSB();
+
+    NVIC_SystemReset();
+}
+#endif

@@ -9,6 +9,16 @@
 #include "hwconfig.h"
 #include "drivers/baseband/HR_C6000.h"
 
+/*
+ * FM TX limiter values, register 0x3F (HR_C6000 datasheet, pages 54 and 73).
+ * The datasheet gives no units; measured on a CS7000-PLUS, the peak deviation
+ * is capped at 2.24kHz with 0x04 and 4.26kHz with 0x08, and 0x08 keeps a 25kHz
+ * channel within 16kHz occupied bandwidth even when overdriven. Datasheet:
+ * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+ */
+static constexpr uint8_t FM_LIMIT_12P5 = 0x04;
+static constexpr uint8_t FM_LIMIT_25   = 0x08;
+
 static const uint8_t initSeq1[] =
 {
     0x04, 0x00, 0xFF, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x21, 0x0B, 0xB8, 0x00
@@ -148,7 +158,60 @@ void HR_Cx000< M >::setModOffset(const uint16_t offset)
 template< class M >
 void HR_Cx000< M >::dmrMode()
 {
+    /*
+     * DMR direct mode, following the order in which the Connect Systems
+     * firmware loads a digital channel (reference: function at 0x0804BE90).
+     * The settings only needed to transmit - modulation amplitude and bias,
+     * PA ramp and own ID - are left to the transmit path.
+     */
+    writeReg(M::CONFIG, 0x20, 0x00);  // Local access policy
+    writeReg(M::CONFIG, 0x21, 0x01);  // Clear the vocoder decoding buffer
+    writeReg(M::CONFIG, 0x21, 0x02);  // Clear the vocoder encoding buffer
+    writeReg(M::CONFIG, 0x22, 0x16);  // Polite to all
+    writeReg(M::CONFIG, 0x22, 0x46);  // Polite to all
+    writeReg(M::CONFIG, 0x40, 0x03);  // Decode mode = non test mode
+    writeReg(M::CONFIG, 0x41, 0x20);  // SyncFail = 1, search for sync again
+    writeReg(M::CONFIG, 0x41, 0x00);  // SyncFail = 0
+    writeReg(M::CONFIG, 0x41, 0x40);  // Receive the upcoming time slot
+    writeReg(M::CONFIG, 0x40, 0x43);  // RxEn = 1, receive synchronization active
+    writeReg(M::CONFIG, 0xE0, 0x8B);  // CPU controls the codec, LineOut2, Mic_p, I2S slave
+    writeReg(M::CONFIG, 0x11, 0x80);  // LocalChanMode = 1
+    writeReg(M::CONFIG, 0xA1, 0x00);  // No FM tone modulation
 
+    writeReg(M::CONFIG, 0x00, 0x3F);  // Reset DMR and physical layer
+    writeReg(M::CONFIG, 0x35, 0x20);  // Deviation coefficient
+    writeReg(M::CONFIG, 0x3E, 0x06);  // Receiving end frequency offset coefficient
+    writeReg(M::CONFIG, 0x34, 0xA0);  // Receive filtering for DMR
+    writeReg(M::CONFIG, 0x3F, 0x04);  // Limiting modulation coefficient
+
+    // Frame sync pattern, MS sourced data
+    writeReg(M::AUX,    0x04, 0xD5);
+    writeReg(M::AUX,    0x05, 0xD7);
+    writeReg(M::AUX,    0x06, 0xF7);
+    writeReg(M::AUX,    0x07, 0x7F);
+    writeReg(M::AUX,    0x08, 0xD7);
+    writeReg(M::AUX,    0x09, 0x57);
+
+    writeReg(M::CONFIG, 0x10, 0x6A);  // DMR, direct mode
+    writeReg(M::CONFIG, 0x5F, 0xC0);  // Frame sync detection for direct mode
+    writeReg(M::CONFIG, 0x81, 0xFF);  // InterClass1Mask, all interrupts enabled
+
+    writeReg(M::CONFIG, 0x40, 0x03);  // Decode mode = non test mode
+    writeReg(M::CONFIG, 0x41, 0x20);  // SyncFail = 1, search for sync again
+    writeReg(M::CONFIG, 0x41, 0x00);  // SyncFail = 0
+    writeReg(M::CONFIG, 0x41, 0x40);  // Receive the upcoming time slot
+    writeReg(M::CONFIG, 0x40, 0x43);  // RxEn = 1, receive synchronization active
+
+    writeReg(M::AUX,    0x24, 0x00);  // Undocumented register
+    writeReg(M::AUX,    0x25, 0x00);  // Undocumented register
+    writeReg(M::AUX,    0x26, 0x00);  // Undocumented register
+    writeReg(M::AUX,    0x27, 0x00);  // Undocumented register
+    writeReg(M::CONFIG, 0x64, 0x10);  // Undocumented register
+
+    // Undocumented register gating the receive path (it is the one written
+    // with 0xFE to shut FM reception off). DMR needs it on: the stock firmware
+    // leaves it at 0x7D, the value set during init.
+    writeReg(M::CONFIG, 0x26, 0x7D);
 }
 
 template< class M >
@@ -180,6 +243,7 @@ void HR_Cx000< M >::fmMode()
     writeReg(M::CONFIG, 0x81, 0x00);  // InterClass1Mask, all interrupts masked
     writeReg(M::CONFIG, 0x60, 0x00);  // TransControl, all off
     writeReg(M::CONFIG, 0x34, 0xBC);  // Band pass filter on, pre-emphasis on, wide bandwidth, 25kHz bandiwdth, RX bandwidth 25kHz
+    writeReg(M::CONFIG, 0x3F, 0x04);  // FM limiting modulation coefficient
     writeReg(M::CONFIG, 0xE4, 0x25);  // Undocumented register
     writeReg(M::CONFIG, 0x37, 0xC1);  // DAC gain changed, +1.5dB
     writeReg(M::AUX,    0x24, 0x00);  // Undocumented register
@@ -203,7 +267,6 @@ void HR_Cx000< M >::startAnalogTx(const TxAudioSource source, const FmConfig cfg
     if(source == TxAudioSource::MIC)     audioCfg |= 0x02;
     if(source == TxAudioSource::LINE_IN) audioCfg |= 0x40;
 
-    setModLimit(cfg);
     writeReg(M::CONFIG, 0xE0, audioCfg);
     writeReg(M::CONFIG, 0x34, static_cast< uint8_t >(cfg));
     writeReg(M::CONFIG, 0x60, 0x80);    // Start analog transmission
@@ -215,4 +278,113 @@ void HR_Cx000< M >::stopAnalogTx()
     writeReg(M::CONFIG, 0x60, 0x00);    // Stop analog transmission
     writeReg(M::CONFIG, 0xE0, 0xC9);    // Codec enabled, LineIn1, LineOut2, I2S slave mode
     writeReg(M::CONFIG, 0x34, 0xBC);    // Back to the RX setting of fmMode(), de-emphasis on
+}
+
+template< class M >
+void HR_Cx000< M >::setModLimit(const FmConfig bandwidth)
+{
+    uint8_t limit = FM_LIMIT_12P5;
+    if(bandwidth == FmConfig::BW_25kHz)
+        limit = FM_LIMIT_25;
+
+    writeReg(M::CONFIG, 0x3F, limit);
+}
+
+/*
+ * Register 0x34 bit 2 selects the RX low pass filter, 2.55kHz for 12.5kHz
+ * channels or 3kHz for 25kHz ones, and bit 5 the de-emphasis. HR_C6000
+ * datasheet, pages 56 and 71-72:
+ * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+ */
+template< class M >
+void HR_Cx000< M >::setAnalogRxConfig(const FmConfig cfg)
+{
+    writeReg(M::CONFIG, 0x34, static_cast< uint8_t >(cfg));
+}
+
+void HR_C6000::dmrDirectMode()
+{
+    dmrSetup(0x6A, false);  // DMR, direct mode
+}
+
+void HR_C6000::dmrRepeaterMode(const uint8_t timeslot)
+{
+    dmrSetup((timeslot == 2) ? 0x6D : 0x6C, true);  // DMR, repeater mode
+}
+
+/*
+ * The Connect Systems firmware's digital channel load: clear the vocoder
+ * buffers, restart the slot state machine, reset the DMR and physical layers,
+ * load the MS sourced data sync pattern and the DMR mode, with every interrupt
+ * enabled, then restart reception. For a repeater the mode goes in before the
+ * sync pattern, for direct mode after it.
+ */
+void HR_C6000::dmrSetup(const uint8_t mode, const bool modeFirst)
+{
+    using M = C6000_SpiOpModes;
+
+    writeReg(M::CONFIG, 0x20, 0x00); // Local access policy
+    writeReg(M::CONFIG, 0x21, 0x01); // Clear the vocoder decoding buffer
+    writeReg(M::CONFIG, 0x21, 0x02); // Clear the vocoder encoding buffer
+    writeReg(M::CONFIG, 0x22, 0x16); // Vocoder off
+    writeReg(M::CONFIG, 0x22, 0x46); // Vocoder idle
+    writeReg(M::CONFIG, 0x40, 0x03); // Decode mode = non test mode
+    writeReg(M::CONFIG, 0x41, 0x20); // SyncFail = 1, search for sync again
+    writeReg(M::CONFIG, 0x41, 0x00); // SyncFail = 0
+    writeReg(M::CONFIG, 0x41, 0x40); // Receive the upcoming time slot
+    writeReg(M::CONFIG, 0x40, 0x43); // RxEn = 1, receive synchronization
+    writeReg(M::CONFIG, 0x11, 0x80); // LocalChanMode = 1
+    writeReg(M::CONFIG, 0xA1, 0x00); // No FM tone modulation
+
+    writeReg(M::CONFIG, 0x00, 0x3F); // Reset DMR and physical layer
+
+    if(modeFirst)
+        writeReg(M::CONFIG, 0x10, mode);
+
+    // Frame sync pattern, MS sourced data
+    writeReg(M::AUX, 0x04, 0xD5);
+    writeReg(M::AUX, 0x05, 0xD7);
+    writeReg(M::AUX, 0x06, 0xF7);
+    writeReg(M::AUX, 0x07, 0x7F);
+    writeReg(M::AUX, 0x08, 0xD7);
+    writeReg(M::AUX, 0x09, 0x57);
+
+    if(modeFirst == false)
+        writeReg(M::CONFIG, 0x10, mode);
+
+    writeReg(M::CONFIG, 0x5F, 0xC0); // Frame sync detection
+    writeReg(M::CONFIG, 0x81, 0xFF); // All interrupts enabled
+
+    writeReg(M::CONFIG, 0x40, 0x03); // Decode mode = non test mode
+    writeReg(M::CONFIG, 0x41, 0x20); // SyncFail = 1, search for sync again
+    writeReg(M::CONFIG, 0x41, 0x00); // SyncFail = 0
+    writeReg(M::CONFIG, 0x41, 0x40); // Receive the upcoming time slot
+    writeReg(M::CONFIG, 0x40, 0x43); // RxEn = 1, receive synchronization
+
+    writeReg(M::AUX, 0x24, 0x00); // Privacy key, cleared
+    writeReg(M::AUX, 0x25, 0x00);
+    writeReg(M::AUX, 0x26, 0x00);
+    writeReg(M::AUX, 0x27, 0x00);
+    writeReg(M::CONFIG, 0x64, 0x10); // Privacy control, clear voice
+}
+
+/*
+ * The Connect Systems firmware's receiver arm: stop reception, reset the slot
+ * state machine, ask for the next slot and start reception again.
+ */
+void HR_C6000::dmrArmReceiver()
+{
+    setDmrSlotAction(C6000_DmrSlotAction::IDLE);
+    setDmrTiming(C6000_DmrTiming::OFF);
+    setDmrSlotAction(C6000_DmrSlotAction::RESET);
+    setDmrSlotAction(C6000_DmrSlotAction::NEXT);
+    setDmrTiming(C6000_DmrTiming::RX_IDLE);
+}
+
+/*
+ * The Connect Systems firmware transmits in the direct mode setting it
+ * receives with.
+ */
+void HR_C6000::dmrTransmitMode()
+{
 }

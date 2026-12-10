@@ -19,11 +19,18 @@
 #include "core/utils.h"
 #include "core/input.h"
 #include "core/backup.h"
+#include "core/cat/cat.h"
 #include "core/gps.h"
 #include "core/voicePrompts.h"
 #include "core/messages.h"
+#include "core/stations.h"
+#include "core/m17_stations.h"
+#include "core/dmr_stations.h"
 #include "protocols/M17/MessageSource.h"
+#include "protocols/DMR/MessageSource.h"
+#include "protocols/P25/MessageSource.h"
 #include "core/beeps.h"
+#include "core/dmr_debug.h"
 
 #if defined(PLATFORM_TTWRPLUS)
 #include "pmu.h"
@@ -31,6 +38,14 @@
 
 /* Mutex for concurrent access to RTX state variable */
 pthread_mutex_t rtx_mutex;
+
+/* RTX sync asked from outside the UI, guarded by state_mutex */
+static bool rtxSyncRequested = false;
+
+void threads_requestRtxSync()
+{
+    rtxSyncRequested = true;
+}
 
 /**
  * \internal Thread managing user input and UI
@@ -52,26 +67,44 @@ void *ui_threadFunc(void *arg)
     messages_registerSource(&m17_sms_src);
     #endif
 
-    // Load initial state and update the UI
-    ui_saveState();
-    ui_updateGUI();
+    #if defined(CONFIG_DMR_TEXT)
+    messages_registerSource(&dmr_text_src);
+    #endif
 
-    // Keep the splash screen for one second  before rendering the new UI screen
+    #if defined(CONFIG_P25_SMS)
+    messages_registerSource(&p25_sms_src);
+    #endif
+
+    #if defined(CONFIG_STATIONS)
+    // Without memory for it the station list just stays empty
+    stations_init();
+    #endif
+
+    // Load initial state
+    ui_saveState();
+
+    // Keep the splash screen for one second before drawing the UI screen
     sleepFor(1u, 0u);
-    gfx_render();
+    ui_updateGUI();
 
     while(state.devStatus != SHUTDOWN)
     {
         time = getTick();
 
-        if(input_scanKeyboard(&kbd_msg))
-        {
-            ui_pushEvent(EVENT_KBD, kbd_msg.value);
-        }
+        bool newKey = input_scanKeyboard(&kbd_msg);
 
         pthread_mutex_lock(&state_mutex);   // Lock r/w access to radio state
+        if(newKey)
+            ui_pushEvent(EVENT_KBD, kbd_msg.value);
         ui_updateFSM(&sync_rtx);            // Update UI FSM
         ui_saveState();                     // Save local state copy
+
+        if(rtxSyncRequested)                // Sync asked from outside the UI
+        {
+            sync_rtx         = true;
+            rtxSyncRequested = false;
+        }
+
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 
         vp_tick();                           // continue playing voice prompts in progress if any.
@@ -79,6 +112,22 @@ void *ui_threadFunc(void *arg)
         #if defined(CONFIG_MESSAGES)
         if(messages_task(state.channel.mode) > 0)
             vp_beep(BEEP_NEW_MESSAGE, LONG_BEEP);
+        #endif
+
+        #if defined(CONFIG_CAT)
+        cat_messagesService();
+        #endif
+
+        #if defined(CONFIG_M17) && defined(CONFIG_STATIONS)
+        m17Stations_update(rtx_getStatus(), (uint32_t)(time / 1000));
+        #endif
+
+        #if defined(CONFIG_DMR) && defined(CONFIG_STATIONS)
+        dmrStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
+        #endif
+
+        #if defined(CONFIG_CAT_DEBUG) && defined(CONFIG_STATIONS)
+        cat_debugStationsService();
         #endif
 
         // If synchronization needed take mutex and update RTX configuration
@@ -91,6 +140,8 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.txFrequency = state.channel.tx_frequency;
             rtx_cfg.txPower     = state.channel.power;
             rtx_cfg.sqlLevel    = state.channel.sqlLevel;
+            rtx_cfg.txTimeout   = state.settings.tx_timeout
+                                * TX_TIMEOUT_STEP_S;
             rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
             rtx_cfg.rxTone      = ctcss_tone[state.channel.fm.rxTone];
             rtx_cfg.txToneEn    = state.channel.fm.txToneEn;
@@ -108,6 +159,23 @@ void *ui_threadFunc(void *arg)
             strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
             strncpy(rtx_cfg.destination_address, state.channel.m17_dest, 10);
 
+            // Copy new DMR configuration
+            rtx_cfg.dmrId        = state.settings.dmr_id;
+            rtx_cfg.dmrTalkgroup = state.settings.dmr_talkgroup;
+            rtx_cfg.dmrColorCode = state.settings.dmr_colorcode;
+            rtx_cfg.dmrTimeslot  = state.settings.dmr_timeslot;
+            rtx_cfg.dmrRxPromisc = state.settings.dmr_rx_promisc;
+            rtx_cfg.dmrPrivateCall = state.settings.dmr_private_call;
+            rtx_cfg.dmrTalkerAlias = !state.settings.dmr_alias_off;
+
+            // Copy new P25 NAC, IDs and options
+            rtx_cfg.p25Nac      = state.settings.p25_nac;
+            rtx_cfg.p25SrcId    = state.settings.p25_srcId;
+            rtx_cfg.p25DstId    = state.settings.p25_dstId;
+            rtx_cfg.p25DstCheck = state.settings.p25_dst_check;
+            rtx_cfg.p25PrivateCall = state.settings.p25_private_call;
+            rtx_cfg.p25Emergency = state.settings.p25_emergency;
+
             pthread_mutex_unlock(&rtx_mutex);
 
             rtx_configure(&rtx_cfg);
@@ -115,10 +183,7 @@ void *ui_threadFunc(void *arg)
         }
 
         // Update UI and render on screen, if necessary
-        if(ui_updateGUI() == true)
-        {
-            gfx_render();
-        }
+        ui_updateGUI();
 
         // 40Hz update rate for keyboard and UI
         time += 25;
@@ -130,6 +195,10 @@ void *ui_threadFunc(void *arg)
 
     #if defined(CONFIG_MESSAGES)
     messages_terminate();
+    #endif
+
+    #if defined(CONFIG_STATIONS)
+    stations_terminate();
     #endif
 
     return NULL;
@@ -148,6 +217,15 @@ void *main_thread(void *arg)
     const struct gpsDevice *gps = platform_initGps();
     if(gps != NULL)
         state.gpsDetected = true;
+    #endif
+
+    #if defined(CONFIG_DMR)
+    dmrDebug_init();
+    #endif
+
+    // A CAT device that fails to start reports why and leaves CAT off
+    #if defined(CONFIG_CAT)
+    cat_init(&cat_chardev);
     #endif
 
     while(state.devStatus != SHUTDOWN)
@@ -169,8 +247,18 @@ void *main_thread(void *arg)
         gps_task(gps);
         #endif
 
+        // Run CAT task
+        #if defined(CONFIG_CAT)
+        cat_task(time);
+        #endif
+
         // Run state update task
         state_task();
+
+        // Flush the DMR debug tap towards the host
+        #if defined(CONFIG_DMR)
+        dmrDebug_task();
+        #endif
 
         // Run this loop once every 5ms
         time += 5;
@@ -187,11 +275,13 @@ void *rtx_threadFunc(void *arg)
 {
     (void) arg;
 
-    rtx_init(&rtx_mutex);
-
     while(state.devStatus == RUNNING)
     {
         rtx_task();
+
+        #if defined(CONFIG_CAT_DEBUG)
+        cat_debugService();
+        #endif
     }
 
     rtx_terminate();
@@ -206,6 +296,10 @@ void create_threads()
 {
     // Create RTX state mutex
     pthread_mutex_init(&rtx_mutex, NULL);
+
+    // The UI thread configures the rtx from its first loop, so initialise the
+    // rtx before any thread starts
+    rtx_init(&rtx_mutex);
 
     // Create rtx radio thread
     pthread_attr_t rtx_attr;
@@ -222,6 +316,15 @@ void create_threads()
     // Max priority for RTX thread when running with miosix rtos
     struct sched_param param;
     param.sched_priority = THREAD_PRIO_HIGH;
+    pthread_attr_setschedparam(&rtx_attr, &param);
+    #elif defined(PLATFORM_C62)
+    // The UI and codec threads run at the default POSIX priority, the lowest
+    // Zephyr preemptive one, and do not preempt each other. Run the RTX
+    // thread above them, so that a screen refresh or a vocoder frame cannot
+    // delay the baseband it feeds in real time (still below the C62 audio
+    // worker). In Zephyr's POSIX layer a higher number is a higher priority.
+    struct sched_param param;
+    param.sched_priority = 5;
     pthread_attr_setschedparam(&rtx_attr, &param);
     #endif
 

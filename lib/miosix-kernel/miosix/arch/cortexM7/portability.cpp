@@ -98,7 +98,7 @@ namespace miosix_private {
  * which would violate the requirement on naked functions. Function is not
  * static because otherwise the compiler optimizes it out...
  */
-void ISR_preempt() __attribute__((noinline));
+void ISR_preempt() __attribute__((noinline, used));
 void ISR_preempt()
 {
     IRQstackOverflowCheck();
@@ -112,7 +112,7 @@ void ISR_preempt()
  * which would violate the requirement on naked functions. Function is not
  * static because otherwise the compiler optimizes it out...
  */
-void ISR_yield() __attribute__((noinline));
+void ISR_yield() __attribute__((noinline, used));
 void ISR_yield()
 {
     #ifdef WITH_PROCESSES

@@ -21,6 +21,17 @@
 
 static bool inProgress;             /* Flag to signal when rendering is in progress */
 
+#ifdef CONFIG_PIX_FMT_RGB565
+/**
+ * Whole screen assembled from the bands, sent to the window once the last
+ * band arrives.
+ */
+static PIXEL_SIZE screen[CONFIG_SCREEN_HEIGHT * CONFIG_SCREEN_WIDTH];
+
+/** Bands were drawn since the window last took the screen. */
+static bool bandsPending;
+#endif
+
 /*
  * SDL main loop syncronization
  */
@@ -81,7 +92,16 @@ void display_terminate()
     chan_terminate(&fb_sync);
 }
 
-void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
+/**
+ * @internal
+ * Send rows of a whole-screen buffer to the window. Rows are unsigned int, as
+ * a screen can be taller than the uint8_t rows of display_renderRows().
+ *
+ * @param startRow: first row to send.
+ * @param endRow: row after the last one to send.
+ * @param fb: whole-screen buffer.
+ */
+static void sendRows(unsigned int startRow, unsigned int endRow, void *fb)
 {
     (void) startRow;
     (void) endRow;
@@ -116,9 +136,57 @@ void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
     inProgress = false;
 }
 
+void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
+{
+    sendRows(startRow, endRow, fb);
+}
+
+#ifdef CONFIG_PIX_FMT_RGB565
+void display_renderBand(uint16_t startRow, uint16_t endRow, void *band)
+{
+    size_t rowSize = CONFIG_SCREEN_WIDTH * sizeof(PIXEL_SIZE);
+    memcpy(&screen[startRow * CONFIG_SCREEN_WIDTH], band,
+           (endRow - startRow) * rowSize);
+
+    /* The last band hands the whole frame over. A repaint of a few bands
+     * never reaches it: the SDL main loop takes those. */
+    if(endRow == CONFIG_SCREEN_HEIGHT)
+    {
+        __atomic_store_n(&bandsPending, false, __ATOMIC_RELEASE);
+        sendRows(0, CONFIG_SCREEN_HEIGHT, screen);
+    }
+    else
+    {
+        __atomic_store_n(&bandsPending, true, __ATOMIC_RELEASE);
+    }
+}
+
+bool sdlDisplay_bandsPending()
+{
+    return __atomic_load_n(&bandsPending, __ATOMIC_ACQUIRE);
+}
+
+void sdlDisplay_takeBands(void *pixels)
+{
+    /* Cleared first: a band drawn during the copy asks for another one. */
+    __atomic_store_n(&bandsPending, false, __ATOMIC_RELEASE);
+    memcpy(pixels, screen, sizeof(screen));
+}
+#else
+bool sdlDisplay_bandsPending()
+{
+    return false;
+}
+
+void sdlDisplay_takeBands(void *pixels)
+{
+    (void) pixels;
+}
+#endif
+
 void display_render(void *fb)
 {
-    display_renderRows(0, CONFIG_SCREEN_HEIGHT, fb);
+    sendRows(0, CONFIG_SCREEN_HEIGHT, fb);
 }
 
 void display_setContrast(uint8_t contrast)

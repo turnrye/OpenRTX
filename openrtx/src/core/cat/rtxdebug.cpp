@@ -1,0 +1,860 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
+ * CAT debug commands reporting what the RTX receives, for bench tests that
+ * check reception without listening to it:
+ *
+ * - ZZRS: operating mode, RTX state, squelch open, RSSI;
+ * - ZZRM: M17 link setup frame valid, source and destination;
+ * - ZZRD: DMR link control valid, colour code, group call, source and
+ *   destination IDs;
+ * - ZZRA<n>: chunk n of the DMR talker alias, below;
+ * - ZZRG: DMR position valid, latitude, longitude, position error;
+ * - ZZRP: P25 call valid, source and destination IDs, NAC, group call,
+ *   ALGID and emergency.
+ *
+ * DMR packet data, read and sent:
+ *
+ * - ZZDH: the last text received: how many came, source, destination, group,
+ *   format, confirmed, length;
+ * - ZZDT<n>: chunk n of that text, as ZZRA<n>;
+ * - ZZDG: the last position reported in packet data: valid, source,
+ *   latitude, longitude;
+ * - ZZDA: empties the text to send; ZZDA<bytes> appends hexadecimal UTF-8 to
+ *   it, 14 bytes at most a command;
+ * - ZZDS <destination> <group> <confirmed> <format> <rate>: sends the text,
+ *   the format an enum dmrTextFormat and the rate an enum dmrDataRate;
+ * - ZZDQ: how the last text sent went: an enum pktStatus and the result, a
+ *   32-bit two's complement value, negative for an error.
+ *
+ * And the DMR signalling services, sent and heard:
+ *
+ * - ZZSC<id>: sends a radio check of a radio;
+ * - ZZSA<id>: sends a call alert to a radio;
+ * - ZZSE: sends an emergency alarm to the channel's talkgroup or contact;
+ * - ZZSR: the last service sent: an enum dmrService, an enum
+ *   dmrServiceResult and its target;
+ * - ZZSH: the last call alert or emergency alarm heard: its sequence
+ *   number, 0 for none, an enum dmrService, its source and target.
+ *
+ * And one that replaces the P25 modem tuning, to find a target's values on
+ * the bench:
+ *
+ * - ZZPT: TX preamble, TX level, TX inversion, RX inversion; with the four
+ *   values, sets them.
+ *
+ * Numbers are hexadecimal, as in every debug answer; the RSSI is a 16-bit
+ * two's complement value in dBm.
+ *
+ * The DMR talker alias goes out as hexadecimal UTF-8, as it may hold a ';',
+ * 16 bytes a chunk: ZZRA<n> <complete> <length> <bytes>, with n the chunk,
+ * complete 1 once the whole alias came, length its size in bytes and '-' for
+ * a chunk past its end. The DMR position is ZZRG <valid> <latitude>
+ * <longitude> <error>: the coordinates in millionths of a degree, as 32-bit
+ * two's complement values, and the error an enum dmrPositionError.
+ */
+
+#include "core/cat/debug.hpp"
+#include "rtx/rtx.h"
+#ifdef CONFIG_DMR
+#include "rtx/OpMode_DMR.hpp"
+#endif
+#ifdef CONFIG_P25
+#include "protocols/P25/modem/AudioCodec.hpp"
+#include "rtx/OpMode_P25.hpp"
+#endif
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstring>
+
+// Hexadecimal digits of a DMR or P25 ID, 24 bits wide
+static constexpr size_t ID_DIGITS = 6;
+
+// Hexadecimal digits of a P25 NAC, 12 bits wide
+static constexpr size_t NAC_DIGITS = 3;
+
+// Hexadecimal digits of a P25 ALGID
+static constexpr size_t ALGID_DIGITS = 2;
+
+// Hexadecimal digits of the RSSI, a 16-bit two's complement value
+static constexpr size_t RSSI_DIGITS = 4;
+
+// RSSI bits sent
+static constexpr uint32_t RSSI_MASK = 0xFFFF;
+
+// Characters of an M17 callsign, as kept in the RTX status
+static constexpr size_t CALLSIGN_CHARS = sizeof(rtxStatus_t::M17_src) - 1;
+
+/**
+ * A copy of the RTX status and RSSI, taken on the RTX thread.
+ */
+struct RtxSnapshot {
+    rtxStatus_t status; ///< RTX status.
+    rssi_t rssi;        ///< RSSI, in dBm.
+    bool squelchOpen;   ///< Squelch open.
+};
+
+/**
+ * Copy the RTX status on the RTX thread, so that no field is caught while
+ * the RTX updates it.
+ *
+ * @param snap: copy taken.
+ * @return 0 on success, a negative error code if the RTX did not answer.
+ */
+static int snapshot(RtxSnapshot &snap)
+{
+    return cat_debugOnRtx([&snap]() {
+        snap.status = *rtx_getStatus();
+        snap.rssi = rtx_getRssi();
+        snap.squelchOpen = rtx_rxSquelchOpen();
+        return 0;
+    });
+}
+
+/**
+ * Append a callsign, or '-' for an empty one.
+ *
+ * @param answer: answer to append to.
+ * @param call: callsign, null-terminated within CALLSIGN_CHARS + 1 bytes.
+ */
+static void appendCallsign(CatAnswer &answer, const char *call)
+{
+    answer.append(' ');
+    if (call[0] == '\0')
+        answer.append('-');
+    else
+        answer.append(call, strnlen(call, CALLSIGN_CHARS));
+}
+
+/**
+ * Append a flag, '0' or '1', after a space.
+ *
+ * @param answer: answer to append to.
+ * @param flag: flag.
+ */
+static void appendFlag(CatAnswer &answer, const bool flag)
+{
+    answer.append(' ');
+    answer.append(flag ? '1' : '0');
+}
+
+/**
+ * Append a DMR or P25 ID after a space.
+ *
+ * @param answer: answer to append to.
+ * @param id: ID.
+ */
+static void appendId(CatAnswer &answer, const uint32_t id)
+{
+    answer.append(' ');
+    answer.appendNumber(id, ID_DIGITS, 16);
+}
+
+/**
+ * ZZRS: operating mode, RTX state, squelch open and RSSI.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugStatus(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRS ", 5);
+    answer.appendNumber(snap.status.opMode, 1, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.opStatus, 1, 16);
+    appendFlag(answer, snap.squelchOpen);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.rssi) & RSSI_MASK,
+                        RSSI_DIGITS, 16);
+    return 0;
+}
+
+/**
+ * ZZRM: M17 link setup frame valid, source and destination.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugM17(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRM", 4);
+    appendFlag(answer, snap.status.lsfOk);
+    appendCallsign(answer, snap.status.M17_src);
+    appendCallsign(answer, snap.status.M17_dst);
+    return 0;
+}
+
+/**
+ * ZZRD: DMR link control valid, colour code, group call, source and
+ * destination.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDmr(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRD", 4);
+    appendFlag(answer, snap.status.dmrLcValid);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrRxColorCode, 1, 16);
+    appendFlag(answer, snap.status.dmrRxGroupCall);
+    appendId(answer, snap.status.dmrRxSrcId);
+    appendId(answer, snap.status.dmrRxDstId);
+    return 0;
+}
+
+#ifdef CONFIG_DMR
+// Bytes of the talker alias in each ZZRA chunk
+static constexpr size_t ALIAS_CHUNK = 16;
+
+// ZZRA chunks covering the longest talker alias
+static constexpr uint32_t ALIAS_CHUNKS =
+    (DMR_TA_TEXT_SIZE - 1 + ALIAS_CHUNK - 1) / ALIAS_CHUNK;
+
+// Hexadecimal digits of a coordinate, a 32-bit two's complement value
+static constexpr size_t COORD_DIGITS = 8;
+
+/**
+ * ZZRA: a chunk of the DMR talker alias, as hexadecimal UTF-8, whether the
+ * alias is complete and its length.
+ *
+ * @param req: request, with the chunk number.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDmrAlias(const CatRequest &req, CatAnswer &answer)
+{
+    uint32_t chunk;
+    if ((cat_debugParseHex(req, &chunk, 1) != 1) || (chunk >= ALIAS_CHUNKS))
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    const char *alias = snap.status.dmrRxAlias;
+    size_t len = strnlen(alias, sizeof(snap.status.dmrRxAlias) - 1);
+    size_t start = chunk * ALIAS_CHUNK;
+
+    answer.append("ZZRA", 4);
+    answer.appendNumber(chunk, 1, 16);
+    appendFlag(answer, snap.status.dmrRxAliasDone);
+    answer.append(' ');
+    answer.appendNumber(len, 2, 16);
+    answer.append(' ');
+
+    if (start >= len) {
+        answer.append('-');
+        return 0;
+    }
+
+    size_t end = std::min(start + ALIAS_CHUNK, len);
+    for (size_t i = start; i < end; i++)
+        answer.appendNumber(static_cast<uint8_t>(alias[i]), 2, 16);
+
+    return 0;
+}
+
+/**
+ * ZZRG: DMR position valid, latitude, longitude and position error.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDmrGps(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRG", 4);
+    appendFlag(answer, snap.status.dmrRxGpsValid);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrRxLatitude),
+                        COORD_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrRxLongitude),
+                        COORD_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrRxPosError, 1, 16);
+    return 0;
+}
+#endif
+
+#ifdef CONFIG_DMR
+// Bytes of a received text in each ZZDT chunk
+static constexpr size_t TEXT_CHUNK = 16;
+
+// ZZDT chunks covering the longest text
+static constexpr uint32_t TEXT_CHUNKS =
+    (DMR_TEXT_MAX_OCTETS - 1 + TEXT_CHUNK - 1) / TEXT_CHUNK;
+
+// Bytes of text a ZZDA command appends, within the longest command
+static constexpr size_t APPEND_MAX = 14;
+
+/**
+ * The last text received, as the DMR mode keeps it. Static: the CAT handlers
+ * run on one thread, whose stack is small.
+ */
+struct LastText {
+    struct dmrDataItem item;        ///< Source, destination, format.
+    char text[DMR_TEXT_MAX_OCTETS]; ///< The text.
+    int count;                      ///< Texts received.
+};
+
+static LastText lastText;
+
+/**
+ * Copy the last text received on the RTX thread.
+ *
+ * @return 0 on success, a negative error code if none can be read.
+ */
+static int readLastText()
+{
+    int ret = cat_debugOnRtx([]() {
+        lastText.count = OpMode_DMR::lastText(&lastText.item, lastText.text,
+                                              sizeof(lastText.text));
+        return 0;
+    });
+
+    return (ret < 0) ? ret : std::min(lastText.count, 0);
+}
+
+/**
+ * ZZDH: the last text received: how many came, its source, destination,
+ * group, format, confirmed and length.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextHeader(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    int ret = readLastText();
+    if (ret < 0)
+        return ret;
+
+    const struct dmrDataItem &item = lastText.item;
+    answer.append("ZZDH ", 5);
+    answer.appendNumber(lastText.count, 4, 16);
+    appendId(answer, item.srcId);
+    appendId(answer, item.dstId);
+    appendFlag(answer, item.group);
+    answer.append(' ');
+    answer.appendNumber(item.format, 1, 16);
+    appendFlag(answer, item.confirmed);
+    answer.append(' ');
+    answer.appendNumber(strlen(lastText.text), 3, 16);
+    return 0;
+}
+
+/**
+ * ZZDT: a chunk of the last text received, as hexadecimal UTF-8.
+ *
+ * @param req: request, with the chunk number.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextChunk(const CatRequest &req, CatAnswer &answer)
+{
+    uint32_t chunk;
+    if ((cat_debugParseHex(req, &chunk, 1) != 1) || (chunk >= TEXT_CHUNKS))
+        return -EINVAL;
+
+    int ret = readLastText();
+    if (ret < 0)
+        return ret;
+
+    size_t len = strlen(lastText.text);
+    size_t start = chunk * TEXT_CHUNK;
+
+    answer.append("ZZDT", 4);
+    answer.appendNumber(chunk, 2, 16);
+    answer.append(' ');
+
+    if (start >= len) {
+        answer.append('-');
+        return 0;
+    }
+
+    size_t end = std::min(start + TEXT_CHUNK, len);
+    for (size_t i = start; i < end; i++)
+        answer.appendNumber(static_cast<uint8_t>(lastText.text[i]), 2, 16);
+
+    return 0;
+}
+
+/**
+ * ZZDG: the last position reported in packet data: valid, source, latitude
+ * and longitude.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDataPosition(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZDG", 4);
+    appendFlag(answer, snap.status.dmrDataPosValid);
+    appendId(answer, snap.status.dmrDataSrcId);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrDataLatitude),
+                        COORD_DIGITS, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(snap.status.dmrDataLongitude),
+                        COORD_DIGITS, 16);
+    return 0;
+}
+
+/**
+ * The text to send and its descriptor, which the DMR mode holds until it is
+ * sent or fails.
+ */
+static struct dmrTextPacket sendPacket;
+static struct pktDesc sendDesc = { PKT_STATUS_IDLE, &sendPacket, 0, 0 };
+static size_t sendLength;
+
+/**
+ * Read one hexadecimal digit.
+ *
+ * @param c: the digit.
+ * @return its value, or -1 for another character.
+ */
+static int hexDigit(const char c)
+{
+    if ((c >= '0') && (c <= '9'))
+        return c - '0';
+    if ((c >= 'A') && (c <= 'F'))
+        return c - 'A' + 10;
+    if ((c >= 'a') && (c <= 'f'))
+        return c - 'a' + 10;
+    return -1;
+}
+
+/**
+ * ZZDA: empty the text to send, or append hexadecimal UTF-8 to it.
+ *
+ * @param req: request, without parameters or with the bytes.
+ * @param answer: answer, left empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextAppend(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+
+    if (sendDesc.status == PKT_STATUS_SUBMITTED)
+        return -EBUSY;
+
+    if (req.len == 0) {
+        sendLength = 0;
+        return 0;
+    }
+
+    size_t count = req.len / 2;
+    if (((req.len % 2) != 0) || (count > APPEND_MAX))
+        return -EINVAL;
+
+    if ((sendLength + count) >= sizeof(sendPacket.text))
+        return -EMSGSIZE;
+
+    for (size_t i = 0; i < count; i++) {
+        int high = hexDigit(req.args[2 * i]);
+        int low = hexDigit(req.args[(2 * i) + 1]);
+        if ((high < 0) || (low < 0))
+            return -EINVAL;
+
+        sendPacket.text[sendLength + i] = static_cast<char>((high << 4) | low);
+    }
+
+    sendLength += count;
+    return 0;
+}
+
+/**
+ * ZZDS: send the text, to a destination, a group or not, confirmed or not,
+ * in a format and at a rate.
+ *
+ * @param req: request, with the five values.
+ * @param answer: answer, left empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextSend(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+
+    std::array<uint32_t, 5> values;
+    if (cat_debugParseHex(req, values.data(), values.size())
+        != static_cast<int>(values.size()))
+        return -EINVAL;
+
+    if (sendDesc.status == PKT_STATUS_SUBMITTED)
+        return -EBUSY;
+
+    if (sendLength == 0)
+        return -ENODATA;
+
+    sendPacket.dstId = values[0];
+    sendPacket.group = (values[1] != 0);
+    sendPacket.confirmed = (values[2] != 0);
+    sendPacket.format = values[3];
+    sendPacket.rate = values[4];
+    sendPacket.text[sendLength] = '\0';
+    sendDesc.status = PKT_STATUS_IDLE;
+    sendDesc.size = DMR_TEXT_PKT_HEADER + sendLength + 1;
+    sendDesc.res = 0;
+
+    return cat_debugOnRtx([]() { return rtx_addPacketTx(&sendDesc); });
+}
+
+/**
+ * ZZDQ: how the last text sent went: the descriptor's status and result.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTextStatus(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    answer.append("ZZDQ ", 5);
+    answer.appendNumber(sendDesc.status, 1, 16);
+    answer.append(' ');
+    answer.appendNumber(static_cast<uint32_t>(sendDesc.res), 8, 16);
+    return 0;
+}
+#endif
+
+#ifdef CONFIG_DMR
+// Highest 24-bit DMR ID
+static constexpr uint32_t MAX_DMR_ID = 0xFFFFFF;
+
+/**
+ * Ask the DMR mode for a signalling service to a radio.
+ *
+ * @param req: request, with the radio's ID.
+ * @param service: the service.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int requestToRadio(const CatRequest &req, const enum dmrService service)
+{
+    uint32_t id;
+    if ((cat_debugParseHex(req, &id, 1) != 1) || (id == 0) || (id > MAX_DMR_ID))
+        return -EINVAL;
+
+    return OpMode_DMR::requestService(service, id);
+}
+
+/**
+ * ZZSC: send a radio check of a radio.
+ *
+ * @param req: request, with the radio's ID.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugRadioCheck(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+    return requestToRadio(req, DMR_SERVICE_RADIO_CHECK);
+}
+
+/**
+ * ZZSA: send a call alert to a radio.
+ *
+ * @param req: request, with the radio's ID.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugCallAlert(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+    return requestToRadio(req, DMR_SERVICE_CALL_ALERT);
+}
+
+/**
+ * ZZSE: send an emergency alarm to the channel's talkgroup or contact.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugAlarm(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+    if (req.len != 0)
+        return -EINVAL;
+
+    return OpMode_DMR::requestService(DMR_SERVICE_EMERGENCY_ALARM, 0);
+}
+
+/**
+ * ZZSR: the last signalling service sent, how it went and its target.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugServiceSent(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZSR ", 5);
+    answer.appendNumber(snap.status.dmrSvcTxKind, 1, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrSvcTxResult, 1, 16);
+    appendId(answer, snap.status.dmrSvcTxDstId);
+    return 0;
+}
+
+/**
+ * ZZSH: the last call alert or emergency alarm heard: its sequence number,
+ * which service, its source and target.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugServiceHeard(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZSH ", 5);
+    answer.appendNumber(snap.status.dmrSvcRxSeq, 2, 16);
+    answer.append(' ');
+    answer.appendNumber(snap.status.dmrSvcRxKind, 1, 16);
+    appendId(answer, snap.status.dmrSvcRxSrcId);
+    appendId(answer, snap.status.dmrSvcRxDstId);
+    return 0;
+}
+#endif
+
+/**
+ * ZZRP: P25 call valid, source and destination, then NAC, group call, ALGID
+ * and emergency, appended so that a parser of the first three still works.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    // lsfOk is the M17 and P25 "a call is being decoded" flag
+    bool p25 = (snap.status.opMode == OPMODE_P25) && snap.status.lsfOk;
+    answer.append("ZZRP", 4);
+    appendFlag(answer, p25);
+    appendId(answer, snap.status.P25_SrcId);
+    appendId(answer, snap.status.P25_DstId);
+    answer.append(' ');
+    answer.appendNumber(snap.status.p25RxNac, NAC_DIGITS, 16);
+    appendFlag(answer, snap.status.p25RxGroupCall);
+    answer.append(' ');
+    answer.appendNumber(snap.status.p25RxAlgId, ALGID_DIGITS, 16);
+    appendFlag(answer, snap.status.p25RxEmergency);
+    return 0;
+}
+
+#ifdef CONFIG_P25
+// Lowest and highest TX level of the P25 tuning
+static constexpr uint32_t TX_LEVEL_MIN = 1;
+static constexpr uint32_t TX_LEVEL_MAX = 255;
+
+/**
+ * ZZPT: the P25 modem tuning, preamble, TX level, TX inversion and RX
+ * inversion; with those four values, replaces it.
+ *
+ * @param req: request, without parameters or with the four values.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Tuning(const CatRequest &req, CatAnswer &answer)
+{
+    OpMode_P25::Tuning tuning;
+
+    if (req.len == 0) {
+        int ret = cat_debugOnRtx([&tuning]() {
+            tuning = OpMode_P25::tuning();
+            return 0;
+        });
+        if (ret < 0)
+            return ret;
+
+        answer.append("ZZPT ", 5);
+        answer.appendNumber(tuning.preamble, 1, 16);
+        answer.append(' ');
+        answer.appendNumber(tuning.txLevel, 2, 16);
+        appendFlag(answer, tuning.txInvert);
+        appendFlag(answer, tuning.rxInvert);
+        return 0;
+    }
+
+    std::array<uint32_t, 4> values;
+    if (cat_debugParseHex(req, values.data(), values.size())
+        != static_cast<int>(values.size()))
+        return -EINVAL;
+
+    bool valid = (values[0] < OpMode_P25::PREAMBLE_NUM)
+              && (values[1] >= TX_LEVEL_MIN) && (values[1] <= TX_LEVEL_MAX)
+              && (values[2] <= 1) && (values[3] <= 1);
+    if (valid == false)
+        return -EINVAL;
+
+    tuning.preamble = static_cast<uint8_t>(values[0]);
+    tuning.txLevel = static_cast<uint8_t>(values[1]);
+    tuning.txInvert = (values[2] == 1);
+    tuning.rxInvert = (values[3] == 1);
+
+    return cat_debugOnRtx([&tuning]() {
+        OpMode_P25::setTuning(tuning);
+        return 0;
+    });
+}
+#endif
+
+#ifdef CONFIG_P25
+/**
+ * ZZPA: the P25 receive audio counters since boot, in hexadecimal: demodulator
+ * locks acquired and lost; audio stops at a lock acquired, after a lock lost,
+ * for a call not addressed to us, for a call not known to be clear and at a
+ * terminator; LDUs played and erased; then the codec's frames pushed, refused
+ * by a full queue, played and silent, failed syncs, decode threads started and
+ * ended by a closed path or by a missing buffer.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    OpMode_P25::RxAudioStats rx;
+    int ret = cat_debugOnRtx([&rx]() {
+        OpMode_P25::getRxAudioStats(rx);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    P25::AudioCodec::Stats codec;
+    P25::AudioCodec::getStats(codec);
+
+    const uint32_t values[] = {
+        rx.locks,         rx.unlocks,     rx.stopLock,    rx.stopUnlock,
+        rx.stopNotUs,     rx.stopNotClr,  rx.stopEnd,     rx.lduPlayed,
+        rx.lduErased,     codec.pushed,   codec.pushFull, codec.played,
+        codec.silence,    codec.syncFail, codec.starts,   codec.exitPath,
+        codec.exitBuffer,
+    };
+
+    answer.append("ZZPA", 4);
+    for (const uint32_t value : values) {
+        answer.append(' ');
+        answer.appendNumber(value, 1, 16);
+    }
+
+    return 0;
+}
+#endif
+
+static CatDebugCommand rtxCommands[] = {
+    { { 'R', 'S' }, catDebugStatus, nullptr },
+    { { 'R', 'M' }, catDebugM17, nullptr },
+    { { 'R', 'D' }, catDebugDmr, nullptr },
+#ifdef CONFIG_DMR
+    { { 'R', 'A' }, catDebugDmrAlias, nullptr },
+    { { 'R', 'G' }, catDebugDmrGps, nullptr },
+    { { 'D', 'H' }, catDebugTextHeader, nullptr },
+    { { 'D', 'T' }, catDebugTextChunk, nullptr },
+    { { 'D', 'G' }, catDebugDataPosition, nullptr },
+    { { 'D', 'A' }, catDebugTextAppend, nullptr },
+    { { 'D', 'S' }, catDebugTextSend, nullptr },
+    { { 'D', 'Q' }, catDebugTextStatus, nullptr },
+    { { 'S', 'C' }, catDebugRadioCheck, nullptr },
+    { { 'S', 'A' }, catDebugCallAlert, nullptr },
+    { { 'S', 'E' }, catDebugAlarm, nullptr },
+    { { 'S', 'R' }, catDebugServiceSent, nullptr },
+    { { 'S', 'H' }, catDebugServiceHeard, nullptr },
+#endif
+    { { 'R', 'P' }, catDebugP25, nullptr },
+#ifdef CONFIG_P25
+    { { 'P', 'T' }, catDebugP25Tuning, nullptr },
+    { { 'P', 'A' }, catDebugP25Audio, nullptr },
+#endif
+};
+
+void cat_debugRtxInit()
+{
+    for (auto &cmd : rtxCommands)
+        cat_debugRegister(cmd);
+}

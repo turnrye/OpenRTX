@@ -25,9 +25,20 @@ codec2_src = ['src/dump.c',
 
 add_project_arguments('-DCODEC2_MODE_EN_DEFAULT=0', language : 'c')
 add_project_arguments('-DCODEC2_MODE_3200_EN=1'   , language : 'c')
-add_project_arguments('-DCODEC2_MODE_1600_EN=1'   , language : 'c')
 add_project_arguments('-DFREEDV_MODE_EN_DEFAULT=0', language : 'c')
 add_project_arguments('-w'                        , language : 'c')
+
+# Leave the asserts out, as codec2's own CMake release build does
+add_project_arguments('-DNDEBUG'                   , language : 'c')
+
+# codec2 reports errors with fprintf to stderr, which on newlib targets, the
+# radios, reaches no console but keeps newlib's FILE output functions in the
+# image: compile the calls out there.
+cc = meson.get_compiler('c')
+if cc.has_function('iprintf', prefix : '#include <stdio.h>')
+  add_project_arguments('-include', meson.current_source_dir() / 'no_fprintf.h',
+                        language : 'c')
+endif
 
 codec2 = static_library('codec2',
                         codec2_src,

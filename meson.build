@@ -12,13 +12,6 @@ project('OpenRTX', ['c', 'cpp'],
 openrtx_def = {}
 
 ##
-## UI font configuration, only one uncommented at a time
-##
-
-openrtx_def += {'FONT_UBUNTU_REGULAR': ''}
-# openrtx_def += {'FONT_FREE_SANS': ''}
-
-##
 ## Firmware configuration parameters
 ##
 
@@ -36,7 +29,10 @@ openrtx_def += {'FONT_UBUNTU_REGULAR': ''}
 openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/threads.c',
                'openrtx/src/core/battery.c',
+               'openrtx/src/core/volume.c',
                'openrtx/src/core/graphics.c',
+               'openrtx/src/core/fonts/lv_font_bin.c',
+               'openrtx/src/core/fontData.c',
                'openrtx/src/core/input.c',
                'openrtx/src/core/utils.c',
                'openrtx/src/core/queue.c',
@@ -57,12 +53,44 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/voicePromptData.S',
                'openrtx/src/core/nvmem_access.c',
                'openrtx/src/core/messages.c',
+               'openrtx/src/core/stations.c',
+               'openrtx/src/core/m17_stations.c',
+               'openrtx/src/core/dmr_stations.c',
+               'openrtx/src/core/dmr_debug.c',
+               'openrtx/src/core/dmr_audio.c',
+               'openrtx/src/core/mic_frame.c',
+               'openrtx/src/core/rtttl.c',
+               'openrtx/src/core/tones.c',
                'openrtx/src/core/data_slicer.c',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
+               'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
+               'openrtx/src/rtx/OpMode_DMR.cpp',
+               'openrtx/src/protocols/DMR/LinkControl.c',
+               'openrtx/src/protocols/DMR/Csbk.c',
+               'openrtx/src/protocols/DMR/CsbkControl.c',
+               'openrtx/src/protocols/DMR/CsbkService.c',
+               'openrtx/src/protocols/DMR/ChannelAccess.c',
+               'openrtx/src/protocols/DMR/TalkerAlias.c',
+               'openrtx/src/protocols/DMR/LcRotation.c',
+               'openrtx/src/protocols/DMR/VoiceFrame.c',
+               'openrtx/src/protocols/DMR/CallControl.c',
+               'openrtx/src/protocols/DMR/Receiver.c',
+               'openrtx/src/protocols/DMR/RepeaterSlot.c',
+               'openrtx/src/protocols/DMR/VoiceSequence.c',
+               'openrtx/src/protocols/DMR/DataHeader.c',
+               'openrtx/src/protocols/DMR/DataPacket.c',
+               'openrtx/src/protocols/DMR/IpDatagram.c',
+               'openrtx/src/protocols/DMR/TextMessage.c',
+               'openrtx/src/protocols/DMR/Location.c',
+               'openrtx/src/protocols/DMR/Mnis.c',
+               'openrtx/src/protocols/DMR/DataControl.c',
+               'openrtx/src/protocols/DMR/MessageSource.c',
+               'openrtx/src/protocols/modem/BasebandInput.cpp',
+               'openrtx/src/protocols/modem/BasebandOutput.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
                'openrtx/src/protocols/M17/Golay.cpp',
                'openrtx/src/protocols/M17/MetaText.cpp',
@@ -77,21 +105,115 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/SmsPacket.cpp',
                'openrtx/src/protocols/M17/MessageSource.cpp']
 
-openrtx_inc = ['openrtx/include', 'platform']
+openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
+
+##
+## P25 (TIA-102 Phase 1) sources
+##
+
+# Link control, low speed data and FEC (Golay, Hamming, Reed-Solomon)
+p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
+               'openrtx/src/protocols/P25/RS241213.cpp',
+               'openrtx/src/protocols/P25/ReedSolomon.cpp',
+               'openrtx/src/protocols/P25/P25Utils.cpp',
+               'openrtx/src/protocols/P25/P25LowSpeedData.cpp',
+               'openrtx/src/protocols/P25/P25Data.cpp',
+               'openrtx/src/protocols/P25/P25_Audio.cpp',
+               'openrtx/src/protocols/P25/Hamming.cpp',
+               'openrtx/src/protocols/P25/Golay24128.cpp',
+               'openrtx/src/protocols/P25/ImbeConcealment.cpp',
+               'openrtx/src/protocols/P25/PduHeader.cpp',
+               'openrtx/src/protocols/P25/DataTrellis.cpp',
+               'openrtx/src/protocols/P25/PacketFramer.cpp',
+               'openrtx/src/protocols/P25/PacketDeframer.cpp',
+               'openrtx/src/protocols/P25/SmsPacket.cpp',
+               'openrtx/src/protocols/P25/MessageSource.cpp',
+               'openrtx/src/protocols/P25/InboundStatus.cpp']
+
+# Operating mode
+p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
+           'openrtx/src/rtx/P25Squelch.cpp']
+
+# C4FM modem, IMBE codec glue
+p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
+                 'openrtx/src/protocols/P25/modem/Modulator.cpp',
+                 'openrtx/src/protocols/P25/modem/Demodulator.cpp',
+                 'openrtx/src/protocols/P25/modem/Vocoder.cpp',
+                 'openrtx/src/protocols/P25/modem/Nid.cpp',
+                 'openrtx/src/protocols/P25/modem/Trellis.cpp',
+                 'openrtx/src/protocols/P25/modem/DataUnit.cpp',
+                 'openrtx/src/protocols/P25/modem/AudioCodec.cpp']
 
 ##
 ## OpenRTX UI sources
 ##
+## The widget toolkit UI, shared by every target. ui_strings.c holds the
+## currentLanguage table the voice prompts read too.
+##
 
-ui_src_default = ['openrtx/src/ui/default/ui.c',
-                  'openrtx/src/ui/default/ui_main.c',
-                  'openrtx/src/ui/default/ui_menu.c',
-                  'openrtx/src/ui/default/ui_messages.c',
-                  'openrtx/src/ui/default/ui_strings.c']
-
-ui_src_module17 = ['openrtx/src/ui/module17/ui.c',
-                   'openrtx/src/ui/module17/ui_main.c',
-                   'openrtx/src/ui/module17/ui_menu.c']
+ui_src = ['openrtx/src/ui/app/ui_shim.cpp',
+          'openrtx/src/ui/base/Object.cpp',
+          'openrtx/src/ui/base/Screen.cpp',
+          'openrtx/src/ui/base/Event.cpp',
+          'openrtx/src/ui/base/UiText.cpp',
+          'openrtx/src/ui/base/UiFormat.cpp',
+          'openrtx/src/ui/views/View.cpp',
+          'openrtx/src/ui/views/SettingsListView.cpp',
+          'openrtx/src/ui/app/Navigator.cpp',
+          'openrtx/src/ui/views/UiMemory.cpp',
+          'openrtx/src/ui/style/Theme.cpp',
+          'openrtx/src/ui/render/DrawCtx.cpp',
+          'openrtx/src/ui/layout/Flex.cpp',
+          'openrtx/src/ui/widgets/Label.cpp',
+          'openrtx/src/ui/widgets/TextRow.cpp',
+          'openrtx/src/ui/widgets/SettingRow.cpp',
+          'openrtx/src/ui/widgets/List.cpp',
+          'openrtx/src/ui/widgets/Scratch.cpp',
+          'openrtx/src/ui/widgets/BatteryIcon.cpp',
+          'openrtx/src/ui/widgets/TopBar.cpp',
+          'openrtx/src/ui/widgets/BarRow.cpp',
+          'openrtx/src/ui/widgets/FreqHero.cpp',
+          'openrtx/src/ui/widgets/Tuner.cpp',
+          'openrtx/src/ui/widgets/Compass.cpp',
+          'openrtx/src/ui/widgets/TextInput.cpp',
+          'openrtx/src/ui/widgets/Suggestions.cpp',
+          'openrtx/src/ui/widgets/TextBlock.cpp',
+          'openrtx/src/ui/app/ViewSlot.cpp',
+          'openrtx/src/ui/views/TunerView.cpp',
+          'openrtx/src/ui/views/VolumeOverlayView.cpp',
+          'openrtx/src/ui/views/VolumeHud.cpp',
+          'openrtx/src/ui/views/LowBatteryScreen.cpp',
+          'openrtx/src/ui/views/TextInputView.cpp',
+          'openrtx/src/ui/views/DstPicker.cpp',
+          'openrtx/src/ui/views/PickerView.cpp',
+          'openrtx/src/ui/widgets/PickerGrid.cpp',
+          'openrtx/src/ui/views/MacroView.cpp',
+          'openrtx/src/ui/widgets/MacroTiles.cpp',
+          'openrtx/src/ui/views/MenuView.cpp',
+          'openrtx/src/ui/views/InfoView.cpp',
+          'openrtx/src/ui/widgets/InfoTable.cpp',
+          'openrtx/src/ui/views/AboutView.cpp',
+          'openrtx/src/ui/views/DisplayView.cpp',
+          'openrtx/src/ui/views/TimeDateView.cpp',
+          'openrtx/src/ui/views/ChecklistView.cpp',
+          'openrtx/src/ui/views/GpsView.cpp',
+          'openrtx/src/ui/widgets/GpsReadout.cpp',
+          'openrtx/src/ui/views/FmView.cpp',
+          'openrtx/src/ui/views/RadioView.cpp',
+          'openrtx/src/ui/views/M17View.cpp',
+          'openrtx/src/ui/views/P25View.cpp',
+          'openrtx/src/ui/views/DmrView.cpp',
+          'openrtx/src/ui/views/IdSettingsView.cpp',
+          'openrtx/src/ui/views/GpsSettingsView.cpp',
+          'openrtx/src/ui/views/DefaultsView.cpp',
+          'openrtx/src/ui/views/CodeplugView.cpp',
+          'openrtx/src/ui/views/ChannelsView.cpp',
+          'openrtx/src/ui/views/ContactsView.cpp',
+          'openrtx/src/ui/views/BanksView.cpp',
+          'openrtx/src/ui/views/MessagesView.cpp',
+          'openrtx/src/ui/views/MessageDetailView.cpp',
+          'openrtx/src/ui/views/MessageComposeView.cpp',
+          'openrtx/src/ui/ui_strings.c']
 
 ##
 ## Selection of main entrypoint
@@ -104,16 +226,36 @@ else
 endif
 
 ##
+## CAT control, for targets with a CAT transport
+##
+cat_src = ['openrtx/src/core/cat/cat.cpp',
+           'openrtx/src/core/cat/CatAnswer.cpp',
+           'openrtx/src/core/cat/CatCall.cpp',
+           'openrtx/src/core/cat/CatParser.cpp',
+           'openrtx/src/core/cat/levels.cpp',
+           'openrtx/src/core/cat/m17.cpp',
+           'openrtx/src/core/cat/digital.cpp',
+           'openrtx/src/core/cat/messages.cpp',
+           'openrtx/src/core/cat/system.cpp',
+           'openrtx/src/core/cat/vfo.cpp']
+
+# Debug commands for bench testing, never in a release
+cat_def       = {}
+cat_debug_src = ['openrtx/src/core/cat/debug.cpp',
+                 'openrtx/src/core/cat/rtxdebug.cpp',
+                 'openrtx/src/core/cat/stationsdebug.cpp']
+if get_option('cat_debug')
+  cat_src += cat_debug_src
+  cat_def += {'CONFIG_CAT_DEBUG': ''}
+endif
+
+##
 ## External libraries
 ##
 
 # minmea, a lightweight GPS NMEA 0183 parser library
 openrtx_src += ['lib/minmea/minmea.c']
 openrtx_inc += ['lib/minmea/include']
-
-# QRCode, QR Code generation library
-openrtx_src += ['lib/QRCode/qrcode.c']
-openrtx_inc += ['lib/QRCode/include']
 
 # QDEC, a very simple, header only, quadrature decoding library
 openrtx_inc += ['lib/qdec/include']
@@ -140,6 +282,10 @@ else
   codec2_dep = codec2_proj.get_variable('codec2_dep')
 endif
 
+# IMBE vocoder for P25, fetched and built as a subproject like codec2
+imbe_vocoder_proj = subproject('imbe_vocoder')
+imbe_vocoder_dep  = imbe_vocoder_proj.get_variable('imbe_vocoder_dep')
+
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
   catch2_dep = dependency('catch2-with-main', fallback: ['catch2', 'catch2_with_main_dep'])
@@ -150,20 +296,32 @@ endif
 # XPowersLib, library for x-powers power management series
 xpowerslib_proj = subproject('XPowersLib')
 
+# TinyUSB, USB device stack: source lists, built per MCU below
+tinyusb_proj       = subproject('tinyusb')
+tinyusb_inc        = tinyusb_proj.get_variable('tinyusb_inc')
+tinyusb_device_src = tinyusb_proj.get_variable('tinyusb_device_src')
+tinyusb_dwc2_src   = tinyusb_proj.get_variable('tinyusb_dwc2_src')
+
 ##
 ## RTOS
 ##
 subdir('lib/miosix-kernel')
 
 ##
-## Current git commit or tag
+## Current git commit or tag, unless a fixed one is given for test builds
 ##
-r = run_command('git', 'describe', '--tags', '--dirty', '--always')
-if r.returncode() != 0
-  # it failed
+git_version = get_option('test_version')
+if git_version == ''
+  r = run_command('git', 'describe', '--tags', '--dirty', '--always',
+                  check : false)
+  git_version = r.stdout().strip()
 endif
-git_version  = '"'+r.stdout().strip()+'"'
-openrtx_def += {'GIT_VERSION': git_version}
+openrtx_def += {'GIT_VERSION': '"'+git_version+'"'}
+
+# DMR debug tap over USB serial, for bring-up on the bench
+if get_option('dmr_debug')
+  openrtx_def += {'CONFIG_DMR_DEBUG': ''}
+endif
 
 ##
 ## --------------------- Family-dependent source files -------------------------
@@ -318,6 +476,23 @@ stm32h743_inc = ['platform/mcu/CMSIS/Include',
 
 stm32h743_def = {'STM32H743xx': '', 'HSE_VALUE':'25000000'}
 
+# USB: TinyUSB's DWC2 driver on the OTG FS port, a virtual serial port on top
+stm32h743_src += ['platform/drivers/USB/usb_stm32h7.cpp',
+                  'platform/drivers/USB/usb_descriptors.c',
+                  'platform/drivers/USB/vcom_tinyusb.c']
+stm32h743_inc += ['platform/drivers/USB']
+
+stm32h743_tinyusb_args = ['-DSTM32H743xx', '-DCFG_TUSB_MCU=OPT_MCU_STM32H7']
+stm32h743_tinyusb = static_library('tinyusb_stm32h743',
+                        tinyusb_device_src + tinyusb_dwc2_src,
+                        include_directories : [tinyusb_inc,
+                                               include_directories(stm32h743_inc)],
+                        c_args              : stm32h743_tinyusb_args + ['-w'],
+                        build_by_default    : false)
+stm32h743_tinyusb_dep = declare_dependency(link_with           : stm32h743_tinyusb,
+                                           include_directories : tinyusb_inc,
+                                           compile_args        : stm32h743_tinyusb_args)
+
 stm32h743_src += miosix_cm7_src
 stm32h743_inc += miosix_cm7_inc
 stm32h743_def += miosix_cm7_def
@@ -362,6 +537,7 @@ linux_src = ['platform/targets/linux/emulator/emulator.c',
              'platform/mcu/x86_64/drivers/delays.c',
              'platform/mcu/x86_64/drivers/rng.cpp',
              'platform/drivers/baseband/radio_linux.cpp',
+             'platform/drivers/baseband/dmr_linux.c',
              'platform/drivers/audio/audio_linux.c',
              'platform/drivers/audio/file_source.c',
              'platform/drivers/audio/audio_sdl.cpp',
@@ -369,6 +545,8 @@ linux_src = ['platform/targets/linux/emulator/emulator.c',
              'platform/drivers/tones/toneGenerator_sdl.cpp',
              'platform/drivers/CPS/cps_io_libc.c',
              'platform/drivers/NVM/posix_file.c']
+
+linux_src += cat_src + ['platform/mcu/x86_64/drivers/cat_pty.c']
 
 linux_inc = ['platform/targets/linux',
              'platform/targets/linux/emulator',
@@ -379,25 +557,48 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
-linux_src  += openrtx_src
+linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
 linux_inc  += openrtx_inc
-linux_def  += openrtx_def
+linux_def  += openrtx_def + {'CONFIG_P25': ''}
+linux_def  += cat_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
 #
-# Standard UI
+# 160x128 colour and 128x64 monochrome emulators, with GPS, RTC, arrows and
+# 0-9 keys
 #
-linux_default_src = linux_src + ui_src_default
+linux_default_src = linux_src + ui_src
 linux_default_def = linux_def + {'CONFIG_SCREEN_WIDTH': '160', 'CONFIG_SCREEN_HEIGHT': '128', 'CONFIG_PIX_FMT_RGB565': '',
-                                 'CONFIG_GPS': '', 'CONFIG_RTC': ''}
+                                 'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+# Draw in bands as the colour radios do, to test that mode on the emulator
+if get_option('gfx_band_rows') > 0
+  linux_default_def += {'CONFIG_GFX_BAND_ROWS': get_option('gfx_band_rows').to_string()}
+endif
 linux_small_def   = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIGHT': '64', 'CONFIG_PIX_FMT_BW': '',
-                                 'CONFIG_GPS': '', 'CONFIG_RTC': ''}
+                                 'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
 
 #
-# Module17 UI
+# MD-UV3x0 emulator: 160x128 colour, GPS, RTC and 0-9 keys but no LEFT/RIGHT,
+# the keypad of most radios
 #
-linux_mod17_src = linux_src + ui_src_module17
-linux_mod17_def = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIGHT': '64', 'CONFIG_PIX_FMT_BW': ''}
+linux_uv3x0_def   = linux_def + {'CONFIG_SCREEN_WIDTH': '160', 'CONFIG_SCREEN_HEIGHT': '128', 'CONFIG_PIX_FMT_RGB565': '',
+                                 'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+
+#
+# Module17 emulator: 128x64 monochrome, no GPS, RTC or 0-9 keys
+#
+linux_mod17_src = linux_src + ui_src
+linux_mod17_def = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIGHT': '64', 'CONFIG_PIX_FMT_BW': '',
+                               'CONFIG_KBD_HAS_ARROWS': ''}
+
+#
+# RT-950 Pro emulator: 240x320 portrait colour, GPS, RTC, arrows, 0-9 keys and
+# three tuners. It draws in bands of 8 rows as the radio does: 3840 bytes of
+# RAM instead of the 150 KB of a framebuffer.
+#
+linux_rt950pro_def = linux_def + {'CONFIG_SCREEN_WIDTH': '240', 'CONFIG_SCREEN_HEIGHT': '320', 'CONFIG_PIX_FMT_RGB565': '',
+                                  'CONFIG_GFX_BAND_ROWS': '8', 'CONFIG_UI_TUNERS': '3',
+                                  'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
 
 linux_c_args   = ['-ffunction-sections', '-fdata-sections', '-std=gnu17']
 linux_cpp_args = ['-ffunction-sections', '-fdata-sections', '-std=c++14']
@@ -443,7 +644,7 @@ md3x0_src = ['platform/drivers/CPS/cps_io_native_MD3x0.c',
 md3x0_inc = ['platform/targets/MD-3x0']
 md3x0_def = {'PLATFORM_MD3x0': '', 'timegm': 'mktime'}
 
-md3x0_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+md3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 md3x0_inc += openrtx_inc + stm32f405_inc
 md3x0_def += openrtx_def + stm32f405_def
 
@@ -462,14 +663,20 @@ mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
                'platform/drivers/audio/Cx000_dac.cpp',
                'platform/drivers/baseband/radio_UV3x0.cpp',
                'platform/drivers/baseband/AT1846S_UV3x0.cpp',
-               'platform/drivers/baseband/HR_C6000_UV3x0.cpp']
+               'platform/drivers/baseband/HR_C6000_UV3x0.cpp',
+               'platform/drivers/baseband/dmrIrq_UV3x0.cpp',
+               'platform/drivers/baseband/dmrPayload_UV3x0.cpp',
+               'platform/drivers/baseband/dmr_C6000.cpp',
+               'platform/drivers/baseband/dmr_codec.c']
 
 mduv3x0_inc = ['platform/targets/MD-UV3x0']
 mduv3x0_def =  {'PLATFORM_MDUV3x0': '', 'timegm': 'mktime'}
 
-mduv3x0_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+mduv3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src + p25_src + p25_src_com + p25_modem_src
 mduv3x0_inc += openrtx_inc + stm32f405_inc
-mduv3x0_def += openrtx_def + stm32f405_def
+mduv3x0_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
+mduv3x0_src += cat_src
+mduv3x0_def += cat_def
 
 ##
 ## TYT MD-9600
@@ -488,9 +695,11 @@ md9600_src = ['platform/targets/MD-9600/platform.c',
 md9600_inc = ['platform/targets/MD-9600']
 md9600_def = {'PLATFORM_MD9600': ''}
 
-md9600_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+md9600_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 md9600_inc += openrtx_inc + stm32f405_inc
 md9600_def += openrtx_def + stm32f405_def
+md9600_src += cat_src
+md9600_def += cat_def
 
 ##
 ## Radioddity GD-77
@@ -499,7 +708,7 @@ gd77_src = []
 gd77_inc = []
 gd77_def = {'PLATFORM_GD77': ''}
 
-gd77_src += openrtx_src + mk22fn512_src + ui_src_default + gdx_src
+gd77_src += openrtx_src + mk22fn512_src + ui_src + gdx_src
 gd77_inc += openrtx_inc + mk22fn512_inc + gdx_inc
 gd77_def += openrtx_def + mk22fn512_def
 
@@ -510,7 +719,7 @@ dm1801_src = []
 dm1801_inc = []
 dm1801_def = {'PLATFORM_DM1801': ''}
 
-dm1801_src += openrtx_src + mk22fn512_src + ui_src_default + gdx_src
+dm1801_src += openrtx_src + mk22fn512_src + ui_src + gdx_src
 dm1801_inc += openrtx_inc + mk22fn512_inc + gdx_inc
 dm1801_def += openrtx_def + mk22fn512_def
 
@@ -533,9 +742,9 @@ mod17_src = ['platform/targets/Module17/platform.c',
 mod17_inc = ['platform/targets/Module17']
 mod17_def = {'PLATFORM_MOD17': ''}
 
-mod17_src += openrtx_src + stm32f405_src + ui_src_module17
+mod17_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
 mod17_inc += openrtx_inc + stm32f405_inc
-mod17_def += openrtx_def + stm32f405_def
+mod17_def += openrtx_def + {'CONFIG_P25': ''} + stm32f405_def
 
 ##
 ## Connect Systems CS70000
@@ -564,9 +773,9 @@ cs7000_src = ['platform/drivers/NVM/nvmem_CS7000.c',
              'platform/targets/CS7000/platform.c']
 
 cs7000_inc = ['platform/targets/CS7000']
-cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime'}
+cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
-cs7000_src += openrtx_src + stm32f405_src + ui_src_default
+cs7000_src += openrtx_src + stm32f405_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000_inc += openrtx_inc + stm32f405_inc
 cs7000_def += openrtx_def + stm32f405_def
 
@@ -592,14 +801,22 @@ cs7000p_src = ['platform/drivers/NVM/nvmem_CS7000.c',
                'platform/drivers/SPI/spi_custom.c',
                'platform/drivers/SPI/spi_bitbang.c',
                'platform/targets/CS7000-PLUS/hwconfig.c',
-               'platform/targets/CS7000-PLUS/platform.c']
+               'platform/targets/CS7000-PLUS/platform.c',
+               'platform/drivers/baseband/dmr_C6000.cpp',
+               'platform/drivers/baseband/dmrIrq_CS7000.cpp',
+               'platform/drivers/baseband/dmrPayload_CS7000.cpp',
+               'platform/drivers/baseband/paRamp_CS7000.cpp',
+               'platform/drivers/baseband/paRampShape_CS7000.cpp',
+               'platform/drivers/baseband/dmr_codec.c']
 
 cs7000p_inc = ['platform/targets/CS7000-PLUS']
-cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime'}
+cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': ''}
 
-cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src_default
+cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
 cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
+cs7000p_src += cat_src
+cs7000p_def += cat_def
 
 ##
 ## Baofeng DM-1701
@@ -619,7 +836,7 @@ dm1701_src = ['platform/targets/DM-1701/platform.c',
 dm1701_inc = ['platform/targets/DM-1701']
 dm1701_def = {'PLATFORM_DM1701': '', 'timegm': 'mktime'}
 
-dm1701_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+dm1701_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 dm1701_inc += openrtx_inc + stm32f405_inc
 dm1701_def += openrtx_def + stm32f405_def
 
@@ -643,7 +860,7 @@ rt4d_src = ['platform/drivers/NVM/nvmem_rt4d.c',
 rt4d_inc = ['platform/targets/RT-4D']
 rt4d_def = {'PLATFORM_RT4D': ''}
 
-rt4d_src += openrtx_src + at32f423_src + ui_src_default
+rt4d_src += openrtx_src + at32f423_src + ui_src
 rt4d_inc += openrtx_inc + at32f423_inc
 rt4d_def += openrtx_def + at32f423_def
 
@@ -655,8 +872,12 @@ linux_c_args         = linux_c_args
 linux_cpp_args       = linux_cpp_args
 linux_small_c_args   = linux_c_args
 linux_small_cpp_args = linux_cpp_args
+linux_uv3x0_c_args   = linux_c_args
+linux_uv3x0_cpp_args = linux_cpp_args
 linux_mod17_c_args   = linux_c_args
 linux_mod17_cpp_args = linux_cpp_args
+linux_rt950pro_c_args   = linux_c_args
+linux_rt950pro_cpp_args = linux_cpp_args
 
 foreach k, v : linux_default_def
   if v == ''
@@ -678,6 +899,16 @@ foreach k, v : linux_small_def
   endif
 endforeach
 
+foreach k, v : linux_uv3x0_def
+  if v == ''
+    linux_uv3x0_c_args   += '-D@0@'.format(k)
+    linux_uv3x0_cpp_args += '-D@0@'.format(k)
+  else
+    linux_uv3x0_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_uv3x0_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
 foreach k, v : linux_mod17_def
   if v == ''
     linux_mod17_c_args   += '-D@0@'.format(k)
@@ -685,6 +916,16 @@ foreach k, v : linux_mod17_def
   else
     linux_mod17_c_args   += '-D@0@=@1@'.format(k, v)
     linux_mod17_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
+foreach k, v : linux_rt950pro_def
+  if v == ''
+    linux_rt950pro_c_args   += '-D@0@'.format(k)
+    linux_rt950pro_cpp_args += '-D@0@'.format(k)
+  else
+    linux_rt950pro_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_rt950pro_cpp_args += '-D@0@=@1@'.format(k, v)
   endif
 endforeach
 
@@ -781,7 +1022,7 @@ endforeach
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
-  'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
   'c_args'             : linux_c_args,
   'cpp_args'           : linux_cpp_args,
   'link_args'          : linux_l_args
@@ -790,18 +1031,36 @@ linux_opts = {
 linux_small_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_small_c_args,
     'cpp_args'           : linux_small_cpp_args,
+    'link_args'          : linux_l_args
+}
+
+linux_uv3x0_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'c_args'             : linux_uv3x0_c_args,
+    'cpp_args'           : linux_uv3x0_cpp_args,
     'link_args'          : linux_l_args
 }
 
 linux_mod17_opts = {
     'sources'            : linux_mod17_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
+    'link_args'          : linux_l_args
+}
+
+linux_rt950pro_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'c_args'             : linux_rt950pro_c_args,
+    'cpp_args'           : linux_rt950pro_cpp_args,
     'link_args'          : linux_l_args
 }
 
@@ -817,7 +1076,7 @@ md3x0_opts = {
 mduv3x0_opts = {
   'sources'            : mduv3x0_src,
   'include_directories': mduv3x0_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep],
   'c_args'             : mduv3x0_args,
   'cpp_args'           : mduv3x0_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32F4xx/linker_script_MDx.ld']
@@ -853,7 +1112,7 @@ md9600_opts = {
 mod17_opts = {
   'sources'            : mod17_src,
   'include_directories': mod17_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep],
   'c_args'             : mod17_args,
   'cpp_args'           : mod17_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32F4xx/linker_script_mod17.ld']
@@ -890,7 +1149,7 @@ c62_opts = {
 cs7000_opts = {
   'sources'            : cs7000_src,
   'include_directories': cs7000_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep],
   'c_args'             : cs7000_args,
   'cpp_args'           : cs7000_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32F4xx/stm32_1m+192k_rom.ld']
@@ -899,7 +1158,7 @@ cs7000_opts = {
 cs7000p_opts = {
   'sources'            : cs7000p_src,
   'include_directories': cs7000p_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep, stm32h743_tinyusb_dep],
   'c_args'             : cs7000p_args,
   'cpp_args'           : cs7000p_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32H7xx/linker_script_cs7000p.ld',
@@ -933,8 +1192,20 @@ targets = [
     'cpu'      : 'linux'
   },
   {
+    'name'     : 'linux_mduv3x0',
+    'opts'     : linux_uv3x0_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
     'name'     : 'linux_mod17',
     'opts'     : linux_mod17_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
+    'name'     : 'linux_rt950pro',
+    'opts'     : linux_rt950pro_opts,
     'flashable': false,
     'cpu'      : 'linux'
   },
@@ -1217,10 +1488,10 @@ linux = alias_target('linux', linux_targets)
 unit_test_opts = {'c_args'             : linux_c_args,
                   'cpp_args'           : linux_cpp_args,
                   'include_directories': linux_inc,
-                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep],
+                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep, imbe_vocoder_dep],
                   'link_args'          : linux_l_args}
 
-unit_test_src = linux_src + ui_src_default
+unit_test_src = linux_src + ui_src
 
 m17_golay_test = executable('m17_golay_test',
                             sources : unit_test_src + ['tests/unit/M17_golay.cpp'],
@@ -1238,6 +1509,22 @@ m17_metatext_test = executable('m17_metatext_test',
                       sources : unit_test_src + ['tests/unit/M17_metatext.cpp'],
                       kwargs  : unit_test_opts)
                  
+cat_test = executable('cat_test',
+                      sources : unit_test_src + ['tests/unit/cat.cpp'],
+                      kwargs  : unit_test_opts)
+
+tx_timeout_test = executable('tx_timeout_test',
+                             sources : unit_test_src + ['tests/unit/TxTimeout.cpp'],
+                             kwargs  : unit_test_opts)
+
+cat_debug_opts = unit_test_opts + {'c_args'  : linux_c_args + '-DCONFIG_CAT_DEBUG',
+                                   'cpp_args': linux_cpp_args + '-DCONFIG_CAT_DEBUG'}
+cat_debug_test = executable('cat_debug_test',
+                            sources : unit_test_src
+                                    + (get_option('cat_debug') ? [] : cat_debug_src)
+                                    + ['tests/unit/cat_debug.cpp'],
+                            kwargs  : cat_debug_opts)
+
 # Test signals shared by the M17 tests (tests/platform/M17Signal.hpp)
 m17_signal_src = ['tests/platform/NoisyChannel.cpp', 'tests/platform/M17Signal.cpp']
 m17_signal_inc = linux_inc + ['tests/platform']
@@ -1250,6 +1537,10 @@ m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
 
+modulator_test = executable('modulator_test',
+                            sources : unit_test_src + ['tests/unit/modulator.cpp'],
+                            kwargs  : unit_test_opts)
+
 cps_test = executable('cps_test',
                       sources : unit_test_src + ['tests/unit/cps.cpp'],
                       kwargs  : unit_test_opts)
@@ -1258,13 +1549,129 @@ linux_inputStream_test = executable('linux_inputStream_test',
                                     sources : unit_test_src + ['tests/unit/linux_inputStream_test.cpp'],
                                     kwargs  : unit_test_opts)
 
+p25_audio_queue_test = executable('p25_audio_queue_test',
+                              sources : unit_test_src + ['tests/unit/P25_audio_queue.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_o25_loopback_test = executable('p25_o25_loopback_test',
+                                   sources : unit_test_src + ['tests/unit/P25_o25_loopback.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_o25_sweep = executable('p25_o25_sweep',
+                           sources : unit_test_src + ['tests/unit/P25_o25_sweep.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_o25_nid_test = executable('p25_o25_nid_test',
+                              sources : unit_test_src + ['tests/unit/P25_o25_nid.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_o25_golay_test = executable('p25_o25_golay_test',
+                                sources : unit_test_src + ['tests/unit/P25_o25_golay_erasures.cpp'],
+                                kwargs  : unit_test_opts)
+
+p25_o25_hamming_test = executable('p25_o25_hamming_test',
+                                  sources : unit_test_src + ['tests/unit/P25_o25_hamming_erasures.cpp'],
+                                  kwargs  : unit_test_opts)
+
+p25_o25_framing_test = executable('p25_o25_framing_test',
+                                  sources : unit_test_src + ['tests/unit/P25_o25_framing.cpp'],
+                                  kwargs  : unit_test_opts)
+
+p25_trellis_test = executable('p25_trellis_test',
+                              sources : unit_test_src + ['tests/unit/P25_trellis.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_reed_solomon_test = executable('p25_reed_solomon_test',
+                                   sources : unit_test_src + ['tests/unit/P25_reed_solomon.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_squelch_test = executable('p25_squelch_test',
+                              sources : unit_test_src + ['tests/unit/P25_squelch.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_data_test = executable('p25_data_test',
+                           sources : unit_test_src + ['tests/unit/P25_data.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_baab_test = executable('p25_baab_test',
+                           sources : unit_test_src + ['tests/unit/P25_baab.cpp'],
+                           kwargs  : unit_test_opts)
+p25_imbe_fec_test = executable('p25_imbe_fec_test',
+                               sources : unit_test_src + ['tests/unit/P25_imbe_fec.cpp'],
+                               kwargs  : unit_test_opts)
+
+p25_imbe_concealment_test = executable('p25_imbe_concealment_test',
+                                       sources : unit_test_src + ['tests/unit/P25_imbe_concealment.cpp'],
+                                       kwargs  : unit_test_opts)
+p25_inbound_status_test = executable('p25_inbound_status_test',
+                                     sources : unit_test_src + ['tests/unit/P25_inbound_status.cpp'],
+                                     kwargs  : unit_test_opts)
+
+p25_o25_replay = executable('p25_o25_replay',
+                            sources : unit_test_src + ['tests/unit/P25_o25_replay.cpp'],
+                            kwargs  : unit_test_opts + {'cpp_args' : linux_cpp_args + ['-DP25_SOFT_STATS']})
+
 minmea_conversion_test = executable('minmea_conversion_test',
                                      sources : unit_test_src + ['tests/unit/convert_minmea_coord.cpp'],
                                      kwargs  : unit_test_opts)
 
+ui_ptt_gate_test = executable('ui_ptt_gate_test',
+                              sources : unit_test_src + ['tests/unit/ui_ptt_gate.cpp'],
+                              kwargs  : unit_test_opts)
+
+ui_p25_emergency_test = executable('ui_p25_emergency_test',
+                                   sources : unit_test_src + ['tests/unit/ui_p25_emergency.cpp'],
+                                   kwargs  : unit_test_opts)
+
+ui_monitor_test = executable('ui_monitor_test',
+                             sources : unit_test_src + ['tests/unit/ui_monitor.cpp'],
+                             kwargs  : unit_test_opts)
+
+ui_event_queue_test = executable('ui_event_queue_test',
+                                  sources : unit_test_src + ['tests/unit/ui_event_queue.cpp'],
+                                  kwargs  : unit_test_opts)
+
 ui_check_standby_test = executable('ui_check_standby_test',
                                     sources : unit_test_src + ['tests/unit/ui_check_standby.cpp'],
                                     kwargs  : unit_test_opts)
+
+ui_strings_test = executable('ui_strings_test',
+                             sources : unit_test_src + ['tests/unit/ui_strings.cpp'],
+                             kwargs  : unit_test_opts)
+
+ui_view_slot_test = executable('ui_view_slot_test',
+                               sources : unit_test_src + ['tests/unit/ui_view_slot.cpp'],
+                               kwargs  : unit_test_opts)
+
+ui_screen_test = executable('ui_screen_test',
+                            sources : unit_test_src + ['tests/unit/ui_screen.cpp'],
+                            kwargs  : unit_test_opts)
+
+ui_key_repeat_test = executable('ui_key_repeat_test',
+                                sources : unit_test_src + ['tests/unit/ui_key_repeat.cpp'],
+                                kwargs  : unit_test_opts)
+
+ui_list_test = executable('ui_list_test',
+                          sources : unit_test_src + ['tests/unit/ui_list.cpp'],
+                          kwargs  : unit_test_opts)
+ui_text_input_test = executable('ui_text_input_test',
+                                sources : unit_test_src + ['tests/unit/ui_text_input.cpp'],
+                                kwargs  : unit_test_opts)
+ui_suggestions_test = executable('ui_suggestions_test',
+                                 sources : unit_test_src + ['tests/unit/ui_suggestions.cpp'],
+                                 kwargs  : unit_test_opts)
+ui_dst_picker_test = executable('ui_dst_picker_test',
+                                sources : unit_test_src + ['tests/unit/ui_dst_picker.cpp'],
+                                kwargs  : unit_test_opts)
+ui_settings_test = executable('ui_settings_test',
+                              sources : unit_test_src + ['tests/unit/ui_settings.cpp'],
+                              kwargs  : unit_test_opts)
+# Built as the RT-950 Pro emulator, the target with several tuners
+ui_tuners_test = executable('ui_tuners_test',
+                            sources : unit_test_src + ['tests/unit/ui_tuners.cpp'],
+                            kwargs  : unit_test_opts + {
+                              'c_args'   : linux_rt950pro_c_args,
+                              'cpp_args' : linux_rt950pro_cpp_args})
 
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
@@ -1273,6 +1680,301 @@ m17_packet_test = executable('m17_packet_test',
 m17_decoder_test = executable('m17_decoder_test',
                               sources : unit_test_src + ['tests/unit/M17_decoder.cpp'],
                               kwargs  : unit_test_opts)
+dmr_lc_test = executable('dmr_lc_test',
+                         sources : unit_test_src + ['tests/unit/DMR_linkControl.cpp'],
+                         kwargs  : unit_test_opts)
+
+dmr_csbk_test = executable('dmr_csbk_test',
+                           sources : unit_test_src + ['tests/unit/DMR_csbk.cpp'],
+                           kwargs  : unit_test_opts)
+
+dmr_csbk_control_test = executable('dmr_csbk_control_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_csbkControl.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_csbk_service_test = executable('dmr_csbk_service_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_csbkService.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_channel_access_test = executable('dmr_channel_access_test',
+                                     sources : unit_test_src + ['tests/unit/DMR_channelAccess.cpp'],
+                                     kwargs  : unit_test_opts)
+
+dmr_ta_test = executable('dmr_ta_test',
+                         sources : unit_test_src + ['tests/unit/DMR_talkerAlias.cpp'],
+                         kwargs  : unit_test_opts)
+
+dmr_data_header_test = executable('dmr_data_header_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataHeader.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_data_packet_test = executable('dmr_data_packet_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataPacket.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_ip_datagram_test = executable('dmr_ip_datagram_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_ipDatagram.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_text_message_test = executable('dmr_text_message_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_textMessage.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_location_test = executable('dmr_location_test',
+                               sources : unit_test_src + ['tests/unit/DMR_location.cpp'],
+                               kwargs  : unit_test_opts)
+
+dmr_mnis_test = executable('dmr_mnis_test',
+                           sources : unit_test_src + ['tests/unit/DMR_mnis.cpp'],
+                           kwargs  : unit_test_opts)
+
+dmr_data_control_test = executable('dmr_data_control_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_dataControl.cpp'],
+                                   kwargs  : unit_test_opts)
+
+cs7000_pa_ramp_test = executable('cs7000_pa_ramp_test',
+                                 sources : unit_test_src + ['tests/unit/CS7000_paRamp.cpp',
+                                           'platform/drivers/baseband/paRampShape_CS7000.cpp'],
+                                 kwargs  : unit_test_opts)
+
+dmr_lc_rotation_test = executable('dmr_lc_rotation_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_lcRotation.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_call_test = executable('dmr_call_test',
+                           sources : unit_test_src + ['tests/unit/DMR_callControl.cpp'],
+                           kwargs  : unit_test_opts)
+
+dmr_receiver_test = executable('dmr_receiver_test',
+                               sources : unit_test_src + ['tests/unit/DMR_receiver.cpp'],
+                               kwargs  : unit_test_opts)
+
+dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_repeaterSlot.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_voice_sequence_test = executable('dmr_voice_sequence_test',
+                                     sources : unit_test_src + ['tests/unit/DMR_voiceSequence.cpp'],
+                                     kwargs  : unit_test_opts)
+
+settings_layout_test = executable('settings_layout_test',
+                                  sources : unit_test_src + ['tests/unit/settings_layout.cpp'],
+                                  kwargs  : unit_test_opts)
+
+volume_test = executable('volume_test',
+                         sources : unit_test_src + ['tests/unit/volume.cpp'],
+                         kwargs  : unit_test_opts)
+
+mic_frame_test = executable('mic_frame_test',
+                            sources : unit_test_src + ['tests/unit/mic_frame.cpp'],
+                            kwargs  : unit_test_opts)
+
+rtttl_test = executable('rtttl_test',
+                        sources : unit_test_src + ['tests/unit/rtttl_test.cpp'],
+                        kwargs  : unit_test_opts)
+
+tones_test = executable('tones_test',
+                        sources : ['tests/unit/tones_test.cpp',
+                                   'openrtx/src/core/tones.c',
+                                   'openrtx/src/core/rtttl.c'],
+                        c_args  : linux_c_args,
+                        cpp_args: linux_cpp_args,
+                        include_directories: ['openrtx/include',
+                                              'platform/targets/linux'],
+                        dependencies: [threads_dep, catch2_dep],
+                        link_args: linux_l_args)
+
+# The software DMR baseband's layers 1 and 2, for the radios without a DMR chip
+dmr_soft_src = ['openrtx/src/protocols/DMR/Bits.cpp',
+                'openrtx/src/protocols/DMR/Fec.cpp',
+                'openrtx/src/protocols/DMR/Trellis.cpp',
+                'openrtx/src/protocols/DMR/BurstFields.cpp',
+                'openrtx/src/protocols/DMR/BlockCoding.cpp',
+                'openrtx/src/protocols/DMR/BurstDecoder.cpp',
+                'openrtx/src/protocols/DMR/Demodulator.cpp',
+                'openrtx/src/protocols/DMR/Modulator.cpp']
+
+dmr_soft_test_opts = {'c_args'             : linux_c_args,
+                      'cpp_args'           : linux_cpp_args +
+      ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
+                      'include_directories': ['openrtx/include',
+                                              'platform/targets/linux'],
+                      'dependencies'       : [catch2_dep],
+                      'link_args'          : linux_l_args}
+
+dmr_soft_coding_test = executable('dmr_soft_coding_test',
+                                  sources : dmr_soft_src + ['tests/unit/DMR_softCoding.cpp',
+                                                            'openrtx/src/core/crc.c'],
+                                  kwargs  : dmr_soft_test_opts)
+
+dmr_soft_modem_test = executable('dmr_soft_modem_test',
+                                 sources : unit_test_src + dmr_soft_src + ['tests/unit/DMR_softModem.cpp'],
+                                 kwargs  : unit_test_opts)
+
+dmr_soft_seam_test = executable('dmr_soft_seam_test',
+                                sources : dmr_soft_src + ['tests/unit/DMR_softBaseband.cpp',
+                                          'platform/drivers/baseband/dmr_soft.cpp',
+                                          'openrtx/src/protocols/modem/BasebandInput.cpp',
+                                          'openrtx/src/protocols/modem/BasebandOutput.cpp',
+                                          'openrtx/src/protocols/DMR/LinkControl.c',
+                                          'openrtx/src/protocols/DMR/Csbk.c',
+                                          'openrtx/src/protocols/DMR/DataHeader.c',
+                                          'openrtx/src/protocols/DMR/DataPacket.c',
+                                          'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                          'openrtx/src/protocols/DMR/LcRotation.c',
+                                          'openrtx/src/core/crc.c'],
+                                # The baseband streams of a radio, faked: not
+                                # the emulator's, which has no transmitter
+                                c_args  : linux_c_args + ['-UPLATFORM_LINUX'],
+                                cpp_args: linux_cpp_args + ['-UPLATFORM_LINUX'],
+                                include_directories: ['tests/harness/dmr_soft',
+                                                      'openrtx/include'],
+                                dependencies: [threads_dep, catch2_dep],
+                                link_args: linux_l_args)
+
+dmr_harness_src = ['tests/unit/dmr_harness.cpp',
+                   'tests/unit/dmr_harness_repeater.cpp',
+                   'tests/harness/dmr/fakes.cpp',
+                   'platform/drivers/baseband/dmr_C6000.cpp',
+                   'platform/drivers/baseband/HR_C6000.cpp',
+                   'platform/drivers/baseband/HR_C6000_CS7000.cpp',
+                   'platform/drivers/baseband/HR_Cx000.cpp',
+                   'openrtx/src/protocols/DMR/LinkControl.c',
+                   'openrtx/src/protocols/DMR/Csbk.c',
+                   'openrtx/src/protocols/DMR/VoiceFrame.c',
+                   'openrtx/src/protocols/DMR/CallControl.c',
+                   'openrtx/src/protocols/DMR/Receiver.c',
+                   'openrtx/src/protocols/DMR/RepeaterSlot.c',
+                   'openrtx/src/protocols/DMR/VoiceSequence.c']
+
+dmr_harness_test = executable('dmr_harness_test',
+                              sources : dmr_harness_src,
+                              c_args  : linux_c_args,
+                              cpp_args: linux_cpp_args,
+                              include_directories: ['tests/harness/dmr',
+                                                    'openrtx/include',
+                                                    'platform',
+                                                    'platform/drivers/baseband'],
+                              dependencies: [threads_dep, catch2_dep],
+                              link_args: linux_l_args)
+
+dmr_harness_uv3x0_src = ['tests/unit/dmr_harness_uv3x0.cpp',
+                         'tests/harness/dmr/fakes.cpp',
+                         'platform/drivers/baseband/dmr_C6000.cpp',
+                         'platform/drivers/baseband/HR_C6000.cpp',
+                         'platform/drivers/baseband/HR_C6000_UV3x0.cpp',
+                         'platform/drivers/baseband/HR_Cx000.cpp',
+                         'openrtx/src/protocols/DMR/LinkControl.c',
+                         'openrtx/src/protocols/DMR/Csbk.c',
+                         'openrtx/src/protocols/DMR/VoiceFrame.c',
+                         'openrtx/src/protocols/DMR/CallControl.c',
+                         'openrtx/src/protocols/DMR/Receiver.c',
+                         'openrtx/src/protocols/DMR/RepeaterSlot.c',
+                         'openrtx/src/protocols/DMR/VoiceSequence.c']
+
+dmr_harness_uv3x0_test = executable('dmr_harness_uv3x0_test',
+                                    sources : dmr_harness_uv3x0_src,
+                                    c_args  : linux_c_args + ['-DPLATFORM_MDUV3x0'],
+                                    cpp_args: linux_cpp_args + ['-DPLATFORM_MDUV3x0'],
+                                    include_directories: ['tests/harness/dmr',
+                                                          'openrtx/include',
+                                                          'platform',
+                                                          'platform/drivers/baseband'],
+                                    dependencies: [threads_dep, catch2_dep],
+                                    link_args: linux_l_args)
+
+opmode_dmr_test = executable('opmode_dmr_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
+                                        'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
+                                        'openrtx/src/protocols/DMR/ChannelAccess.c',
+                                        'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                        'openrtx/src/protocols/DMR/LcRotation.c',
+                                        'openrtx/src/protocols/DMR/DataControl.c',
+                                        'openrtx/src/protocols/DMR/DataHeader.c',
+                                        'openrtx/src/protocols/DMR/DataPacket.c',
+                                        'openrtx/src/protocols/DMR/IpDatagram.c',
+                                        'openrtx/src/protocols/DMR/TextMessage.c',
+                                        'openrtx/src/protocols/DMR/Location.c',
+                                        'openrtx/src/protocols/DMR/Mnis.c',
+                                        'openrtx/src/core/crc.c'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
+# The same, for a radio without a DMR vocoder
+opmode_dmr_novoice_test = executable('opmode_dmr_novoice_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
+                                        'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
+                                        'openrtx/src/protocols/DMR/ChannelAccess.c',
+                                        'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                        'openrtx/src/protocols/DMR/LcRotation.c',
+                                        'openrtx/src/protocols/DMR/DataControl.c',
+                                        'openrtx/src/protocols/DMR/DataHeader.c',
+                                        'openrtx/src/protocols/DMR/DataPacket.c',
+                                        'openrtx/src/protocols/DMR/IpDatagram.c',
+                                        'openrtx/src/protocols/DMR/TextMessage.c',
+                                        'openrtx/src/protocols/DMR/Location.c',
+                                        'openrtx/src/protocols/DMR/Mnis.c',
+                                        'openrtx/src/core/crc.c'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
+dmr_audio_test = executable('dmr_audio_test',
+                            sources : ['tests/unit/dmr_audio.cpp',
+                                       'openrtx/src/core/dmr_audio.c',
+                                       'openrtx/src/core/mic_frame.c',
+                                       'openrtx/src/core/dsp.cpp',
+                                       'openrtx/src/protocols/DMR/VoiceFrame.c'],
+                            c_args  : linux_c_args,
+                            cpp_args: linux_cpp_args,
+                            include_directories: ['tests/harness/dmr_audio',
+                                                  'openrtx/include'],
+                            dependencies: [threads_dep, catch2_dep],
+                            link_args: linux_l_args)
+
+dmr_audio_level_test = executable('dmr_audio_level_test',
+                                  sources : ['tests/unit/dmr_audio_level.cpp',
+                                             'openrtx/src/core/dmr_audio.c',
+                                             'openrtx/src/core/mic_frame.c',
+                                             'openrtx/src/core/dsp.cpp',
+                                             'openrtx/src/protocols/DMR/VoiceFrame.c'],
+                                  c_args  : linux_c_args,
+                                  cpp_args: linux_cpp_args,
+                                  include_directories: ['tests/harness/dmr_audio_level',
+                                                        'openrtx/include'],
+                                  dependencies: [threads_dep, catch2_dep],
+                                  link_args: linux_l_args)
+
+dmr_debug_test = executable('dmr_debug_test',
+                            sources : ['tests/unit/dmr_debug.cpp',
+                                       'openrtx/src/core/dmr_debug.c'],
+                            c_args  : ['-std=gnu17', '-Dsniprintf=snprintf',
+                                       '-Dvsniprintf=vsnprintf'],
+                            cpp_args: ['-std=c++14'],
+                            include_directories: ['tests/harness/dmr_debug',
+                                                  'openrtx/include',
+                                                  'platform/mcu/STM32F4xx'],
+                            dependencies: [threads_dep, catch2_dep])
+
 c62_calib_test = executable('c62_calib_test',
                             sources : ['tests/unit/C62_calib.cpp',
                                        'platform/targets/c62/calib_C62.c'],
@@ -1301,9 +2003,22 @@ dsp_dcblock_test = executable('dsp_dcblock_test',
                               sources : unit_test_src + ['tests/unit/dsp_dcblock.cpp'],
                               kwargs  : unit_test_opts)
 
+vp_beep_series_test = executable('vp_beep_series_test',
+                                 sources : unit_test_src + ['tests/unit/vp_beep_series.cpp'],
+                                 kwargs  : unit_test_opts)
+
+# The test reads the built-in font blobs, so it gets their directory as an
+# absolute path.
+gfx_text_test_opts = unit_test_opts + {'include_directories' : linux_inc + ['openrtx/src/core'],
+                                       'cpp_args' : linux_cpp_args +
+      ['-DFONT_DIR="' + meson.project_source_root() / 'openrtx/fonts' + '"']}
+dsp_agc_test = executable('dsp_agc_test',
+                          sources : unit_test_src + ['tests/unit/dsp_agc.cpp'],
+                          kwargs  : unit_test_opts)
+
 gfx_text_test = executable('gfx_text_test',
                             sources : unit_test_src + ['tests/unit/gfx_text.cpp'],
-                            kwargs  : unit_test_opts)
+                            kwargs  : gfx_text_test_opts)
 
 radio_band_test = executable('radio_band_test',
                              sources : unit_test_src + ['tests/unit/radio_band.cpp'],
@@ -1312,6 +2027,25 @@ radio_band_test = executable('radio_band_test',
 slevel_test = executable('slevel_test',
                          sources : unit_test_src + ['tests/unit/slevel.cpp'],
                          kwargs  : unit_test_opts)
+
+# Drawing in bands must match drawing in a framebuffer: the test is built both
+# ways, with only the graphics code and a display stub keeping what it is sent.
+gfx_band_src = ['openrtx/src/core/graphics.c',
+                'openrtx/src/core/fonts/lv_font_bin.c',
+                'openrtx/src/core/fontData.c',
+                'tests/unit/gfx_band.cpp']
+gfx_band_def = ['-UCONFIG_GFX_BAND_ROWS', '-DCONFIG_GFX_BAND_ROWS=16']
+gfx_band_test = executable('gfx_band_test',
+                           sources : gfx_band_src,
+                           kwargs  : unit_test_opts + {
+                             'c_args'   : linux_c_args + gfx_band_def,
+                             'cpp_args' : linux_cpp_args + gfx_band_def})
+gfx_frame_def = ['-UCONFIG_GFX_BAND_ROWS']
+gfx_frame_test = executable('gfx_frame_test',
+                            sources : gfx_band_src,
+                            kwargs  : unit_test_opts + {
+                              'c_args'   : linux_c_args + gfx_frame_def,
+                              'cpp_args' : linux_cpp_args + gfx_frame_def})
 
 audio_codec_test = executable('audio_codec_test',
                               sources : unit_test_src + ['tests/unit/audio_codec.cpp'],
@@ -1341,6 +2075,12 @@ m17_replay_test = executable('m17_replay_test',
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
                           kwargs  : unit_test_opts)
+
+# Built from input.c alone, to stub keyboard and system tick
+input_repeat_test = executable('input_repeat_test',
+                                sources : ['openrtx/src/core/input.c',
+                                           'tests/unit/input_repeat.cpp'],
+                                kwargs  : unit_test_opts)
 
 rtx_tx_disable_test = executable('rtx_tx_disable_test',
                                   sources : unit_test_src + ['tests/unit/rtx_tx_disable.cpp'],
@@ -1378,6 +2118,13 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+dmr_text_test = executable('dmr_text_test',
+                           sources : ['openrtx/src/core/messages.c',
+                                      'tests/unit/rtx_packet_stub.cpp',
+                                      'openrtx/src/protocols/DMR/MessageSource.c',
+                                      'tests/unit/DMR_messageSource.cpp'],
+                           kwargs  : unit_test_opts)
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1386,16 +2133,100 @@ m17_sms_test = executable('m17_sms_test',
                                      'tests/unit/m17_sms.cpp'],
                           kwargs  : unit_test_opts)
 
+stations_test = executable('stations_test',
+                           sources : ['openrtx/src/core/stations.c',
+                                      'tests/unit/stations_test.cpp'],
+                           kwargs  : unit_test_opts)
+
+m17_stations_test = executable('m17_stations_test',
+                               sources : unit_test_src
+                                         + ['tests/unit/m17_stations_test.cpp'],
+                               kwargs  : unit_test_opts)
+
+dmr_stations_test = executable('dmr_stations_test',
+                               sources : unit_test_src
+                                         + ['tests/unit/dmr_stations_test.cpp'],
+                               kwargs  : unit_test_opts)
+
+m17_gnss_test = executable('m17_gnss_test',
+                           sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_pdu_test = executable('p25_pdu_test',
+                          sources : unit_test_src + ['tests/unit/P25_pdu.cpp'],
+                          kwargs  : unit_test_opts)
+
+p25_pdu_loopback_test = executable('p25_pdu_loopback_test',
+                                   sources : unit_test_src + ['tests/unit/P25_pdu_loopback.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_sms_packet_test = executable('p25_sms_packet_test',
+                                 sources : unit_test_src + ['tests/unit/P25_sms_packet.cpp'],
+                                 kwargs  : unit_test_opts)
+
+p25_sms_test = executable('p25_sms_test',
+                          sources : ['openrtx/src/core/messages.c',
+                                     'tests/unit/rtx_packet_stub.cpp',
+                                     'openrtx/src/protocols/P25/MessageSource.cpp',
+                                     'openrtx/src/protocols/P25/SmsPacket.cpp',
+                                     'tests/unit/p25_sms.cpp'],
+                          kwargs  : unit_test_opts)
+
+# The three message sources together, sized by the Linux target's
+# configuration rather than pinned like messages_test.
+messages_sources_test = executable('messages_sources_test',
+                                   sources : ['openrtx/src/core/messages.c',
+                                              'tests/unit/rtx_packet_stub.cpp',
+                                              'openrtx/src/protocols/M17/MessageSource.cpp',
+                                              'openrtx/src/protocols/M17/SmsPacket.cpp',
+                                              'openrtx/src/protocols/DMR/MessageSource.c',
+                                              'openrtx/src/protocols/P25/MessageSource.cpp',
+                                              'openrtx/src/protocols/P25/SmsPacket.cpp',
+                                              'tests/unit/messages_sources.cpp'],
+                                   kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
 test('M17 RRC Test',          m17_rrc_test)
+test('Modulator Test',        modulator_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
+test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
+test('P25 Audio Queue Test', p25_audio_queue_test)
+test('P25 o25 NID Unit Test', p25_o25_nid_test)
+test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
+test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
+test('P25 o25 Framing Unit Test', p25_o25_framing_test)
+test('P25 Reed-Solomon Unit Test', p25_reed_solomon_test)
+test('P25 Trellis Unit Test', p25_trellis_test)
+test('P25 Header and Link Data Unit Test', p25_data_test)
+test('P25 BAAB-B Annex B Vector Test', p25_baab_test)
+test('P25 IMBE FEC Unit Test', p25_imbe_fec_test)
+test('P25 IMBE Concealment Unit Test', p25_imbe_concealment_test)
+test('P25 Inbound Status Unit Test', p25_inbound_status_test)
+test('P25 Squelch Unit Test', p25_squelch_test)
+test('CAT Test',              cat_test)
+test('TX Timeout Test',       tx_timeout_test)
+test('CAT Debug Test',        cat_debug_test)
 test('Codeplug Test',         cps_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
+test('UI PTT Gate Test', ui_ptt_gate_test)
+test('UI Monitor Test', ui_monitor_test)
+test('UI P25 Emergency Test', ui_p25_emergency_test)
+test('UI Event Queue Test', ui_event_queue_test)
+test('UI Strings Test', ui_strings_test)
+test('UI View Slot Test', ui_view_slot_test)
+test('UI Screen Test', ui_screen_test)
+test('UI Key Repeat Test', ui_key_repeat_test)
+test('UI List Test', ui_list_test)
+test('UI Text Input Test', ui_text_input_test)
+test('UI Suggestions Test', ui_suggestions_test)
+test('UI Destination Picker Test', ui_dst_picker_test)
+test('UI Settings Test', ui_settings_test)
+test('UI Tuners Test', ui_tuners_test)
 test('M17 Packet Frame Test', m17_packet_test)
 test('M17 Frame Decoder Test', m17_decoder_test)
 test('C62 Calibration Test', c62_calib_test)
@@ -1404,12 +2235,54 @@ test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP Low Pass Interpolator Test', dsp_interpolator_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
+test('Voice Prompt Beep Series Test', vp_beep_series_test)
+test('DMR Link Control Test', dmr_lc_test)
+test('DMR Talker Alias Test', dmr_ta_test)
+test('DMR CSBK Test', dmr_csbk_test)
+test('DMR CSBK Control Test', dmr_csbk_control_test)
+test('DMR CSBK Service Test', dmr_csbk_service_test)
+test('DMR Channel Access Test', dmr_channel_access_test)
+test('DMR Link Control Rotation Test', dmr_lc_rotation_test)
+test('DMR Data Header Test', dmr_data_header_test)
+test('DMR Data Packet Test', dmr_data_packet_test)
+test('DMR IP Datagram Test', dmr_ip_datagram_test)
+test('DMR Text Message Test', dmr_text_message_test)
+test('DMR Location Test', dmr_location_test)
+test('DMR MNIS Test', dmr_mnis_test)
+test('DMR Data Control Test', dmr_data_control_test)
+test('DMR Text Message Source Test', dmr_text_test)
+test('CS7000 PA Ramp Test', cs7000_pa_ramp_test)
+test('Mic Frame Test', mic_frame_test)
+test('RTTTL Parser Test', rtttl_test)
+test('Tones Test', tones_test)
+test('DMR Call Control Test', dmr_call_test)
+test('DMR Receiver Test', dmr_receiver_test)
+test('DMR Repeater Slot Test', dmr_repeater_slot_test)
+test('DMR Voice Sequence Test', dmr_voice_sequence_test)
+test('Settings Layout Test', settings_layout_test)
+test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
+test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
+test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
+test('DMR Driver Harness', dmr_harness_test)
+test('DMR Driver Harness, MD-UV3x0', dmr_harness_uv3x0_test)
+test('DMR Operating Mode Test', opmode_dmr_test)
+test('DMR Operating Mode Test, No Voice', opmode_dmr_novoice_test,
+     args : ['[novoice]'])
+test('DMR Voice Pipeline Test', dmr_audio_test)
+test('DMR Encode Level Test', dmr_audio_level_test)
+test('DMR Debug Tap Test', dmr_debug_test)
+test('DMR Installer Test', find_program('python3'),
+     args : files('tests/unit/dmr_installer.py'))
+test('DSP AGC Test',         dsp_agc_test)
 test('GFX Text Test',        gfx_text_test)
 test('Radio Band Detection Test', radio_band_test)
 test('S-Level Test', slevel_test)
+test('GFX Band Test',        gfx_band_test)
+test('GFX Framebuffer Test', gfx_frame_test)
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Ring Buffer Test', ringbuf_test)
+test('Input Repeat Test',    input_repeat_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
@@ -1417,3 +2290,13 @@ test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
+test('Volume Filter Test', volume_test)
+test('M17 GNSS Meta Test', m17_gnss_test)
+test('Stations Test', stations_test)
+test('M17 Stations Test', m17_stations_test)
+test('DMR Stations Test', dmr_stations_test)
+test('P25 PDU Packet Test', p25_pdu_test)
+test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
+test('P25 SMS Packet Test', p25_sms_packet_test)
+test('P25 SMS Source Test', p25_sms_test)
+test('Message Sources Test', messages_sources_test)

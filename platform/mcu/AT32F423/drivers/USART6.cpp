@@ -33,9 +33,9 @@ static inline void waitSerialTxFifoEmpty()
 
 /**
  * \internal
- * Interrupt handler function, called by USART1_IRQHandler.
+ * Interrupt handler function, called by USART6_IRQHandler.
  */
-void __attribute__((noinline)) usart6irqImpl()
+void __attribute__((used)) usart6irqImpl()
 {
     unsigned int status = USART6->sts;
     char c;

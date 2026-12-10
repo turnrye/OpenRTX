@@ -23,6 +23,8 @@
 #define CMD_PDWN  0xB9   /* Power down             */
 #define CMD_EXADD 0xB7   /* Enter 4-byte addr mode */
 #define CMD_ECHIP 0xC7   /* Full chip erase        */
+#define CMD_RSTEN 0x66   /* Enable reset           */
+#define CMD_RESET 0x99   /* Reset device           */
 
 static const size_t PAGE_SIZE = 256;
 static const size_t SECT_SIZE = 4096;
@@ -107,6 +109,25 @@ void W25Qx_wakeup(const struct nvmDevice *dev)
 
     gpioPin_clear(&cfg->cs);
     spi_send(cfg->spi, &cmd, 1);
+    gpioPin_set(&cfg->cs);
+
+    spi_release(cfg->spi);
+}
+
+void W25Qx_reset(const struct nvmDevice *dev)
+{
+    const struct W25QxCfg *cfg = (const struct W25QxCfg *) dev->priv;
+    const uint8_t enable = CMD_RSTEN;
+    const uint8_t reset  = CMD_RESET;
+
+    spi_acquire(cfg->spi);
+
+    gpioPin_clear(&cfg->cs);
+    spi_send(cfg->spi, &enable, 1);
+    gpioPin_set(&cfg->cs);
+
+    gpioPin_clear(&cfg->cs);
+    spi_send(cfg->spi, &reset, 1);
     gpioPin_set(&cfg->cs);
 
     spi_release(cfg->spi);

@@ -23,7 +23,7 @@ enum class FmConfig : uint8_t
     COMP_EN     = 1 << 6,   ///< Enable compression.
     PREEMPH_EN  = 1 << 5,   ///< Enable preemphasis on TX, de-emphasis on RX.
     BW_25kHz    = 1 << 4,   ///< 25kHz TX bandwidth.
-    RX_BW_25kHz = 1 << 2,   ///< 25kHz RX bandwidth (HR_C6000)
+    RX_BW_25kHz = 1 << 2,   ///< 25kHz RX bandwidth (HR_C6000), else 12.5kHz.
     BW_12p5kHz  = 0,        ///< 12.5kHz TX bandwidth.
 };
 
@@ -36,7 +36,43 @@ enum class TxAudioSource
     LINE_IN     ///< Audio source is "line in", e.g. tone generator.
 };
 
-class ScopedChipSelect;
+/**
+ * \internal
+ * RAII class for chip select management.
+ */
+class ScopedChipSelect
+{
+public:
+
+    /**
+     * Constructor.
+     * When called it acquires exclusive ownership on the "user" SPI bus and
+     * brings the  HR_C5000/HR_C6000 chip select to logical low.
+     *
+     * @param dev: pointer to device interface.
+     */
+    ScopedChipSelect(const struct spiDevice *spi, const struct gpioPin& cs);
+
+    /**
+     * Destructor.
+     * When called it brings the  HR_C5000/HR_C6000 chip select to logical high,
+     * and releases exclusive ownership on the "user" SPI bus.
+     */
+    ~ScopedChipSelect();
+
+    /**
+     * Tell whether a thread currently holds the "user" SPI bus. Interrupt
+     * handlers accessing the chip directly, which cannot take the bus mutex,
+     * must stay off the bus while this is true.
+     *
+     * @return true if a transaction is in progress.
+     */
+    static bool busActive();
+
+private:
+    const struct spiDevice *spi;
+    const struct gpioPin& cs;
+};
 
 /**
  * Generic driver for HR_C5000/HR_C6000 "baseband" chip.
@@ -155,18 +191,19 @@ public:
     void stopAnalogTx();
 
     /**
-     * Configure analog FM reception. On the HR_C6000, register 0x34 bit 2
-     * selects the RX low pass filter, 2.55kHz for 12.5kHz channels or 3kHz for
-     * 25kHz ones, and bit 5 the de-emphasis. HR_C6000 datasheet, pages 56 and
-     * 71-72:
-     * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
+     * Set the FM TX soft limiter, which caps the peak deviation, for the
+     * channel bandwidth.
+     *
+     * @param bandwidth: FmConfig::BW_12p5kHz or FmConfig::BW_25kHz.
+     */
+    void setModLimit(const FmConfig bandwidth);
+
+    /**
+     * Configure analog FM reception.
      *
      * @param cfg: RX configuration parameters, e.g. bandwidth.
      */
-    inline void setAnalogRxConfig(const FmConfig cfg)
-    {
-        writeReg(M::CONFIG, 0x34, static_cast< uint8_t >(cfg));
-    }
+    void setAnalogRxConfig(const FmConfig cfg);
 
     /**
      * Set the value of a configuration register.
@@ -191,6 +228,31 @@ public:
     }
 
     /**
+     * Set the value of a register of any page.
+     *
+     * @param page: register page.
+     * @param reg: register number.
+     * @param value: new register value.
+     */
+    inline void writeRegister(const M page, const uint8_t reg,
+                              const uint8_t value)
+    {
+        writeReg(page, reg, value);
+    }
+
+    /**
+     * Get the current value of a register of any page.
+     *
+     * @param page: register page.
+     * @param reg: register number.
+     * \return current value of the register.
+     */
+    inline uint8_t readRegister(const M page, const uint8_t reg)
+    {
+        return readReg(page, reg);
+    }
+
+    /**
      * Send audio to the DAC FIFO for playback via the "OpenMusic" mode.
      * This function assumes that audio chunk is composed of 64 bytes.
      *
@@ -208,7 +270,7 @@ public:
         spi_send(uSpi, audio, 64);
     }
 
-private:
+protected:
 
     /**
      * Helper function for register writing.
@@ -264,26 +326,6 @@ private:
         spi_send(uSpi, seq, len);
     }
 
-    /**
-     * Set the FM TX soft limiter, which caps the peak deviation, for the
-     * bandwidth selected in a TX configuration.
-     *
-     * @param cfg: TX configuration parameters, of which only the bandwidth
-     * is used.
-     */
-    void setModLimit(const FmConfig cfg);
-
-    /*
-     * FM TX limiter values, register 0x3F (HR_C6000 datasheet, pages 54 and
-     * 73). The datasheet gives no units; measured on a CS7000-PLUS, the peak
-     * deviation is capped at 2.24kHz with 0x04 and 4.26kHz with 0x08, and 0x08
-     * keeps a 25kHz channel within 16kHz occupied bandwidth even when
-     * overdriven. Datasheet:
-     * https://github.com/OpenRTX/OpenRTX-external-docs/blob/main/Datasheets%20and%20refmans/HR_Cx000/HR_C6000_translated.pdf
-     */
-    static constexpr uint8_t FM_LIMIT_12P5 = 0x04;
-    static constexpr uint8_t FM_LIMIT_25   = 0x08;
-
 protected:
 
     enum SpiFlags
@@ -303,33 +345,5 @@ protected:
  */
 FmConfig operator |(FmConfig lhs, FmConfig rhs);
 
-/**
- * \internal
- * RAII class for chip select management.
- */
-class ScopedChipSelect
-{
-public:
-
-    /**
-     * Constructor.
-     * When called it acquires exclusive ownership on the "user" SPI bus and
-     * brings the  HR_C5000/HR_C6000 chip select to logical low.
-     *
-     * @param dev: pointer to device interface.
-     */
-    ScopedChipSelect(const struct spiDevice *spi, const struct gpioPin& cs);
-
-    /**
-     * Destructor.
-     * When called it brings the  HR_C5000/HR_C6000 chip select to logical high,
-     * and releases exclusive ownership on the "user" SPI bus.
-     */
-    ~ScopedChipSelect();
-
-private:
-    const struct spiDevice *spi;
-    const struct gpioPin& cs;
-};
 
 #endif // HRCx000_H

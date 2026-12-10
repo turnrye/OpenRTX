@@ -31,4 +31,7 @@ struct pktDesc *rtxStub_txDesc();
 size_t rtxStub_rxSubmissions();
 size_t rtxStub_txSubmissions();
 
+/* Own radio status seen through rtx_getStatus(); only p25SrcId is used. */
+void rtxStub_setOwnId(uint32_t id);
+
 #endif /* RTX_PACKET_STUB_H */

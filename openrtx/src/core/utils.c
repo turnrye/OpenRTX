@@ -9,6 +9,10 @@
 #include <stdio.h>
 #include <math.h>
 #include "core/cps.h"
+#include "interfaces/platform.h"
+
+/** FNV-1a multiplier for 32-bit hashes. */
+static const uint32_t FNV1A_PRIME = 16777619u;
 
 uint8_t interpCalParameter(const freq_t freq, const freq_t *calPoints,
                            const uint8_t *param, const uint8_t elems)
@@ -103,4 +107,44 @@ uint8_t ctcssFreqToIndex(const uint16_t freq)
     }
 
     return 255;
+}
+
+size_t utf8Encode(uint32_t cp, char *out)
+{
+    if (cp < 0x80u) {
+        out[0] = (char)cp;
+        return 1;
+    }
+
+    if (cp < 0x800u) {
+        out[0] = (char)(0xC0u | (cp >> 6));
+        out[1] = (char)(0x80u | (cp & 0x3Fu));
+        return 2;
+    }
+
+    out[0] = (char)(0xE0u | (cp >> 12));
+    out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    out[2] = (char)(0x80u | (cp & 0x3Fu));
+    return 3;
+}
+
+uint32_t fnv1a(const uint32_t hash, const uint32_t value)
+{
+    return (hash ^ value) * FNV1A_PRIME;
+}
+
+bool freqInBand(const freq_t freq)
+{
+    // hwInfo_t band limits are in MHz
+    const hwInfo_t *hw = platform_getHwInfo();
+
+    if(hw->vhf_band && (freq >= (freq_t) hw->vhf_minFreq * 1000000u)
+                    && (freq <= (freq_t) hw->vhf_maxFreq * 1000000u))
+        return true;
+
+    if(hw->uhf_band && (freq >= (freq_t) hw->uhf_minFreq * 1000000u)
+                    && (freq <= (freq_t) hw->uhf_maxFreq * 1000000u))
+        return true;
+
+    return false;
 }

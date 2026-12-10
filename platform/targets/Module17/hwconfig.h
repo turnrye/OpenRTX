@@ -62,4 +62,7 @@ enum Mod17Flags {
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 12
 
+/* Keypad keys */
+#define CONFIG_KBD_HAS_ARROWS
+
 #endif

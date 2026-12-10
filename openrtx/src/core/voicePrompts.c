@@ -12,6 +12,7 @@
 #include "core/voicePrompts.h"
 #include "core/audio_codec.h"
 #include "core/audio_path.h"
+#include "core/tones.h"
 #include <strings.h> // For strncasecmp
 #include <ctype.h>
 #include "core/state.h"
@@ -19,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "core/beeps.h"
+#include "rtx/rtx.h"
 #include <errno.h>
 
 static const uint32_t VOICE_PROMPTS_DATA_MAGIC = 0x5056;   //'VP'
@@ -465,6 +467,20 @@ void vp_queueInteger(const int value)
     vp_queueString(buf, 0);
 }
 
+/**
+ * Check whether the voice data has a recording for a prompt.
+ *
+ * @param pos: prompt index.
+ * @return true if the prompt has audio data.
+ */
+static bool promptRecorded(const uint16_t pos)
+{
+    if (pos + 1 >= VOICE_PROMPTS_TOC_SIZE)
+        return false;
+
+    return tableOfContents[pos + 1] > tableOfContents[pos];
+}
+
 void vp_queueStringTableEntry(const char *const *stringTableStringPtr)
 {
     /*
@@ -482,6 +498,12 @@ void vp_queueStringTableEntry(const char *const *stringTableStringPtr)
 
     uint16_t pos = NUM_VOICE_PROMPTS
                  + (stringTableStringPtr - &currentLanguage->languageName);
+
+    // Strings added after the voice data was built have no recording
+    if (!promptRecorded(pos)) {
+        vp_queueString(*stringTableStringPtr, vpAnnounceCommonSymbols);
+        return;
+    }
 
     vp_queuePrompt(pos);
 }
@@ -504,8 +526,7 @@ void vp_play()
 
 void vp_tick()
 {
-    if (platform_getPttStatus()
-        && (voicePromptActive || (currentBeepDuration > 0))) {
+    if (rtx_pttActive() && (voicePromptActive || (currentBeepDuration > 0))) {
         vp_stop();
         return;
     }
@@ -586,13 +607,18 @@ bool vp_sequenceNotEmpty()
     return (vpCurrentSequence.length > 0);
 }
 
+bool vp_beepBusy()
+{
+    return currentBeepDuration != 0;
+}
+
 void vp_beep(uint16_t freq, uint16_t duration)
 {
     if (state.settings.vpLevel < vpBeep)
         return;
 
-    // Do not play a new one if one is playing.
-    if (currentBeepDuration != 0)
+    // Do not play a new one if one is playing, nor over a tone.
+    if ((currentBeepDuration != 0) || tones_playing())
         return;
 
     // avoid extra long beeps!
@@ -614,7 +640,7 @@ void vp_beepSeries(const uint16_t *beepSeries)
     if (state.settings.vpLevel < vpBeep)
         return;
 
-    if (currentBeepDuration != 0)
+    if ((currentBeepDuration != 0) || tones_playing())
         return;
 
     enableSpkOutput();
@@ -622,11 +648,22 @@ void vp_beepSeries(const uint16_t *beepSeries)
     if (beepSeries == NULL)
         return;
 
-    memcpy(beepSeriesBuffer, beepSeries,
-           BEEP_SEQ_BUF_SIZE * sizeof(beepData_t));
-    // Always ensure that the array is terminated!
-    beepSeriesBuffer[BEEP_SEQ_BUF_SIZE - 1].freq = 0;
-    beepSeriesBuffer[BEEP_SEQ_BUF_SIZE - 1].duration = 0;
+    // Copy up to the terminator: the series is shorter than the buffer
+    size_t i;
+    for (i = 0; i < (BEEP_SEQ_BUF_SIZE - 1); i++) {
+        uint16_t freq = beepSeries[2 * i];
+        uint16_t duration = beepSeries[(2 * i) + 1];
+
+        if ((freq == 0) || (duration == 0))
+            break;
+
+        beepSeriesBuffer[i].freq = freq;
+        beepSeriesBuffer[i].duration = duration;
+    }
+
+    // Always ensure that the series is terminated!
+    beepSeriesBuffer[i].freq = 0;
+    beepSeriesBuffer[i].duration = 0;
 
     currentBeepDuration = beepSeriesBuffer[0].duration;
     beepSeriesIndex = 0;

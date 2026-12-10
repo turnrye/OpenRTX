@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+# codeplug: channels.rtxc
+
+# M17 destination picker on the tuner screen. Load the M17 CQ channel (idx 2),
+# then # opens the picker: an empty field over the broadcast and service
+# addresses. Typing filters them, DOWN selects one and ENTER takes it. Pin
+# a strong signal so the saturated S-meter is deterministic (see tuner_tune).
+rssi 0
+wait_stable 5000 3
+key ENTER
+wait_stable
+key DOWN ENTER
+wait_stable
+key DOWN DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync m17_loaded.bmp
+key HASH
+wait_stable
+screenshot_sync m17_dst_open.bmp
+# 2 types A: only ALL starts with it.
+key 2
+wait_stable
+screenshot_sync m17_dst_edit.bmp
+key DOWN
+wait_stable
+screenshot_sync m17_dst_selected.bmp
+key ENTER
+wait_stable
+screenshot_sync m17_dst_picked.bmp
+quit

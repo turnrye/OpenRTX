@@ -17,11 +17,13 @@
 #include <string.h>
 #include "core/utils.h"
 #include <inttypes.h>
-#include "ui/ui_default.h"
 #include "core/beeps.h"
 #include "interfaces/cps_io.h"
 
 const uint16_t BOOT_MELODY[] = { 400, 3, 600, 3, 800, 3, 0, 0 };
+
+/** ASCII DEL, the delete slot of a text field. */
+static const char ASCII_DEL = 0x7F;
 
 static void clearCurrPromptIfNeeded(const enum vpQueueFlags flags)
 {
@@ -123,6 +125,10 @@ void vp_announceRadioMode(const uint8_t mode, const enum vpQueueFlags flags)
 
         case OPMODE_M17:
             vp_queueStringTableEntry(&currentLanguage->m17);
+            break;
+
+        case OPMODE_P25:
+            vp_queueStringTableEntry(&currentLanguage->p25);
             break;
     }
 
@@ -255,6 +261,12 @@ void vp_announceInputChar(const char ch)
 
     vp_flush();
 
+    if (ch == ASCII_DEL) {
+        vp_queueStringTableEntry(&currentLanguage->deleteChar);
+        vp_play();
+        return;
+    }
+
     uint8_t flags = vpAnnounceSpace | vpAnnounceCommonSymbols
                   | vpAnnounceLessCommonSymbols;
 
@@ -287,6 +299,14 @@ void vp_announceError(const enum vpQueueFlags flags)
 {
     clearCurrPromptIfNeeded(flags);
     vp_queueStringTableEntry(&currentLanguage->error);
+    playIfNeeded(flags);
+}
+
+void vp_announceStringTableEntry(const char *const *entry,
+                                 const enum vpQueueFlags flags)
+{
+    clearCurrPromptIfNeeded(flags);
+    vp_queueStringTableEntry(entry);
     playIfNeeded(flags);
 }
 
@@ -424,6 +444,20 @@ void vp_announceTimeslot(const uint8_t timeslot, const enum vpQueueFlags flags)
     }
 
     vp_queueInteger(timeslot);
+    playIfNeeded(flags);
+}
+
+void vp_announceTalkgroup(const uint32_t talkgroup,
+                          const enum vpQueueFlags flags)
+{
+    clearCurrPromptIfNeeded(flags);
+
+    if ((flags & vpqIncludeDescriptions) || (talkgroup == 0))
+        vp_queuePrompt(PROMPT_TALKGROUP);
+
+    if (talkgroup != 0)
+        vp_queueInteger((int)talkgroup);
+
     playIfNeeded(flags);
 }
 
@@ -752,20 +786,6 @@ void vp_announceSettingsVoiceLevel(const enum vpQueueFlags flags)
     playIfNeeded(flags);
 }
 
-void vp_announceSettingsOnOffToggle(const char *const *stringTableStringPtr,
-                                    const enum vpQueueFlags flags, bool val)
-{
-    clearCurrPromptIfNeeded(flags);
-
-    if (flags & vpqIncludeDescriptions)
-        vp_queueStringTableEntry(stringTableStringPtr);
-
-    vp_queueStringTableEntry(val ? &currentLanguage->on :
-                                   &currentLanguage->off);
-
-    playIfNeeded(flags);
-}
-
 void vp_announceSettingsInt(const char *const *stringTableStringPtr,
                             const enum vpQueueFlags flags, int val)
 {
@@ -779,50 +799,19 @@ void vp_announceSettingsInt(const char *const *stringTableStringPtr,
     playIfNeeded(flags);
 }
 
-void vp_announceScreen(uint8_t ui_screen)
+void vp_announceSettingsValue(const char *const *stringTableStringPtr,
+                              const char *value, const uint16_t unit,
+                              const enum vpQueueFlags flags)
 {
-    const enum vpSummaryInfoFlags infoFlags = vpChannelNameOrVFO | vpFrequencies
-                                            | vpRadioMode;
+    clearCurrPromptIfNeeded(flags);
 
-    switch (ui_screen) {
-        case MAIN_VFO:
-            vp_announceChannelSummary(&state.channel, 0, state.bank, infoFlags);
-            break;
+    if (flags & vpqIncludeDescriptions)
+        vp_queueStringTableEntry(stringTableStringPtr);
 
-        case MAIN_MEM:
-            vp_announceChannelSummary(&state.channel, state.channel_index + 1,
-                                      state.bank, infoFlags);
-            break;
+    vp_queueString(value, vpAnnounceCommonSymbols);
+    vp_queuePrompt(unit);
 
-#ifdef CONFIG_GPS
-        case MENU_GPS:
-            vp_announceGPSInfo(vpGPSAll);
-            break;
-#endif
-
-        case MENU_BACKUP:
-            vp_announceBackupScreen();
-            break;
-
-        case MENU_RESTORE:
-            vp_announceRestoreScreen();
-            break;
-
-        case MENU_ABOUT:
-            vp_announceAboutScreen();
-            break;
-
-#ifdef CONFIG_RTC
-        case SETTINGS_TIMEDATE:
-            vp_announceSettingsTimeDate();
-            break;
-#endif
-
-        case SETTINGS_M17:
-            vp_announceBuffer(&currentLanguage->callsign, false, true,
-                              state.settings.callsign);
-            break;
-    }
+    playIfNeeded(flags);
 }
 
 void vp_announceBuffer(const char *const *stringTableStringPtr, bool editMode,

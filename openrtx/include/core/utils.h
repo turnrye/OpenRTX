@@ -8,6 +8,7 @@
 #define UTILS_H
 
 #include "core/datatypes.h"
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -120,6 +121,37 @@ rssi_t sLevelToRssi(const uint8_t slevel);
  * @return tone index or 255 if the tone has not been found
  */
 uint8_t ctcssFreqToIndex(const uint16_t freq);
+
+/**
+ * Encode a code point of the Basic Multilingual Plane as UTF-8.
+ *
+ * @param cp: code point, below 0x10000.
+ * @param out: output of at least three bytes, not NUL-terminated.
+ * @return the number of bytes written.
+ */
+size_t utf8Encode(uint32_t cp, char *out);
+
+/**
+ * FNV-1a hash of no data, the start of a hash.
+ */
+static const uint32_t FNV1A_BASIS = 2166136261u;
+
+/**
+ * Mix a value into an FNV-1a hash.
+ *
+ * @param hash: hash so far, FNV1A_BASIS to start.
+ * @param value: value to mix in.
+ * @return the new hash.
+ */
+uint32_t fnv1a(const uint32_t hash, const uint32_t value);
+
+/**
+ * Check whether a frequency falls inside one of the radio's bands.
+ *
+ * @param freq: frequency in Hz.
+ * @return true if the radio can tune it.
+ */
+bool freqInBand(const freq_t freq);
 
 /**
  * Convert coordinates from decimal value to Q1.23 representation.
