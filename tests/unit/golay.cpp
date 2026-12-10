@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
+#include <cerrno>
 #include <cstdint>
 #include <random>
 #include "core/golay.h"
@@ -221,4 +222,34 @@ TEST_CASE("Golay24 soft decoding rejects a word between two codewords",
     REQUIRE(towardA == 4);
     REQUIRE(towardB == 4);
     REQUIRE(golay24_softDecode(soft.data()) == 0xFFFF);
+}
+
+TEST_CASE("Golay23 corrects 3 bit errors", "[golay]")
+{
+    for (uint16_t data = 0; data < 0x1000; data += 13) {
+        const uint32_t code = golay24_encode(data) >> 1;
+        REQUIRE(golay23_decode(code ^ (generateErrorMask(3) & 0x7FFFFF))
+                == data);
+    }
+}
+
+TEST_CASE("Golay23 resolves six erased bit errors", "[golay]")
+{
+    for (uint16_t data = 0; data < 0x1000; data += 37) {
+        const uint32_t code = golay24_encode(data) >> 1;
+        uint32_t erased = 0;
+        while (__builtin_popcount(erased) < GOLAY23_MAX_ERASURES)
+            erased |= 1U << (rng() % 23);
+
+        uint16_t decoded;
+        REQUIRE(golay23_erasureDecode(code ^ erased, erased, &decoded) == 0);
+        REQUIRE(decoded == data);
+    }
+}
+
+TEST_CASE("Golay23 refuses more erasures than the code resolves", "[golay]")
+{
+    const uint32_t code = golay24_encode(0xABC) >> 1;
+    uint16_t decoded;
+    REQUIRE(golay23_erasureDecode(code ^ 0x7F, 0x7F, &decoded) == -EBADMSG);
 }

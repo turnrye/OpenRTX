@@ -25,6 +25,17 @@ extern "C" {
 #define GOLAY24_FAILED 0xFFFFU
 
 /**
+ * Bits of a Golay (23,12) code word, data then checksum: bits 22 to 0.
+ */
+#define GOLAY23_MASK 0x007FFFFFU
+
+/**
+ * Erasures golay23_erasureDecode() resolves: six, as the code distance is
+ * seven.
+ */
+#define GOLAY23_MAX_ERASURES 6
+
+/**
  * Compute the extended Golay (24,12) code word of a 12-bit value, generator
  * polynomial 0xC75, most significant bit first:
  *
@@ -69,6 +80,33 @@ uint16_t golay24_decode(const uint32_t code);
  * @return the 12-bit value, or GOLAY24_FAILED.
  */
 uint16_t golay24_softDecode(const uint16_t *soft);
+
+/**
+ * Decode a Golay (23,12) code word, correcting up to three errors: the code
+ * is perfect, every word decodes.
+ *
+ * @param code: received code word, bits 22 to 0.
+ * @return the 12-bit value.
+ */
+uint16_t golay23_decode(const uint32_t code);
+
+/**
+ * Decode a Golay (23,12) code word whose unreliable bits are known.
+ *
+ * Combinations of the erased bits, then of the erased bits and of as many
+ * other bits as the code has left to correct, are tried as the errors. Two
+ * code words differ in seven bits at least, so a match is the code word
+ * sent.
+ *
+ * @param code: received code word, bits 22 to 0.
+ * @param erasures: the unreliable bits, numbered as in the code word.
+ * @param data: the 12-bit value.
+ * @return 0 if it is the code word that matches, -EBADMSG if none does, or
+ * the bits are more than GOLAY23_MAX_ERASURES: data is then decoded
+ * from the errors alone, as golay23_decode() does.
+ */
+int golay23_erasureDecode(const uint32_t code, const uint32_t erasures,
+                          uint16_t *data);
 
 #ifdef __cplusplus
 }

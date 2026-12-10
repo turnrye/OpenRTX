@@ -5,7 +5,9 @@
  */
 
 #include "core/golay.h"
+#include <stddef.h>
 #include <stdlib.h>
+#include <errno.h>
 
 /*
  * Data encoding matrix for Golay(24,12) code with generator polynomial 0xC75
@@ -91,6 +93,140 @@ uint16_t golay24_decode(const uint32_t code)
         return GOLAY24_FAILED;
 
     return ((code ^ errors) >> 12) & 0x0FFF;
+}
+
+uint16_t golay23_decode(const uint32_t code)
+{
+    // Odd parity makes the errors odd in number: one or three, which the
+    // extended code always corrects.
+    const uint32_t word23 = code & GOLAY23_MASK;
+    const uint32_t odd = (__builtin_popcount(word23) & 0x01U) ^ 0x01U;
+    const uint32_t word = (word23 << 1) | odd;
+
+    return ((word ^ golay24_errors(word)) >> 12) & 0x0FFF;
+}
+
+/* Syndrome of a Golay (23,12) code word: zero for a code word */
+static uint16_t syndrome23(const uint32_t code)
+{
+    return (code & 0x7FF) ^ (checksum((code >> 11) & 0x0FFF) >> 1);
+}
+
+/*
+ * Errors, among the erased bits, that leave the syndrome: as code word bits,
+ * found in a table of the syndromes of every combination of them. Returns
+ * -ENOENT if no combination does, the table filled for erasedAndFree().
+ */
+static int erasedOnly(const uint8_t *pos, const size_t n, const uint16_t target,
+                      uint16_t *syn, uint32_t *flip, uint32_t *errors)
+{
+    syn[0] = 0;
+    flip[0] = 0;
+
+    for (size_t s = 1; s < ((size_t)1 << n); s++) {
+        const size_t idx = __builtin_ctz(s);
+        const size_t prev = s & (s - 1);
+
+        syn[s] = syn[prev] ^ syndrome23((uint32_t)1 << pos[idx]);
+        flip[s] = flip[prev] | ((uint32_t)1 << pos[idx]);
+        if (syn[s] == target) {
+            *errors = flip[s];
+            return 0;
+        }
+    }
+
+    return -ENOENT;
+}
+
+/*
+ * Errors made of erased bits and up to (6 - n) / 2 bits outside them, the
+ * error budget the code has left: as code word bits, -ENOENT if none fit.
+ */
+static int erasedAndFree(const uint32_t erasures, const size_t n,
+                         const uint16_t target, const uint16_t *syn,
+                         const uint32_t *flip, uint32_t *errors)
+{
+    const size_t budget = (GOLAY23_MAX_ERASURES - n) / 2;
+    const size_t count = (size_t)1 << n;
+    uint8_t others[23];
+    uint16_t fsyn[23];
+    size_t nf = 0;
+
+    if (budget < 1)
+        return -ENOENT;
+
+    for (uint8_t i = 0; i < 23; i++) {
+        if ((erasures & ((uint32_t)1 << i)) == 0)
+            others[nf++] = i;
+    }
+
+    for (size_t a = 0; a < nf; a++) {
+        fsyn[a] = syndrome23((uint32_t)1 << others[a]);
+        for (size_t s = 0; s < count; s++) {
+            if ((syn[s] ^ fsyn[a]) == target) {
+                *errors = flip[s] | ((uint32_t)1 << others[a]);
+                return 0;
+            }
+        }
+    }
+
+    if (budget < 2)
+        return -ENOENT;
+
+    for (size_t a = 0; a < nf; a++) {
+        for (size_t b = a + 1; b < nf; b++) {
+            const uint16_t pair = fsyn[a] ^ fsyn[b];
+
+            for (size_t s = 0; s < count; s++) {
+                if ((syn[s] ^ pair) == target) {
+                    *errors = flip[s] | ((uint32_t)1 << others[a])
+                            | ((uint32_t)1 << others[b]);
+                    return 0;
+                }
+            }
+        }
+    }
+
+    return -ENOENT;
+}
+
+int golay23_erasureDecode(const uint32_t code, const uint32_t erasures,
+                          uint16_t *data)
+{
+    const uint32_t word = code & GOLAY23_MASK;
+    const uint32_t mask = erasures & GOLAY23_MASK;
+    uint16_t syn[1 << GOLAY23_MAX_ERASURES];
+    uint32_t flip[1 << GOLAY23_MAX_ERASURES];
+    uint8_t pos[GOLAY23_MAX_ERASURES];
+    uint32_t errors = 0;
+    size_t n = 0;
+
+    if (mask == 0) {
+        *data = golay23_decode(word);
+        return 0;
+    }
+
+    for (uint8_t i = 0; i < 23; i++) {
+        if ((mask & ((uint32_t)1 << i)) == 0)
+            continue;
+
+        if (n == GOLAY23_MAX_ERASURES) {
+            *data = golay23_decode(word);
+            return -EBADMSG;
+        }
+
+        pos[n++] = i;
+    }
+
+    const uint16_t target = syndrome23(word);
+    if ((target == 0) || (erasedOnly(pos, n, target, syn, flip, &errors) == 0)
+        || (erasedAndFree(mask, n, target, syn, flip, &errors) == 0)) {
+        *data = (word ^ errors) >> 11;
+        return 0;
+    }
+
+    *data = golay23_decode(word);
+    return -EBADMSG;
 }
 
 /**
