@@ -182,6 +182,7 @@ void Demodulator::reset()
     dsp_resetState(dcBlock);
     std::fill(firHist.get(), firHist.get() + (2 * profile->rxTapsLen), 0.0f);
     history.fill(0);
+    historyHead = 0;
     peakCorr.fill(0);
     phaseBits.fill(0);
     correlator.reset();
@@ -354,8 +355,11 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
 inline void Demodulator::timingSample(const int16_t sample)
 {
     if (profile->timing == Timing::SYNC_PEAK) {
-        std::copy(history.begin() + 1, history.end(), history.begin());
-        history.back() = sample;
+        // A ring written twice, so that the last HISTORY_SAMPLES samples
+        // are in a row from the oldest one, the newest last.
+        history[historyHead] = sample;
+        history[historyHead + HISTORY_SAMPLES] = sample;
+        historyHead = (historyHead + 1) & (HISTORY_SAMPLES - 1);
         return;
     }
 
@@ -456,7 +460,8 @@ void Demodulator::keepPeak()
 
 float Demodulator::peakSymbol()
 {
-    float value = cubicInterpolate(&history[CENTRE_WINDOW], symbolFrac);
+    const int16_t *window = &history[historyHead];
+    float value = cubicInterpolate(&window[CENTRE_WINDOW], symbolFrac);
     symbolBase += samplesPerSymbol;
     return value;
 }
@@ -823,16 +828,17 @@ void Demodulator::trackTiming(const float value)
         return;
 
     /*
-     * The symbol centre lies symbolFrac after history[CENTRE_WINDOW + 1];
+     * The symbol centre lies symbolFrac after window[CENTRE_WINDOW + 1];
      * half a symbol earlier, two and a half samples at five samples per
      * symbol, is in the window two or three samples before.
      */
+    const int16_t *window = &history[historyHead];
     float middle;
     if (symbolFrac >= 0.5f)
-        middle = cubicInterpolate(&history[CENTRE_WINDOW - 2],
+        middle = cubicInterpolate(&window[CENTRE_WINDOW - 2],
                                   symbolFrac - 0.5f);
     else
-        middle = cubicInterpolate(&history[CENTRE_WINDOW - 3],
+        middle = cubicInterpolate(&window[CENTRE_WINDOW - 3],
                                   symbolFrac + 0.5f);
 
     auto outer = devEstimator.outerDeviation();

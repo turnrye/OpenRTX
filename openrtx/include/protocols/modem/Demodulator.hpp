@@ -432,6 +432,8 @@ private:
      * before hold the half-way sample of the timing tracker.
      */
     static constexpr size_t HISTORY_SAMPLES = 8;
+    static_assert((HISTORY_SAMPLES & (HISTORY_SAMPLES - 1)) == 0,
+                  "The history ring wraps with a mask");
     static constexpr size_t CENTRE_WINDOW = 4;
 
     /*
@@ -482,7 +484,7 @@ private:
     float foldInverse;    ///< 1 / foldPeriod, 0 likewise
     float learntFold;     ///< Fold period of the last verified syncword
     float corrThreshold;  ///< Mean |sample|
-    std::array<int16_t, HISTORY_SAMPLES> history;          ///< SYNC_PEAK
+    std::array<int16_t, 2 * HISTORY_SAMPLES> history;      ///< SYNC_PEAK
     std::array<int32_t, Synchronizer::MAX_SPS> peakCorr;   ///< SYNC_PEAK
     std::array<uint32_t, Synchronizer::MAX_SPS> phaseBits; ///< PATTERN
     uint32_t bestSample;   ///< PATTERN: sample of the best correlation
@@ -490,6 +492,7 @@ private:
     float crossingError;   ///< CROSSING_LOOP: mean crossing error
     uint16_t frameIndex;   ///< Symbols of the frame received
     uint8_t samplingPoint; ///< ZERO_CROSSING: phase of the symbol centre
+    uint8_t historyHead;   ///< SYNC_PEAK: oldest sample of the history
     uint8_t countdown;     ///< PICK, CROSSING_LOOP: samples to the next step
     uint8_t sinceSymbol;   ///< CROSSING_LOOP: samples since the last symbol
     uint8_t pattern;       ///< PATTERN: index of the pattern found
