@@ -131,6 +131,15 @@ public:
     void groupAck(const uint32_t dst, const bool rejected);
 
     /**
+     * Queue a D-NWRK-BROADCAST that tells of one cell around this one,
+     * in the same band and network.
+     *
+     * @param dst: who it is for.
+     * @param carrier: main carrier number of the neighbour cell.
+     */
+    void neighbour(const uint32_t dst, const uint16_t carrier);
+
+    /**
      * Queue a D-ATTACH/DETACH GROUP IDENTITY: the cell gives a mobile a
      * group, or takes it back.
      *

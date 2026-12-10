@@ -40,6 +40,8 @@ static constexpr uint8_t ACCESS_WAIT = 5;       // WT
 static constexpr uint8_t ACCESS_SENDINGS = 5;   // Nu
 static constexpr uint32_t MLE_CMCE = 2;
 static constexpr uint32_t MLE_MM = 1;
+static constexpr uint32_t MLE_MLE = 5;
+static constexpr uint32_t MLE_NWRK_BROADCAST = 2;
 static constexpr uint32_t PARTY_SSI = 1;
 static constexpr size_t SSI_BITS = 24;
 static constexpr size_t CALL_ID_BITS = 14;
@@ -254,6 +256,28 @@ void TetraDownlink::groupAssign(const uint32_t dst, const uint32_t gssi,
     pdu.put(0, 2);     // a GSSI
     pdu.put(gssi, SSI_BITS);
     pdu.put(0, 1);     // no further element
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::neighbour(const uint32_t dst, const uint16_t carrier)
+{
+    TetraBits pdu;
+    pdu.put(LLC_BL_UDATA, 4);
+    pdu.put(MLE_MLE, 3);
+    pdu.put(MLE_NWRK_BROADCAST, 3);
+    pdu.put(0, 16); // cell re-select parameters
+    pdu.put(0, 2);  // load of the cell not known
+    pdu.put(1, 1);  // optional elements follow
+    pdu.put(0, 1);  // no network time
+    pdu.put(1, 1);  // neighbour cells
+    pdu.put(1, 3);  // one of them
+    pdu.put(1, 5);  // its identifier
+    pdu.put(0, 2);  // no kind of reselection announced
+    pdu.put(0, 1);  // not synchronised to this cell
+    pdu.put(0, 2);  // load not known
+    pdu.put(carrier, 12);
+    pdu.put(0, 1);  // nothing optional about it
 
     resource(dst, pdu, TetraBits(), 0);
 }

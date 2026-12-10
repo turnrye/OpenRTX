@@ -79,6 +79,7 @@ constexpr size_t OpMode_TETRA::GROUP_DYNAMIC;
 constexpr size_t OpMode_TETRA::GROUPS;
 constexpr uint32_t OpMode_TETRA::NO_GROUP;
 constexpr uint8_t OpMode_TETRA::TRAFFIC_HOLD;
+constexpr uint32_t OpMode_TETRA::RESELECT_SAMPLES;
 
 OpMode_TETRA *OpMode_TETRA::active = nullptr;
 
@@ -105,10 +106,11 @@ static void setPacketError(struct pktDesc *packet, const int error)
 OpMode_TETRA::OpMode_TETRA() :
     rxPacket(nullptr), txPacket(nullptr), reportPacket(nullptr),
     current(nullptr), setup(), call(), stats(), homeRx(0), homeTx(0),
-    trafficRx(0), trafficTx(0), cellTx(0), rxSamples(0), reportDeadline(0),
-    rxAudioPath(-1), txAudioPath(-1), trafficAge(0), posSeq(0), txPriority(0),
-    startRx(false), wasBusy(false), pttHeld(false), following(false),
-    receiving(false), txRefused(false), rejectTone(false), haveMessage(false)
+    trafficRx(0), trafficTx(0), cellTx(0), rxSamples(0), heardAt(0),
+    neighbourCount(0), nextNeighbour(0), reportDeadline(0), rxAudioPath(-1),
+    txAudioPath(-1), trafficAge(0), posSeq(0), txPriority(0), startRx(false),
+    wasBusy(false), pttHeld(false), following(false), receiving(false),
+    txRefused(false), rejectTone(false), haveMessage(false), neighbours()
 {
 }
 
@@ -711,6 +713,7 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
         radio_enableRx();
         ctx->receiver.restart();
         rxSamples = 0;
+        heardAt = 0;
         call = {};
         following = false;
         trafficAge = TRAFFIC_HOLD;
@@ -744,6 +747,13 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
     // The synchronisation lost takes the call with it
     if (call.valid && (ctx->receiver.locked() == false))
         endCall();
+
+    // A cell that stays away is left for one of its neighbours
+    if (ctx->receiver.locked() || setup.direct)
+        heardAt = rxSamples;
+    else if ((neighbourCount != 0)
+             && ((rxSamples - heardAt) >= RESELECT_SAMPLES))
+        reselect(status);
 
     receiving = call.valid && (trafficAge < TRAFFIC_HOLD);
 
@@ -782,9 +792,12 @@ void OpMode_TETRA::configure(rtxStatus_t *const status, const bool newCfg)
     if ((newCfg == false) && ctx->built)
         return;
 
-    // A new configuration carries the frequencies of the channel
+    // A new configuration carries the frequencies of the channel, whose
+    // neighbours are not known yet
     homeRx = status->rxFrequency;
     homeTx = status->txFrequency;
+    neighbourCount = 0;
+    nextNeighbour = 0;
 
     Setup wanted = {};
     wanted.frequency = homeRx;
@@ -917,6 +930,11 @@ void OpMode_TETRA::onEvent(const struct tetra_event *ev)
         case TETRA_EV_SDS:
             if (ev->uplink == false)
                 onSds(ev->u.sds);
+            break;
+
+        case TETRA_EV_NETWORK:
+            if (ev->uplink == false)
+                onNetwork(*ev->u.network);
             break;
 
         default:
@@ -1129,6 +1147,39 @@ void OpMode_TETRA::onSds(const struct tetra_sds &sds)
     message.group = (sds.dst_ssi != setup.issi) ? 1 : 0;
     haveMessage = true;
     stats.messages += 1;
+}
+
+void OpMode_TETRA::onNetwork(const struct tetra_network &network)
+{
+    // A cell reached from a neighbour keeps the list that led to it
+    if (following || (network.nneighbours == 0))
+        return;
+
+    neighbourCount = 0;
+    nextNeighbour = 0;
+    for (uint8_t i = 0; i < network.nneighbours; i++) {
+        const uint32_t frequency = network.neighbour[i].dl_freq_hz;
+        if ((frequency != 0) && (frequency != homeRx))
+            neighbours[neighbourCount++] = frequency;
+    }
+}
+
+void OpMode_TETRA::reselect(rtxStatus_t *const status)
+{
+    // The uplink keeps its distance to the downlink until the system
+    // information of the new cell tells where it is
+    const uint32_t left = homeRx;
+    homeRx = neighbours[nextNeighbour];
+    homeTx += homeRx - left;
+    neighbours[nextNeighbour] = left;
+    nextNeighbour = static_cast<uint8_t>((nextNeighbour + 1) % neighbourCount);
+    cellTx = 0;
+
+    following = false;
+    ctx->receiver.restart();
+    heardAt = rxSamples;
+    stats.retunes += 1;
+    tune(status);
 }
 
 bool OpMode_TETRA::onRetune(const struct tetra_retune &retune)

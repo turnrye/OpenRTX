@@ -330,6 +330,22 @@ private:
     bool onRetune(const struct tetra_retune &retune);
 
     /**
+     * Keep the main carriers of the cells around the one heard.
+     *
+     * @param network: the network broadcast of the cell.
+     */
+    void onNetwork(const struct tetra_network &network);
+
+    /**
+     * Leave a cell that is no longer heard for the next of its neighbours:
+     * the cell left takes its place in the list, so that the search comes
+     * back to it.
+     *
+     * @param status: rtx status.
+     */
+    void reselect(rtxStatus_t *const status);
+
+    /**
      * Keep the position a unit sent, for the stations list.
      *
      * @param src: the unit.
@@ -385,7 +401,10 @@ private:
     static constexpr uint32_t NO_GROUP = 0xFFFFFFFF;
     static constexpr uint8_t TRAFFIC_HOLD = 12; ///< Blocks a slot lasts.
 
-    static OpMode_TETRA *active;                ///< Enabled instance, or null.
+    /// Samples without the cell before one of its neighbours is tried: 5 s.
+    static constexpr uint32_t RESELECT_SAMPLES = 240000;
+
+    static OpMode_TETRA *active;            ///< Enabled instance, or null.
 
     std::unique_ptr<Context> ctx;           ///< Receive chain, while enabled.
     std::atomic<struct pktDesc *> rxPacket; ///< Descriptor to receive into.
@@ -401,6 +420,9 @@ private:
     uint32_t trafficTx;                     ///< Its uplink.
     uint32_t cellTx;                        ///< Uplink of the cell, or 0.
     uint32_t rxSamples;                     ///< Samples received so far.
+    uint32_t heardAt;                       ///< rxSamples with a cell heard.
+    uint8_t neighbourCount;                 ///< Neighbour cells known.
+    uint8_t nextNeighbour;                  ///< The one tried next.
     uint32_t reportDeadline;                ///< Sample the report is due by.
     pathId rxAudioPath;                     ///< Speaker path, or -1.
     pathId txAudioPath;                     ///< Microphone path, or -1.
@@ -415,6 +437,9 @@ private:
     bool txRefused;                         ///< The PTT held was refused.
     bool rejectTone;                        ///< The reject tone plays.
     bool haveMessage;                       ///< A message waits.
+
+    /// Main carriers of the cells around the one heard.
+    std::array<uint32_t, TETRA_MAX_NEIGHBOURS> neighbours;
 };
 
 #endif /* OPMODE_TETRA_H */

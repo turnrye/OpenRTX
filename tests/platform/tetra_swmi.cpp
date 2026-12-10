@@ -113,6 +113,7 @@ struct swmi {
     uint32_t offFrequency; ///< Of which not on the uplink frequency.
     double worstTiming;    ///< Largest timing error, samples.
     bool talking;          ///< The cell sends speech.
+    bool silent;           ///< The cell is off the air.
     bool quit;
 };
 
@@ -514,6 +515,11 @@ static void command(struct swmi &s, const std::string &line)
         s.callId = s.nextCall++;
         s.cell.setup(a, b, true, s.callId, CALL_CARRIER, CALL_SLOT, MARKER);
         sendSpeech(s, 60, a);
+    } else if (strcmp(word, "neighbour") == 0) {
+        s.cell.neighbour(s.opts.issi, static_cast<uint16_t>(a));
+    } else if (strcmp(word, "silent") == 0) {
+        // The cell goes off the air, or comes back
+        s.silent = (a != 0);
     } else if (strcmp(word, "stats") == 0) {
         stats(s);
     } else if (strcmp(word, "quit") == 0) {
@@ -613,7 +619,9 @@ static int run(struct swmi &s)
 
     const size_t limit = (s.opts.seconds * 48000ull) / SLOT_SAMPLES;
     while ((s.quit == false) && (s.slot < limit)) {
-        const std::vector<int16_t> samples = render(s, slots);
+        std::vector<int16_t> samples = render(s, slots);
+        if (s.silent)
+            std::fill(samples.begin(), samples.end(), 0);
         const char *data = reinterpret_cast<const char *>(samples.data());
         size_t left = samples.size() * sizeof(int16_t);
         while (left > 0) {
@@ -693,6 +701,7 @@ int main(int argc, char *argv[])
 
     auto s = std::make_unique<struct swmi>(opts.uplink);
     s->opts = opts;
+    s->silent = false;
     s->log = fopen(s->opts.log, "w");
     if (s->log == nullptr) {
         puts("Error: cannot write the log");

@@ -638,6 +638,19 @@ def trunked_station(binary, build, work):
                         lambda: len(cell.heard("disconnect 1001")) == 2
                         and cell.state(Cell.IDLE))
 
+        # The cell tells of a neighbour, then goes off the air: the
+        # station looks for it there, and registers when it is back
+        cell.tell("neighbour 3720")
+        time.sleep(4.0)
+        moves = cell.audio()[5]
+        cell.tell("silent 1")
+        ok &= cell.wait("the neighbour cell tried",
+                        lambda: cell.audio()[5] > moves, 60)
+        cell.tell("silent 0")
+        ok &= cell.wait("registered on the cell found",
+                        lambda: len(cell.heard("location 1001")) == 4
+                        and cell.state(Cell.IDLE))
+
         # What the base station made of the uplink
         cell.tell("stats")
         ok &= cell.wait("statistics of the cell",
