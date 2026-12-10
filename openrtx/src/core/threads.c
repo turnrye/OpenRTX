@@ -15,6 +15,7 @@
 #include "interfaces/radio.h"
 #include "core/event.h"
 #include "rtx/rtx.h"
+#include <stdlib.h>
 #include <string.h>
 #include "core/utils.h"
 #include "core/input.h"
