@@ -13,9 +13,15 @@
  * Threads' stack sizes
  */
 #define UI_THREAD_STKSIZE     2048
+#ifdef CONFIG_TETRA
+// The TETRA layer 2 and 3 run on the RTX thread
+#define RTX_THREAD_STKSIZE    4096
+#else
 #define RTX_THREAD_STKSIZE    2048
+#endif
 #define CODEC2_THREAD_STKSIZE 16384
 #define IMBE_THREAD_STKSIZE   16384
+#define TETRA_THREAD_STKSIZE  8192
 #define AUDIO_THREAD_STKSIZE  512
 #define USB_THREAD_STKSIZE    1024
 #define USB_THREAD_STKSIZE    1024

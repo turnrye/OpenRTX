@@ -127,10 +127,10 @@ TEST_CASE("Settings default to a 10 s call hang time, answering calls",
     REQUIRE(default_settings._call_reserved == 0);
 }
 
-static_assert(sizeof(struct settings)
+static_assert(offsetof(struct settings, tetra_issi)
                   == offsetof(struct settings, dstar_message)
                          + sizeof(settings::dstar_message),
-              "the D-STAR message is the last setting");
+              "the TETRA settings follow the D-STAR message");
 
 TEST_CASE("Settings default to a D-STAR simplex call to all", "[settings]")
 {
@@ -139,4 +139,35 @@ TEST_CASE("Settings default to a D-STAR simplex call to all", "[settings]")
     REQUIRE(strcmp(default_settings.dstar_rpt1, "DIRECT") == 0);
     REQUIRE(strcmp(default_settings.dstar_rpt2, "DIRECT") == 0);
     REQUIRE(strcmp(default_settings.dstar_message, "OpenRTX") == 0);
+}
+
+static_assert(sizeof(struct settings)
+                  == offsetof(struct settings, tetra_mnc) + sizeof(uint16_t)
+                         + 1,
+              "the TETRA bit fields take a single byte, the last one");
+
+TEST_CASE("Settings keep each TETRA bit field in its place", "[settings]")
+{
+    struct settings s;
+    memset(&s, 0, sizeof(s));
+    const uint8_t *flags = reinterpret_cast<const uint8_t *>(&s)
+                         + sizeof(struct settings) - 1;
+
+    s.tetra_direct = 1;
+    REQUIRE(*flags == 0x01);
+    s.tetra_private_call = 1;
+    REQUIRE(*flags == 0x03);
+    s.tetra_rx_all = 1;
+    REQUIRE(*flags == 0x07);
+}
+
+TEST_CASE("Settings default to TETRA direct mode and group calls", "[settings]")
+{
+    REQUIRE(default_settings.tetra_issi == 0);
+    REQUIRE(default_settings.tetra_dstId == 1);
+    REQUIRE(default_settings.tetra_mcc == TETRA_MCC_DEFAULT);
+    REQUIRE(default_settings.tetra_mnc == TETRA_MNC_DEFAULT);
+    REQUIRE(default_settings.tetra_direct == 1);
+    REQUIRE(default_settings.tetra_private_call == 0);
+    REQUIRE(default_settings.tetra_rx_all == 1);
 }

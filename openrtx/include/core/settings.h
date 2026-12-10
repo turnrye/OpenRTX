@@ -170,8 +170,35 @@ struct settings
     char     dstar_rpt1[9];        ///< D-STAR RPT1: the repeater, or DIRECT
     char     dstar_rpt2[9];        ///< D-STAR RPT2: its gateway, or DIRECT
     char     dstar_message[21];    ///< D-STAR slow data text message
+    uint32_t tetra_issi;           ///< TETRA individual identity, 0 when unset
+    uint32_t tetra_dstId;          ///< TETRA group or unit we call
+    uint16_t tetra_mcc;            ///< TETRA country code, 10 bits
+    uint16_t tetra_mnc;            ///< TETRA network code, 14 bits
+    uint8_t  tetra_direct       : 1, ///< TETRA direct mode, not trunked
+             tetra_private_call : 1, ///< Call a TETRA unit, not a group
+             tetra_rx_all       : 1, ///< Play every TETRA call
+             _tetra_reserved    : 5; ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
+
+/**
+ * Largest TETRA short subscriber identity: the 24 bit value with all bits
+ * set is the broadcast address.
+ */
+#define TETRA_SSI_MAX 0xFFFFFEu
+
+/**
+ * Largest TETRA mobile country code and mobile network code.
+ */
+#define TETRA_MCC_MAX 1023u
+#define TETRA_MNC_MAX 16383u
+
+/**
+ * The TETRA network identity radios leave the factory with, 901 being the
+ * country code of the international networks.
+ */
+#define TETRA_MCC_DEFAULT 901u
+#define TETRA_MNC_DEFAULT 9999u
 
 static const struct settings default_settings =
 {
@@ -222,6 +249,14 @@ static const struct settings default_settings =
     "DIRECT",                     // D-STAR RPT1, simplex
     "DIRECT",                     // D-STAR RPT2, simplex
     "OpenRTX",                    // Default D-STAR message
+    0,                            // TETRA identity unset
+    1,                            // TETRA group 1
+    TETRA_MCC_DEFAULT,            // TETRA country code of the test networks
+    TETRA_MNC_DEFAULT,            // TETRA network code
+    1,                            // TETRA direct mode
+    0,                            // TETRA group calls
+    1,                            // Play every TETRA call
+    0,                            // not used
 };
 
 /**

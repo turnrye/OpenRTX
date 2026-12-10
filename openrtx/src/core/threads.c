@@ -30,9 +30,11 @@
 #if defined(CONFIG_DSTAR)
 #include "core/dstar_stations.h"
 #endif
+#include "core/tetra_stations.h"
 #include "protocols/M17/MessageSource.h"
 #include "protocols/DMR/MessageSource.h"
 #include "protocols/P25/MessageSource.h"
+#include "protocols/TETRA/MessageSource.h"
 #include "core/beeps.h"
 #include "core/dmr_debug.h"
 
@@ -112,6 +114,10 @@ void *ui_threadFunc(void *arg)
     messages_registerSource(&p25_sms_src);
     #endif
 
+    #if defined(CONFIG_TETRA) && defined(CONFIG_MESSAGES)
+    messages_registerSource(&tetra_sds_src);
+    #endif
+
     #if defined(CONFIG_STATIONS)
     // Without memory for it the station list just stays empty
     stations_init();
@@ -165,6 +171,10 @@ void *ui_threadFunc(void *arg)
 
         #if defined(CONFIG_DSTAR) && defined(CONFIG_STATIONS)
         dstarStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
+        #endif
+
+        #if defined(CONFIG_TETRA) && defined(CONFIG_STATIONS)
+        tetraStations_update(rtx_getStatus(), (uint32_t)(time / 1000));
         #endif
 
         #if defined(CONFIG_CAT_DEBUG) && defined(CONFIG_STATIONS)
@@ -236,6 +246,17 @@ void *ui_threadFunc(void *arg)
             strncpy(rtx_cfg.dstarMessage, state.settings.dstar_message,
                     sizeof(rtx_cfg.dstarMessage));
             #endif
+
+#ifdef CONFIG_TETRA
+            // Copy new TETRA identities and options
+            rtx_cfg.tetraIssi        = state.settings.tetra_issi;
+            rtx_cfg.tetraDstId       = state.settings.tetra_dstId;
+            rtx_cfg.tetraMcc         = state.settings.tetra_mcc;
+            rtx_cfg.tetraMnc         = state.settings.tetra_mnc;
+            rtx_cfg.tetraDirect      = state.settings.tetra_direct;
+            rtx_cfg.tetraPrivateCall = state.settings.tetra_private_call;
+            rtx_cfg.tetraRxAll       = state.settings.tetra_rx_all;
+#endif
 
             pthread_mutex_unlock(&rtx_mutex);
 

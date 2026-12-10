@@ -193,6 +193,36 @@ typedef struct {
     uint8_t                 : 7;
 #endif
 
+#ifdef CONFIG_TETRA
+    uint32_t tetraIssi;           /**< TETRA own individual identity    */
+    uint32_t tetraDstId;          /**< TETRA group or unit we call      */
+    uint16_t tetraMcc;            /**< TETRA own country code           */
+    uint16_t tetraMnc;            /**< TETRA own network code           */
+    uint8_t tetraDirect      : 1; /**< TETRA direct mode, not trunked  */
+    uint8_t tetraPrivateCall : 1; /**< TETRA call a unit, not a group  */
+    uint8_t tetraRxAll       : 1; /**< TETRA play every call           */
+    uint8_t                  : 5;
+
+    uint32_t tetraRxSrcId;        /**< TETRA talker of the call heard   */
+    uint32_t tetraRxDstId;        /**< TETRA called party of that call  */
+    uint32_t tetraRxPosSrcId;     /**< TETRA unit that sent a position  */
+    int32_t tetraRxLatitude;      /**< Its latitude, microdegrees       */
+    int32_t tetraRxLongitude;     /**< Its longitude, microdegrees      */
+    uint16_t tetraRxMcc;          /**< TETRA country code of the cell   */
+    uint16_t tetraRxMnc;          /**< TETRA network code of the cell   */
+    uint16_t tetraRxArea;         /**< TETRA location area of the cell  */
+    int16_t tetraRxOffset;        /**< TETRA carrier offset heard, Hz   */
+    uint8_t tetraRxPosSeq;        /**< Bumped per position, 0 = none    */
+    uint8_t tetraRxColour;        /**< TETRA colour code of the cell    */
+    uint8_t tetraRxSync      : 1; /**< TETRA frame structure followed  */
+    uint8_t tetraRxCell      : 1; /**< TETRA cell fields are valid     */
+    uint8_t tetraRxCall      : 1; /**< TETRA call fields are valid     */
+    uint8_t tetraRxGroup     : 1; /**< TETRA call heard is to a group  */
+    uint8_t tetraRxEncrypted : 1; /**< TETRA call heard is encrypted   */
+    uint8_t tetraRxTraffic   : 1; /**< TETRA on a traffic channel      */
+    uint8_t                  : 2;
+#endif
+
     struct {
         uint8_t seq;      /**< Bumped for each GNSS metadata received   */
         uint8_t valid;    /**< Bit 0 coordinates, 1 altitude, 2 velocity */
@@ -221,12 +251,13 @@ enum bandwidth {
  * \enum opmode Enumeration type defining the current rtx operating mode.
  */
 enum opmode {
-    OPMODE_NONE = 0, /**< No opMode selected */
-    OPMODE_FM = 1,   /**< Analog FM          */
-    OPMODE_DMR = 2,  /**< DMR                */
-    OPMODE_M17 = 3,  /**< M17                */
-    OPMODE_P25 = 4,  /**< P25                */
-    OPMODE_DSTAR = 5 /**< D-STAR             */
+    OPMODE_NONE = 0,  /**< No opMode selected */
+    OPMODE_FM = 1,    /**< Analog FM          */
+    OPMODE_DMR = 2,   /**< DMR                */
+    OPMODE_M17 = 3,   /**< M17                */
+    OPMODE_P25 = 4,   /**< P25                */
+    OPMODE_DSTAR = 5, /**< D-STAR             */
+    OPMODE_TETRA = 6, /**< TETRA              */
 };
 
 /**

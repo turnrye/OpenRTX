@@ -296,6 +296,21 @@ void state_init()
      * (TIA-102.BAAD-B 6.2.1.3); powering off clears it too, so a radio is
      * never switched on into emergency calls.
      */
+    // Settings saved before TETRA existed carry any value
+    if ((state.settings.tetra_issi > TETRA_SSI_MAX)
+        || (state.settings.tetra_dstId == 0)
+        || (state.settings.tetra_dstId > TETRA_SSI_MAX)
+        || (state.settings.tetra_mcc > TETRA_MCC_MAX)
+        || (state.settings.tetra_mnc > TETRA_MNC_MAX)
+        || (state.settings.tetra_mcc == 0)) {
+        state.settings.tetra_issi = default_settings.tetra_issi;
+        state.settings.tetra_dstId = default_settings.tetra_dstId;
+        state.settings.tetra_mcc = default_settings.tetra_mcc;
+        state.settings.tetra_mnc = default_settings.tetra_mnc;
+        state.settings.tetra_direct = default_settings.tetra_direct;
+        state.settings.tetra_private_call = 0;
+        state.settings.tetra_rx_all = default_settings.tetra_rx_all;
+    }
     state.settings.p25_emergency = 0;
 
     debouncer_init(&settingsDb, &state.settings, sizeof(state.settings));

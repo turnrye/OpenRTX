@@ -26,7 +26,9 @@
  * per message protocol the target enables, and never fewer than two.
  */
 #ifndef CONFIG_MESSAGES_MAX_SOURCES
-#if defined(CONFIG_M17_SMS) && defined(CONFIG_DMR_TEXT) \
+#if defined(CONFIG_TETRA)
+#define CONFIG_MESSAGES_MAX_SOURCES 4
+#elif defined(CONFIG_M17_SMS) && defined(CONFIG_DMR_TEXT) \
     && defined(CONFIG_P25_SMS)
 #define CONFIG_MESSAGES_MAX_SOURCES 3
 #else
