@@ -6,6 +6,7 @@
 
 #include "emulator/emulator.h"
 #include "interfaces/radio.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 #include <cstdio>
 #include <string>
 
@@ -72,4 +73,14 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return OFF;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    // The emulator models the receive path of a CS7000-PLUS
+    (void) path;
+    *calibration = &dqpskCal_AK2365A_model;
+
+    return 0;
 }

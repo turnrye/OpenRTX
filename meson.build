@@ -1707,22 +1707,20 @@ tetra_acelp_test = executable('tetra_acelp_test',
 # Host tool that gives a recording of a radio's baseband to the receiver of
 # the firmware, see docs/tetra_calibration.md. It runs the calibration of the
 # CS7000-PLUS, not the model of it the emulator runs.
-tetra_replay_src = ['platform/drivers/baseband/dqpsk_cal_AK2365A.c',
-                    'tests/platform/tetra_replay.cpp']
-foreach s : unit_test_src
-    if s != 'platform/drivers/baseband/dqpsk_cal_AK2365A_model.c'
-        tetra_replay_src += s
-    endif
-endforeach
 tetra_replay = executable('tetra_replay',
-                          sources : tetra_replay_src,
+                          sources : unit_test_src +
+                                    ['platform/drivers/baseband/dqpsk_cal_AK2365A.c',
+                                     'tests/platform/tetra_replay.cpp'],
                           kwargs : unit_test_opts + {'build_by_default' : false})
 
 # The same with the model of the receive path the emulator runs, for the
 # basebands of tetra_baseband and of the emulator's own recordings
 tetra_replay_model = executable('tetra_replay_model',
                           sources : unit_test_src + ['tests/platform/tetra_replay.cpp'],
-                          kwargs : unit_test_opts + {'build_by_default' : false})
+                          kwargs : unit_test_opts +
+                                   {'cpp_args' : linux_cpp_args +
+                                                 ['-DTETRA_REPLAY_MODEL'],
+                                    'build_by_default' : false})
 
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband

@@ -52,6 +52,21 @@ void radio_terminate();
  */
 int radio_setOpmode(const enum opmode mode);
 
+struct dqpskCalibration;
+
+/**
+ * Calibration of a receive path, for a demodulator that needs to know the
+ * radio's IF filter and FM detector: see struct dqpskCalibration. It is
+ * data the radio measured, not a property of a mode.
+ *
+ * @param path: the receive path, as the mode states it.
+ * @param calibration: the calibration, valid while the firmware runs.
+ * @return 0 on success, -ENOTSUP if the radio has no calibration for the
+ * receive path.
+ */
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration);
+
 /**
  * Check if digital squelch is opened, that is if a CTC/DCS code is being
  * detected.

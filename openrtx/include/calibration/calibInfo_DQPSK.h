@@ -24,7 +24,7 @@ extern "C" {
  * behind: see Modem::DqpskDemodulator and Modem::MlseDetector. These are
  * properties of a radio's IF filter and FM detector, measured on it, not of
  * a mode. tests/platform/dqpsk_caltable.cpp makes them from a capture of
- * the receiver's baseband.
+ * the receiver's baseband; radio_rxCalibration() hands them out.
  */
 struct dqpskCalibration {
     const int16_t *table; ///< DQPSK_TABLE_SIZE expected observations.
@@ -56,13 +56,6 @@ struct dqpskCalibration {
      */
     int16_t burstTaps[6];
 };
-
-/**
- * Calibration of the receiver of this radio. A target that has a mode using
- * the pi/4-DQPSK demodulator links the file that defines it for its
- * receiver chain, from platform/drivers/baseband.
- */
-extern const struct dqpskCalibration dqpskRxCalibration;
 
 #ifdef __cplusplus
 }

@@ -24,7 +24,7 @@
 #include "DqpskChannel.hpp"
 #include "TetraSignal.hpp"
 #include "TetraVoice.hpp"
-#include "calibration/calibInfo_DQPSK.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 #include "core/utils.h"
 #include "protocols/TETRA/Receiver.hpp"
 #include "protocols/TETRA/Speech.hpp"
@@ -270,7 +270,7 @@ TEST_CASE("TETRA receiver finds a cell again after it jumped or went away",
     static constexpr size_t CUTS[] = { 0, 1001, 2503 };
     auto h = std::make_unique<struct heard>();
     TETRA::Receiver rx;
-    rx.init(TETRA::Mode::TMO, config(*h), dqpskRxCalibration);
+    rx.init(TETRA::Mode::TMO, config(*h), dqpskCal_AK2365A_model);
 
     // What the cell gives when nothing came before it
     receive(rx, cellBaseband(MULTIFRAMES, 0), 0);
@@ -330,7 +330,7 @@ TEST_CASE("TETRA receiver follows a trunked cell behind the radio's front end",
     static constexpr int32_t SLOT_SAMPLES = 680;
     static constexpr int32_t FIRST_FRAME = 17;
     TETRA::Receiver rx;
-    rx.init(TETRA::Mode::TMO, config(*h), dqpskRxCalibration);
+    rx.init(TETRA::Mode::TMO, config(*h), dqpskCal_AK2365A_model);
     const std::vector<int16_t> baseband = channel.samples();
     int32_t worst = 0;
     size_t timed = 0;
@@ -428,7 +428,7 @@ TEST_CASE("TETRA receiver hears a direct mode call and its messages",
     struct tetra_rx_config cfg = config(*h);
     cfg.promiscuous = true;
     TETRA::Receiver rx;
-    rx.init(TETRA::Mode::DMO, cfg, dqpskRxCalibration);
+    rx.init(TETRA::Mode::DMO, cfg, dqpskCal_AK2365A_model);
 
     // The slots of the master are told with the sample they started at:
     // its first one, slot 1 of frame 1, after the idle time
@@ -497,7 +497,7 @@ TEST_CASE("TETRA receiver starts again after a change of channel",
     std::vector<uint8_t> bits = cell.take();
 
     TETRA::Receiver rx;
-    rx.init(TETRA::Mode::TMO, config(*h), dqpskRxCalibration);
+    rx.init(TETRA::Mode::TMO, config(*h), dqpskCal_AK2365A_model);
     for (size_t pass = 0; pass < 2; pass++) {
         DqpskChannel channel(noisy());
         channel.transmit(bits);
@@ -564,7 +564,7 @@ TEST_CASE("TETRA speech of a call plays as it was sent", "[tetra][speech]")
     cfg.user = l.get();
     cfg.retune = nullptr;
     TETRA::Receiver rx;
-    rx.init(TETRA::Mode::TMO, cfg, dqpskRxCalibration);
+    rx.init(TETRA::Mode::TMO, cfg, dqpskCal_AK2365A_model);
     auto due = std::chrono::steady_clock::now();
     for (size_t pos = 0; pos < baseband.size();
          pos += TETRA::Receiver::BLOCK_MAX) {

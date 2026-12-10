@@ -130,7 +130,7 @@ void OpMode_TETRA::getStats(Stats &stats)
     stats.blocks = ctx.receiver.blocks();
     stats.acquisitions = ctx.receiver.acquisitions();
     stats.residual = ctx.receiver.residual();
-    stats.meanHz = ctx.receiver.meanHz() - dqpskRxCalibration.biasHz;
+    stats.meanHz = ctx.receiver.meanHz() - active->calibration->biasHz;
     for (size_t i = 0; i < CHANNELS; i++)
         ctx.receiver.channelBlocks(static_cast<enum tetra_tmo_channel>(i),
                                    stats.channelGood[i], stats.channelBad[i]);
@@ -169,6 +169,12 @@ struct rxPath OpMode_TETRA::rxPath()
 
 void OpMode_TETRA::enable()
 {
+    // A radio that has no calibration for the receive path cannot receive
+    // TETRA: the mode then stays idle, with no receive chain
+    const struct rxPath path = rxPath();
+    if (radio_rxCalibration(&path, &calibration) < 0)
+        return;
+
     ctx = std::make_unique<Context>();
     ctx->input.init(BLOCK_SAMPLES);
     tetraSdsHistory_reset(&ctx->sdsHistory);
@@ -228,6 +234,9 @@ void OpMode_TETRA::disable()
 
 void OpMode_TETRA::update(rtxStatus_t *const status, const bool newCfg)
 {
+    if (ctx == nullptr)
+        return;
+
     current = status;
     configure(status, newCfg);
 
@@ -817,7 +826,7 @@ void OpMode_TETRA::configure(rtxStatus_t *const status, const bool newCfg)
     stopAudio();
     ctx->receiver.terminate();
     ctx->receiver.init(setup.direct ? TETRA::Mode::DMO : TETRA::Mode::TMO,
-                       config, dqpskRxCalibration);
+                       config, *calibration);
     ctx->built = true;
     call = {};
     following = false;

@@ -7,6 +7,7 @@
 #include "drivers/tones/toneGenerator_MDx.h"
 #include "interfaces/nvmem.h"
 #include "interfaces/radio.h"
+#include <errno.h>
 #include "peripherals/gpio.h"
 #include "calibration/calibInfo_MDx.h"
 #include "drivers/SPI/spi_bitbang.h"
@@ -381,4 +382,13 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return radioStatus;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    (void) path;
+    (void) calibration;
+
+    return -ENOTSUP;
 }

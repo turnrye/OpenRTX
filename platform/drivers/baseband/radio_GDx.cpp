@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/radio.h"
+#include <errno.h>
 #include "interfaces/nvmem.h"
 #include "peripherals/gpio.h"
 #include "calibration/calibInfo_GDx.h"
@@ -362,4 +363,13 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return radioStatus;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    (void) path;
+    (void) calibration;
+
+    return -ENOTSUP;
 }

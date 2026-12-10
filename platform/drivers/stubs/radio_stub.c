@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/radio.h"
+#include <errno.h>
 
 void radio_init(const rtxStatus_t *rtxState)
 {
@@ -66,4 +67,13 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return OFF;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    (void) path;
+    (void) calibration;
+
+    return -ENOTSUP;
 }

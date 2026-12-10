@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "DqpskChannel.hpp"
-#include "calibration/calibInfo_DQPSK.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 #include "protocols/TETRA/DirectStation.hpp"
 #include "protocols/TETRA/Receiver.hpp"
 #include "protocols/modem/DqpskModulator.hpp"
@@ -236,7 +236,7 @@ static void receive(struct heard &h, DqpskChannel &channel)
     cfg.promiscuous = true;
 
     TETRA::Receiver rx;
-    rx.init(TETRA::Mode::DMO, cfg, dqpskRxCalibration);
+    rx.init(TETRA::Mode::DMO, cfg, dqpskCal_AK2365A_model);
 
     std::vector<int16_t> baseband = channel.samples();
     for (size_t pos = 0; pos < baseband.size();

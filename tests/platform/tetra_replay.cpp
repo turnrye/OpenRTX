@@ -24,7 +24,7 @@
 #include <memory>
 #include <vector>
 
-#include "calibration/calibInfo_DQPSK.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 #include "protocols/TETRA/Receiver.hpp"
 
 static constexpr uint32_t MNI_MCC_SHIFT = 14;
@@ -235,7 +235,11 @@ int main(int argc, char *argv[])
         return -1;
     }
 
-    struct dqpskCalibration calibration = dqpskRxCalibration;
+#ifdef TETRA_REPLAY_MODEL
+    struct dqpskCalibration calibration = dqpskCal_AK2365A_model;
+#else
+    struct dqpskCalibration calibration = dqpskCal_AK2365A;
+#endif
     std::vector<int16_t> table;
     std::vector<int16_t> below;
     std::vector<int16_t> above;

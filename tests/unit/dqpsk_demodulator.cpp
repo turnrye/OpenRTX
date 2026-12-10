@@ -13,7 +13,7 @@
 #include <random>
 #include <vector>
 
-#include "calibration/calibInfo_DQPSK.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 #include "protocols/modem/DiffPhaseFrontEnd.hpp"
 #include "protocols/modem/DqpskDemodulator.hpp"
 #include "protocols/modem/MlseDetector.hpp"
@@ -57,7 +57,7 @@ static std::vector<uint8_t> randomBits(const size_t count, const uint32_t seed)
 
 static struct reception
 receive(DqpskChannel &channel, const DqpskDemodulator::Timing timing,
-        const struct dqpskCalibration &calibration = dqpskRxCalibration)
+        const struct dqpskCalibration &calibration = dqpskCal_AK2365A_model)
 {
     std::vector<int16_t> baseband = channel.samples();
     std::vector<int8_t> block(DqpskDemodulator::softCapacity(BLOCK));
@@ -130,7 +130,7 @@ static double errorRate(const std::vector<int8_t> &soft,
 static struct reception
 continuous(const struct dqpskChannelSetup &setup, const size_t symbols,
            double &ber,
-           const struct dqpskCalibration &calibration = dqpskRxCalibration)
+           const struct dqpskCalibration &calibration = dqpskCal_AK2365A_model)
 {
     std::vector<uint8_t> bits = randomBits(2 * symbols, 3);
     DqpskChannel channel(setup);
@@ -183,7 +183,7 @@ TEST_CASE("Detector finds the symbols its table was made of", "[modem][dqpsk]")
         symbol = rng() & 3;
 
     MlseDetector detector;
-    detector.init(dqpskRxCalibration.table);
+    detector.init(dqpskCal_AK2365A_model.table);
     detector.setAdaptation(false);
 
     size_t checked = 0;
@@ -196,7 +196,7 @@ TEST_CASE("Detector finds the symbols its table was made of", "[modem][dqpsk]")
                                             | sent[n - (SPAN - 1) + i]);
 
         struct mlseSymbol out;
-        const int16_t *expected = &dqpskRxCalibration.table[2 * pattern];
+        const int16_t *expected = &dqpskCal_AK2365A_model.table[2 * pattern];
         if (!detector.step(expected[0], expected[1], out))
             continue;
 
@@ -266,7 +266,7 @@ TEST_CASE("DQPSK demodulator measures the carrier offset", "[modem][dqpsk]")
     SECTION("scaled by the gain of the calibration")
     {
         static constexpr uint16_t DOUBLE_Q8 = 512;
-        struct dqpskCalibration doubled = dqpskRxCalibration;
+        struct dqpskCalibration doubled = dqpskCal_AK2365A_model;
         doubled.offsetGainQ8 = DOUBLE_Q8;
         setup.carrierHz = -OFFSET;
         struct reception plain = continuous(setup, 27000, ber);
@@ -407,7 +407,8 @@ TEST_CASE("DQPSK demodulator starts again after a reset", "[modem][dqpsk]")
     std::vector<int8_t> block(DqpskDemodulator::softCapacity(BLOCK));
     DqpskDemodulator demodulator;
 
-    demodulator.init(dqpskRxCalibration, DqpskDemodulator::Timing::CONTINUOUS);
+    demodulator.init(dqpskCal_AK2365A_model,
+                     DqpskDemodulator::Timing::CONTINUOUS);
 
     /* The same signal twice, the second time from another sample */
     for (size_t pass = 0; pass < 2; pass++) {

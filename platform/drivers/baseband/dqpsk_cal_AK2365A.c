@@ -50,7 +50,7 @@
  * 0.48 of the true offset either side, hence offsetGainQ8.
  */
 
-#include "calibration/calibInfo_DQPSK.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 
 static const int16_t tableCentre[DQPSK_TABLE_SIZE] = {
     -12657, -13137, -16106, -10024, -12873, -6062,  -11153, -4415,  -6245,
@@ -745,7 +745,7 @@ static const int16_t tableAbove[DQPSK_TABLE_SIZE] = {
     4474,   13420,  7453,   13703,  12994,
 };
 
-const struct dqpskCalibration dqpskRxCalibration = {
+const struct dqpskCalibration dqpskCal_AK2365A = {
     .table = tableCentre,
     .below = tableBelow,
     .above = tableAbove,

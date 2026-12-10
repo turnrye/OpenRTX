@@ -450,6 +450,9 @@ private:
     bool rejectTone;                        ///< The reject tone plays.
     bool haveMessage;                       ///< A message waits.
 
+    /// Calibration of the receive path, as the radio gave it.
+    const struct dqpskCalibration *calibration;
+
     /// Main carriers of the cells around the one heard.
     std::array<uint32_t, TETRA_MAX_NEIGHBOURS> neighbours;
 };

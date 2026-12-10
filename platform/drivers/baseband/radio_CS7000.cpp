@@ -20,6 +20,7 @@
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/SKY72310.h"
 #include "drivers/baseband/AK2365A.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 #ifdef CONFIG_DMR
 #include "drivers/baseband/paRamp_CS7000.h"
 #endif
@@ -658,4 +659,20 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return radioStatus;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    uint8_t filter;
+    uint8_t level;
+
+    // Measured with the widest filter at the wide level only
+    if(receivePath(path, &filter, &level) < 0)
+        return -ENOTSUP;
+    if((filter != AK2365A_BPF_7p5) || (level != AK2365A_BAND_WIDE))
+        return -ENOTSUP;
+
+    *calibration = &dqpskCal_AK2365A;
+    return 0;
 }

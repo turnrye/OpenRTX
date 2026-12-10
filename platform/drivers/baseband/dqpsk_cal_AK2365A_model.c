@@ -24,7 +24,7 @@
  *    detector's wide output level, and its samples are not centred.
  */
 
-#include "calibration/calibInfo_DQPSK.h"
+#include "drivers/baseband/dqpsk_cal_AK2365A.h"
 
 static const int16_t tableCentre[2048] = {
     -13285, -11640, -13682, -12677, -14521, -9855,  -14439, -6913,  -7195,
@@ -719,7 +719,7 @@ static const int16_t tableAbove[2048] = {
     11046,  13607,  13331,  13814,  10583,
 };
 
-const struct dqpskCalibration dqpskRxCalibration = {
+const struct dqpskCalibration dqpskCal_AK2365A_model = {
     .table = tableCentre,
     .below = tableBelow,
     .above = tableAbove,
