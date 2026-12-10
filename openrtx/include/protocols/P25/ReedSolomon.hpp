@@ -71,22 +71,6 @@ public:
                             const size_t count);
 
     static constexpr size_t MAX_PARITY = 16; ///< Parity of the (36,20,17)
-
-private:
-    /**
-     * Multiply two field elements.
-     *
-     * @param a: first element.
-     * @param b: second element.
-     * @return the product.
-     */
-    static uint8_t mul(const uint8_t a, const uint8_t b);
-
-    static constexpr size_t FIELD_SIZE = 63; ///< Non-zero field elements
-    static constexpr uint8_t LOG_ZERO = 63;  ///< Index form of zero
-
-    static const uint8_t EXP[64];            ///< Index form to polynomial form
-    static const uint8_t LOG[64];            ///< Polynomial form to index form
 };
 
 } /* P25 */
