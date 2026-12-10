@@ -98,6 +98,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/modem/DiffPhaseFrontEnd.cpp',
                'openrtx/src/protocols/modem/MlseDetector.cpp',
                'openrtx/src/protocols/modem/DqpskDemodulator.cpp',
+               'openrtx/src/protocols/modem/DqpskModulator.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
                'openrtx/src/protocols/M17/Golay.cpp',
                'openrtx/src/protocols/M17/MetaText.cpp',
@@ -1604,6 +1605,10 @@ dqpsk_demodulator_test = executable('dqpsk_demodulator_test',
                             sources: unit_test_src + dqpsk_channel_src + ['tests/unit/dqpsk_demodulator.cpp'],
                             kwargs: unit_test_opts + {'include_directories' : m17_signal_inc})
 
+dqpsk_modulator_test = executable('dqpsk_modulator_test',
+                            sources: unit_test_src + ['tests/unit/dqpsk_modulator.cpp'],
+                            kwargs: unit_test_opts)
+
 tetra_signal_src = ['tests/platform/TetraSignal.cpp']
 tetra_test_opts  = unit_test_opts + {
     'include_directories' : m17_signal_inc,
@@ -2392,6 +2397,7 @@ test('M17 RRC Test',          m17_rrc_test)
 test('Modulator Test',        modulator_test)
 test('DQPSK Demodulator Test', dqpsk_demodulator_test)
 test('TETRA Receiver Test', tetra_receiver_test)
+test('DQPSK Modulator Test', dqpsk_modulator_test)
 test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
