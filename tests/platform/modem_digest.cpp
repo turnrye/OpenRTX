@@ -202,8 +202,12 @@ static Result runP25(const std::vector<int16_t> &rx, const bool invert,
             r.digest.add(soft.data(), softLen);
             if (pduSoft != nullptr) {
                 // Slots before the header block carry no information.
+                // The probabilities pduCollectSoft() gives the decoder.
                 const size_t from = 2 * P25_PDU_NID_SLOTS;
-                r.digest.add(pduSoft + from, (8 * len) - from);
+                for (size_t j = from; j < (8 * len); j++) {
+                    uint8_t prob = (pduSoft[j] + 256U) >> 1;
+                    r.digest.add(prob);
+                }
             } else {
                 const P25::frame_t &frame = demod.getFrame();
                 r.digest.add(frame.data(), len);

@@ -83,10 +83,11 @@ void pduCollectBlock(const uint8_t *unit, size_t blockIndex, uint8_t *coded);
 
 /**
  * Gather the reliabilities belonging to one block's dibit slots, using the
- * same channel-slot walk as pduCollectBlock().
+ * same channel-slot walk as pduCollectBlock(), as the bit probabilities
+ * Trellis::decode() takes.
  *
  * @param soft:      per-symbol reliabilities, two octets (msb, lsb) per
- *                   symbol slot, as the Demodulator captures them.
+ *                   symbol slot, as the Demodulator slices them.
  * @param blockIndex: block number in the unit.
  * @param out:       Trellis::BLOCK_BITS octets, one per coded bit, for
  *                   Trellis::decode().

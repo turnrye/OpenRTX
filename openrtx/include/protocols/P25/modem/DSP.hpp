@@ -101,10 +101,6 @@ static constexpr std::array<float, 45> rx_filter_24k = {
     6.6618120420e-04f,  6.7865385656e-04f,  -1.6166325335e-04f,
     -6.3724152930e-04f, -2.2037895551e-04f, 4.0312432198e-04f,
 };
-/*
- * FIR implementation of the P25 receive filter.
- */
-extern Fir<float, std::tuple_size<decltype(P25::rx_filter_24k)>::value> rxf_24k;
 
 } /* P25 */
 

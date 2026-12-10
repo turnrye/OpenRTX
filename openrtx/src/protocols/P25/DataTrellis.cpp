@@ -61,14 +61,26 @@ void P25::pduSpreadBlock(uint8_t *unit, size_t blockIndex, const uint8_t *coded)
     }
 }
 
+/*
+ * The slicer's confidences are LLR magnitudes: 0 means NO information, not
+ * "certainly wrong". The Viterbi costs expect a probability with neutrality
+ * at 127, so fold the margin onto [128, 255]: flipping a boundary sample
+ * then costs the same as keeping it, and a confident bit costs everything
+ * to flip.
+ */
+static uint8_t viterbiProbability(const uint8_t confidence)
+{
+    return static_cast<uint8_t>((confidence + 255U + 1U) >> 1);
+}
+
 void P25::pduCollectSoft(const uint8_t *soft, size_t blockIndex, uint8_t *out)
 {
     for (unsigned j = 0; j < PDU_CODED_DIBITS; j++) {
         const unsigned k =
             static_cast<unsigned>(56 + PDU_CODED_DIBITS * blockIndex + j);
         const unsigned slot = slotOfDibit(k);
-        out[2 * j] = soft[2 * slot];
-        out[2 * j + 1] = soft[2 * slot + 1];
+        out[2 * j] = viterbiProbability(soft[2 * slot]);
+        out[2 * j + 1] = viterbiProbability(soft[2 * slot + 1]);
     }
 }
 

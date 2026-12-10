@@ -176,7 +176,6 @@ if(C62_P25)
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/LinkControl.cpp
         ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_P25.cpp
         ${OPENRTX_ROOT}/openrtx/src/rtx/P25Squelch.cpp
-        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/DSP.cpp
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Modulator.cpp
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Demodulator.cpp
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Vocoder.cpp

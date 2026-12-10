@@ -107,7 +107,6 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/modem/DqpskDemodulator.cpp',
                'openrtx/src/protocols/modem/DqpskModulator.cpp',
                'openrtx/src/protocols/modem/Synchronizer.cpp',
-               'openrtx/src/protocols/M17/DSP.cpp',
                'openrtx/src/protocols/M17/MetaText.cpp',
                'openrtx/src/protocols/M17/Callsign.cpp',
                'openrtx/src/protocols/M17/Modulator.cpp',
@@ -174,8 +173,7 @@ p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
            'openrtx/src/rtx/P25Squelch.cpp']
 
 # C4FM modem, IMBE codec glue
-p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
-                 'openrtx/src/protocols/P25/modem/Modulator.cpp',
+p25_modem_src = ['openrtx/src/protocols/P25/modem/Modulator.cpp',
                  'openrtx/src/protocols/P25/modem/Demodulator.cpp',
                  'openrtx/src/protocols/P25/modem/Vocoder.cpp',
                  'openrtx/src/protocols/P25/modem/Nid.cpp',
@@ -1616,6 +1614,10 @@ m17_demodulator_test = executable('m17_demodulator_test',
                             sources: unit_test_src + m17_signal_src + ['tests/unit/M17_demodulator.cpp'],
                             kwargs: unit_test_opts + {'include_directories' : m17_signal_inc})
 
+modem_demodulator_test = executable('modem_demodulator_test',
+                            sources: unit_test_src + m17_signal_src + ['tests/unit/modem_demodulator.cpp'],
+                            kwargs: unit_test_opts + {'include_directories' : m17_signal_inc})
+
 m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
@@ -2617,6 +2619,7 @@ test('GFX Band Test',        gfx_band_test)
 test('GFX Framebuffer Test', gfx_frame_test)
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
+test('Modem Demodulator Test', modem_demodulator_test)
 test('Ring Buffer Test', ringbuf_test)
 test('Input Repeat Test',    input_repeat_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
