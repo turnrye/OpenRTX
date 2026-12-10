@@ -1674,6 +1674,12 @@ tetra_acelp_test = executable('tetra_acelp_test',
                             sources: unit_test_src + ['tests/unit/tetra_acelp.cpp'],
                             kwargs: tetra_test_opts)
 
+# Host tool that gives a recording of a radio's baseband to the receiver of
+# the firmware, see docs/tetra_calibration.md
+tetra_replay = executable('tetra_replay',
+                          sources : unit_test_src + ['tests/platform/tetra_replay.cpp'],
+                          kwargs : unit_test_opts + {'build_by_default' : false})
+
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
 dqpsk_caltable = executable('dqpsk_caltable',
