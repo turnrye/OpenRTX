@@ -55,6 +55,22 @@ enum AdcChannels {
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
+/*
+ * With P25 (CMake option C62_P25): P25 SMS in the inbox, and the modem tuning
+ * of the baseband path. The BK4819 keeps the M17 deviation, whose outer
+ * symbols, at about 21800 counts out of the M17 modulator, swing 2400 Hz:
+ * the P25 outer symbols swing 1800 Hz (TIA-102.BAAA-B 7.2, table 14), so
+ * 1800 / 2400 of that, 16350 counts, 212 steps of 77. The polarities are
+ * those of M17 on the C62 and of P25 on the CS7000-PLUS, whose M17 has the
+ * same. All three are derived, not measured: check them on air.
+ */
+#ifdef CONFIG_P25
+#define CONFIG_P25_SMS
+#define CONFIG_P25_TX_LEVEL 212
+#define CONFIG_P25_TX_INVERT true
+#define CONFIG_P25_RX_INVERT false
+#endif
+
 /* The PA can be switched off between the bursts of a TDMA transmission */
 #define CONFIG_RADIO_PA_KEYING
 

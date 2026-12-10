@@ -112,6 +112,82 @@ if(C62_DMR)
 endif()
 
 #
+# P25 on the software baseband, with the IMBE vocoder built from the
+# imbe_vocoder subproject (fetch it with meson subprojects download
+# imbe_vocoder, as codec2). -DC62_P25=OFF leaves P25 out.
+#
+option(C62_P25 "P25 on the software baseband" ON)
+if(C62_P25)
+    set(C62_IMBE ${OPENRTX_ROOT}/subprojects/imbe_vocoder)
+    set(C62_IMBE_SRC
+        ${C62_IMBE}/src/aux_sub.cc
+        ${C62_IMBE}/src/basicop2.cc
+        ${C62_IMBE}/src/ch_decode.cc
+        ${C62_IMBE}/src/ch_encode.cc
+        ${C62_IMBE}/src/dc_rmv.cc
+        ${C62_IMBE}/src/decode.cc
+        ${C62_IMBE}/src/dsp_sub.cc
+        ${C62_IMBE}/src/encode.cc
+        ${C62_IMBE}/src/imbe2_api.cc
+        ${C62_IMBE}/src/imbe_vocoder.cc
+        ${C62_IMBE}/src/math_sub.cc
+        ${C62_IMBE}/src/pe_lpf.cc
+        ${C62_IMBE}/src/pitch_est.cc
+        ${C62_IMBE}/src/pitch_ref.cc
+        ${C62_IMBE}/src/qnt_sub.cc
+        ${C62_IMBE}/src/rand_gen.cc
+        ${C62_IMBE}/src/sa_decode.cc
+        ${C62_IMBE}/src/sa_encode.cc
+        ${C62_IMBE}/src/sa_enh.cc
+        ${C62_IMBE}/src/tbls.cc
+        ${C62_IMBE}/src/uv_synt.cc
+        ${C62_IMBE}/src/v_synt.cc
+        ${C62_IMBE}/src/v_uv_det.cc
+    )
+    # As in its meson.build: no warnings, and no printf on a radio
+    set_source_files_properties(${C62_IMBE_SRC} PROPERTIES COMPILE_OPTIONS
+        "-w;-include;${C62_IMBE}/no_printf.h")
+
+    target_compile_definitions(app PRIVATE CONFIG_P25)
+    target_include_directories(app PRIVATE ${C62_IMBE}/inc)
+    target_sources(app
+      PRIVATE
+        ${C62_IMBE_SRC}
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/AMBEFEC.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/RS241213.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/ReedSolomon.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/P25Utils.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/P25LowSpeedData.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/P25Data.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/P25_Audio.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/Hamming.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/Golay24128.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/ImbeConcealment.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/PduHeader.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/DataTrellis.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/PacketFramer.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/PacketDeframer.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/SmsPacket.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/MessageSource.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/InboundStatus.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/Tsbk.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/ChannelPlan.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/TrunkTracker.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/LinkControl.cpp
+        ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_P25.cpp
+        ${OPENRTX_ROOT}/openrtx/src/rtx/P25Squelch.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/DSP.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Modulator.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Demodulator.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Vocoder.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Nid.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Trellis.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/DataUnit.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/AudioCodec.cpp
+    )
+endif()
+
+#
 # DSP firmware, flashed separately at 0x100000 (dsp_firmware partition). The
 # firmware does not boot without it, and it must match the audio code, so the
 # build pins one image by hash: by default it is downloaded from OpenRTX's
