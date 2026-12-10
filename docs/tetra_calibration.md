@@ -1,0 +1,125 @@
+# TETRA on the bench: first reception and calibration
+
+The TETRA receiver ([tetra.md](tetra.md)) undoes what the radio's IF filter
+and detector do to a pi/4-DQPSK signal with a table, the calibration of the
+receive path. The table in `platform/drivers/baseband/dqpsk_cal_AK2365A.c`
+comes from a model of the CS7000-PLUS. This page is how to see whether a
+radio receives with it, and how to replace it with one measured on a radio.
+
+None of this has been done yet. The steps were run against the emulator
+where it can stand in for the radio (the recording and the tools); the
+levels and the outcome on a radio are unknown.
+
+**The signal goes from the HackRF to the radio through a cable and
+attenuators, never to an antenna.** Use a frequency you may use, in a band
+the radio covers; the examples take 433.500 MHz.
+
+## What is needed
+
+- A CS7000-PLUS with a firmware built with the debug commands:
+  ```bash
+  meson setup --cross-file cross_cm7.txt -Dcat_debug=true build_cm7
+  meson compile -C build_cm7 openrtx_cs7000p_dfu
+  ```
+- The Linux build, for the tools: `meson setup build_linux` and
+  `meson compile -C build_linux dqpsk_caltable tetra_tmo_gen tetra_dmo_gen`.
+- A HackRF, a cable to the radio's antenna socket and 60 dB or more of
+  attenuators: the HackRF gives up to about +10 dBm, the receiver wants
+  about -80 dBm.
+- Python with `numpy` and `pyserial` (`requirements.txt`).
+
+## 1. A signal
+
+```bash
+scripts/tetra_hackrf_signal.py build_linux tmo tmo.cs8 \
+    --frequency 433500000 --multiframes 1 --bits tmo.bits
+```
+
+writes one multiframe (1.02 s) of a trunked cell, network 901/9999, with
+speech on timeslot 2, made to loop without a jump, and the bits it carries.
+It prints the `hackrf_transfer` command that plays it, at the lowest gains;
+it does not run it. The signal sits 250 kHz above the HackRF's centre
+frequency, away from its carrier leak.
+
+`... dmo dmo.cs8 --multiframes 16` writes a direct mode channel with two
+radios calling in turn instead.
+
+## 2. Does the radio hear it
+
+Play the file. Over CAT, tune the radio to the frequency, then:
+
+```
+ZM06;                               TETRA
+ZA0000100100005000090109999001;     identity 1001, group 5000, 901/9999,
+                                    trunked, group calls, all calls
+ZZTS;
+ZZTC;
+ZZTA;
+```
+
+`ZZTS` starts with six flags: synchronised, cell known, call heard, group,
+encrypted, on a traffic channel. With the trunked signal the first two
+should be set within a second or two, the cell should read `385 270F` (901
+and 9999 in hexadecimal), and its last field is the carrier offset in Hz.
+`ZZTC` counts the blocks with a good checksum first: it should climb
+steadily. `ZZTA` counts traffic slots and speech frames; the
+speech in this signal is a test pattern, not a voice.
+
+For direct mode, set the third digit from the end of the `ZA` record to 1
+(`...09999101;`) and play the direct mode file.
+
+If nothing synchronises, the third number of `ZZTC` tells how badly the
+symbols fit the table and the fourth the mean of the baseband in Hz. Check
+the level first (the S-meter should be well up), then go on to the
+recording: it shows what the receiver is given.
+
+## 3. A recording
+
+```bash
+scripts/tetra_capture.py --seconds 2 /dev/ttyACM0 centre.s16
+```
+
+asks the radio to record two seconds of the baseband its TETRA receiver is
+given (48 kHz, 16 bit) and reads them back, which takes a few minutes. The
+radio must be in TETRA with the signal playing.
+
+## 4. The table
+
+```bash
+build_linux/dqpsk_caltable -o centre.i16 -c tableCentre \
+    centre.s16 tmo.bits > centre.inc
+```
+
+finds the known bits in the recording and writes the table, as a file and
+as an array. It prints the gain of the path (Hz per LSB, and as the Q16
+value `hzPerLsbQ16` takes), the mean of the baseband, how well the table
+fits, and the taps for direct mode bursts. "The capture does not hold the
+known signal" means the recording is of something else, or of noise.
+
+The receiver follows a carrier offset with two more tables, for a carrier
+500 Hz below and above. Play the file again with the HackRF 500 Hz lower,
+then 500 Hz higher (the `-f` value), record each, and make their tables
+against the centre one, with the gain it printed:
+
+```bash
+build_linux/dqpsk_caltable -G -g <gain> -r centre.i16 -c tableBelow \
+    below.s16 tmo.bits > below.inc
+build_linux/dqpsk_caltable -G -g <gain> -r centre.i16 -c tableAbove \
+    above.s16 tmo.bits > above.inc
+```
+
+Neither the HackRF nor the radio is on frequency to 500 Hz without a
+reference: read the offset the radio reports in `ZZTS` for the centre
+recording first, and move the HackRF until it is near zero.
+
+## 5. Into the firmware
+
+The three arrays, `hzPerLsbQ16`, `biasHz` and `burstTaps` replace the ones
+in `platform/drivers/baseband/dqpsk_cal_AK2365A.c`. The demodulator's unit
+tests run the model of the radio against the table of that file: once the
+table is a measured one, the model's table has to move to the tests, so
+that both keep what they were made for.
+
+A table belongs to a receive path, not to one radio, as far as is known:
+whether radios of the same model differ enough to need their own is one of
+the things the first recordings will tell.
