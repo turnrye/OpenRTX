@@ -157,7 +157,9 @@ target_sources(app
     openrtx/src/rtx/OpMode_DSTAR.cpp
     openrtx/src/protocols/modem/BasebandInput.cpp
     openrtx/src/protocols/modem/BasebandOutput.cpp
+    openrtx/src/protocols/modem/ClockRecovery.cpp
     openrtx/src/protocols/modem/Correlator.cpp
+    openrtx/src/protocols/modem/Demodulator.cpp
     openrtx/src/protocols/modem/GardnerTed.cpp
     openrtx/src/protocols/modem/Synchronizer.cpp
     openrtx/src/protocols/M17/DSP.cpp
