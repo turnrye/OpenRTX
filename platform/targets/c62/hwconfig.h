@@ -52,6 +52,9 @@ enum AdcChannels {
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
+/* The PA can be switched off between the bursts of a TDMA transmission */
+#define CONFIG_RADIO_PA_KEYING
+
 /* Software gain of the M17 microphone input, set for the codec's mic gains */
 #define CONFIG_MIC_GAIN 13
 

@@ -296,6 +296,24 @@ void radio_enableTx()
     radioStatus = TX;
 }
 
+void radio_setPa(bool enable)
+{
+    // Driver before amplifier when switching on, the reverse when off
+    if (enable) {
+        bk4819_enablePa(&c62_bk4819, true);
+        if (txBand == BND_VHF)
+            gpioDev_set(PA_VHF_EN);
+        else
+            gpioDev_set(PA_UHF_EN);
+    } else {
+        if (txBand == BND_VHF)
+            gpioDev_clear(PA_VHF_EN);
+        else
+            gpioDev_clear(PA_UHF_EN);
+        bk4819_enablePa(&c62_bk4819, false);
+    }
+}
+
 void radio_disableRtx()
 {
     if (radioStatus == TX) {

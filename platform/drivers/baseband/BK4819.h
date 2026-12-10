@@ -130,6 +130,16 @@ void bk4819_enableRx(const struct BK4819 *dev);
 void bk4819_enableTx(const struct BK4819 *dev);
 
 /**
+ * Switch the power amplifier output on or off while transmitting, as to key
+ * the carrier: only the REG_30 PA enable bit changes, without the REG_30
+ * reset of bk4819_enableTx(), which turns it on.
+ *
+ * @param dev: pointer to device data.
+ * @param enable: true to turn the power amplifier output on.
+ */
+void bk4819_enablePa(const struct BK4819 *dev, bool enable);
+
+/**
  * Turn off RX and TX.
  *
  * @param dev: pointer to device data.

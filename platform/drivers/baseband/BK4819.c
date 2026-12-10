@@ -349,6 +349,13 @@ void bk4819_enableTx(const struct BK4819 *dev)
     bk4819_writeReg(dev, 0x30, txPaths);
 }
 
+void bk4819_enablePa(const struct BK4819 *dev, bool enable)
+{
+    const uint16_t pa = enable ? BK4819_REG30_PA_GAIN_ENABLE : 0;
+
+    bk4819_maskSetRegister(dev, 0x30, BK4819_REG30_PA_GAIN_ENABLE, pa);
+}
+
 void bk4819_enableTxTone(const struct BK4819 *dev, uint16_t freq, uint8_t gain)
 {
     const uint16_t tone = BK4819_REG70_TONE1_ENABLE
