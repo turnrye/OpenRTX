@@ -5,6 +5,8 @@
  */
 
 #include "interfaces/delays.h"
+#include "core/utils.h"
+#include <errno.h>
 #include "drivers/baseband/AK2365A.h"
 
 static inline void writeReg(const struct ak2365a *dev, uint8_t reg, uint8_t value)
@@ -77,4 +79,35 @@ void AK2365A_setFilterBandwidth(const struct ak2365a *dev, const uint8_t bw)
     writeReg(dev, 0x03, 0x00);   // IF buffer gain 5dB
     writeReg(dev, 0x0B, reg0B);  // BPF_BW[2], AGC auto
     writeReg(dev, 0x0C, 0x80);   // AGC2 gain 12dB
+}
+
+int AK2365A_filterFor(const uint32_t bandwidth)
+{
+    // Narrowest first, half bandwidths in Hz
+    static const uint16_t HALF_BW[] = { 2000, 3000, 4500, 6000, 7500 };
+    static const uint8_t FILTER[] = {
+        AK2365A_BPF_2, AK2365A_BPF_3,   AK2365A_BPF_4p5,
+        AK2365A_BPF_6, AK2365A_BPF_7p5,
+    };
+
+    for (size_t i = 0; i < ARRAY_SIZE(HALF_BW); i++) {
+        if (bandwidth <= (2U * HALF_BW[i]))
+            return FILTER[i];
+    }
+
+    return -ENOTSUP;
+}
+
+int AK2365A_levelFor(const uint32_t deviation)
+{
+    // Twice the nominal deviation of each level
+    static const uint32_t NARROW_MAX = 3000;
+    static const uint32_t WIDE_MAX = 6000;
+
+    if (deviation <= NARROW_MAX)
+        return AK2365A_BAND_NARROW;
+    if (deviation <= WIDE_MAX)
+        return AK2365A_BAND_WIDE;
+
+    return -ENOTSUP;
 }
