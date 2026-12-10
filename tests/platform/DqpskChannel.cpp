@@ -1,0 +1,310 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <algorithm>
+#include <cmath>
+
+#include "DqpskChannel.hpp"
+
+using cplx = std::complex<double>;
+
+static constexpr double PI = 3.14159265358979323846;
+static constexpr double ROLL_OFF = 0.35;
+
+/* IF filter: Butterworth, order 8, 6 dB down at this offset from centre */
+static constexpr double IF_HALF_WIDTH = 7526.0;
+static constexpr int IF_ORDER = 8;
+static constexpr size_t IF_GRID = 2048;
+
+/* The RC poles between the detector output and the ADC, Hz */
+static constexpr double RC_POLE_1 = 100000.0;
+static constexpr double RC_POLE_2 = 22000.0;
+
+static constexpr double ADC_HALF_RANGE = 2048.0;
+static constexpr double ADC_TO_INT16 = 16.0;
+
+/**
+ * Group delay of the AK2365A's IF filter at its widest setting, read off
+ * the plot "BPF F0" on page 17 of the datasheet, AKM AK2365A MS1591-E-03,
+ * https://datasheet.chipsmall.com/AK2365A/123777.pdf. Beyond the plot the
+ * delay is taken to fall back to that of the centre at +-15 kHz.
+ */
+struct delayPoint {
+    double hz; ///< Offset from the centre of the filter.
+    double s;  ///< Group delay.
+};
+
+static constexpr struct delayPoint GROUP_DELAY[] = {
+    { -15000.0, 87e-6 }, { -9300.0, 150e-6 }, { -7900.0, 190e-6 },
+    { -6600.0, 150e-6 }, { -4700.0, 100e-6 }, { -2000.0, 89e-6 },
+    { 0.0, 87e-6 },      { 2000.0, 89e-6 },   { 4300.0, 95e-6 },
+    { 5500.0, 125e-6 },  { 6800.0, 170e-6 },  { 8000.0, 200e-6 },
+    { 9000.0, 165e-6 },  { 10600.0, 100e-6 }, { 15000.0, 87e-6 },
+};
+
+static constexpr size_t DELAY_POINTS = sizeof(GROUP_DELAY)
+                                     / sizeof(GROUP_DELAY[0]);
+
+/* Phase step of a symbol, in units of pi/4, by its two bits */
+static constexpr int8_t PHASE_STEP[4] = { 1, 3, -1, -3 };
+
+constexpr uint32_t DqpskChannel::SYMBOL_RATE;
+constexpr uint32_t DqpskChannel::OUTPUT_RATE;
+constexpr uint32_t DqpskChannel::MODEL_RATE;
+constexpr size_t DqpskChannel::SYMBOL_SAMPLES;
+constexpr size_t DqpskChannel::ADC_STEP;
+constexpr size_t DqpskChannel::PULSE_SPAN;
+constexpr size_t DqpskChannel::IF_BEFORE;
+constexpr size_t DqpskChannel::IF_TAPS;
+constexpr int8_t DqpskChannel::NO_CARRIER;
+
+/**
+ * Group delay at a frequency, between the points of the table.
+ */
+static double groupDelay(const double hz)
+{
+    if (hz <= GROUP_DELAY[0].hz)
+        return GROUP_DELAY[0].s;
+
+    for (size_t i = 1; i < DELAY_POINTS; i++) {
+        const struct delayPoint &a = GROUP_DELAY[i - 1];
+        const struct delayPoint &b = GROUP_DELAY[i];
+        if (hz <= b.hz)
+            return a.s + (b.s - a.s) * (hz - a.hz) / (b.hz - a.hz);
+    }
+
+    return GROUP_DELAY[DELAY_POINTS - 1].s;
+}
+
+/**
+ * Gain of the IF filter at an offset from its centre.
+ */
+static double ifGain(const double hz)
+{
+    const double corner = IF_HALF_WIDTH / std::pow(3.0, 0.5 / IF_ORDER);
+
+    return 1.0 / std::sqrt(1.0 + std::pow(hz / corner, 2 * IF_ORDER));
+}
+
+/**
+ * Root raised cosine pulse at a time in symbols.
+ */
+static double rootRaisedCosine(const double t)
+{
+    const double a = ROLL_OFF;
+
+    if (std::fabs(t) < 1e-9)
+        return 1.0 - a + 4.0 * a / PI;
+
+    if (std::fabs(std::fabs(t) - 1.0 / (4.0 * a)) < 1e-9) {
+        return (a / std::sqrt(2.0))
+             * ((1.0 + 2.0 / PI) * std::sin(PI / (4.0 * a))
+                + (1.0 - 2.0 / PI) * std::cos(PI / (4.0 * a)));
+    }
+
+    double num = std::sin(PI * t * (1.0 - a))
+               + 4.0 * a * t * std::cos(PI * t * (1.0 + a));
+    double den = PI * t * (1.0 - 16.0 * a * a * t * t);
+    return num / den;
+}
+
+/**
+ * One pole low-pass, the bilinear transform of an RC.
+ */
+struct onePole {
+    double b;     ///< Gain of the input and of the one before.
+    double a;     ///< Gain of the output before.
+    double input; ///< Input before.
+    double out;   ///< Output before.
+};
+
+static struct onePole makePole(const double hz, const double rate)
+{
+    double k = std::tan(PI * hz / rate);
+    struct onePole pole;
+    pole.b = k / (1.0 + k);
+    pole.a = (1.0 - k) / (1.0 + k);
+    pole.input = 0.0;
+    pole.out = 0.0;
+
+    return pole;
+}
+
+static double runPole(struct onePole &pole, const double input)
+{
+    pole.out = pole.b * (input + pole.input) + pole.a * pole.out;
+    pole.input = input;
+    return pole.out;
+}
+
+DqpskChannel::DqpskChannel(const struct dqpskChannelSetup &setup) :
+    setup(setup), rng(setup.seed), spare(0.0), haveSpare(false)
+{
+    makeFilters();
+}
+
+DqpskChannel::~DqpskChannel()
+{
+}
+
+struct dqpskChannelSetup DqpskChannel::clean()
+{
+    struct dqpskChannelSetup setup;
+    setup.carrierHz = 0.0;
+    setup.esN0 = 0.0;
+    setup.biasHz = 0.0;
+    setup.fullScaleHz = 20000.0;
+    setup.seed = 1;
+    setup.noise = false;
+
+    return setup;
+}
+
+void DqpskChannel::idle(const size_t count)
+{
+    symbols.insert(symbols.end(), count, NO_CARRIER);
+}
+
+void DqpskChannel::transmit(const std::vector<uint8_t> &bits)
+{
+    for (size_t i = 0; (i + 1) < bits.size(); i += 2)
+        symbols.push_back(static_cast<int8_t>((bits[i] << 1) | bits[i + 1]));
+}
+
+std::vector<int16_t> DqpskChannel::samples()
+{
+    const size_t lead = PULSE_SPAN * SYMBOL_SAMPLES + IF_BEFORE;
+    const size_t length = symbols.size() * SYMBOL_SAMPLES;
+    std::vector<cplx> signal(length + pulse.size() + IF_TAPS, cplx(0.0, 0.0));
+
+    /* The transmitter: each symbol turns the carrier and sends a pulse */
+    int phase = 0;
+    for (size_t k = 0; k < symbols.size(); k++) {
+        if (symbols[k] == NO_CARRIER)
+            continue;
+        phase = (phase + PHASE_STEP[symbols[k]] + 8) % 8;
+        cplx value = std::polar(1.0, phase * PI / 4.0);
+        cplx *at = &signal[k * SYMBOL_SAMPLES];
+        for (size_t i = 0; i < pulse.size(); i++)
+            at[i] += value * pulse[i];
+    }
+
+    /*
+     * White noise through the IF filter. One value in ADC_STEP is not
+     * zero: that is white as well, and the filter is far narrower than
+     * the rate of those values.
+     */
+    if (setup.noise) {
+        double density = 1.0 / (SYMBOL_RATE * std::pow(10.0, setup.esN0 / 10));
+        double sigma = std::sqrt(density * MODEL_RATE * ADC_STEP / 2.0);
+        size_t shift = lead - IF_BEFORE;
+        for (size_t n = 0; n < length; n += ADC_STEP) {
+            double re = gaussian();
+            double im = gaussian();
+            cplx value = sigma * cplx(re, im);
+            cplx *at = &signal[n + shift];
+            for (size_t i = 0; i < IF_TAPS; i++)
+                at[i] += value * ifFilter[i];
+        }
+    }
+
+    /* Limiter, discriminator, the RC network and the ADC */
+    struct onePole first = makePole(RC_POLE_1, MODEL_RATE);
+    struct onePole second = makePole(RC_POLE_2, MODEL_RATE);
+    std::vector<int16_t> out;
+    out.reserve(length / ADC_STEP);
+    for (size_t n = 0; n < length; n++) {
+        cplx turn = signal[n + lead] * std::conj(signal[n + lead - 1]);
+        double hz = 0.0;
+        if (std::norm(turn) > 0.0)
+            hz = std::arg(turn) * MODEL_RATE / (2.0 * PI) + setup.carrierHz;
+        hz = runPole(second, runPole(first, hz));
+        if ((n % ADC_STEP) != 0)
+            continue;
+
+        double code = std::round((hz + setup.biasHz) / setup.fullScaleHz
+                                 * ADC_HALF_RANGE);
+        code = std::max(-ADC_HALF_RANGE, std::min(ADC_HALF_RANGE - 1, code));
+        out.push_back(static_cast<int16_t>(code * ADC_TO_INT16));
+    }
+
+    return out;
+}
+
+void DqpskChannel::makeFilters()
+{
+    /*
+     * Response of the IF filter on a grid. Its phase is minus the integral
+     * of the group delay from the centre.
+     */
+    const double step = static_cast<double>(MODEL_RATE) / IF_GRID;
+    std::vector<cplx> response(IF_GRID);
+    double phase = 0.0;
+    for (size_t k = 0; k <= IF_GRID / 2; k++) {
+        double hz = k * step;
+        response[k] = std::polar(ifGain(hz), phase);
+        phase -= PI * step * (groupDelay(hz) + groupDelay(hz + step));
+    }
+    phase = 0.0;
+    for (size_t k = 1; k < IF_GRID / 2; k++) {
+        double hz = -(k * step);
+        phase += PI * step * (groupDelay(hz) + groupDelay(hz + step));
+        response[IF_GRID - k] = std::polar(ifGain(hz), phase);
+    }
+
+    /*
+     * Its impulse response, moved down by the carrier offset: filtering a
+     * signal that is off centre is filtering the centred one with that.
+     */
+    const double offset = 2.0 * PI * setup.carrierHz / MODEL_RATE;
+    ifFilter.assign(IF_TAPS, cplx(0.0, 0.0));
+    for (size_t i = 0; i < IF_TAPS; i++) {
+        double n = static_cast<double>(i) - IF_BEFORE;
+        cplx sum(0.0, 0.0);
+        for (size_t k = 0; k < IF_GRID; k++) {
+            double bin = static_cast<double>(k);
+            if (k >= IF_GRID / 2)
+                bin -= IF_GRID;
+            sum += response[k] * std::polar(1.0, 2.0 * PI * bin * n / IF_GRID);
+        }
+        ifFilter[i] = sum / static_cast<double>(IF_GRID)
+                    * std::polar(1.0, -offset * n);
+    }
+
+    /* The transmitter's pulse, for a signal of unit power, after the IF */
+    const size_t taps = 2 * PULSE_SPAN * SYMBOL_SAMPLES + 1;
+    std::vector<double> shape(taps);
+    double energy = 0.0;
+    for (size_t i = 0; i < taps; i++) {
+        double t = (static_cast<double>(i) - PULSE_SPAN * SYMBOL_SAMPLES)
+                 / SYMBOL_SAMPLES;
+        shape[i] = rootRaisedCosine(t);
+        energy += shape[i] * shape[i];
+    }
+    double scale = std::sqrt(SYMBOL_SAMPLES / energy);
+
+    pulse.assign(taps + IF_TAPS - 1, cplx(0.0, 0.0));
+    for (size_t i = 0; i < taps; i++) {
+        for (size_t j = 0; j < IF_TAPS; j++)
+            pulse[i + j] += scale * shape[i] * ifFilter[j];
+    }
+}
+
+double DqpskChannel::gaussian()
+{
+    if (haveSpare) {
+        haveSpare = false;
+        return spare;
+    }
+
+    /* Box-Muller, the same with every standard library */
+    double u = (rng() + 1.0) / 4294967297.0;
+    double v = rng() / 4294967296.0;
+    double radius = std::sqrt(-2.0 * std::log(u));
+    spare = radius * std::sin(2.0 * PI * v);
+    haveSpare = true;
+    return radius * std::cos(2.0 * PI * v);
+}

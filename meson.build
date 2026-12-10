@@ -1584,6 +1584,20 @@ m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
 
+dqpsk_channel_src = ['tests/platform/DqpskChannel.cpp']
+
+dqpsk_demodulator_test = executable('dqpsk_demodulator_test',
+                            sources: unit_test_src + dqpsk_channel_src + ['tests/unit/dqpsk_demodulator.cpp'],
+                            kwargs: unit_test_opts + {'include_directories' : m17_signal_inc})
+
+# Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
+# capture of its baseband
+dqpsk_caltable = executable('dqpsk_caltable',
+                            sources : ['tests/platform/dqpsk_caltable.cpp',
+                                       'openrtx/src/protocols/modem/DiffPhaseFrontEnd.cpp'],
+                            include_directories : openrtx_inc,
+                            build_by_default : false)
+
 modulator_test = executable('modulator_test',
                             sources : unit_test_src + ['tests/unit/modulator.cpp'],
                             kwargs  : unit_test_opts)
@@ -2339,6 +2353,7 @@ test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
 test('M17 RRC Test',          m17_rrc_test)
 test('Modulator Test',        modulator_test)
+test('DQPSK Demodulator Test', dqpsk_demodulator_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
