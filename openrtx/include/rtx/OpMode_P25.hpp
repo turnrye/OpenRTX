@@ -506,7 +506,6 @@ private:
     P25Squelch squelch;              ///< Which received calls play.
     P25::TrunkTracker trunk;         ///< What the control channel says.
     freq_t controlFrequency;         ///< Frequency of the channel.
-    freq_t tunedFrequency;           ///< Frequency the demodulator follows.
     struct callRx callRx;            ///< Directed call to us, published.
     uint32_t callRxSrc;              ///< Its caller.
     uint8_t txUnit[216];             ///< Unit under construction.

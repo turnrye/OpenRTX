@@ -233,3 +233,56 @@ TEST_CASE("DSP kernels accumulate in order", "[modem][kernels]")
     int32_t corr = dspKernels.correlateS16(BUF, 6, 3, 2, PATTERN, 3);
     REQUIRE(corr == (3 * 40) - 60 + 20);
 }
+
+/*
+ * Receive sessions in a row on one channel: each a P25 transmission after a
+ * gap of open-squelch noise, as the receiver hears a conversation. Every
+ * session must frame as the first one does, whether the demodulator runs
+ * through the gaps or is re-armed (reset) for each session.
+ */
+TEST_CASE("P25 demodulator frames every session of a conversation",
+          "[modem][retune][p25]")
+{
+    static constexpr size_t SESSIONS = 6;
+    const std::vector<int16_t> signal = p25Voice();
+    std::vector<float> wave(signal.begin(), signal.end());
+    auto deliver = [](P25::Demodulator &d) {
+        const uint8_t *raw = d.getRawUnit();
+        std::vector<uint8_t> unit(raw, raw + d.getFrameLength());
+        d.getFrame();
+        return unit;
+    };
+
+    for (const auto modulation : { P25::Demodulator::Modulation::C4FM,
+                                   P25::Demodulator::Modulation::CQPSK }) {
+        std::vector<std::vector<int16_t>> sessions;
+        for (size_t s = 0; s < SESSIONS; s++) {
+            NoisyChannel channel(24000, 5000 + s, 3000.0f, 200.0f);
+            channel.idle(0.3 + (0.1 * s));
+            channel.transmit(wave);
+            channel.idle(0.2);
+            sessions.push_back(channel.samples());
+        }
+
+        P25::Demodulator through;
+        through.init();
+        through.setModulation(modulation);
+
+        P25::Demodulator rearmed;
+        rearmed.init();
+        rearmed.setModulation(modulation);
+
+        for (size_t s = 0; s < SESSIONS; s++) {
+            P25::Demodulator fresh;
+            fresh.init();
+            fresh.setModulation(modulation);
+            Received expected = receive(fresh, sessions[s], deliver);
+            REQUIRE(expected.frames.size() >= 6);
+
+            rearmed.reset();
+            REQUIRE(receive(rearmed, sessions[s], deliver) == expected);
+            REQUIRE(receive(through, sessions[s], deliver).frames.size()
+                    >= expected.frames.size());
+        }
+    }
+}
