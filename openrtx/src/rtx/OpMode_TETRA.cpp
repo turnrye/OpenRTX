@@ -17,6 +17,7 @@
 #include "interfaces/platform.h"
 #include "interfaces/radio.h"
 #include "protocols/TETRA/Receiver.hpp"
+#include "protocols/TETRA/SdsHistory.h"
 #include "protocols/TETRA/Speech.hpp"
 #include "protocols/TETRA/tetra.h"
 #include "protocols/modem/BasebandInput.hpp"
@@ -30,19 +31,20 @@
  * The receive chain, allocated while the mode is enabled.
  */
 struct OpMode_TETRA::Context {
-    TETRA::Receiver receiver;        ///< Baseband to events.
-    TETRA::Speech speech;            ///< Speech frames to the speaker.
-    Modem::BasebandInput input;      ///< Baseband from the radio.
-    struct tetra_speech_ws speechWs; ///< Speech channel decoder.
-    struct tetraPacket message;      ///< Message waiting to be read.
-    uint32_t posSrcId;               ///< Unit that sent a position.
-    int32_t latitude;                ///< Its latitude, microdegrees.
-    int32_t longitude;               ///< Its longitude, microdegrees.
-    bool built;                      ///< The receiver was initialised.
+    TETRA::Receiver receiver;          ///< Baseband to events.
+    TETRA::Speech speech;              ///< Speech frames to the speaker.
+    Modem::BasebandInput input;        ///< Baseband from the radio.
+    struct tetra_speech_ws speechWs;   ///< Speech channel decoder.
+    struct tetraPacket message;        ///< Message waiting to be read.
+    struct tetraSdsHistory sdsHistory; ///< Last text transfer received.
+    uint32_t posSrcId;                 ///< Unit that sent a position.
+    int32_t latitude;                  ///< Its latitude, microdegrees.
+    int32_t longitude;                 ///< Its longitude, microdegrees.
+    bool built;                        ///< The receiver was initialised.
 #ifdef CONFIG_TETRA_TX
-    TETRA::DirectStation direct;     ///< The station in direct mode.
-    TETRA::MobileTransmitter uplink; ///< The station on a cell.
-    Modem::DqpskModulator modulator; ///< Bursts to baseband.
+    TETRA::DirectStation direct;       ///< The station in direct mode.
+    TETRA::MobileTransmitter uplink;   ///< The station on a cell.
+    Modem::DqpskModulator modulator;   ///< Bursts to baseband.
 #endif
 };
 
@@ -157,6 +159,7 @@ void OpMode_TETRA::enable()
 {
     ctx = std::make_unique<Context>();
     ctx->input.init(BLOCK_SAMPLES);
+    tetraSdsHistory_reset(&ctx->sdsHistory);
 
     setup = {};
     call = {};
@@ -1111,6 +1114,11 @@ void OpMode_TETRA::onSds(const struct tetra_sds &sds)
             len += snprintf(&message.text[len], sizeof(message.text) - len,
                             "%02X", sds.data[i]);
     } else if (tetra_sds_parse_text(&sds, &text) == 0) {
+        // A transfer sent again, as its report was not heard, shows once
+        if (text.sdstl
+            && tetraSdsHistory_repeated(&ctx->sdsHistory, sds.src_ssi,
+                                        text.msg_ref))
+            return;
         message.kind = TETRA_SDS_KIND_TEXT;
         message.status = 0;
         if (tetra_sds_text_utf8(&text, message.text, sizeof(message.text)) < 0)

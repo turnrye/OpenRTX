@@ -186,6 +186,7 @@ tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
              'openrtx/src/protocols/TETRA/MobileTransmitter.cpp',
              'openrtx/src/protocols/TETRA/Speech.cpp',
              'openrtx/src/protocols/TETRA/MessageSource.c',
+             'openrtx/src/protocols/TETRA/SdsHistory.c',
              'openrtx/src/rtx/OpMode_TETRA.cpp']
 
 ##
@@ -1685,6 +1686,11 @@ tetra_speech_test = executable('tetra_speech_test',
                             sources: unit_test_src + ['tests/unit/tetra_speech.cpp'],
                             kwargs: unit_test_opts)
 
+# A text sent again by a sender that missed its report
+tetra_sds_history_test = executable('tetra_sds_history_test',
+                            sources: unit_test_src + ['tests/unit/tetra_sds_history.cpp'],
+                            kwargs: unit_test_opts)
+
 # The speech encoder with its speed patch, against the bits without it
 tetra_acelp_test = executable('tetra_acelp_test',
                             sources: unit_test_src + ['tests/unit/tetra_acelp.cpp'],
@@ -2481,6 +2487,7 @@ test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test, timeout : 120)
 test('TETRA Direct Mode Station Test', tetra_direct_station_test)
 test('TETRA Mobile Uplink Test', tetra_mobile_uplink_test)
 test('TETRA Speech Queue Test', tetra_speech_test)
+test('TETRA Text History Test', tetra_sds_history_test)
 test('TETRA Mobile Test', tetra_mobile_test)
 test('TETRA Speech Encoder Test', tetra_acelp_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
