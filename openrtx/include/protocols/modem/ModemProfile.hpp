@@ -92,6 +92,13 @@ enum class Equaliser : uint8_t {
  * bandwidth, deviation, line code, slots) are read by the layers around
  * the engine: the radio driver maps the IF bandwidth to its filters and
  * can refuse a profile it cannot receive.
+ *
+ * trackGain is the timing correction, in samples, of a unit Gardner error
+ * between syncwords (negative, against the error), 0 for none; the tracker
+ * reads the half-way sample at five samples per symbol. foldTurn is one
+ * turn of carrier phase in units of the outer symbol level: a phase
+ * modulation received through an FM discriminator (P25 CQPSK) is folded
+ * into one turn once the levels are known; 0 for no folding.
  */
 struct modemProfile {
     const float *rxTaps;      ///< Receive filter taps, at the sample rate
@@ -102,6 +109,8 @@ struct modemProfile {
     uint32_t deviation;       ///< Outer symbol deviation, in Hz
     uint32_t ifBandwidth;     ///< IF bandwidth the signal needs, in Hz
     float syncThreshold;      ///< Sync trigger, times the mean |sample|
+    float trackGain;          ///< SYNC_PEAK, 5 samples a symbol: see below
+    float foldTurn;           ///< One phase turn in outer levels, see below
 
     uint16_t rxTapsLen;       ///< Number of receive filter taps
     uint16_t frameSymbols;    ///< Frame length; 0 when demod_ops tells it

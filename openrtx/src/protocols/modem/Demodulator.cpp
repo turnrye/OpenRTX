@@ -5,6 +5,7 @@
  */
 
 #include "protocols/modem/Demodulator.hpp"
+#include "protocols/modem/GardnerTed.hpp"
 #include "protocols/modem/Interpolation.hpp"
 #include "core/dsp_kernels.h"
 #include <algorithm>
@@ -31,7 +32,7 @@ static constexpr int32_t PEAK_CENTRE = 2;
 
 Demodulator::Demodulator(const struct modemProfile &profile,
                          const struct demod_ops &ops, void *priv) :
-    profile(profile), ops(ops), priv(priv), thresholdFilter(sfNum, sfDen),
+    profile(&profile), ops(ops), priv(priv), thresholdFilter(sfNum, sfDen),
     capacity(0), frameBytes(0), samplesPerSymbol(1), state(State::INIT),
     newFrame(false)
 {
@@ -44,36 +45,36 @@ Demodulator::~Demodulator()
 
 void Demodulator::init()
 {
-    const size_t bits = (profile.levels == 4) ? 2 : 1;
-    const size_t syncBytes = ((profile.syncSymbols * bits) + 7) / 8;
+    const size_t bits = (profile->levels == 4) ? 2 : 1;
+    const size_t syncBytes = ((profile->syncSymbols * bits) + 7) / 8;
 
-    samplesPerSymbol = profile.sampleRate / profile.symbolRate;
-    capacity = profile.maxFrameSymbols;
+    samplesPerSymbol = profile->sampleRate / profile->symbolRate;
+    capacity = profile->maxFrameSymbols;
     frameBytes = ((capacity * bits) + 7) / 8;
 
     demodFrame = std::make_unique<uint8_t[]>(frameBytes);
     readyFrame = std::make_unique<uint8_t[]>(frameBytes);
-    demodSoft = std::make_unique<uint8_t[]>(capacity * profile.softBytes);
-    readySoft = std::make_unique<uint8_t[]>(capacity * profile.softBytes);
+    demodSoft = std::make_unique<uint8_t[]>(capacity * profile->softBytes);
+    readySoft = std::make_unique<uint8_t[]>(capacity * profile->softBytes);
     corrBuf =
-        std::make_unique<int16_t[]>(profile.syncSymbols * samplesPerSymbol);
-    firHist = std::make_unique<float[]>(2 * profile.rxTapsLen);
+        std::make_unique<int16_t[]>(profile->syncSymbols * samplesPerSymbol);
+    firHist = std::make_unique<float[]>(2 * profile->rxTapsLen);
 
     // The syncword bits of both polarities, for the acquisition check.
     for (size_t pol = 0; pol < 2; pol++) {
         syncBits[pol] = std::make_unique<uint8_t[]>(syncBytes);
-        for (size_t i = 0; i < profile.syncSymbols; i++) {
-            int8_t symbol = (pol == 0) ? profile.sync[i] : -profile.sync[i];
+        for (size_t i = 0; i < profile->syncSymbols; i++) {
+            int8_t symbol = (pol == 0) ? profile->sync[i] : -profile->sync[i];
             putSymbol(syncBits[pol].get(), i, symbolBits(symbol));
         }
     }
 
-    correlator.init(corrBuf.get(), profile.syncSymbols, samplesPerSymbol);
-    synchronizer.init(profile.sync, samplesPerSymbol);
+    correlator.init(corrBuf.get(), profile->syncSymbols, samplesPerSymbol);
+    synchronizer.init(profile->sync, samplesPerSymbol);
     clockRec.init(samplesPerSymbol);
 
     // Half a frame per block of samples.
-    input.init((profile.maxFrameSymbols * samplesPerSymbol) / 2);
+    input.init((profile->maxFrameSymbols * samplesPerSymbol) / 2);
 
     reset();
 }
@@ -94,7 +95,7 @@ void Demodulator::terminate()
 
 void Demodulator::startBasebandSampling()
 {
-    input.start(profile.sampleRate);
+    input.start(profile->sampleRate);
     reset();
 }
 
@@ -108,10 +109,13 @@ void Demodulator::reset()
     readySymbols = 0;
     sampleCount = 0;
     symbolBase = 0;
-    holdoff = profile.sampleRate / HOLDOFF_RATIO;
+    holdoff = profile->sampleRate / HOLDOFF_RATIO;
     dcCount = 0;
     dcEstimate = 0.0f;
     symbolFrac = 0.0f;
+    lastSymbol = 0.0f;
+    learntFold = 0.0f;
+    setFold(0.0f);
     corrThreshold = 0.0f;
     frameIndex = 0;
     firPos = 0;
@@ -122,12 +126,13 @@ void Demodulator::reset()
     syncSign = 0;
     state = State::INIT;
     newFrame = false;
+    inverted = false;
     lastSyncValid = false;
     resetClockRec = false;
     updateSampPoint = false;
 
     dsp_resetState(dcBlock);
-    std::fill(firHist.get(), firHist.get() + (2 * profile.rxTapsLen), 0.0f);
+    std::fill(firHist.get(), firHist.get() + (2 * profile->rxTapsLen), 0.0f);
     history.fill(0);
     peakCorr.fill(0);
     correlator.reset();
@@ -143,6 +148,26 @@ void Demodulator::reset()
 bool Demodulator::isLocked() const
 {
     return (state == State::LOCKED) || (state == State::SYNC_UPDATE);
+}
+
+void Demodulator::setProfile(const struct modemProfile &profile)
+{
+    this->profile = &profile;
+    learntFold = 0.0f;
+    setFold(0.0f);
+
+    if (isLocked())
+        unlock();
+}
+
+struct modemLevels Demodulator::levels()
+{
+    auto dev = devEstimator.outerDeviation();
+    struct modemLevels lv;
+    lv.outerPos = dev.first;
+    lv.outerNeg = dev.second;
+    lv.zero = devEstimator.zeroOffset();
+    return lv;
 }
 
 bool Demodulator::update(const bool invertPhase)
@@ -204,12 +229,12 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
 {
     float elem;
 
-    if (profile.dcRemoval == DcRemoval::BLOCK) {
+    if (profile->dcRemoval == DcRemoval::BLOCK) {
         elem = static_cast<float>(dsp_dcBlockFilter(&dcBlock, rawSample));
     } else {
         // Immediate convergence on the ADC pedestal, then a slow tracker
         // which does not follow symbol runs.
-        if (dcCount < (profile.sampleRate / DC_FAST_RATIO)) {
+        if (dcCount < (profile->sampleRate / DC_FAST_RATIO)) {
             dcCount += 1;
             dcEstimate += (rawSample - dcEstimate)
                         / static_cast<float>(dcCount);
@@ -220,14 +245,16 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
         elem = static_cast<float>(rawSample) - dcEstimate;
     }
 
+    inverted = invertPhase;
     if (invertPhase)
         elem = 0.0f - elem;
 
-    const size_t taps = profile.rxTapsLen;
+    const size_t taps = profile->rxTapsLen;
     firPos = (firPos == 0) ? (taps - 1) : (firPos - 1);
     firHist[firPos] = elem;
     firHist[firPos + taps] = elem;
-    elem = dspKernels.firF32(&firHist[firPos], profile.rxTaps, taps);
+    elem = dspKernels.firF32(&firHist[firPos], profile->rxTaps, taps);
+    elem = fold(elem);
 
     if (elem > 32767.0f)
         elem = 32767.0f;
@@ -239,11 +266,9 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
 
 inline void Demodulator::timingSample(const int16_t sample)
 {
-    if (profile.timing == Timing::SYNC_PEAK) {
-        history[0] = history[1];
-        history[1] = history[2];
-        history[2] = history[3];
-        history[3] = sample;
+    if (profile->timing == Timing::SYNC_PEAK) {
+        std::copy(history.begin() + 1, history.end(), history.begin());
+        history.back() = sample;
         return;
     }
 
@@ -269,7 +294,7 @@ inline void Demodulator::timingSample(const int16_t sample)
 
 inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
 {
-    if (profile.timing == Timing::ZERO_CROSSING) {
+    if (profile->timing == Timing::ZERO_CROSSING) {
         if (sampleIndex != samplingPoint)
             return false;
 
@@ -279,17 +304,17 @@ inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
 
     // While the last syncword symbol comes in, keep the correlations
     // around its base instant for the timing refinement.
-    if (frameIndex == (profile.syncSymbols - 1)) {
+    if (frameIndex == (profile->syncSymbols - 1)) {
         int32_t pos = static_cast<int32_t>(sampleCount - symbolBase)
                     + PEAK_CENTRE;
         if ((pos >= 0) && (pos < static_cast<int32_t>(samplesPerSymbol)))
-            peakCorr[pos] = correlator.convolve(profile.sync);
+            peakCorr[pos] = correlator.convolve(profile->sync);
     }
 
     if (sampleCount != (symbolBase + PEAK_READ_DELAY))
         return false;
 
-    value = cubicInterpolate(history.data(), symbolFrac);
+    value = cubicInterpolate(&history[CENTRE_WINDOW], symbolFrac);
     symbolBase += samplesPerSymbol;
     return true;
 }
@@ -305,7 +330,7 @@ void Demodulator::storeSymbol(const float value)
     // Past the storage the frame is followed, not stored.
     uint8_t scratch[8];
     const bool stored = (frameIndex < capacity);
-    uint8_t *soft = stored ? &demodSoft[frameIndex * profile.softBytes] :
+    uint8_t *soft = stored ? &demodSoft[frameIndex * profile->softBytes] :
                              scratch;
 
     uint8_t bits = ops.slice(priv, value, &levels, soft);
@@ -317,9 +342,9 @@ void Demodulator::storeSymbol(const float value)
 
 void Demodulator::reserve(const size_t symbols)
 {
-    const size_t bits = (profile.levels == 4) ? 2 : 1;
+    const size_t bits = (profile->levels == 4) ? 2 : 1;
     const size_t bytes = ((symbols * bits) + 7) / 8;
-    const size_t softLen = capacity * profile.softBytes;
+    const size_t softLen = capacity * profile->softBytes;
 
     auto grow = [](std::unique_ptr<uint8_t[]> &buf, size_t from, size_t to) {
         auto bigger = std::make_unique<uint8_t[]>(to);
@@ -329,8 +354,8 @@ void Demodulator::reserve(const size_t symbols)
 
     grow(demodFrame, frameBytes, bytes);
     grow(readyFrame, frameBytes, bytes);
-    grow(demodSoft, softLen, symbols * profile.softBytes);
-    grow(readySoft, softLen, symbols * profile.softBytes);
+    grow(demodSoft, softLen, symbols * profile->softBytes);
+    grow(readySoft, softLen, symbols * profile->softBytes);
 
     capacity = symbols;
     frameBytes = bytes;
@@ -339,14 +364,14 @@ void Demodulator::reserve(const size_t symbols)
 inline void Demodulator::unlockedState()
 {
     int32_t threshold =
-        static_cast<int32_t>(corrThreshold * profile.syncThreshold);
-    int32_t negThreshold = profile.bipolarSync ? -threshold : INT32_MIN;
+        static_cast<int32_t>(corrThreshold * profile->syncThreshold);
+    int32_t negThreshold = profile->bipolarSync ? -threshold : INT32_MIN;
 
     int8_t sign = synchronizer.update(correlator, threshold, negThreshold);
     if (sign == 0)
         return;
 
-    if (profile.acquire == Acquire::TRUST) {
+    if (profile->acquire == Acquire::TRUST) {
         acquireTrusted(synchronizer.samplingIndex());
         return;
     }
@@ -360,10 +385,10 @@ inline void Demodulator::unlockedState()
 void Demodulator::syncedState()
 {
     const size_t corrLen = correlator.size();
-    const size_t bits = (profile.levels == 4) ? 2 : 1;
+    const size_t bits = (profile->levels == 4) ? 2 : 1;
 
     frameIndex = 0;
-    memset(demodSoft.get(), 0x00, capacity * profile.softBytes);
+    memset(demodSoft.get(), 0x00, capacity * profile->softBytes);
 
     // Train the levels on the syncword before slicing it.
     devEstimator.init(correlator.maxDeviation(samplingPoint));
@@ -377,7 +402,7 @@ void Demodulator::syncedState()
     // The syncword sliced out of the correlator must be exact.
     const uint8_t *expected = syncBits[(syncSign > 0) ? 0 : 1].get();
     bool valid = true;
-    for (size_t i = 0; i < (profile.syncSymbols * bits); i++) {
+    for (size_t i = 0; i < (profile->syncSymbols * bits); i++) {
         uint8_t mask = 0x80 >> (i % 8);
         if ((demodFrame[i / 8] & mask) != (expected[i / 8] & mask))
             valid = false;
@@ -397,7 +422,7 @@ void Demodulator::syncedState()
     state = State::LOCKED;
 
     // The syncword locked on is the frame's first sync decision.
-    if (profile.frameSymbols != 0)
+    if (profile->frameSymbols != 0)
         pendingSync = SYNC_LEVELS | SYNC_LOCK;
     else
         countSync(SYNC_LEVELS | SYNC_LOCK);
@@ -416,16 +441,17 @@ void Demodulator::acquireTrusted(const size_t phase)
 
     // Initial symbol levels from the syncword, all outer symbols.
     devEstimator.init(correlator.maxDeviation(phase));
+    foldFromLevels(false);
 
     // The syncword is known: store it, fully reliable, and go on from the
     // symbol after it.
-    memset(demodSoft.get(), 0x00, capacity * profile.softBytes);
-    for (size_t i = 0; i < profile.syncSymbols; i++)
-        putSymbol(demodFrame.get(), i, symbolBits(profile.sync[i]));
-    memset(demodSoft.get(), 0xFF, profile.syncSymbols * profile.softBytes);
-    frameIndex = profile.syncSymbols;
+    memset(demodSoft.get(), 0x00, capacity * profile->softBytes);
+    for (size_t i = 0; i < profile->syncSymbols; i++)
+        putSymbol(demodFrame.get(), i, symbolBits(profile->sync[i]));
+    memset(demodSoft.get(), 0xFF, profile->syncSymbols * profile->softBytes);
+    frameIndex = profile->syncSymbols;
 
-    if (profile.timing == Timing::SYNC_PEAK) {
+    if (profile->timing == Timing::SYNC_PEAK) {
         setTiming(static_cast<float>(peak) + synchronizer.fractionalOffset()
                   + static_cast<float>(samplesPerSymbol));
     } else {
@@ -438,7 +464,7 @@ void Demodulator::acquireTrusted(const size_t phase)
     synchronizer.reset();
     state = State::LOCKED;
 
-    if (profile.frameSymbols != 0)
+    if (profile->frameSymbols != 0)
         pendingSync = SYNC_LEVELS | SYNC_LOCK;
     else
         countSync(SYNC_LEVELS | SYNC_LOCK);
@@ -452,8 +478,10 @@ inline void Demodulator::lockedState(const int16_t sample)
 
     storeSymbol(value);
     devEstimator.sample(static_cast<int16_t>(value));
+    if (profile->timing == Timing::SYNC_PEAK)
+        trackTiming(value);
 
-    if (frameIndex == profile.syncSymbols) {
+    if (frameIndex == profile->syncSymbols) {
         uint8_t flags = ops.syncCheck(priv, demodFrame.get());
         bool valid = ((flags & SYNC_LEVELS) != 0);
 
@@ -465,14 +493,19 @@ inline void Demodulator::lockedState(const int16_t sample)
         else
             devEstimator.reinit();
 
-        if (valid && (profile.timing == Timing::SYNC_PEAK))
+        if (valid && (profile->timing == Timing::SYNC_PEAK))
             refineTiming();
+
+        if (valid)
+            foldFromLevels(true);
+        else
+            setFold(learntFold);
 
         lastSyncValid = valid;
 
         // A fixed frame is delivered whatever its syncword: the lock is
         // decided after it. A variable one cannot be delimited without.
-        if (profile.frameSymbols != 0) {
+        if (profile->frameSymbols != 0) {
             pendingSync = flags;
         } else if (countSync(flags) == false) {
             unlock();
@@ -480,14 +513,14 @@ inline void Demodulator::lockedState(const int16_t sample)
         }
     }
 
-    if (profile.frameSymbols != 0) {
-        if (frameIndex == profile.frameSymbols) {
+    if (profile->frameSymbols != 0) {
+        if (frameIndex == profile->frameSymbols) {
             std::swap(readyFrame, demodFrame);
             std::swap(readySoft, demodSoft);
             readySymbols = frameIndex;
             newFrame = true;
             frameIndex = 0;
-            updateSampPoint = (profile.timing == Timing::ZERO_CROSSING);
+            updateSampPoint = (profile->timing == Timing::ZERO_CROSSING);
             state = State::SYNC_UPDATE;
         }
 
@@ -531,7 +564,7 @@ bool Demodulator::countSync(const uint8_t flags)
     // lock is lost on its first missed sync, a verified one on the
     // lockLoss-th in a row. The first decision is the acquisition's.
     if ((flags & SYNC_LOCK) != 0)
-        missedSyncs = (missedSyncs > 0) ? profile.lockLoss : 1;
+        missedSyncs = (missedSyncs > 0) ? profile->lockLoss : 1;
     else
         missedSyncs -= 1;
 
@@ -540,12 +573,76 @@ bool Demodulator::countSync(const uint8_t flags)
 
 void Demodulator::unlock()
 {
+    setFold(learntFold);
     frameIndex = 0;
     synchronizer.reset();
     state = State::UNLOCKED;
 
     if (ops.unlock != nullptr)
         ops.unlock(priv);
+}
+
+inline float Demodulator::fold(const float value) const
+{
+    if (foldPeriod == 0.0f)
+        return value;
+
+    return value - foldPeriod * roundf(value * foldInverse);
+}
+
+void Demodulator::setFold(const float period)
+{
+    foldPeriod = period;
+    foldInverse = 0.0f;
+    if (period != 0.0f)
+        foldInverse = 1.0f / period;
+}
+
+void Demodulator::foldFromLevels(const bool verified)
+{
+    if (profile->foldTurn == 0.0f)
+        return;
+
+    auto outer = devEstimator.outerDeviation();
+    const float level = 0.5f * static_cast<float>(outer.first - outer.second);
+    if (level <= 0.0f)
+        return;
+
+    setFold(profile->foldTurn * level);
+    if (verified)
+        learntFold = foldPeriod;
+}
+
+void Demodulator::trackTiming(const float value)
+{
+    const float previous = lastSymbol;
+    lastSymbol = value;
+
+    // refineTiming() owns the timing while the syncword is received
+    if ((profile->trackGain == 0.0f)
+        || (frameIndex <= (profile->syncSymbols + 1)))
+        return;
+
+    /*
+     * The symbol centre lies symbolFrac after history[CENTRE_WINDOW + 1];
+     * half a symbol earlier, two and a half samples at five samples per
+     * symbol, is in the window two or three samples before.
+     */
+    float middle;
+    if (symbolFrac >= 0.5f)
+        middle = cubicInterpolate(&history[CENTRE_WINDOW - 2],
+                                  symbolFrac - 0.5f);
+    else
+        middle = cubicInterpolate(&history[CENTRE_WINDOW - 3],
+                                  symbolFrac + 0.5f);
+
+    auto outer = devEstimator.outerDeviation();
+    const float level = 0.5f * static_cast<float>(outer.first - outer.second);
+    const float zero = static_cast<float>(devEstimator.zeroOffset());
+    const float error = GardnerTed::error(value, middle, previous, zero, level);
+
+    setTiming(static_cast<float>(symbolBase) + symbolFrac
+              + (profile->trackGain * error));
 }
 
 void Demodulator::setTiming(const float centre)
@@ -581,7 +678,7 @@ void Demodulator::refineTiming()
 void Demodulator::putSymbol(uint8_t *frame, const size_t index,
                             const uint8_t bits)
 {
-    if (profile.levels != 4) {
+    if (profile->levels != 4) {
         uint8_t mask = 0x80 >> (index % 8);
         frame[index / 8] = (frame[index / 8] & ~mask) | (bits ? mask : 0);
         return;
@@ -597,7 +694,7 @@ uint8_t Demodulator::symbolBits(const int8_t symbol) const
 {
     // The sign is the first bit, the outer level the second: +3 = 01,
     // +1 = 00, -1 = 10, -3 = 11 (M17, TIA-102 and DMR alike).
-    if (profile.levels != 4)
+    if (profile->levels != 4)
         return (symbol < 0) ? 1 : 0;
 
     uint8_t sign = (symbol < 0) ? 2 : 0;

@@ -106,6 +106,30 @@ public:
     bool isLocked() const;
 
     /**
+     * Switch to another profile of the same mode, with the same sample
+     * rate, symbol rate, syncword and frame storage: what may differ is
+     * how the symbols are detected. The lock is dropped and the stream
+     * acquired afresh.
+     *
+     * @param profile: new profile, kept by reference.
+     */
+    void setProfile(const struct modemProfile &profile);
+
+    /**
+     * @return the symbol levels currently estimated.
+     */
+    struct modemLevels levels();
+
+    /**
+     * @return the DC removed from the baseband ahead of the receive
+     * filter, with the sign the filter sees: inverted with the baseband.
+     */
+    float dcOffset() const
+    {
+        return inverted ? -dcEstimate : dcEstimate;
+    }
+
+    /**
      * Mark the ready frame as consumed.
      */
     void consume()
@@ -145,8 +169,8 @@ public:
      */
     uint32_t timingState() const
     {
-        return (profile.timing == Timing::ZERO_CROSSING) ? samplingPoint :
-                                                           symbolBase;
+        return (profile->timing == Timing::ZERO_CROSSING) ? samplingPoint :
+                                                            symbolBase;
     }
 
 private:
@@ -246,6 +270,41 @@ private:
     void setTiming(const float centre);
 
     /**
+     * Track the symbol timing between syncwords with a Gardner detector on
+     * the symbol just read, Timing::SYNC_PEAK with a trackGain.
+     *
+     * @param value: symbol value.
+     */
+    void trackTiming(const float value);
+
+    /**
+     * Fold the filtered baseband into one turn of carrier phase centred on
+     * zero, when a fold period is set: the phase step of a symbol beyond
+     * half a turn comes out of an FM discriminator a whole turn off.
+     *
+     * @param value: filtered sample.
+     * @return the folded sample.
+     */
+    float fold(const float value) const;
+
+    /**
+     * Set the fold period, caching its reciprocal.
+     *
+     * @param period: one turn of carrier phase in sample units, 0 for no
+     * folding.
+     */
+    void setFold(const float period);
+
+    /**
+     * Fold with the period the profile's foldTurn gives at the outer
+     * symbol level, if it has one.
+     *
+     * @param verified: the level comes from a verified syncword, keep the
+     * period for when the lock is lost.
+     */
+    void foldFromLevels(const bool verified);
+
+    /**
      * Write the bits of a symbol in a frame.
      *
      * @param frame: frame.
@@ -303,7 +362,15 @@ private:
      */
     static constexpr uint32_t PEAK_READ_DELAY = 2;
 
-    const struct modemProfile &profile;     ///< Physical layer of the mode
+    /*
+     * Timing::SYNC_PEAK keeps the last HISTORY_SAMPLES filtered samples:
+     * the four from CENTRE_WINDOW on surround the symbol centre, the four
+     * before hold the half-way sample of the timing tracker.
+     */
+    static constexpr size_t HISTORY_SAMPLES = 8;
+    static constexpr size_t CENTRE_WINDOW = 4;
+
+    const struct modemProfile *profile;     ///< Physical layer of the mode
     const struct demod_ops &ops;            ///< Mode hooks
     void *priv;                             ///< Private pointer of the hooks
 
@@ -333,8 +400,12 @@ private:
     uint32_t dcCount;    ///< TRACK: samples in the DC estimate
     float dcEstimate;    ///< TRACK: DC estimate
     float symbolFrac;    ///< SYNC_PEAK: symbol centre past symbolBase
+    float lastSymbol;    ///< SYNC_PEAK: value of the last symbol
+    float foldPeriod;    ///< One phase turn, 0 when not folding
+    float foldInverse;   ///< 1 / foldPeriod, 0 likewise
+    float learntFold;    ///< Fold period of the last verified syncword
     float corrThreshold; ///< Mean |sample|
-    std::array<int16_t, 4> history; ///< SYNC_PEAK: last samples
+    std::array<int16_t, HISTORY_SAMPLES> history;        ///< SYNC_PEAK
     std::array<int32_t, Synchronizer::MAX_SPS> peakCorr; ///< SYNC_PEAK
     uint16_t frameIndex;   ///< Symbols of the frame received
     uint16_t firPos;       ///< Receive filter history position
@@ -345,6 +416,7 @@ private:
     int8_t syncSign;       ///< Sign of the last correlation peak
     State state;           ///< Demodulator state
     bool newFrame;         ///< A frame is ready and not consumed
+    bool inverted;         ///< The last sample was inverted
     bool lastSyncValid;    ///< The last syncword trained the levels
     bool resetClockRec;    ///< ZERO_CROSSING: reset at the next symbol
     bool updateSampPoint;  ///< ZERO_CROSSING: update the sampling point
