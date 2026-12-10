@@ -23,6 +23,7 @@
 #include "core/baseband_capture.h"
 #include "core/cat/cat.h"
 #include "core/cat/debug.hpp"
+#include "core/dmr_audio.h"
 #include "core/stations.h"
 #include "core/utils.h"
 #include "interfaces/delays.h"
@@ -383,6 +384,25 @@ TEST_CASE("CAT debug reports the DMR talker alias and position", "[cat][debug]")
         REQUIRE(answers("ZZRG;", "ZZRG 1 021856BE FAA1F619 1;"));
         REQUIRE(answers("ZZRG0;", "?;"));
     }
+}
+
+TEST_CASE("CAT debug counts the DMR voice frames", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+    REQUIRE(answers("ZZCL;", ""));
+    REQUIRE(answers("ZZRV;", "ZZRV 0000 0000 0000 0000 0000;"));
+
+    // Frames of a call, with no playback running: counted, then refused
+    const std::array<uint8_t, DMR_CODEC_FRAME_BYTES> frame = {};
+    for (size_t i = 0; i < 3; i++)
+        dmrAudio_pushFrame(frame.data());
+    REQUIRE(answers("ZZRV;", "ZZRV 0003 0003 0000 0000 0000;"));
+
+    REQUIRE(answers("ZZCL;", ""));
+    REQUIRE(answers("ZZRV;", "ZZRV 0000 0000 0000 0000 0000;"));
+    REQUIRE(answers("ZZRV1;", "?;"));
 }
 
 /**

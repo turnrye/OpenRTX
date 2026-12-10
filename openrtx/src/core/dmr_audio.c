@@ -64,6 +64,9 @@ static uint8_t readPos;
 static uint8_t writePos;
 static uint8_t numFrames;
 static uint32_t droppedFrames; // Pushed while the queue was full
+#ifdef CONFIG_CAT_DEBUG
+static struct dmrAudioStats stats;
+#endif
 
 static pthread_t thread;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -140,6 +143,11 @@ static void *playbackFunc(void *arg)
             dmr_codec_decode(buf, frame);
             if (played > 0)
                 gaps += silentRun;
+#ifdef CONFIG_CAT_DEBUG
+            stats.decoded += 1;
+            if (played > 0)
+                stats.gaps += silentRun;
+#endif
             silentRun = 0;
             played += 1;
         } else {
@@ -230,8 +238,16 @@ bool dmrAudio_running(void)
 
 void dmrAudio_pushFrame(const uint8_t frame[DMR_CODEC_FRAME_BYTES])
 {
-    if (running == false)
+#ifdef CONFIG_CAT_DEBUG
+    stats.received += 1;
+#endif
+
+    if (running == false) {
+#ifdef CONFIG_CAT_DEBUG
+        stats.refused += 1;
+#endif
         return;
+    }
 
     pthread_mutex_lock(&mutex);
     if (numFrames < QUEUE_FRAMES) {
@@ -240,9 +256,19 @@ void dmrAudio_pushFrame(const uint8_t frame[DMR_CODEC_FRAME_BYTES])
         numFrames += 1;
     } else {
         droppedFrames += 1;
+#ifdef CONFIG_CAT_DEBUG
+        stats.dropped += 1;
+#endif
     }
     pthread_mutex_unlock(&mutex);
 }
+
+#ifdef CONFIG_CAT_DEBUG
+void dmrAudio_getStats(struct dmrAudioStats *out)
+{
+    *out = stats;
+}
+#endif
 
 /*
  * Transmit side: capture the microphone, encode it and hand the AMBE frames to

@@ -38,6 +38,12 @@ This table is the reference for the answers' layout: a field is written
 | `ZZMS;` | `ZZMS valid:flag src:call dst:call can:1 stream:1 data_type:1 encryption:1` of the last link setup |
 | `ZZMC;` | `ZZMC` and 8 counters of 4 digits: locks, unlocks, LSFs, LSFs with a bad CRC, stream frames, stream frames rejected as noise, packet frames, EOT frames |
 
+## DMR
+
+| Command | Answer |
+|---|---|
+| `ZZRV;` | `ZZRV` and 5 counters of 4 digits since the last `ZZCL`: voice frames received in calls, of which refused as playback did not run (no vocoder, or the speaker taken) and dropped as its queue was full, then frames the vocoder decoded and played, and silent slots between two of them. A test signal whose frames are not speech counts all the same |
+
 ## P25
 
 | Command | Answer |

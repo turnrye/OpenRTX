@@ -25,6 +25,10 @@
  *   destination IDs;
  * - ZZRA<n>: chunk n of the DMR talker alias, below;
  * - ZZRG: DMR position valid, latitude, longitude, position error;
+ * - ZZRV: DMR voice frames since the last ZZCL, 16 bits each: received in
+ *   calls, of which refused as playback did not run and dropped as its
+ *   queue was full, then decoded by the vocoder, and silent slots between
+ *   two of them;
  * - ZZRP: P25 call valid, source and destination IDs, NAC, group call,
  *   ALGID and emergency;
  * - ZZPK, ZZPG, ZZPO: what the P25 control channel tells, below.
@@ -168,6 +172,7 @@
 #include "rtx/OpMode_M17.hpp"
 #endif
 #ifdef CONFIG_DMR
+#include "core/dmr_audio.h"
 #include "rtx/OpMode_DMR.hpp"
 #endif
 #ifdef CONFIG_P25
@@ -297,6 +302,7 @@ enum CounterSet : uint8_t {
     COUNTERS_DSTAR,         ///< ZZRC
     COUNTERS_TETRA,         ///< ZZTC, ZZTA and ZZTL
     COUNTERS_M17,           ///< ZZMC
+    COUNTERS_DMR_VOICE,     ///< ZZRV
     COUNTER_SETS,           ///< Number of sets
 };
 
@@ -417,6 +423,21 @@ static void readM17(Counters &c)
 }
 #endif
 
+#ifdef CONFIG_DMR
+/**
+ * Read the DMR voice counters, ZZRV's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readDmrVoice(Counters &c)
+{
+    struct dmrAudioStats s;
+    dmrAudio_getStats(&s);
+
+    c = { s.received, s.refused, s.dropped, s.decoded, s.gaps };
+}
+#endif
+
 /**
  * Read a counter set. Called on the RTX thread.
  *
@@ -452,6 +473,11 @@ static void readCounters(const CounterSet set, Counters &c)
 #ifdef CONFIG_M17
         case COUNTERS_M17:
             readM17(c);
+            break;
+#endif
+#ifdef CONFIG_DMR
+        case COUNTERS_DMR_VOICE:
+            readDmrVoice(c);
             break;
 #endif
         default:
@@ -726,6 +752,38 @@ static int catDebugDmr(const CatRequest &req, CatAnswer &answer)
     appendId(answer, snap.status.dmrRxDstId);
     return 0;
 }
+
+#ifdef CONFIG_DMR
+// Counters ZZRV prints, and their hexadecimal digits
+static constexpr size_t DMR_VOICE_COUNTERS = 5;
+static constexpr size_t DMR_VOICE_DIGITS = 4;
+
+/**
+ * ZZRV: the DMR voice frames since the last ZZCL, modulo 65536: received in
+ * calls, of which refused as playback did not run and dropped as its queue
+ * was full, then decoded by the vocoder, and the silent slots between two of
+ * them. A test signal whose frames are not speech still counts.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDmrVoice(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    Counters c;
+    int ret = countersSince(COUNTERS_DMR_VOICE, c);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRV", 4);
+    for (size_t i = 0; i < DMR_VOICE_COUNTERS; i++)
+        appendHex(answer, c[i] & 0xFFFF, DMR_VOICE_DIGITS);
+    return 0;
+}
+#endif
 
 #ifdef CONFIG_DMR
 // Bytes of the talker alias in each ZZRA chunk
@@ -2213,6 +2271,7 @@ static CatDebugCommand rtxCommands[] = {
     { { 'R', 'D' }, catDebugDmr, nullptr },
 #ifdef CONFIG_DMR
     { { 'R', 'A' }, catDebugDmrAlias, nullptr },
+    { { 'R', 'V' }, catDebugDmrVoice, nullptr },
     { { 'R', 'G' }, catDebugDmrGps, nullptr },
     { { 'D', 'H' }, catDebugTextHeader, nullptr },
     { { 'D', 'T' }, catDebugTextChunk, nullptr },
