@@ -31,6 +31,10 @@ makes, or the audio of --speech, 16 bit mono at 8 kHz, raw or WAV; with
 --decoded the frames sent are written back as OpenACELP decodes them, the
 audio a radio that heard them all plays.
 
+A radio takes a status sent again as a new one, and beeps for it: with
+--status-once the call is written twice, as <out> with the status and as
+<out>_repeat.cs8 without it, to play the first once and repeat the second.
+
 usage: tetra_hackrf_signal.py [options] <build dir> <tmo|dmo|call> <out.cs8>
 """
 import argparse
@@ -116,7 +120,7 @@ def rrc(t):
 
 
 def scenario(build, multiframes, frequency, distance, late, speech, decoded,
-             out):
+             out, status=True):
     """Run tetra_baseband; return the bits of the cell with a call."""
     subprocess.run(["meson", "compile", "-C", build, "tetra_baseband"],
                    check=True, stdout=subprocess.DEVNULL)
@@ -125,6 +129,8 @@ def scenario(build, multiframes, frequency, distance, late, speech, decoded,
            str(distance), "-n", str(multiframes)]
     if late:
         cmd.append("-l")
+    if not status:
+        cmd.append("-S")
     if speech:
         cmd += ["-a", os.path.abspath(speech)]
     if decoded:
@@ -175,6 +181,12 @@ def call(args, build):
     """The cell that sets a call up, on two carriers."""
     bits = scenario(build, args.multiframes, args.frequency, args.distance,
                     args.late, args.speech, args.decoded, args.out)
+    repeat = None
+    if args.status_once:
+        repeat = os.path.splitext(args.out)[0] + "_repeat.cs8"
+        again = scenario(build, args.multiframes, args.frequency,
+                         args.distance, args.late, args.speech, None, repeat,
+                         status=False)
     # With --distance 0 the call is on the main carrier, sent once. The
     # carrier of the call is on the air only from its set-up to its
     # release, so that a radio that missed the release finds nothing there
@@ -187,6 +199,8 @@ def call(args, build):
                          last))
     offsets = [carrier[0] for carrier in carriers]
     seconds = modulate(bits, args.out, args.rate, carriers)
+    if repeat:
+        modulate(again, repeat, args.rate, carriers)
     centre = args.frequency - args.offset
     carriers = f"main carrier {offsets[0]:+.1f} Hz"
     if len(offsets) > 1:
@@ -196,8 +210,12 @@ def call(args, build):
     print("To play it on the bench, into a dummy load or through "
           "attenuators (lowest gain first; -R repeats it, the cell then "
           "starts again every time):")
-    print(f"  hackrf_transfer -t {args.out} -f {centre:.0f} "
-          f"-s {args.rate} -x 0 -a 0 -R")
+    play = f"-f {centre:.0f} -s {args.rate} -x 0 -a 0"
+    if repeat:
+        print(f"  hackrf_transfer -t {args.out} {play}")
+        print(f"  hackrf_transfer -t {repeat} {play} -R")
+    else:
+        print(f"  hackrf_transfer -t {args.out} {play} -R")
     print(f"Tune the radio to {args.frequency} Hz: station 1001, group 5000, "
           "network 901/9999.")
     return 0
@@ -229,6 +247,9 @@ def main():
                         help="call: speech of the call, 16 bit mono at 8 kHz, "
                              "raw or WAV (default: a voice made by "
                              "tetra_baseband)")
+    parser.add_argument("--status-once", action="store_true",
+                        help="call: also write <out>_repeat.cs8, the call "
+                             "without the status, to repeat after <out>")
     parser.add_argument("--decoded",
                         help="call: write the speech sent as OpenACELP "
                              "decodes it, 16 bit mono at 8 kHz")

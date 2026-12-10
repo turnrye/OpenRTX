@@ -97,7 +97,11 @@ and `--decoded out.raw` writes what a radio that hears every frame plays,
 as OpenACELP decodes the frames sent, to compare a recording of the
 speaker with. It does not loop without a jump: played with `-R`
 the cell starts again every time, and the radio finds it again within two
-or three seconds.
+or three seconds. The radio takes the status sent again as a new one and
+beeps for it every time; `--status-once` writes the call a second time
+without the status, as `call_repeat.cs8`, and prints the two commands:
+`call.cs8` once, then `call_repeat.cs8` with `-R`. The text sent again is
+the same text, and the radio shows it once.
 
 ## 2. Does the radio hear it
 
