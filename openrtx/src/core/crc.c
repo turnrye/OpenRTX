@@ -95,3 +95,18 @@ uint16_t crc_x25(const void *data, const size_t len)
 
     return (uint16_t)~crc;
 }
+
+uint32_t crc_32Msb(uint32_t state, const void *data, const size_t len)
+{
+    static const uint32_t POLY = 0x04C11DB7;
+    static const uint32_t TOP = 0x80000000;
+    const uint8_t *buf = (const uint8_t *)data;
+
+    for (size_t i = 0; i < len; i++) {
+        state ^= (uint32_t)buf[i] << 24;
+        for (uint8_t bit = 0; bit < 8; bit++)
+            state = (state & TOP) ? (state << 1) ^ POLY : state << 1;
+    }
+
+    return state;
+}

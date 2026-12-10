@@ -5,6 +5,7 @@
  */
 
 #include "protocols/DMR/DataPacket.h"
+#include "core/crc.h"
 #include "core/utils.h"
 #include <errno.h>
 #include <string.h>
@@ -30,10 +31,6 @@
  */
 #define CRC9_POLY 0x059
 #define CRC9_INVERT 0x1FF
-
-/* Message CRC, clause B.3.9 (page 139): x^32 + x^26 + ... + x + 1. */
-#define CRC32_POLY 0x04C11DB7UL
-#define CRC32_TOP 0x80000000UL
 
 /* Pad octet count is 5 bits wide, bit padding 8 and appended blocks 6. */
 #define MAX_POC 31
@@ -89,22 +86,16 @@ static uint16_t crc9(const uint8_t *data, const size_t length,
     return reg ^ CRC9_INVERT ^ crc9Mask[rate];
 }
 
-static uint32_t crc32Byte(uint32_t reg, const uint8_t byte)
-{
-    reg ^= (uint32_t)byte << (32 - BYTE_BITS);
-    for (int bit = 0; bit < BYTE_BITS; bit++)
-        reg = (reg & CRC32_TOP) ? (reg << 1) ^ CRC32_POLY : reg << 1;
-
-    return reg;
-}
-
-/* Feed octet pairs to the message CRC, the second octet of each first. */
+/*
+ * Feed octet pairs to the message CRC, clause B.3.9 (page 139), the second
+ * octet of each first.
+ */
 static uint32_t crc32Update(uint32_t reg, const uint8_t *data,
                             const size_t length)
 {
     for (size_t i = 0; (i + 1) < length; i += 2) {
-        reg = crc32Byte(reg, data[i + 1]);
-        reg = crc32Byte(reg, data[i]);
+        reg = crc_32Msb(reg, &data[i + 1], 1);
+        reg = crc_32Msb(reg, &data[i], 1);
     }
 
     return reg;

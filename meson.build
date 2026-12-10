@@ -2344,6 +2344,11 @@ modem_digest = executable('modem_digest',
                           dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
                           link_args           : linux_l_args)
 
+crc_test = executable('crc_test',
+                      sources : ['tests/unit/crc.cpp',
+                                 'openrtx/src/core/crc.c'],
+                      kwargs  : unit_test_opts)
+
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
                           kwargs  : unit_test_opts)
@@ -2461,10 +2466,6 @@ messages_sources_test = executable('messages_sources_test',
                                               'openrtx/src/protocols/P25/SmsPacket.cpp',
                                               'tests/unit/messages_sources.cpp'],
                                    kwargs  : unit_test_opts)
-
-crc_test = executable('crc_test',
-                      sources : ['openrtx/src/core/crc.c', 'tests/unit/crc.cpp'],
-                      kwargs  : unit_test_opts)
 
 viterbi_test = executable('viterbi_test',
                           sources : ['tests/unit/viterbi.cpp'],
@@ -2621,6 +2622,7 @@ test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Modem Demodulator Test', modem_demodulator_test)
 test('Ring Buffer Test', ringbuf_test)
+test('CRC Test', crc_test)
 test('Input Repeat Test',    input_repeat_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
@@ -2640,7 +2642,6 @@ test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
 test('P25 SMS Packet Test', p25_sms_packet_test)
 test('P25 SMS Source Test', p25_sms_test)
 test('Message Sources Test', messages_sources_test)
-test('CRC Unit Test', crc_test)
 test('Viterbi Unit Test', viterbi_test)
 test('GMSK Unit Test', gmsk_test)
 test('D-STAR Header Unit Test', dstar_header_test)

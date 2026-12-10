@@ -6,6 +6,7 @@
 
 #include "protocols/P25/PacketDeframer.hpp"
 #include "protocols/P25/DataTrellis.hpp"
+#include "core/crc.h"
 #include "protocols/P25/PduHeader.hpp"
 #include "protocols/P25/p25.h"
 #include <cerrno>
@@ -94,7 +95,7 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         if (sh.sap == PduHeader::SAP_ENCRYPTED)
             return DeframerResult::ERR_ENCRYPTED;
         src = sh.llid;
-        crcState = crc32Update(crcState, info, PDU_INFO_BYTES);
+        crcState = crc_32Msb(crcState, info, PDU_INFO_BYTES);
         blocksLeft -= 1;
         state = State::DATA;
         return DeframerResult::IN_PROGRESS;
@@ -113,7 +114,7 @@ DeframerResult PacketDeframer::pushBlock(const uint8_t *info)
         written += keep;
     }
     const bool last = (blocksLeft == 1);
-    crcState = crc32Update(crcState, info, last ? 8 : 12);
+    crcState = crc_32Msb(crcState, info, last ? 8 : 12);
     pushTail(info, 12);
 
     blocksLeft = last ? 0 : blocksLeft - 1;

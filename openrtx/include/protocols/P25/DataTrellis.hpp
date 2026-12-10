@@ -101,15 +101,13 @@ void pduCollectSoft(const uint8_t *soft, size_t blockIndex, uint8_t *out);
  * first.
  *
  * Update-style so the running value can track a block stream: start from
- * crc32Init(), push the data and pad octets, and place the finalised value
- * in the packet's last four octets.
+ * crc32Init(), push the data and pad octets with crc_32() of core/crc.h,
+ * and place the finalised value in the packet's last four octets.
  */
 constexpr uint32_t crc32Init()
 {
     return 0;
 }
-
-uint32_t crc32Update(uint32_t state, const uint8_t *data, size_t len);
 
 /**
  * Finalise a running CRC-32: the inversion polynomial.

@@ -6,6 +6,7 @@
 
 #include "protocols/P25/PacketFramer.hpp"
 #include "protocols/P25/DataTrellis.hpp"
+#include "core/crc.h"
 #include "protocols/P25/PduHeader.hpp"
 #include <cstring>
 
@@ -60,11 +61,11 @@ bool PacketFramer::init(const uint8_t *buffer, size_t len, uint32_t srcId,
     // applies the same ^0xFFFFFFFF).
     uint8_t second[PDU_INFO_BYTES];
     encodeSecondHeader(second, src);
-    crc = crc32Update(crc32Init(), second, sizeof(second));
-    crc = crc32Update(crc, data, dataLen);
+    crc = crc_32Msb(crc32Init(), second, sizeof(second));
+    crc = crc_32Msb(crc, data, dataLen);
     if (pad != 0) {
         const uint8_t zeros[11] = { 0 };
-        crc = crc32Update(crc, zeros, pad);
+        crc = crc_32Msb(crc, zeros, pad);
     }
     crc = crc32Final(crc);
 

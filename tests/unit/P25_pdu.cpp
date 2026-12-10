@@ -10,6 +10,7 @@
 #include <vector>
 #include "protocols/P25/PduHeader.hpp"
 #include "protocols/P25/DataTrellis.hpp"
+#include "core/crc.h"
 #include "protocols/P25/PacketFramer.hpp"
 #include "protocols/P25/PacketDeframer.hpp"
 
@@ -151,8 +152,8 @@ TEST_CASE("P25 CRC-32 packet golden", "[p25][packet]")
 {
     const char *payload = "openrtx p25 text golden payload";
     uint32_t crc = crc32Final(
-        crc32Update(crc32Init(), reinterpret_cast<const uint8_t *>(payload),
-                    strlen(payload)));
+        crc_32Msb(crc32Init(), reinterpret_cast<const uint8_t *>(payload),
+                  strlen(payload)));
     CHECK(crc == 0xCFB7673Bu);
 }
 
@@ -327,8 +328,7 @@ TEST_CASE("P25 deframer: packet without a second header", "[p25][packet]")
 
     std::vector<uint8_t> data(region, 0);
     memcpy(data.data(), text.data(), text.size());
-    uint32_t crc =
-        crc32Final(crc32Update(crc32Init(), data.data(), region - 4));
+    uint32_t crc = crc32Final(crc_32Msb(crc32Init(), data.data(), region - 4));
     data[region - 4] = static_cast<uint8_t>(crc >> 24);
     data[region - 3] = static_cast<uint8_t>(crc >> 16);
     data[region - 2] = static_cast<uint8_t>(crc >> 8);

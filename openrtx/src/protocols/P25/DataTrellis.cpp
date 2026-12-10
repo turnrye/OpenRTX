@@ -12,19 +12,6 @@
 
 using namespace P25;
 
-uint32_t P25::crc32Update(uint32_t state, const uint8_t *data, size_t len)
-{
-    uint64_t crc = state;
-    for (size_t i = 0; i < len; i++) {
-        for (unsigned b = 8; b-- > 0;) {
-            crc <<= 1;
-            if (((crc >> 32) ^ ((data[i] >> b) & 1U)) & 1U)
-                crc ^= 0x04C11DB7ULL;
-        }
-    }
-    return static_cast<uint32_t>(crc & 0xFFFFFFFFU);
-}
-
 static inline unsigned slotOfDibit(const unsigned k)
 {
     return (k / 35) * 36 + (k % 35);
