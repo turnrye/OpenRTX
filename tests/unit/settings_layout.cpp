@@ -141,17 +141,21 @@ TEST_CASE("Settings default to a D-STAR simplex call to all", "[settings]")
     REQUIRE(strcmp(default_settings.dstar_message, "OpenRTX") == 0);
 }
 
-static_assert(sizeof(struct settings)
+static_assert(offsetof(struct settings, tetra_scan)
                   == offsetof(struct settings, tetra_mnc) + sizeof(uint16_t)
                          + 1,
-              "the TETRA bit fields take a single byte, the last one");
+              "the TETRA bit fields take a single byte, then the scan list");
+static_assert(sizeof(struct settings)
+                  == offsetof(struct settings, tetra_scan)
+                         + (TETRA_SCAN_MAX * sizeof(uint32_t)),
+              "the TETRA scan list is the end of the settings");
 
 TEST_CASE("Settings keep each TETRA bit field in its place", "[settings]")
 {
     struct settings s;
     memset(&s, 0, sizeof(s));
     const uint8_t *flags = reinterpret_cast<const uint8_t *>(&s)
-                         + sizeof(struct settings) - 1;
+                         + offsetof(struct settings, tetra_scan) - 1;
 
     s.tetra_direct = 1;
     REQUIRE(*flags == 0x01);
@@ -170,4 +174,6 @@ TEST_CASE("Settings default to TETRA direct mode and group calls", "[settings]")
     REQUIRE(default_settings.tetra_direct == 1);
     REQUIRE(default_settings.tetra_private_call == 0);
     REQUIRE(default_settings.tetra_rx_all == 1);
+    for (size_t i = 0; i < TETRA_SCAN_MAX; i++)
+        REQUIRE(default_settings.tetra_scan[i] == 0);
 }

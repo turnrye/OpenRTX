@@ -277,6 +277,13 @@ int cat_cmdZQ(const CatRequest &req, CatAnswer &answer);
 int cat_cmdZA(const CatRequest &req, CatAnswer &answer);
 
 /**
+ * ZJ: an entry of the TETRA scan list, the groups heard besides our own:
+ * the entry (1 to 4), then its group (8 digits), 0 when it is not used.
+ * ZJ and the entry alone read it.
+ */
+int cat_cmdZJ(const CatRequest &req, CatAnswer &answer);
+
+/**
  * ZI: message inbox, the number of messages it holds and how many are unread.
  */
 int cat_cmdZI(const CatRequest &req, CatAnswer &answer);

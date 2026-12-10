@@ -334,3 +334,33 @@ int cat_cmdZA(const CatRequest &req, CatAnswer &answer)
 
     return 0;
 }
+
+int cat_cmdZJ(const CatRequest &req, CatAnswer &answer)
+{
+    // The entry, from 1, then its group when it is set
+    if ((req.len != 1) && (req.len != (1 + ID_DIGITS)))
+        return -EINVAL;
+
+    uint32_t entry;
+    if ((readField(req.args, 1, TETRA_SCAN_MAX, entry) == false)
+        || (entry == 0))
+        return -EINVAL;
+
+    if (req.len == 1) {
+        struct settings st =
+            cat_lockState([](const state_t &s) { return s.settings; });
+        answer.append("ZJ", 2);
+        answer.appendNumber(entry, 1);
+        answer.appendNumber(st.tetra_scan[entry - 1], ID_DIGITS);
+        return 0;
+    }
+
+    uint32_t group;
+    if (readField(req.args + 1, ID_DIGITS, TETRA_SSI_MAX, group) == false)
+        return -EINVAL;
+
+    cat_editSettings(
+        [=](struct settings &st) { st.tetra_scan[entry - 1] = group; });
+
+    return 0;
+}

@@ -12,6 +12,7 @@
 #include "core/call_session.h"
 #include <stdint.h>
 #include "core/cps.h"
+#include "core/settings.h"
 #include <pthread.h>
 #include <sys/types.h>
 #include "hwconfig.h"
@@ -202,6 +203,9 @@ typedef struct {
     uint8_t tetraPrivateCall : 1; /**< TETRA call a unit, not a group  */
     uint8_t tetraRxAll       : 1; /**< TETRA play every call           */
     uint8_t                  : 5;
+
+    /** TETRA groups heard besides the one we call, zero where not used */
+    uint32_t tetraScan[TETRA_SCAN_MAX];
 
     uint32_t tetraRxSrcId;        /**< TETRA talker of the call heard   */
     uint32_t tetraRxDstId;        /**< TETRA called party of that call  */

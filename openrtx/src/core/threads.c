@@ -256,6 +256,8 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.tetraDirect      = state.settings.tetra_direct;
             rtx_cfg.tetraPrivateCall = state.settings.tetra_private_call;
             rtx_cfg.tetraRxAll       = state.settings.tetra_rx_all;
+            memcpy(rtx_cfg.tetraScan, state.settings.tetra_scan,
+                   sizeof(rtx_cfg.tetraScan));
 #endif
 
             pthread_mutex_unlock(&rtx_mutex);

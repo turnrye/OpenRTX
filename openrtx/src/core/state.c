@@ -291,11 +291,7 @@ void state_init()
     if (state.settings.p25_mod > P25_MOD_MAX)
         state.settings.p25_mod = default_settings.p25_mod;
 
-    /*
-     * The P25 emergency state lasts until the user clears it
-     * (TIA-102.BAAD-B 6.2.1.3); powering off clears it too, so a radio is
-     * never switched on into emergency calls.
-     */
+#ifdef CONFIG_TETRA
     // Settings saved before TETRA existed carry any value
     if ((state.settings.tetra_issi > TETRA_SSI_MAX)
         || (state.settings.tetra_dstId == 0)
@@ -311,6 +307,18 @@ void state_init()
         state.settings.tetra_private_call = 0;
         state.settings.tetra_rx_all = default_settings.tetra_rx_all;
     }
+    // An entry of the scan list that is no group is an empty one
+    for (size_t i = 0; i < TETRA_SCAN_MAX; i++) {
+        if (state.settings.tetra_scan[i] > TETRA_SSI_MAX)
+            state.settings.tetra_scan[i] = 0;
+    }
+#endif
+
+    /*
+     * The P25 emergency state lasts until the user clears it
+     * (TIA-102.BAAD-B 6.2.1.3); powering off clears it too, so a radio is
+     * never switched on into emergency calls.
+     */
     state.settings.p25_emergency = 0;
 
     debouncer_init(&settingsDb, &state.settings, sizeof(state.settings));

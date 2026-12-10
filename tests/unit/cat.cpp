@@ -501,6 +501,26 @@ TEST_CASE("CAT DMR, P25 and D-STAR settings", "[cat][commands]")
         REQUIRE(state.settings.tetra_issi == TETRA_SSI_MAX);
     }
 
+    SECTION("ZJ carries the TETRA scan list, an entry at a time")
+    {
+        REQUIRE(answers("ZJ1;ZJ4;", "ZJ100000000;ZJ400000000;"));
+        REQUIRE(answers("ZJ100006000;ZJ316777214;ZJ1;ZJ2;ZJ3;",
+                        "ZJ100006000;ZJ200000000;ZJ316777214;"));
+        REQUIRE(state.settings.tetra_scan[0] == 6000);
+        REQUIRE(state.settings.tetra_scan[1] == 0);
+        REQUIRE(state.settings.tetra_scan[2] == TETRA_SSI_MAX);
+
+        // An entry cleared, then no entry, entries 0 and 5, the broadcast
+        // identity, a short group
+        REQUIRE(answers("ZJ100000000;ZJ1;", "ZJ100000000;"));
+        REQUIRE(answers("ZJ;", "?;"));
+        REQUIRE(answers("ZJ0;", "?;"));
+        REQUIRE(answers("ZJ5;", "?;"));
+        REQUIRE(answers("ZJ316777215;", "?;"));
+        REQUIRE(answers("ZJ30000600;", "?;"));
+        REQUIRE(state.settings.tetra_scan[2] == TETRA_SSI_MAX);
+    }
+
     SECTION("ZE carries the DMR settings in one record")
     {
         REQUIRE(answers("ZE0310612300000091011100;ZE;",

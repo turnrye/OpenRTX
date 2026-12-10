@@ -60,6 +60,11 @@ enum txTimeout {
 };
 
 /**
+ * TETRA groups the radio hears besides its own: the scan list.
+ */
+#define TETRA_SCAN_MAX 4
+
+/**
  * P25 trunking: what a P25 channel does with a trunking control channel.
  */
 enum p25Trunk {
@@ -178,6 +183,7 @@ struct settings
              tetra_private_call : 1, ///< Call a TETRA unit, not a group
              tetra_rx_all       : 1, ///< Play every TETRA call
              _tetra_reserved    : 5; ///< Reserved for future use, keep set to 0
+    uint32_t tetra_scan[TETRA_SCAN_MAX]; ///< TETRA groups heard besides ours
 }
 __attribute__((packed));
 
@@ -257,6 +263,7 @@ static const struct settings default_settings =
     0,                            // TETRA group calls
     1,                            // Play every TETRA call
     0,                            // not used
+    { 0, 0, 0, 0 },               // TETRA scan list empty
 };
 
 /**
