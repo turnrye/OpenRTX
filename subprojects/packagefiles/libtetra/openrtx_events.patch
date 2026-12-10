@@ -6,7 +6,8 @@ basic link headers that number or acknowledge, the broadcasts with the
 random access parameters, the slot granting element and the slot being
 received. For the base station side of the tests, the uplink receiver
 reports the capacity a mobile asks for. The direct mode receiver
-reports every message with its source and frame countdown.
+reports every message with its source and frame countdown. The trunked
+receiver counts the blocks of each logical channel.
 
 --- a/include/tetra/tetra_common.h
 +++ b/include/tetra/tetra_common.h
@@ -42,7 +43,48 @@ reports every message with its source and frame countdown.
   * @param rx: receiver context.
 --- a/include/tetra/tetra_tmo.h
 +++ b/include/tetra/tetra_tmo.h
-@@ -361,6 +361,18 @@
+@@ -201,6 +201,10 @@
+      * caller to tell a working lock from one that keeps the burst timing
+      * but decodes nothing. Wraps. */
+     uint32_t crc_ok;
++    /* OpenRTX: blocks of each logical channel that decoded and that did
++     * not, indexed by enum tetra_tmo_channel. Wrap. */
++    uint32_t ch_ok[4];
++    uint32_t ch_bad[4];
+     /* Re-alignment while locked: slots since a block last passed its CRC,
+      * crc_ok then, and the sync burst being checked off the slot grid. */
+     uint32_t crc_seen;
+@@ -326,6 +330,29 @@
+  */
+ uint32_t tetra_tmo_crc_ok(const struct tetra_tmo_rx *rx);
+ 
++/** OpenRTX: logical channels of the downlink counted apart. */
++enum tetra_tmo_channel {
++    TETRA_TMO_CH_BSCH,   /**< Synchronisation block of a sync burst. */
++    TETRA_TMO_CH_SCH_HD, /**< Half slot signalling. */
++    TETRA_TMO_CH_SCH_F,  /**< Full slot signalling. */
++    TETRA_TMO_CH_AACH,   /**< Access assignment of a slot. */
++};
++
++/**
++ * \brief Blocks of a logical channel since tetra_tmo_init() (OpenRTX).
++ *
++ * Tells signalling that fails where the lock holds: a full slot block
++ * lost where half slot blocks pass, for one. Both counts wrap.
++ *
++ * @param rx: receiver context.
++ * @param ch: the logical channel.
++ * @param ok: blocks whose checksum passed.
++ * @param bad: blocks whose checksum failed.
++ */
++void tetra_tmo_channel_counts(const struct tetra_tmo_rx *rx,
++                              enum tetra_tmo_channel ch, uint32_t *ok,
++                              uint32_t *bad);
++
+ /**
+  * \brief Times the slot grid was moved onto a sync burst of the cell found
+  * off the grid, after a jump in the symbol stream. Wraps.
+@@ -361,6 +388,18 @@
   */
  bool tetra_tmo_locked(const struct tetra_tmo_rx *rx);
  
@@ -264,7 +306,22 @@ reports every message with its source and frame countdown.
          uint32_t fcs = 0;
 --- a/src/tmo_rx.c
 +++ b/src/tmo_rx.c
-@@ -113,6 +113,16 @@
+@@ -101,6 +101,14 @@
+     return rx->crc_ok;
+ }
+ 
++void tetra_tmo_channel_counts(const struct tetra_tmo_rx *rx,
++                              enum tetra_tmo_channel ch, uint32_t *ok,
++                              uint32_t *bad)
++{
++    *ok = rx->ch_ok[ch];
++    *bad = rx->ch_bad[ch];
++}
++
+ uint32_t tetra_tmo_realigned(const struct tetra_tmo_rx *rx, int32_t *last_shift)
+ {
+     if (last_shift)
+@@ -113,6 +121,16 @@
      return rx->locked;
  }
  
@@ -281,3 +338,54 @@ reports every message with its source and frame countdown.
  /* follow: ask to return to the main carrier when the lock is lost. */
  static void set_lock(struct tetra_tmo_rx *rx, bool locked, bool follow)
  {
+@@ -193,8 +211,11 @@
+ 
+ static bool decode_bsch(struct tetra_tmo_rx *rx, uint32_t s)
+ {
+-    if (!bsch_block(rx, s))
++    if (!bsch_block(rx, s)) {
++        rx->ch_bad[TETRA_TMO_CH_BSCH]++;
+         return false;
++    }
++    rx->ch_ok[TETRA_TMO_CH_BSCH]++;
+     rx->crc_ok++;
+     tmo_mac_sync(rx, rx->blk[0]);
+     return true;
+@@ -218,8 +239,11 @@
+     tetra_soft_to_bits(bb, hb, 30);
+     for (unsigned i = 0; i < 30; i++)
+         cw = (cw << 1) | hb[i];
+-    if (tetra_rm3014_decode(cw, &data) < 0)
++    if (tetra_rm3014_decode(cw, &data) < 0) {
++        rx->ch_bad[TETRA_TMO_CH_AACH]++;
+         return 0xff;
++    }
++    rx->ch_ok[TETRA_TMO_CH_AACH]++;
+     /* At most 2 errors in 30 bits: about 0.7% of random words pass, so a
+      * decoded AACH shows the grid is right, also on traffic slots. */
+     rx->aach_ok = true;
+@@ -240,8 +264,11 @@
+     int8_t *b = rx->ws.in;
+ 
+     rxcore_copy(&rx->core, pos, b, 216);
+-    if (!lmac_decode(&rx->ws, LMAC_SCH_H, b, rx->scramb, out))
++    if (!lmac_decode(&rx->ws, LMAC_SCH_H, b, rx->scramb, out)) {
++        rx->ch_bad[TETRA_TMO_CH_SCH_HD]++;
+         return false;
++    }
++    rx->ch_ok[TETRA_TMO_CH_SCH_HD]++;
+     rx->crc_ok++;
+     return true;
+ }
+@@ -350,8 +377,11 @@
+         rxcore_copy(&rx->core, s + TMO_NDB_BLK1, b, 216);
+         rxcore_copy(&rx->core, s + TMO_NDB_BLK2, b + 216, 216);
+         if (lmac_decode(&rx->ws, LMAC_SCH_F, b, rx->scramb, rx->blk[0])) {
++            rx->ch_ok[TETRA_TMO_CH_SCH_F]++;
+             rx->crc_ok++;
+             tmo_mac_block(rx, TMO_SCH_F, rx->blk[0], 268, 0);
++        } else {
++            rx->ch_bad[TETRA_TMO_CH_SCH_F]++;
+         }
+         return;
+     }

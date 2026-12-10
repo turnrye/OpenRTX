@@ -100,6 +100,15 @@ uint32_t Receiver::blocks() const
     return tetra_dmo_crc_ok(dmo.get());
 }
 
+void Receiver::channelBlocks(const enum tetra_tmo_channel channel,
+                             uint32_t &good, uint32_t &bad) const
+{
+    good = 0;
+    bad = 0;
+    if (mode == Mode::TMO)
+        tetra_tmo_channel_counts(tmo.get(), channel, &good, &bad);
+}
+
 bool Receiver::slotTime(struct tetra_time &time, int32_t &ago) const
 {
     int32_t bits;

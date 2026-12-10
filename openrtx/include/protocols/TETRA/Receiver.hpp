@@ -122,6 +122,18 @@ public:
     uint32_t blocks() const;
 
     /**
+     * Blocks of one logical channel of a downlink since init() or
+     * restart(), which tell signalling that fails while the lock holds.
+     * Both counts wrap, and stay at zero in direct mode.
+     *
+     * @param channel: the logical channel.
+     * @param good: blocks whose checksum passed.
+     * @param bad: blocks whose checksum failed.
+     */
+    void channelBlocks(const enum tetra_tmo_channel channel, uint32_t &good,
+                       uint32_t &bad) const;
+
+    /**
      * The time slot being received: of the downlink in trunked mode, the
      * time base of the uplink; of the master heard in direct mode, the time
      * base of a station that answers it.
