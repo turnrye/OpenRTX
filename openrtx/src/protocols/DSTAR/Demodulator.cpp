@@ -133,6 +133,7 @@ Demodulator::Demodulator() : filter(Modem::GMSK_RX_TAPS_24K)
     symbolsOf(FRAME_SYNC_PATTERN, frameSyncSymbols);
     symbolsOf(DATA_SYNC_PATTERN, dataSyncSymbols);
     pickSymbols = &frameSyncSymbols;
+    correlator.init(corrStorage.data(), PICK_BITS, SAMPLES_PER_SYMBOL);
     reset();
 }
 
@@ -302,7 +303,7 @@ void Demodulator::unlockedState(const int16_t sample)
 
 void Demodulator::pickPhaseState()
 {
-    const int32_t corr = correlator.convolve(*pickSymbols);
+    const int32_t corr = correlator.convolve(pickSymbols->data());
     if (corr > bestCorr) {
         bestCorr = corr;
         bestSample = sampleCount;

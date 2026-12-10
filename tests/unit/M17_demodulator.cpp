@@ -32,15 +32,25 @@ static constexpr int32_t SCALE = 1000;
 static constexpr std::array<int8_t, N> STREAM_SYNC = { -3, -3, -3, -3,
                                                        +3, +3, -3, +3 };
 
+// A correlator with its own memory, for an M17 syncword
+struct M17Correlator : public Modem::Correlator {
+    M17Correlator()
+    {
+        init(storage.data(), N, SAMPLES_PER_SYM);
+    }
+
+    std::array<int16_t, N * SAMPLES_PER_SYM> storage;
+};
+
 // Prime the correlator with zeros to fill its internal history
-static void primeCorrelator(Modem::Correlator<N, SAMPLES_PER_SYM> &corr)
+static void primeCorrelator(Modem::Correlator &corr)
 {
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++)
         corr.sample(0);
 }
 
 // Feed one full syncword pattern (each symbol repeated SAMPLES_PER_SYM times)
-static void feedSyncword(Modem::Correlator<N, SAMPLES_PER_SYM> &corr,
+static void feedSyncword(Modem::Correlator &corr,
                          const std::array<int8_t, N> &syncword)
 {
     for (auto sym : syncword)
@@ -55,11 +65,11 @@ TEST_CASE("Correlator peaks at maximum for matching M17 stream syncword",
     // symbol amplitude is 3, so 8 * 9 * 1000 = 72000
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
 
-    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
+    M17Correlator corr;
     primeCorrelator(corr);
     feedSyncword(corr, STREAM_SYNC);
 
-    int32_t conv = corr.convolve(STREAM_SYNC);
+    int32_t conv = corr.convolve(STREAM_SYNC.data());
     REQUIRE(conv == PEAK_CORR);
 }
 
@@ -72,13 +82,13 @@ TEST_CASE("Correlator convolution is proportional to syncword sum for DC signal"
     static constexpr int32_t SYNC_SUM = -6;
     static constexpr int32_t EXPECTED = SYNC_SUM * SCALE;
 
-    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
+    M17Correlator corr;
 
     // Fill with constant positive value
     for (size_t i = 0; i < N * SAMPLES_PER_SYM * 2; i++)
         corr.sample(SCALE);
 
-    int32_t conv = corr.convolve(STREAM_SYNC);
+    int32_t conv = corr.convolve(STREAM_SYNC.data());
     REQUIRE(conv == EXPECTED);
 }
 
@@ -89,9 +99,9 @@ TEST_CASE(
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
     static constexpr int32_t THRESHOLD = PEAK_CORR / 2;
 
-    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
-    Modem::Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
-        -3, -3, -3, -3, +3, +3, -3, +3 } };
+    M17Correlator corr;
+    Modem::Synchronizer sync;
+    sync.init(STREAM_SYNC.data(), SAMPLES_PER_SYM);
 
     primeCorrelator(corr);
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++)
@@ -122,9 +132,9 @@ TEST_CASE(
     static constexpr int32_t PEAK_CORR = static_cast<int32_t>(N) * 9 * SCALE;
     static constexpr int32_t HIGH_THRESHOLD = PEAK_CORR + 1;
 
-    Modem::Correlator<N, SAMPLES_PER_SYM> corr;
-    Modem::Synchronizer<N, SAMPLES_PER_SYM> sync{ std::array<int8_t, N>{
-        -3, -3, -3, -3, +3, +3, -3, +3 } };
+    M17Correlator corr;
+    Modem::Synchronizer sync;
+    sync.init(STREAM_SYNC.data(), SAMPLES_PER_SYM);
 
     primeCorrelator(corr);
     feedSyncword(corr, STREAM_SYNC);

@@ -122,6 +122,7 @@ target_sources(app
     openrtx/src/core/crc.c
     openrtx/src/core/golay.c
     openrtx/src/core/hamming.c
+    openrtx/src/core/dsp_kernels.c
     openrtx/src/core/datetime.c
     openrtx/src/core/openrtx.c
     openrtx/src/core/audio_codec.c
@@ -156,7 +157,9 @@ target_sources(app
     openrtx/src/rtx/OpMode_DSTAR.cpp
     openrtx/src/protocols/modem/BasebandInput.cpp
     openrtx/src/protocols/modem/BasebandOutput.cpp
+    openrtx/src/protocols/modem/Correlator.cpp
     openrtx/src/protocols/modem/GardnerTed.cpp
+    openrtx/src/protocols/modem/Synchronizer.cpp
     openrtx/src/protocols/M17/DSP.cpp
     openrtx/src/protocols/M17/Callsign.cpp
     openrtx/src/protocols/M17/MetaText.cpp

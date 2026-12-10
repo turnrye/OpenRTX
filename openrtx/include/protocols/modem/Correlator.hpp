@@ -1,51 +1,55 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #ifndef MODEM_CORRELATOR_H
 #define MODEM_CORRELATOR_H
 
+#ifndef __cplusplus
+#error This header is C++ only!
+#endif
+
+#include <cstddef>
 #include <cstdint>
-#include <array>
+#include <utility>
 
 namespace Modem
 {
 
 /**
- * Class to construct correlator objects, allowing to compute the cross-correlation
- * between a stream of signed 16-bit samples and a known syncword.
- * The correlator has its internal storage for past samples.
+ * Cross-correlation between a stream of signed 16-bit samples and a known
+ * syncword. The past samples live in storage given by the owner, sized
+ * for the syncword at init(), so that one class serves every mode.
  */
-template <size_t SYNCW_SIZE, size_t SAMPLES_PER_SYM>
 class Correlator
 {
 public:
     /**
      * Constructor.
      */
-    Correlator()
-    {
-        reset();
-    }
+    Correlator();
 
     /**
      * Destructor.
      */
-    ~Correlator()
-    {
-    }
+    ~Correlator();
+
+    /**
+     * Attach the sample storage and clear it.
+     *
+     * @param storage: storage for symbols * samplesPerSymbol samples.
+     * @param symbols: syncword length, in symbols.
+     * @param samplesPerSymbol: samples per symbol.
+     */
+    void init(int16_t *storage, const size_t symbols,
+              const size_t samplesPerSymbol);
 
     /**
      * Clear the correlator memory.
      */
-    void reset()
-    {
-        samples.fill(0);
-        sampIdx = 0;
-        prevIdx = 0;
-    }
+    void reset();
 
     /**
      * Append a new sample to the correlator memory.
@@ -56,86 +60,47 @@ public:
     {
         samples[sampIdx] = sample;
         prevIdx = sampIdx;
-        sampIdx = (sampIdx + 1) % SYNCWORD_SAMPLES;
+        sampIdx += 1;
+        if (sampIdx == length)
+            sampIdx = 0;
     }
 
     /**
-     * Compute the convolution product between the samples stored in the correlator
-     * memory and a target syncword.
+     * Compute the convolution product between the samples stored in the
+     * correlator memory and a target syncword.
      *
-     * @param syncword: syncword symbols.
+     * @param syncword: syncword symbols, as many as given to init().
      * @return convolution product.
      */
-    int32_t convolve(const std::array<int8_t, SYNCW_SIZE> &syncword)
-    {
-        int32_t conv = 0;
-        size_t pos = prevIdx + SAMPLES_PER_SYM;
-
-        for (auto &sym : syncword) {
-            conv += (int32_t)sym * (int32_t)samples[pos % SYNCWORD_SAMPLES];
-            pos += SAMPLES_PER_SYM;
-        }
-
-        return conv;
-    }
+    int32_t convolve(const int8_t *syncword) const;
 
     /**
-     * Return the maximum deviation of the samples stored in the correlator
-     * memory, starting from a given sampling point. When the sampling point
-     * corresponds to a peak of correlation, this function allows to retrieve
-     * the outer deviation of a given baseband stream, provided that the target
-     * syncword is composed only by outer symbols. This is true in case the
-     * syncword is constructed using Barker codes.
+     * Return the mean outer deviation of the samples stored in the
+     * correlator memory, sampled at a given sampling point. When the
+     * sampling point is that of a correlation peak on a syncword made of
+     * outer symbols only, this is the outer deviation of the stream.
      *
      * @param samplePoint: sampling point.
-     * @return a std::pair carrying the maximum deviation. First element is
-     * positive deviation, second element is negative deviation.
+     * @return the positive and the negative outer deviation.
      */
-    std::pair<int32_t, int32_t> maxDeviation(const uint8_t samplePoint)
-    {
-        int32_t maxSum = 0;
-        int32_t minSum = 0;
-        int32_t maxCnt = 0;
-        int32_t minCnt = 0;
-
-        for (size_t i = 0; i < SYNCWORD_SAMPLES; i++) {
-            if (((prevIdx + i) % SAMPLES_PER_SYM) == samplePoint) {
-                int16_t sample = samples[(prevIdx + i) % SYNCWORD_SAMPLES];
-                if (sample > 0) {
-                    maxSum += sample;
-                    maxCnt += 1;
-                }
-
-                if (sample < 0) {
-                    minSum += sample;
-                    minCnt += 1;
-                }
-            }
-        }
-
-        if ((maxCnt == 0) || (minCnt == 0))
-            return std::make_pair(0, 0);
-
-        return std::make_pair(maxSum / maxCnt, minSum / minCnt);
-    }
+    std::pair<int32_t, int32_t> maxDeviation(const uint8_t samplePoint) const;
 
     /**
      * Access the internal sample memory.
      *
      * @return a pointer to the correlator memory.
      */
-    const int16_t *data()
+    const int16_t *data() const
     {
-        return samples.data();
+        return samples;
     }
 
     /**
-     * Get the buffer index at which the last sample has been written. The index
-     * goes from zero to (SYNCW_SIZE * SAMPLES_PER_SYM) - 1.
+     * Get the buffer index at which the last sample has been written.
      *
      * @return index of the last stored sample.
      */
-    size_t index()
+    size_t index() const
     {
         return prevIdx;
     }
@@ -146,19 +111,28 @@ public:
      *
      * @return index of the last stored sample.
      */
-    size_t sampleIndex()
+    size_t sampleIndex() const
     {
-        return prevIdx % SAMPLES_PER_SYM;
+        return prevIdx % sps;
+    }
+
+    /**
+     * @return the number of samples in the correlator memory.
+     */
+    size_t size() const
+    {
+        return length;
     }
 
 private:
-    static constexpr size_t SYNCWORD_SAMPLES = SYNCW_SIZE * SAMPLES_PER_SYM;
-
-    std::array<int16_t, SYNCWORD_SAMPLES> samples; ///< Samples' storage
-    size_t sampIdx; ///< Index of the next sample to write
-    size_t prevIdx; ///< Index of the last written sample
+    int16_t *samples; ///< Samples' storage
+    size_t length;    ///< Samples in the storage
+    size_t symbols;   ///< Syncword length, in symbols
+    size_t sps;       ///< Samples per symbol
+    size_t sampIdx;   ///< Index of the next sample to write
+    size_t prevIdx;   ///< Index of the last written sample
 };
 
-} /* Modem */
+} // namespace Modem
 
-#endif
+#endif // MODEM_CORRELATOR_H

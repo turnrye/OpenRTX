@@ -240,8 +240,11 @@ private:
     float                          corrThreshold;   ///< Correlation threshold
     struct dcBlock                 dcBlock;         ///< State of the DC removal filter
 
-    Modem::Correlator   < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > correlator;
-    Modem::Synchronizer < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > lsfSync   {{ +3, +3, +3, +3, -3, -3, +3, -3 }};
+    static constexpr std::array< int8_t, SYNCWORD_SYMBOLS > lsfSymbols = { +3, +3, +3, +3, -3, -3, +3, -3 };
+
+    std::array< int16_t, SYNCWORD_SAMPLES > corrStorage; ///< Correlator memory
+    Modem::Correlator   correlator;
+    Modem::Synchronizer lsfSync;
     Iir          < 3 >                                        sampleFilter{sfNum, sfDen};
     Modem::DevEstimator                                              devEstimator;
     ClockRecovery< SAMPLES_PER_SYMBOL >                       clockRec;

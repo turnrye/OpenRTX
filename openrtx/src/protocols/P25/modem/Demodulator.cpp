@@ -90,6 +90,8 @@ Demodulator::~Demodulator()
 
 void Demodulator::init()
 {
+    correlator.init(corrStorage.data(), SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL);
+    fsSync.init(FS_SYNC_WORD.data(), SAMPLES_PER_SYMBOL);
     input.init(SAMPLE_BUF_SIZE);
     demodFrame = std::make_unique<frame_t>();
     readyFrame = std::make_unique<frame_t>();
@@ -467,7 +469,7 @@ void Demodulator::lockedState()
     if (frameIndex == (SYNCWORD_SYMBOLS - 1)) {
         int32_t pos = static_cast<int32_t>(sampleCount - symbolBase) + 2;
         if ((pos >= 0) && (pos < static_cast<int32_t>(SAMPLES_PER_SYMBOL)))
-            fsCorr[pos] = correlator.convolve(FS_SYNC_WORD);
+            fsCorr[pos] = correlator.convolve(FS_SYNC_WORD.data());
     }
 
     // Symbols are read two samples after their base instant, when the

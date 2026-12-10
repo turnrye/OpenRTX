@@ -467,10 +467,9 @@ private:
     float lastSymbol; ///< Filtered sample at the last symbol centre
     std::array<int32_t, SAMPLES_PER_SYMBOL> fsCorr; ///< FS correlations
 
-    Modem::Correlator<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> correlator;
-    Modem::Synchronizer<SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL> fsSync{
-        std::array<int8_t, SYNCWORD_SYMBOLS>(FS_SYNC_WORD)
-    };
+    std::array<int16_t, SYNCWORD_SAMPLES> corrStorage; ///< Correlator memory
+    Modem::Correlator correlator;
+    Modem::Synchronizer fsSync;
     Iir<3> sampleFilter{ sfNum, sfDen };
     Modem::DevEstimator devEstimator;
     Modem::GardnerTed timingDetector{ C4FM_TIMING_GAIN };

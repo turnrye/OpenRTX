@@ -145,6 +145,8 @@ Demodulator::~Demodulator()
 
 void Demodulator::init()
 {
+    correlator.init(corrStorage.data(), SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL);
+    lsfSync.init(lsfSymbols.data(), SAMPLES_PER_SYMBOL);
     input.init(SAMPLE_BUF_SIZE);
     demodFrame      = std::make_unique< frame_t >();
     readyFrame      = std::make_unique< frame_t >();
@@ -513,5 +515,6 @@ void Demodulator::syncUpdateState()
         demodState = DemodState::LOCKED;
 }
 
+constexpr std::array < int8_t, SYNCWORD_SYMBOLS > Demodulator::lsfSymbols;
 constexpr std::array < float, 3 > Demodulator::sfNum;
 constexpr std::array < float, 3 > Demodulator::sfDen;

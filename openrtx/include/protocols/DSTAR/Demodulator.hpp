@@ -289,17 +289,19 @@ private:
     /// Bits correlated to pick the sampling phase.
     static constexpr size_t PICK_BITS = 24;
 
+    /// Samples the phase picking correlator holds.
+    static constexpr size_t PICK_SAMPLES = PICK_BITS * SAMPLES_PER_SYMBOL;
+
     /// Samples of baseband read at a time: 10 ms.
     static constexpr size_t BLOCK_SAMPLES = RX_SAMPLE_RATE / 100;
-
-    using Correlator = Modem::Correlator<PICK_BITS, SAMPLES_PER_SYMBOL>;
 
     Modem::BasebandInput input;           ///< Baseband on its way in.
     std::unique_ptr<softHeader_t> header; ///< Soft bits of the header.
     Fir<float, 15> filter;                ///< Gaussian receive filter.
-    Correlator correlator;                ///< Phase picking correlator.
-    Modem::DevEstimator devEstimator;     ///< Soft bit scale.
-    struct dcBlock dcBlock;               ///< DC removal.
+    Modem::Correlator correlator;         ///< Phase picking correlator.
+    std::array<int16_t, PICK_SAMPLES> corrStorage;      ///< Its memory.
+    Modem::DevEstimator devEstimator;                   ///< Soft bit scale.
+    struct dcBlock dcBlock;                             ///< DC removal.
     std::array<int8_t, PICK_BITS> frameSyncSymbols;     ///< Frame sync, +/-1.
     std::array<int8_t, PICK_BITS> dataSyncSymbols;      ///< Data sync, +/-1.
     std::array<uint32_t, SAMPLES_PER_SYMBOL> phaseBits; ///< Unlocked bits.
