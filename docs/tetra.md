@@ -67,7 +67,8 @@ What the mode does with the signal:
   individual call set up for one of its identities to the traffic channel
   and back. Its groups are the talkgroup of the settings, the four of the
   scan list, and the one the cell assigns to it (DGNA) while it is
-  assigned. With *All Calls* set it follows every call.
+  assigned. With *All Calls* set it follows every call, and plays the
+  traffic of a call whose set-up it did not hear.
 - **Cell reselection**: the main carriers of the cells the network
   broadcast names are kept. When the cell is not heard for five seconds
   the next of them is tuned, and the cell left takes its place in the

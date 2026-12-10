@@ -231,12 +231,13 @@ private:
      * The call being heard.
      */
     struct Call {
-        uint32_t src;   ///< Talker, 0 when nobody talks.
-        uint32_t dst;   ///< Called party.
-        bool valid;     ///< There is a call.
-        bool group;     ///< It is a group call.
-        bool encrypted; ///< It is encrypted.
-        bool emergency; ///< It is an emergency call.
+        uint32_t src;    ///< Talker, 0 when nobody talks.
+        uint32_t dst;    ///< Called party.
+        bool valid;      ///< There is a call.
+        bool group;      ///< It is a group call.
+        bool encrypted;  ///< It is encrypted.
+        bool emergency;  ///< It is an emergency call.
+        bool unheralded; ///< Known by its traffic alone.
     };
 
     /**

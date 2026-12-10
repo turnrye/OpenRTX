@@ -760,6 +760,10 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
              && ((rxSamples - heardAt) >= RESELECT_SAMPLES))
         reselect(status);
 
+    // A call known by its traffic alone ends with it
+    if (call.unheralded && (trafficAge >= TRAFFIC_HOLD))
+        endCall();
+
     receiving = call.valid && (trafficAge < TRAFFIC_HOLD);
 
     // The audio of a call that ended plays out before its path closes
@@ -991,6 +995,7 @@ void OpMode_TETRA::onCall(const struct tetra_call &event)
     const uint8_t emergency = setup.direct ? PRIORITY_EMERGENCY_DIRECT :
                                              PRIORITY_EMERGENCY;
     call.valid = true;
+    call.unheralded = false;
     call.group = event.group;
     call.encrypted = event.encrypted;
     if ((event.what == TETRA_CALL_SETUP)
@@ -1007,7 +1012,19 @@ void OpMode_TETRA::onTraffic(const struct tetra_traffic &traffic)
     stats.trafficSlots += 1;
 
     // What comes down while we talk is not played
-    if ((call.valid == false) || (txAudioPath >= 0))
+    if (txAudioPath >= 0)
+        return;
+
+    // Asked to play every call, we play the traffic of one whose set-up
+    // was missed and is not repeated, or was never sent: nothing is known
+    // of it but its talker, if the channel tells
+    if ((call.valid == false) && setup.rxAll) {
+        call.valid = true;
+        call.unheralded = true;
+        call.group = true;
+    }
+
+    if (call.valid == false)
         return;
 
     trafficAge = 0;
