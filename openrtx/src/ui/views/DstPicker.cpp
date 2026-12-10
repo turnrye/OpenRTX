@@ -287,6 +287,21 @@ static bool storeRecipient(const char *text, const Suggestions::Entry *picked)
     return true;
 }
 
+/**
+ * The text the M17 destination editor opens with: the destination, or
+ * nothing for the broadcast, the default, which is a suggestion rather than
+ * text to type over.
+ *
+ * @return the text.
+ */
+static const char *m17Prefill()
+{
+    if (strcmp(state.channel.m17_dest, M17_BROADCAST_CALLSIGN) == 0)
+        return "";
+
+    return state.channel.m17_dest;
+}
+
 bool DstPicker::open(uint8_t mode)
 {
     const struct settings &st = state.settings;
@@ -295,7 +310,7 @@ bool DstPicker::open(uint8_t mode)
 
     switch (mode) {
         case OPMODE_M17:
-            s = TextInputView::openPick(STR(to), state.channel.m17_dest,
+            s = TextInputView::openPick(STR(to), m17Prefill(),
                                         sizeof(channel_t::m17_dest),
                                         CHARSET_CALLSIGN, MTAP_CALLSIGN,
                                         storeM17, /*rtx=*/true);
