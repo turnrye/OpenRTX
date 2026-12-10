@@ -266,7 +266,9 @@ void *Speech::decodeFunc(void *arg)
             oa_dec_frame(&decoder, frame.bits.data(), frame.bad ? 1 : 0, out);
             self->stats.played += 1;
             concealed = 0;
-        } else if (playing && (concealed < CONCEAL_MAX)) {
+        } else if (playing && (self->ended == false)
+                   && (concealed < CONCEAL_MAX)) {
+            // A frame late or lost in a call: after the end none is missing
             oa_dec_frame(&decoder, frame.bits.data(), 1, out);
             self->stats.concealed += 1;
             concealed += 1;

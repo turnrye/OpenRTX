@@ -96,8 +96,8 @@ public:
 
     /**
      * Tell the decoder that the call ended: the frames that wait play even
-     * if fewer than it holds back before playing. The next frame pushed
-     * starts a new call.
+     * if fewer than it holds back before playing, and none is concealed
+     * after them. The next frame pushed starts a new call.
      */
     void finish();
 

@@ -77,6 +77,16 @@ TEST_CASE("TETRA speech plays the tail of a call that ended", "[tetra][speech]")
         REQUIRE(waitQueueEmpty(speech, WAIT_MS));
     }
 
+    SECTION("Nothing is concealed after the end of the call")
+    {
+        pushFrames(speech, CALL_TAIL);
+        speech.finish();
+        REQUIRE(waitQueueEmpty(speech, WAIT_MS));
+        std::this_thread::sleep_for(std::chrono::milliseconds(HOLD_MS));
+        REQUIRE(speech.getStats().played == CALL_TAIL);
+        REQUIRE(speech.getStats().concealed == 0);
+    }
+
     SECTION("The next call prebuffers again")
     {
         pushFrames(speech, CALL_TAIL);
