@@ -87,6 +87,20 @@ public:
      *
      * @return samples at 48 kHz, eight for three symbols.
      */
+    /**
+     * Put a signal made elsewhere on the channel after what was added so
+     * far, in place of symbols.
+     *
+     * @param inPhase: in-phase samples, amplitude for a lone symbol.
+     * @param quadrature: quadrature samples.
+     * @param count: number of samples.
+     * @param amplitude: value of the samples at the top of a lone symbol.
+     * @param rate: their sample rate, a divisor of the model's.
+     */
+    void inject(const int16_t *inPhase, const int16_t *quadrature,
+                const size_t count, const int16_t amplitude,
+                const uint32_t rate);
+
     std::vector<int16_t> samples();
 
     static constexpr uint32_t SYMBOL_RATE = 18000; ///< Symbols per second.
@@ -114,13 +128,24 @@ private:
     static constexpr size_t IF_TAPS = 384;         ///< Taps of the IF filter.
     static constexpr int8_t NO_CARRIER = -1;       ///< Symbol without one.
 
-    struct dqpskChannelSetup setup;                ///< Channel and receiver.
-    std::vector<int8_t> symbols;                   ///< Two bits each, or none.
-    std::vector<std::complex<double>> ifFilter;    ///< IF impulse response.
-    std::vector<std::complex<double>> pulse;       ///< A symbol after the IF.
-    std::mt19937 rng;                              ///< Noise generator.
-    double spare;                                  ///< Second Box-Muller value.
-    bool haveSpare;                                ///< Spare is valid.
+    /**
+     * A signal made elsewhere.
+     */
+    struct Injection {
+        size_t at;   ///< Model sample it starts at.
+        size_t step; ///< Model samples a sample.
+        std::vector<std::complex<double>> values; ///< Its samples.
+    };
+
+    struct dqpskChannelSetup setup;             ///< Channel and receiver.
+    std::vector<Injection> injections;          ///< Signals made elsewhere.
+    double pulseTop;                            ///< Top of a lone symbol.
+    std::vector<int8_t> symbols;                ///< Two bits each, or none.
+    std::vector<std::complex<double>> ifFilter; ///< IF impulse response.
+    std::vector<std::complex<double>> pulse;    ///< A symbol after the IF.
+    std::mt19937 rng;                           ///< Noise generator.
+    double spare;                               ///< Second Box-Muller value.
+    bool haveSpare;                             ///< Spare is valid.
 };
 
 #endif /* DQPSKCHANNEL_H */

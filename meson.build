@@ -178,6 +178,7 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
 
 # TETRA: the receiver that joins the pi/4-DQPSK modem to libtetra
 tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
+             'openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
              'openrtx/src/protocols/TETRA/Speech.cpp',
              'openrtx/src/protocols/TETRA/MessageSource.c',
              'openrtx/src/rtx/OpMode_TETRA.cpp']
@@ -332,12 +333,8 @@ libtetra_proj  = subproject('libtetra')
 libtetra_dep   = libtetra_proj.get_variable('libtetra_dep')
 openacelp_proj = subproject('openacelp')
 openacelp_dep  = openacelp_proj.get_variable('openacelp_dep')
-tetra_dep      = [libtetra_dep, openacelp_dep]
-if not meson.is_cross_build()
-  dmo_scenario_dep = libtetra_proj.get_variable('dmo_scenario_dep')
-else
-  dmo_scenario_dep = declare_dependency()
-endif
+dmo_scenario_dep = libtetra_proj.get_variable('dmo_scenario_dep')
+tetra_dep      = [libtetra_dep, openacelp_dep, dmo_scenario_dep]
 
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
@@ -615,6 +612,9 @@ linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
 linux_src  += dstar_rtx_src + tetra_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': '', 'CONFIG_TETRA': ''}
+# TETRA transmission needs a modulator for pi/4-DQPSK, which no radio has
+# yet: see docs/tetra.md
+linux_def  += {'CONFIG_TETRA_TX': ''}
 linux_def  += cat_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
@@ -1626,10 +1626,9 @@ tetra_baseband = executable('tetra_baseband',
                             dependencies : [libtetra_dep, dmo_scenario_dep],
                             build_by_default : false)
 
-# The direct mode transmit side exists on the host only: see docs/tetra.md
+# Direct mode slots, modulated and through the model of the receiver
 tetra_direct_tx_test = executable('tetra_direct_tx_test',
-                            sources: unit_test_src + dqpsk_channel_src + ['openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
-                                                                          'tests/unit/tetra_direct_tx.cpp'],
+                            sources: unit_test_src + dqpsk_channel_src + ['tests/unit/tetra_direct_tx.cpp'],
                             kwargs: tetra_test_opts)
 
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a

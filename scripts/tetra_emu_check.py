@@ -9,14 +9,20 @@ end by the tetra_baseband tool, are given to the emulator as its baseband.
 The emulator is set to TETRA over CAT and its debug readouts are polled
 while the signal plays, once for a trunked cell and once for direct mode.
 The messages must reach the inbox, and tetra_capture.py must read a
-recording of the baseband back. The emulator needs to be built with
--Dcat_debug=true.
+recording of the baseband back.
+
+Then an emulator in direct mode is keyed over CAT and sends a text. The
+baseband it transmits goes through the same front end model, once as a
+transmitter that follows the amplitude of the signal would send it and once
+as a keyed one would, and a second emulator must hear the call and get the
+text. The emulator needs to be built with -Dcat_debug=true.
 
 Each run is in a bubblewrap sandbox with a private /tmp, where the emulator
 looks for its baseband, so that runs do not disturb each other.
 
 usage: tetra_emu_check.py <build dir> <work dir>
 """
+import math
 import os
 import shutil
 import subprocess
@@ -30,14 +36,19 @@ CAPTURE_SECONDS = 0.1
 CAPTURE_BYTES = 9600  # 0.1 s of 16 bit samples at 48 kHz
 
 
-def start(binary, work, name, baseband):
-    """Start the emulator with a baseband file; return it and its CAT port."""
+def start(binary, work, name, baseband, mic=None):
+    """Start the emulator with a baseband file; return it and its CAT port.
+
+    mic is a file of 16 bit samples for its microphone, if it is to have one.
+    """
     state = f"{work}/{name}_state"
     shutil.rmtree(state, ignore_errors=True)
     os.makedirs(state)
     tmp = f"{work}/{name}_tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
+    if mic is not None:
+        shutil.copy(mic, f"{tmp}/mic.raw")
     pty = f"{work}/{name}_pty"
     if os.path.lexists(pty):
         os.remove(pty)
@@ -147,6 +158,62 @@ def inbox(answer):
     return int(digits[:len(digits) // 2]) if digits.isdigit() else 0
 
 
+def transmit(binary, build, work):
+    """Key an emulator and send a text; return what it answered to ZS.
+
+    Writes tx_polar.raw and tx_keyed.raw, the receive basebands of what it
+    transmitted, in the work directory.
+    """
+    silence = f"{work}/silence.raw"
+    with open(silence, "wb") as out:
+        out.write(bytes(2 * 48000))
+    text = "Hello from OpenRTX".encode().hex().upper()
+    # The microphone of the emulator: a tone that wanders, 8 kHz
+    with open(f"{work}/mic.raw", "wb") as out:
+        out.write(b"".join(
+            int(8000 * math.sin(n * (0.2 + 0.1 * math.sin(n / 900.0))))
+            .to_bytes(2, "little", signed=True) for n in range(16000)))
+    emu, pty = start(binary, work, "tx", silence, f"{work}/mic.raw")
+    try:
+        with serial.Serial(pty, 115200, timeout=0.2) as port:
+            print("tx:", flush=True)
+            # Identity 2002, group 5000, network 901/9999, direct mode
+            for command in ["ZA0000200200005000090109999100;", "ZM05;",
+                            "TX1;"]:
+                print(f"  {command:32s} -> {cat(port, command)}", flush=True)
+            time.sleep(3.0)
+            cat(port, "TX0;")
+            time.sleep(1.5)
+            cat(port, "ZW0;")
+            for at in range(0, len(text), 16):
+                cat(port, f"ZW1{text[at:at + 16]};")
+            sent = cat(port, "ZS5000;")
+            print(f"  ZS5000; -> {sent}", flush=True)
+            time.sleep(3.0)
+    finally:
+        stop(emu)
+
+    output = f"{work}/tx_tmp/tetra_output.raw"
+    for name, flags in (("polar", []), ("keyed", ["-k"])):
+        subprocess.run([f"{build}/tetra_baseband", "-t", output, *flags,
+                        f"{work}/tx_{name}.raw"], check=False)
+    return sent
+
+
+def heard(name, seen):
+    """Conditions for the receiver of what the other emulator sent."""
+    slots, bad, played, _, messages, _ = seen["audio"]
+    return check(name, [
+        ("synchronised", seen["sync"]),
+        ("group call 2002>5000", seen["call"] == "2002>G5000"),
+        (f"traffic slots {slots}", slots >= 30),
+        (f"speech frames with bad parity {bad}", bad <= slots // 10),
+        (f"speech frames played {played}", played >= 50),
+        (f"messages {messages}", messages >= 1),
+        (f"inbox {seen['inbox']}", inbox(seen["inbox"]) >= 1),
+    ])
+
+
 def check(name, conditions):
     """Print the outcome of each condition; return True if all hold."""
     ok = True
@@ -199,6 +266,15 @@ def main():
         ("no change of carrier", retunes == 0),
         (f"inbox {dmo['inbox']}", inbox(dmo["inbox"]) >= 2),
     ])
+
+    # Direct mode transmission, emulator to emulator: the receiver has
+    # identity 3003 and the same group
+    sent = transmit(binary, build, work)
+    ok &= check("transmit", [(f"text accepted, {sent}", sent != "?;")])
+    for name in ("polar", "keyed"):
+        seen = run(binary, work, f"rx_{name}", f"{work}/tx_{name}.raw",
+                   "ZA0000300300005000090109999100;", 14)
+        ok &= heard(f"heard, {name} transmitter", seen)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

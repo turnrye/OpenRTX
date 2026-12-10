@@ -39,17 +39,21 @@ libtetra = static_library('tetra',
 libtetra_dep = declare_dependency(include_directories : libtetra_inc,
                                   link_with : libtetra)
 
+# The builders of direct mode slots, which libtetra keeps with its tools:
+# the transmit side of OpenRTX is made of them
+dmo_scenario = static_library('dmo_scenario',
+                              'tools/dmo_scenario.c',
+                              include_directories : include_directories('src'),
+                              dependencies : libtetra_dep,
+                              install : false)
+dmo_scenario_dep = declare_dependency(
+    include_directories : include_directories('tools'),
+    link_with : dmo_scenario)
+
 # Signal generators and a reference receiver, for the tests and the bench
 if not meson.is_cross_build()
   cc    = meson.get_compiler('c')
   m_dep = cc.find_library('m', required : false)
-  dmo_scenario = static_library('dmo_scenario',
-                                'tools/dmo_scenario.c',
-                                include_directories : include_directories('src'),
-                                dependencies : libtetra_dep)
-  dmo_scenario_dep = declare_dependency(
-      include_directories : include_directories('tools'),
-      link_with : dmo_scenario)
   foreach tool : ['tetra_demod', 'tetra_rx', 'tetra_tmo_gen', 'tetra_dmo_gen']
     executable(tool,
                'tools' / tool + '.c',

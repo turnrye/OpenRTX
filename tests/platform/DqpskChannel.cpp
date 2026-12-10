@@ -174,6 +174,23 @@ void DqpskChannel::transmit(const std::vector<uint8_t> &bits)
         symbols.push_back(static_cast<int8_t>((bits[i] << 1) | bits[i + 1]));
 }
 
+void DqpskChannel::inject(const int16_t *inPhase, const int16_t *quadrature,
+                          const size_t count, const int16_t amplitude,
+                          const uint32_t rate)
+{
+    Injection in;
+    in.at = symbols.size() * SYMBOL_SAMPLES;
+    in.step = MODEL_RATE / rate;
+    in.values.reserve(count);
+    for (size_t i = 0; i < count; i++)
+        in.values.push_back(cplx(inPhase[i], quadrature[i]) * pulseTop
+                            / static_cast<double>(amplitude));
+
+    const size_t length = count * in.step;
+    idle((length + SYMBOL_SAMPLES - 1) / SYMBOL_SAMPLES);
+    injections.push_back(std::move(in));
+}
+
 std::vector<int16_t> DqpskChannel::samples()
 {
     const size_t lead = PULSE_SPAN * SYMBOL_SAMPLES + IF_BEFORE;
@@ -190,6 +207,28 @@ std::vector<int16_t> DqpskChannel::samples()
         cplx *at = &signal[k * SYMBOL_SAMPLES];
         for (size_t i = 0; i < pulse.size(); i++)
             at[i] += value * pulse[i];
+    }
+
+    /*
+     * The signals made elsewhere, brought to the model's rate by linear
+     * interpolation (the IF filter removes its images) and through the IF
+     * filter, at the place their symbols would have had.
+     */
+    for (const auto &in : injections) {
+        const size_t start = in.at + PULSE_SPAN * SYMBOL_SAMPLES;
+        for (size_t m = 0; m < in.values.size() * in.step; m++) {
+            const size_t i = m / in.step;
+            const double f = static_cast<double>(m % in.step) / in.step;
+            const cplx next = ((i + 1) < in.values.size()) ? in.values[i + 1] :
+                                                             cplx(0.0, 0.0);
+            const cplx value = in.values[i] * (1.0 - f) + next * f;
+            if (std::norm(value) == 0.0)
+                continue;
+
+            cplx *at = &signal[start + m];
+            for (size_t j = 0; j < IF_TAPS; j++)
+                at[j] += value * ifFilter[j];
+        }
     }
 
     /*
@@ -285,6 +324,7 @@ void DqpskChannel::makeFilters()
         energy += shape[i] * shape[i];
     }
     double scale = std::sqrt(SYMBOL_SAMPLES / energy);
+    pulseTop = scale * shape[PULSE_SPAN * SYMBOL_SAMPLES];
 
     pulse.assign(taps + IF_TAPS - 1, cplx(0.0, 0.0));
     for (size_t i = 0; i < taps; i++) {

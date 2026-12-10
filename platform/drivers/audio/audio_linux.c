@@ -31,7 +31,7 @@ const struct audioDevice outputDevices[] = {
 const struct audioDevice inputDevices[] = {
     { NULL, 0, 0, SOURCE_MCU },
     { &file_source_audio_driver, "/tmp/baseband.raw", 0, SOURCE_RTX },
-    { NULL, 0, 0, SOURCE_MIC },
+    { &file_source_audio_driver, "/tmp/mic.raw", 0, SOURCE_MIC },
 };
 
 void audio_init()

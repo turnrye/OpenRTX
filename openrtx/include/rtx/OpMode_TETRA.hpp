@@ -45,6 +45,7 @@ public:
         uint32_t concealed;    ///< Speech frames concealed.
         int32_t offsetHz;      ///< Carrier offset of the signal.
         int32_t meanHz;        ///< Mean of the baseband, as a deviation.
+        uint32_t txSlots;      ///< Slots sent with a burst in them.
     };
 
     /**
@@ -192,6 +193,46 @@ private:
      */
     void offState(rtxStatus_t *const status);
     void rxState(rtxStatus_t *const status);
+    void txState(rtxStatus_t *const status);
+
+    /**
+     * Tell whether the radio may transmit now: it can modulate TETRA, it is
+     * in direct mode with an identity, and nobody is heard on the channel.
+     *
+     * @return true if a transmission may start.
+     */
+    bool mayTransmit() const;
+
+    /**
+     * Leave reception and start the transmit chain.
+     *
+     * @return true if the transmitter runs.
+     */
+    bool startTx();
+
+    /**
+     * Stop the transmit chain and go back to reception.
+     *
+     * @param status: radio status.
+     */
+    void stopTx(rtxStatus_t *const status);
+
+    /**
+     * Transmit the message of the descriptor waiting, whole.
+     *
+     * @param status: radio status.
+     */
+    void sendPacket(rtxStatus_t *const status);
+
+    /**
+     * Modulate a slot of the transmitter and send it to the radio.
+     *
+     * @param bits: the slot, one bit per byte.
+     * @param active: false for a slot in which nothing is sent.
+     */
+    void onSlot(const uint8_t *bits, const bool active);
+
+    static void slotHook(void *user, const uint8_t *bits, bool active);
 
     /**
      * Build the receiver for a configuration, when it changed.
@@ -260,6 +301,7 @@ private:
 
     std::unique_ptr<Context> ctx;           ///< Receive chain, while enabled.
     std::atomic<struct pktDesc *> rxPacket; ///< Descriptor to receive into.
+    std::atomic<struct pktDesc *> txPacket; ///< Descriptor to transmit.
     rtxStatus_t *current;                   ///< Status of this update.
     Setup setup;                            ///< What the receiver is for.
     Call call;                              ///< Call being heard.
@@ -269,9 +311,11 @@ private:
     uint32_t trafficRx;                     ///< Traffic channel followed.
     uint32_t trafficTx;                     ///< Its uplink.
     pathId rxAudioPath;                     ///< Speaker path, or -1.
+    pathId txAudioPath;                     ///< Microphone path, or -1.
     uint8_t trafficAge;                     ///< Blocks since a traffic slot.
     uint8_t posSeq;                         ///< Positions received.
     bool startRx;                           ///< Reception has to start.
+    bool startCall;                         ///< The call set-up is to send.
     bool following;                         ///< On a traffic channel.
     bool receiving;                         ///< Speech is being received.
     bool txRefused;                         ///< The PTT held was refused.

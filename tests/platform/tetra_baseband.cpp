@@ -14,6 +14,7 @@
 
 #include <getopt.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -57,6 +58,10 @@ static void printHelp()
     puts("  -b <Hz>      discriminator bias, default 0");
     puts("  -n <count>   multiframes of traffic in the trunked call, "
          "default 4");
+    puts("  -t <file>    take the signal the emulator transmitted, from its");
+    puts("               /tmp/tetra_output.raw, instead of making one");
+    puts("  -k           with -t: a keyed transmitter, which does not");
+    puts("               follow the amplitude of the signal");
     puts("  -h           this help");
 }
 
@@ -113,13 +118,64 @@ static void direct(DqpskChannel &channel)
     channel.idle(LEAD_SYMBOLS);
 }
 
+/**
+ * Put what the emulator transmitted on the channel: for each sample at
+ * 48 kHz its frequency in Hz, as a frequency modulator takes it, then the
+ * amplitude of the signal.
+ *
+ * @param channel: channel to transmit on.
+ * @param path: file the emulator wrote.
+ * @param keyed: the transmitter is keyed and ignores the amplitude.
+ * @return true if the file was read.
+ */
+static bool transmitted(DqpskChannel &channel, const char *path,
+                        const bool keyed)
+{
+    static constexpr double PI = 3.14159265358979323846;
+    static constexpr uint32_t RATE = 48000;
+    static constexpr int16_t TOP = 16384;        // amplitude of a lone symbol
+    static constexpr int16_t KEYED_ABOVE = 1024; // carrier on above this
+    static constexpr size_t LEAD = 9000;         // symbols of silence before
+
+    FILE *in = fopen(path, "rb");
+    if (in == nullptr)
+        return false;
+
+    std::vector<int16_t> i;
+    std::vector<int16_t> q;
+    int16_t pair[2];
+    double phase = 0.0;
+    while (fread(pair, sizeof(int16_t), 2, in) == 2) {
+        double size = pair[1];
+        if (keyed)
+            size = (pair[1] > KEYED_ABOVE) ? TOP : 0.0;
+        phase += 2.0 * PI * pair[0] / RATE;
+        i.push_back(static_cast<int16_t>(std::lround(size * std::cos(phase))));
+        q.push_back(static_cast<int16_t>(std::lround(size * std::sin(phase))));
+    }
+    fclose(in);
+
+    channel.idle(LEAD);
+    channel.inject(i.data(), q.data(), i.size(), TOP, RATE);
+    channel.idle(LEAD);
+    return i.empty() == false;
+}
+
 int main(int argc, char *argv[])
 {
     struct options opts = { nullptr, 20.0, 0.0, 0.0, 4, false };
+    const char *sent = nullptr;
+    bool keyed = false;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:e:c:b:n:h")) != -1) {
+    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kh")) != -1) {
         switch (opt) {
+            case 't':
+                sent = optarg;
+                break;
+            case 'k':
+                keyed = true;
+                break;
             case 'm':
                 opts.direct = (strcmp(optarg, "dmo") == 0);
                 break;
@@ -157,7 +213,12 @@ int main(int argc, char *argv[])
     setup.biasHz = opts.biasHz;
 
     DqpskChannel channel(setup);
-    if (opts.direct)
+    if (sent != nullptr) {
+        if (transmitted(channel, sent, keyed) == false) {
+            puts("Error: nothing to read in the transmitted signal");
+            return -1;
+        }
+    } else if (opts.direct)
         direct(channel);
     else
         trunked(channel, opts.multiframes);
