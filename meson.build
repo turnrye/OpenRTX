@@ -2349,6 +2349,10 @@ crc_test = executable('crc_test',
                                  'openrtx/src/core/crc.c'],
                       kwargs  : unit_test_opts)
 
+bch_test = executable('bch_test',
+                      sources : ['tests/unit/bch.cpp'],
+                      kwargs  : unit_test_opts)
+
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
                           kwargs  : unit_test_opts)
@@ -2623,6 +2627,7 @@ test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI w
 test('Modem Demodulator Test', modem_demodulator_test)
 test('Ring Buffer Test', ringbuf_test)
 test('CRC Test', crc_test)
+test('BCH Unit Test', bch_test)
 test('Input Repeat Test',    input_repeat_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
