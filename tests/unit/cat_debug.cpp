@@ -584,6 +584,31 @@ TEST_CASE("CAT debug reports the TETRA receiver, idle", "[cat][debug]")
     REQUIRE(answers("ZZTB 0 B;", "?;"));
 }
 
+TEST_CASE("CAT debug clears the counters and reports the system",
+          "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    SECTION("ZZCL is silent and the counters read from zero")
+    {
+        REQUIRE(answers("ZZCL;", ""));
+        REQUIRE(answers("ZZPU;", "ZZPU 0000 0000 0000 0000 0000 000;"));
+        REQUIRE(answers("ZZCL1;", "?;"));
+    }
+
+    SECTION("ZZSY: uptime, heap and RTX stack, fixed width")
+    {
+        Text sys = cat("ZZSY;");
+        const char *text = sys.data();
+        REQUIRE(strncmp(text, "ZZSY ", 5) == 0);
+        // ZZSY, then 8, 6, 6, 6, 5 and 5 digits after a space each
+        REQUIRE(strlen(text) == (4 + 9 + (3 * 7) + (2 * 6) + 1));
+        REQUIRE(answers("ZZSY1;", "?;"));
+    }
+}
+
 TEST_CASE("CAT debug ZZRP reports the P25 call fields", "[cat][debug]")
 {
     REQUIRE(cat_init(&loopDev) == 0);

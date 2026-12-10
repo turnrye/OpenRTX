@@ -18,6 +18,14 @@
  *   ALGID and emergency;
  * - ZZPK, ZZPG, ZZPO: what the P25 control channel tells, below.
  *
+ * For every mode:
+ *
+ * - ZZCL: clears the counters: from then on every counter a readout prints
+ *   counts from zero, as do the error counts of ZZRB;
+ * - ZZSY: the health of the system: uptime in seconds, the heap's size,
+ *   free space and least free space since boot, the RTX thread's stack size
+ *   and least free space since it started, in bytes.
+ *
  * DMR packet data, read and sent:
  *
  * - ZZDH: the last text received: how many came, source, destination, group,
@@ -56,7 +64,7 @@
  *   bytes of the header;
  * - ZZRT: fast data received, then the text message as 20 bytes of
  *   hexadecimal ASCII, padded with 00;
- * - ZZRC: reception counters since boot, 16 bits each: headers valid and
+ * - ZZRC: reception counters since the last ZZCL, 16 bits each: headers valid and
  *   bad, frames, data syncs, text messages, fast data blocks, ends and
  *   lost locks;
  * - ZZXT: TX level, TX inversion, RX inversion, the inversions on top of
@@ -97,7 +105,8 @@
  * - ZZTP <n>: priority of the calls made in direct mode, 0 normal to 3
  *   emergency.
  *
- * The TETRA counters are six digits wide and wrap.
+ * The TETRA counters are six digits wide and wrap, and count from the last
+ * ZZCL.
  *
  * Numbers are hexadecimal, as in every debug answer; the RSSI is a 16-bit
  * two's complement value in dBm.
@@ -132,6 +141,8 @@
  */
 
 #include "core/cat/debug.hpp"
+#include "core/memory_profiling.h"
+#include "interfaces/delays.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
 #ifdef CONFIG_DMR
@@ -233,6 +244,261 @@ static void appendId(CatAnswer &answer, const uint32_t id)
 {
     answer.append(' ');
     answer.appendNumber(id, ID_DIGITS, 16);
+}
+
+/**
+ * Append a hexadecimal field after a space.
+ *
+ * @param answer: answer to append to.
+ * @param value: value.
+ * @param digits: number of digits.
+ */
+static void appendHex(CatAnswer &answer, const uint32_t value,
+                      const size_t digits)
+{
+    answer.append(' ');
+    answer.appendNumber(value, digits, 16);
+}
+
+/**
+ * Counter sets the debug readouts print. ZZCL takes their values as a
+ * baseline and the readouts print the counts since: a counter found below
+ * its baseline started again, with its mode, and counts from zero.
+ */
+enum CounterSet : uint8_t {
+    COUNTERS_P25_AUDIO = 0, ///< ZZPA
+    COUNTERS_P25_UNITS,     ///< ZZPU
+    COUNTERS_P25_TRUNK,     ///< ZZPG, ZZPF and ZZPE
+    COUNTERS_DSTAR,         ///< ZZRC
+    COUNTERS_TETRA,         ///< ZZTC, ZZTA and ZZTL
+    COUNTER_SETS,           ///< Number of sets
+};
+
+// Counters in the largest set, the P25 receive audio
+static constexpr size_t SET_COUNTERS = 17;
+
+using Counters = std::array<uint32_t, SET_COUNTERS>;
+
+// Values of each set at the last ZZCL
+static std::array<Counters, COUNTER_SETS> baselines;
+
+#ifdef CONFIG_P25
+/**
+ * Read the P25 receive audio counters, ZZPA's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readP25Audio(Counters &c)
+{
+    OpMode_P25::RxAudioStats rx;
+    OpMode_P25::getRxAudioStats(rx);
+    P25::AudioCodec::Stats codec;
+    P25::AudioCodec::getStats(codec);
+
+    c = { rx.locks,        rx.unlocks,     rx.stopLock,    rx.stopUnlock,
+          rx.stopNotUs,    rx.stopNotClr,  rx.stopEnd,     rx.lduPlayed,
+          rx.lduErased,    codec.pushed,   codec.pushFull, codec.played,
+          codec.silence,   codec.syncFail, codec.starts,   codec.exitPath,
+          codec.exitBuffer };
+}
+
+/**
+ * Read the P25 data unit counters, ZZPU's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readP25Units(Counters &c)
+{
+    OpMode_P25::RxUnitStats rx;
+    OpMode_P25::getRxUnitStats(rx);
+
+    c = { rx.units, rx.nacRejected, rx.tsdu, rx.blocks, rx.noBlock };
+}
+
+/**
+ * Read the P25 trunking counters: blocks and grants, ZZPG's; calls followed,
+ * acquired and timed out, ZZPF's; then how they ended, ZZPE's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readP25Trunk(Counters &c)
+{
+    const auto &t = rtx_getStatus()->p25Trunk;
+
+    c = { t.blocks,     t.grants, t.follows, t.acquired,  t.timeouts,
+          t.terminated, t.lost,   t.overs,   t.preempted, t.encrypted };
+}
+#endif
+
+#ifdef CONFIG_DSTAR
+/**
+ * Read the D-STAR reception counters, ZZRC's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readDstar(Counters &c)
+{
+    OpMode_DSTAR::Stats s;
+    OpMode_DSTAR::getStats(s);
+
+    c = { s.headers, s.badHeaders, s.frames, s.syncs,
+          s.texts,   s.fastData,   s.ends,   s.losses };
+}
+#endif
+
+#ifdef CONFIG_TETRA
+/**
+ * Read the TETRA counters: the receiver's, ZZTC's; the speech and message
+ * ones, ZZTA's; then the good and bad blocks of each logical channel, ZZTL's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readTetra(Counters &c)
+{
+    static_assert((8 + (2 * OpMode_TETRA::CHANNELS)) <= SET_COUNTERS,
+                  "the TETRA counters fit in a set");
+
+    OpMode_TETRA::Stats s;
+    OpMode_TETRA::getStats(s);
+
+    c = { s.blocks, s.acquisitions, s.trafficSlots, s.badFrames,
+          s.played, s.concealed,    s.messages,     s.retunes };
+    for (size_t i = 0; i < OpMode_TETRA::CHANNELS; i++) {
+        c[8 + (2 * i)] = s.channelGood[i];
+        c[9 + (2 * i)] = s.channelBad[i];
+    }
+}
+#endif
+
+/**
+ * Read a counter set. Called on the RTX thread.
+ *
+ * @param set: the set.
+ * @param c: counters, filled in; zero for a mode not built.
+ */
+static void readCounters(const CounterSet set, Counters &c)
+{
+    c.fill(0);
+
+    switch (set) {
+#ifdef CONFIG_P25
+        case COUNTERS_P25_AUDIO:
+            readP25Audio(c);
+            break;
+        case COUNTERS_P25_UNITS:
+            readP25Units(c);
+            break;
+        case COUNTERS_P25_TRUNK:
+            readP25Trunk(c);
+            break;
+#endif
+#ifdef CONFIG_DSTAR
+        case COUNTERS_DSTAR:
+            readDstar(c);
+            break;
+#endif
+#ifdef CONFIG_TETRA
+        case COUNTERS_TETRA:
+            readTetra(c);
+            break;
+#endif
+        default:
+            break;
+    }
+}
+
+/**
+ * Read a counter set as the counts since the last ZZCL.
+ *
+ * @param set: the set.
+ * @param c: counts, filled in.
+ * @return 0 on success, a negative error code if the RTX did not answer.
+ */
+static int countersSince(const CounterSet set, Counters &c)
+{
+    int ret = cat_debugOnRtx([set, &c]() {
+        readCounters(set, c);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    Counters &base = baselines[set];
+    for (size_t i = 0; i < c.size(); i++) {
+        if (c[i] < base[i])
+            base[i] = 0;
+
+        c[i] -= base[i];
+    }
+
+    return 0;
+}
+
+/**
+ * ZZCL: clear the debug counters: from now on the readouts count from zero.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer, none.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugClear(const CatRequest &req, CatAnswer &answer)
+{
+    (void)answer;
+
+    if (req.len != 0)
+        return -EINVAL;
+
+    return cat_debugOnRtx([]() {
+        for (size_t set = 0; set < COUNTER_SETS; set++)
+            readCounters(static_cast<CounterSet>(set), baselines[set]);
+
+        return 0;
+    });
+}
+
+// Hexadecimal digits of the uptime in seconds, of a heap size and of a stack
+// size
+static constexpr size_t UPTIME_DIGITS = 8;
+static constexpr size_t HEAP_DIGITS = 6;
+static constexpr size_t STACK_DIGITS = 5;
+
+// Milliseconds in a second
+static constexpr uint32_t MS_PER_S = 1000;
+
+/**
+ * ZZSY: the health of the system: uptime in seconds; the heap's size, free
+ * space and least free space since boot; the RTX thread's stack size and
+ * least free space since it started. Sizes are in bytes, 0 where the
+ * platform does not measure them.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugSystem(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    uint32_t stack = 0;
+    uint32_t stackFree = 0;
+    int ret = cat_debugOnRtx([&stack, &stackFree]() {
+        stack = getStackSize();
+        stackFree = getAbsoluteFreeStack();
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZSY", 4);
+    appendHex(answer, static_cast<uint32_t>(getTick() / MS_PER_S),
+              UPTIME_DIGITS);
+    appendHex(answer, getHeapSize(), HEAP_DIGITS);
+    appendHex(answer, getCurrentFreeHeap(), HEAP_DIGITS);
+    appendHex(answer, getAbsoluteFreeHeap(), HEAP_DIGITS);
+    appendHex(answer, stack, STACK_DIGITS);
+    appendHex(answer, stackFree, STACK_DIGITS);
+    return 0;
 }
 
 /**
@@ -824,6 +1090,18 @@ static constexpr size_t KNOWN_DIGITS = 2;
 // answer
 static constexpr size_t COUNTERS_PER_PAGE = 8;
 
+// Counters ZZPA prints, the P25 receive audio set, and ZZPU, the data unit
+// set
+static constexpr size_t P25_AUDIO_COUNTERS = 17;
+static constexpr size_t P25_UNIT_COUNTERS = 5;
+
+// Where ZZPG, ZZPF and ZZPE find their counters in the P25 trunking set
+static constexpr size_t TRUNK_GRANTS_AT = 0;
+static constexpr size_t TRUNK_FOLLOW_AT = 2;
+static constexpr size_t TRUNK_ENDS_AT = 5;
+static constexpr size_t TRUNK_FOLLOW_COUNTERS = 3;
+static constexpr size_t TRUNK_ENDS_COUNTERS = 5;
+
 /**
  * Append a date and time as YYMMDDhhmmss, in decimal.
  *
@@ -844,20 +1122,6 @@ static void appendTime(CatAnswer &answer, const datetime_t &t)
     answer.append(' ');
     for (const uint32_t field : fields)
         answer.appendNumber(field, 2);
-}
-
-/**
- * Append a hexadecimal field after a space.
- *
- * @param answer: answer to append to.
- * @param value: value.
- * @param digits: least number of digits.
- */
-static void appendHex(CatAnswer &answer, const uint32_t value,
-                      const size_t digits)
-{
-    answer.append(' ');
-    answer.appendNumber(value, digits, 16);
 }
 
 /**
@@ -923,10 +1187,15 @@ static int catDebugP25Grants(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
+    Counters c;
+    ret = countersSince(COUNTERS_P25_TRUNK, c);
+    if (ret < 0)
+        return ret;
+
     const auto &t = snap.status.p25Trunk;
     answer.append("ZZPG", 4);
-    appendHex(answer, t.blocks, WORD_DIGITS);
-    appendHex(answer, t.grants, WORD_DIGITS);
+    appendHex(answer, c[TRUNK_GRANTS_AT], WORD_DIGITS);
+    appendHex(answer, c[TRUNK_GRANTS_AT + 1], WORD_DIGITS);
     appendFlag(answer, t.grantGroup);
     appendFlag(answer, t.grantCrypt);
     appendId(answer, t.grantTarget);
@@ -968,12 +1237,15 @@ static int catDebugP25Follow(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
-    const auto &t = snap.status.p25Trunk;
+    Counters c;
+    ret = countersSince(COUNTERS_P25_TRUNK, c);
+    if (ret < 0)
+        return ret;
+
     answer.append("ZZPF", 4);
-    appendHex(answer, t.follow, 1);
-    appendHex(answer, t.follows, COUNT_DIGITS);
-    appendHex(answer, t.acquired, COUNT_DIGITS);
-    appendHex(answer, t.timeouts, COUNT_DIGITS);
+    appendHex(answer, snap.status.p25Trunk.follow, 1);
+    for (size_t i = 0; i < TRUNK_FOLLOW_COUNTERS; i++)
+        appendHex(answer, c[TRUNK_FOLLOW_AT + i], COUNT_DIGITS);
     return 0;
 }
 
@@ -986,18 +1258,17 @@ static int catDebugP25Follow(const CatRequest &req, CatAnswer &answer)
  */
 static int catDebugP25Ends(const CatRequest &req, CatAnswer &answer)
 {
-    RtxSnapshot snap;
-    int ret = trunkSnapshot(req, snap);
+    if (req.len != 0)
+        return -EINVAL;
+
+    Counters c;
+    int ret = countersSince(COUNTERS_P25_TRUNK, c);
     if (ret < 0)
         return ret;
 
-    const auto &t = snap.status.p25Trunk;
     answer.append("ZZPE", 4);
-    appendHex(answer, t.terminated, COUNT_DIGITS);
-    appendHex(answer, t.lost, COUNT_DIGITS);
-    appendHex(answer, t.overs, COUNT_DIGITS);
-    appendHex(answer, t.preempted, COUNT_DIGITS);
-    appendHex(answer, t.encrypted, COUNT_DIGITS);
+    for (size_t i = 0; i < TRUNK_ENDS_COUNTERS; i++)
+        appendHex(answer, c[TRUNK_ENDS_AT + i], COUNT_DIGITS);
     return 0;
 }
 
@@ -1078,30 +1349,16 @@ static int catDebugP25Audio(const CatRequest &req, CatAnswer &answer)
     if (cat_debugParseHex(req, &page, 1) < 0)
         return -EINVAL;
 
-    OpMode_P25::RxAudioStats rx;
-    int ret = cat_debugOnRtx([&rx]() {
-        OpMode_P25::getRxAudioStats(rx);
-        return 0;
-    });
+    const size_t first = page * COUNTERS_PER_PAGE;
+    if (first >= P25_AUDIO_COUNTERS)
+        return -EINVAL;
+
+    Counters values;
+    int ret = countersSince(COUNTERS_P25_AUDIO, values);
     if (ret < 0)
         return ret;
 
-    P25::AudioCodec::Stats codec;
-    P25::AudioCodec::getStats(codec);
-
-    const uint32_t values[] = {
-        rx.locks,         rx.unlocks,     rx.stopLock,    rx.stopUnlock,
-        rx.stopNotUs,     rx.stopNotClr,  rx.stopEnd,     rx.lduPlayed,
-        rx.lduErased,     codec.pushed,   codec.pushFull, codec.played,
-        codec.silence,    codec.syncFail, codec.starts,   codec.exitPath,
-        codec.exitBuffer,
-    };
-
-    const size_t first = page * COUNTERS_PER_PAGE;
-    if (first >= ARRAY_SIZE(values))
-        return -EINVAL;
-
-    const size_t last = std::min(first + COUNTERS_PER_PAGE, ARRAY_SIZE(values));
+    const size_t last = std::min(first + COUNTERS_PER_PAGE, P25_AUDIO_COUNTERS);
     answer.append("ZZPA", 4);
     appendHex(answer, page, 1);
     for (size_t i = first; i < last; i++)
@@ -1134,15 +1391,14 @@ static int catDebugP25Units(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
-    const uint32_t values[] = {
-        rx.units, rx.nacRejected, rx.tsdu, rx.blocks, rx.noBlock,
-    };
+    Counters values;
+    ret = countersSince(COUNTERS_P25_UNITS, values);
+    if (ret < 0)
+        return ret;
 
     answer.append("ZZPU", 4);
-    for (const uint32_t value : values) {
-        answer.append(' ');
-        answer.appendNumber(value, COUNT_DIGITS, 16);
-    }
+    for (size_t i = 0; i < P25_UNIT_COUNTERS; i++)
+        appendHex(answer, values[i], COUNT_DIGITS);
     answer.append(' ');
     answer.appendNumber(rx.lastNac, NAC_DIGITS, 16);
 
@@ -1161,6 +1417,9 @@ static constexpr size_t DSTAR_TEXT_BYTES = 20;
 // Hexadecimal digits of a D-STAR counter, and the bits sent
 static constexpr size_t DSTAR_COUNT_DIGITS = 4;
 static constexpr uint32_t DSTAR_COUNT_MASK = 0xFFFF;
+
+// Counters ZZRC prints
+static constexpr size_t DSTAR_COUNTERS = 8;
 
 // Hexadecimal digits of the D-STAR TX level, and its range
 static constexpr size_t DSTAR_LEVEL_DIGITS = 4;
@@ -1279,24 +1538,14 @@ static int catDebugDstarCounters(const CatRequest &req, CatAnswer &answer)
     if (req.len != 0)
         return -EINVAL;
 
-    OpMode_DSTAR::Stats stats;
-    int ret = cat_debugOnRtx([&stats]() {
-        OpMode_DSTAR::getStats(stats);
-        return 0;
-    });
+    Counters values;
+    int ret = countersSince(COUNTERS_DSTAR, values);
     if (ret < 0)
         return ret;
 
-    const uint32_t values[] = {
-        stats.headers, stats.badHeaders, stats.frames, stats.syncs,
-        stats.texts,   stats.fastData,   stats.ends,   stats.losses,
-    };
-
     answer.append("ZZRC", 4);
-    for (const uint32_t value : values) {
-        answer.append(' ');
-        answer.appendNumber(value & DSTAR_COUNT_MASK, DSTAR_COUNT_DIGITS, 16);
-    }
+    for (size_t i = 0; i < DSTAR_COUNTERS; i++)
+        appendHex(answer, values[i] & DSTAR_COUNT_MASK, DSTAR_COUNT_DIGITS);
     return 0;
 }
 
@@ -1355,6 +1604,12 @@ static constexpr size_t TETRA_MNC_DIGITS = 4;
 static constexpr size_t CAPTURE_CHUNK = 10;
 static constexpr size_t COUNTER_DIGITS = 6; // counters show their low 24 bits
 static constexpr uint32_t WORD_MASK = 0xFFFF;
+
+// Where ZZTC, ZZTA and ZZTL find their counters in the TETRA set
+static constexpr size_t TETRA_BLOCKS_AT = 0;
+static constexpr size_t TETRA_SPEECH_AT = 2;
+static constexpr size_t TETRA_SPEECH_COUNTERS = 6;
+static constexpr size_t TETRA_CHANNELS_AT = 8;
 
 /**
  * ZZTS: what the TETRA mode hears.
@@ -1429,10 +1684,15 @@ static int catDebugTetraReceiver(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
+    Counters c;
+    ret = countersSince(COUNTERS_TETRA, c);
+    if (ret < 0)
+        return ret;
+
     answer.append("ZZTC ", 5);
-    answer.appendNumber(stats.blocks, COUNTER_DIGITS, 16);
+    answer.appendNumber(c[TETRA_BLOCKS_AT], COUNTER_DIGITS, 16);
     answer.append(' ');
-    answer.appendNumber(stats.acquisitions, COUNTER_DIGITS, 16);
+    answer.appendNumber(c[TETRA_BLOCKS_AT + 1], COUNTER_DIGITS, 16);
     answer.append(' ');
     answer.appendNumber(stats.residual, COUNTER_DIGITS, 16);
     answer.append(' ');
@@ -1455,16 +1715,14 @@ static int catDebugTetraAudio(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
-    const uint32_t values[] = {
-        stats.trafficSlots, stats.badFrames, stats.played,
-        stats.concealed,    stats.messages,  stats.retunes,
-    };
+    Counters c;
+    ret = countersSince(COUNTERS_TETRA, c);
+    if (ret < 0)
+        return ret;
 
     answer.append("ZZTA", 4);
-    for (const uint32_t value : values) {
-        answer.append(' ');
-        answer.appendNumber(value, COUNTER_DIGITS, 16);
-    }
+    for (size_t i = 0; i < TETRA_SPEECH_COUNTERS; i++)
+        appendHex(answer, c[TETRA_SPEECH_AT + i], COUNTER_DIGITS);
 
     return 0;
 }
@@ -1483,13 +1741,14 @@ static int catDebugTetraChannels(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
+    Counters c;
+    ret = countersSince(COUNTERS_TETRA, c);
+    if (ret < 0)
+        return ret;
+
     answer.append("ZZTL", 4);
-    for (size_t i = 0; i < OpMode_TETRA::CHANNELS; i++) {
-        answer.append(' ');
-        answer.appendNumber(stats.channelGood[i] & WORD_MASK, 4, 16);
-        answer.append(' ');
-        answer.appendNumber(stats.channelBad[i] & WORD_MASK, 4, 16);
-    }
+    for (size_t i = 0; i < (2 * OpMode_TETRA::CHANNELS); i++)
+        appendHex(answer, c[TETRA_CHANNELS_AT + i] & WORD_MASK, 4);
 
     return 0;
 }
@@ -1659,6 +1918,8 @@ static int catDebugTetraBaseband(const CatRequest &req, CatAnswer &answer)
 #endif
 
 static CatDebugCommand rtxCommands[] = {
+    { { 'C', 'L' }, catDebugClear, nullptr },
+    { { 'S', 'Y' }, catDebugSystem, nullptr },
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
     { { 'R', 'D' }, catDebugDmr, nullptr },
