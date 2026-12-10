@@ -60,9 +60,6 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
-/* Device supports D-STAR mode, on the M17 baseband path */
-#define CONFIG_DSTAR
-
 /*
  * P25 modem tuning, not yet measured on the bench. P25 runs the same baseband
  * path as M17 and both map dibit 01 to +3, so the inversions are those M17
@@ -83,8 +80,11 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_OVERSAMPLE 8
 #define CONFIG_MIC_AGC
 
-/* CAT control over the USB virtual COM port */
-#define CONFIG_CAT
+/*
+ * No CAT and no D-STAR: with P25 trunking, CQPSK and the private call
+ * session the image no longer fits below the DMR AMBE codec region
+ * (linker_script_MDx.ld). The CAT port, cat_chardev, stays defined.
+ */
 extern const struct chardev_ops cat_chardev;
 
 /*
