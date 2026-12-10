@@ -408,20 +408,21 @@ private:
     size_t capacity;                        ///< Frame storage, in symbols
     size_t frameBytes;                      ///< Frame storage, in bytes
     size_t samplesPerSymbol;                ///< Samples per symbol
-    size_t readySymbols;                    ///< Length of the frame delivered
-    size_t firPos;                          ///< Receive filter history position
-    uint32_t sampleCount;                   ///< Free-running sample counter
-    uint32_t symbolBase; ///< SYNC_PEAK: sample count of the next symbol
-    uint32_t holdoff;    ///< Samples left before searching
-    uint32_t dcCount;    ///< TRACK: samples in the DC estimate
-    uint32_t dcFast;     ///< TRACK: samples of the running mean
-    float dcEstimate;    ///< TRACK: DC estimate
-    float symbolFrac;    ///< SYNC_PEAK: symbol centre past symbolBase
-    float lastSymbol;    ///< SYNC_PEAK: value of the last symbol
-    float foldPeriod;    ///< One phase turn, 0 when not folding
-    float foldInverse;   ///< 1 / foldPeriod, 0 likewise
-    float learntFold;    ///< Fold period of the last verified syncword
-    float corrThreshold; ///< Mean |sample|
+    size_t samplePhase;   ///< Phase of the last sample within its symbol
+    size_t readySymbols;  ///< Length of the frame delivered
+    size_t firPos;        ///< Receive filter history position
+    uint32_t sampleCount; ///< Free-running sample counter
+    uint32_t symbolBase;  ///< SYNC_PEAK: sample count of the next symbol
+    uint32_t holdoff;     ///< Samples left before searching
+    uint32_t dcCount;     ///< TRACK: samples in the DC estimate
+    uint32_t dcFast;      ///< TRACK: samples of the running mean
+    float dcEstimate;     ///< TRACK: DC estimate
+    float symbolFrac;     ///< SYNC_PEAK: symbol centre past symbolBase
+    float lastSymbol;     ///< SYNC_PEAK: value of the last symbol
+    float foldPeriod;     ///< One phase turn, 0 when not folding
+    float foldInverse;    ///< 1 / foldPeriod, 0 likewise
+    float learntFold;     ///< Fold period of the last verified syncword
+    float corrThreshold;  ///< Mean |sample|
     std::array<int16_t, HISTORY_SAMPLES> history;        ///< SYNC_PEAK
     std::array<int32_t, Synchronizer::MAX_SPS> peakCorr; ///< SYNC_PEAK
     uint16_t frameIndex;   ///< Symbols of the frame received

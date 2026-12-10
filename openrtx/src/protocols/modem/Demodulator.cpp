@@ -135,6 +135,7 @@ void Demodulator::reset()
     history.fill(0);
     peakCorr.fill(0);
     correlator.reset();
+    samplePhase = samplesPerSymbol - 1;
     synchronizer.reset();
     thresholdFilter.reset();
     devEstimator.init({ 0, 0 });
@@ -187,6 +188,7 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
     int16_t sample = filter(rawSample, invertPhase);
 
     correlator.sample(sample);
+    samplePhase = (samplePhase + 1 == samplesPerSymbol) ? 0 : samplePhase + 1;
     timingSample(sample);
     corrThreshold = thresholdFilter(std::abs(sample));
 
@@ -273,8 +275,7 @@ inline void Demodulator::timingSample(const int16_t sample)
     }
 
     // The clock recovery reset MUST come before sampling.
-    const size_t phase = correlator.sampleIndex();
-    if ((phase == 0) && resetClockRec) {
+    if ((samplePhase == 0) && resetClockRec) {
         clockRec.reset();
         resetClockRec = false;
         updateSampPoint = false;
@@ -282,7 +283,7 @@ inline void Demodulator::timingSample(const int16_t sample)
 
     // Update the sampling point only when "far enough" from the last
     // sampling, to avoid sampling issues when it rolls over.
-    int diff = samplingPoint - static_cast<int>(phase);
+    int diff = samplingPoint - static_cast<int>(samplePhase);
     if (updateSampPoint
         && (static_cast<size_t>(std::abs(diff)) == samplesPerSymbol / 2)) {
         clockRec.update();
@@ -290,7 +291,7 @@ inline void Demodulator::timingSample(const int16_t sample)
         updateSampPoint = false;
     }
 
-    clockRec.sample(sample, phase);
+    clockRec.sample(sample, samplePhase);
 }
 
 inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
@@ -308,7 +309,7 @@ inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
         return true;
     }
 
-    if (correlator.sampleIndex() != samplingPoint)
+    if (samplePhase != samplingPoint)
         return false;
 
     value = sample;
@@ -377,7 +378,8 @@ inline void Demodulator::unlockedState()
         static_cast<int32_t>(corrThreshold * profile->syncThreshold);
     int32_t negThreshold = profile->bipolarSync ? -threshold : INT32_MIN;
 
-    int8_t sign = synchronizer.update(correlator, threshold, negThreshold);
+    int8_t sign = synchronizer.update(correlator, samplePhase, threshold,
+                                      negThreshold);
     if (sign == 0)
         return;
 

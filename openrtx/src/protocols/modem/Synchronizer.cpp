@@ -36,13 +36,12 @@ void Synchronizer::reset()
     sampIndex = 0;
 }
 
-int8_t Synchronizer::update(const Correlator &correlator, const int32_t posTh,
-                            const int32_t negTh)
+int8_t Synchronizer::update(const Correlator &correlator, const size_t phase,
+                            const int32_t posTh, const int32_t negTh)
 {
     int8_t sign = 0;
     int32_t corr = correlator.convolve(syncword);
     bool trigger = (corr > posTh) || (corr < negTh);
-    size_t phase = correlator.sampleIndex();
 
     history[phase] = corr;
 

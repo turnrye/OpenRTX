@@ -59,13 +59,15 @@ public:
      * Perform an update step of the synchroniser.
      *
      * @param correlator: correlator holding the latest samples.
+     * @param phase: sampling phase of the latest sample, from 0 to the
+     * samples per symbol less one.
      * @param posTh: threshold to detect a positive correlation peak.
      * @param negTh: threshold to detect a negative correlation peak.
      * @return +1 if a positive correlation peak has been found, -1 if a
      * negative correlation peak has been found and zero otherwise.
      */
-    int8_t update(const Correlator &correlator, const int32_t posTh,
-                  const int32_t negTh);
+    int8_t update(const Correlator &correlator, const size_t phase,
+                  const int32_t posTh, const int32_t negTh);
 
     /**
      * Get the best sampling index of the last correlation peak found.

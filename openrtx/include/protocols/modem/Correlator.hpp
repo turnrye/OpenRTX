@@ -61,9 +61,6 @@ public:
         prevIdx += 1;
         if (prevIdx == length)
             prevIdx = 0;
-        prevPhase += 1;
-        if (prevPhase == sps)
-            prevPhase = 0;
         samples[prevIdx] = sample;
     }
 
@@ -108,17 +105,6 @@ public:
     }
 
     /**
-     * Get the index at which the last sample has been written, modulo the
-     * number of samples a symbol is made of.
-     *
-     * @return index of the last stored sample.
-     */
-    size_t sampleIndex() const
-    {
-        return prevPhase;
-    }
-
-    /**
      * @return the number of samples in the correlator memory.
      */
     size_t size() const
@@ -132,7 +118,6 @@ private:
     size_t symbols;   ///< Syncword length, in symbols
     size_t sps;       ///< Samples per symbol
     size_t prevIdx;   ///< Index of the last written sample
-    size_t prevPhase; ///< prevIdx modulo sps
 };
 
 } // namespace Modem

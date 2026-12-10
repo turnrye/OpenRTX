@@ -105,17 +105,20 @@ TEST_CASE(
 
     primeCorrelator(corr);
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++)
-        sync.update(corr, THRESHOLD, -THRESHOLD);
+        sync.update(corr, corr.index() % SAMPLES_PER_SYM, THRESHOLD,
+                    -THRESHOLD);
 
     feedSyncword(corr, STREAM_SYNC);
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++)
-        sync.update(corr, THRESHOLD, -THRESHOLD);
+        sync.update(corr, corr.index() % SAMPLES_PER_SYM, THRESHOLD,
+                    -THRESHOLD);
 
     // Feed zeros to let the trigger window fall and produce a detection
     bool detected = false;
     for (size_t i = 0; i < N * SAMPLES_PER_SYM && !detected; i++) {
         corr.sample(0);
-        int8_t r = sync.update(corr, THRESHOLD, -THRESHOLD);
+        int8_t r = sync.update(corr, corr.index() % SAMPLES_PER_SYM, THRESHOLD,
+                               -THRESHOLD);
         if (r != 0)
             detected = true;
     }
@@ -142,7 +145,8 @@ TEST_CASE(
     bool triggered = false;
     for (size_t i = 0; i < N * SAMPLES_PER_SYM; i++) {
         corr.sample(0);
-        int8_t r = sync.update(corr, HIGH_THRESHOLD, -HIGH_THRESHOLD);
+        int8_t r = sync.update(corr, corr.index() % SAMPLES_PER_SYM,
+                               HIGH_THRESHOLD, -HIGH_THRESHOLD);
         if (r != 0)
             triggered = true;
     }

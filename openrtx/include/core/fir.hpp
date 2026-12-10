@@ -83,7 +83,8 @@ public:
      * @param taps: N filter coefficients.
      * @return the unscaled accumulator.
      */
-    static A dot(const T *hist, const C *taps)
+    __attribute__((always_inline)) static inline A dot(const T *hist,
+                                                       const C *taps)
     {
         A acc = 0;
         size_t i;
