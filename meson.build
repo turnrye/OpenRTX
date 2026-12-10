@@ -2327,6 +2327,15 @@ m17_replay_test = executable('m17_replay_test',
                              sources : unit_test_src + m17_replay_src + m17_signal_src + ['tests/unit/M17_replay.cpp'],
                              kwargs  : m17_replay_test_opts)
 
+modem_digest = executable('modem_digest',
+                          sources             : unit_test_src + m17_signal_src + ['tests/platform/modem_digest.cpp'],
+                          c_args              : linux_c_args,
+                          cpp_args            : linux_cpp_args +
+      ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
+                          include_directories : m17_signal_inc,
+                          dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+                          link_args           : linux_l_args)
+
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
                           kwargs  : unit_test_opts)
