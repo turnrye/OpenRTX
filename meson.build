@@ -2357,6 +2357,10 @@ reed_solomon_test = executable('reed_solomon_test',
                                sources : ['tests/unit/reed_solomon.cpp'],
                                kwargs  : unit_test_opts)
 
+trellis_test = executable('trellis_test',
+                          sources : ['tests/unit/trellis.cpp'],
+                          kwargs  : unit_test_opts)
+
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
                           kwargs  : unit_test_opts)
@@ -2633,6 +2637,7 @@ test('Ring Buffer Test', ringbuf_test)
 test('CRC Test', crc_test)
 test('BCH Unit Test', bch_test)
 test('Reed-Solomon Unit Test', reed_solomon_test)
+test('Trellis Unit Test', trellis_test)
 test('Input Repeat Test',    input_repeat_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
