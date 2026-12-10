@@ -103,7 +103,10 @@ public:
     /**
      * @return true when locked on a stream.
      */
-    bool isLocked() const;
+    bool isLocked() const
+    {
+        return (state == State::LOCKED) || (state == State::SYNC_UPDATE);
+    }
 
     /**
      * Switch to another profile of the same mode, with the same sample
@@ -191,6 +194,37 @@ private:
     void timingSample(const int16_t sample);
 
     /**
+     * Run a filtered sample through the state machine of Acquire::PATTERN
+     * and Timing::CROSSING_LOOP, which go together.
+     *
+     * @param sample: filtered sample.
+     */
+    void patternSample(const int16_t sample);
+
+    /**
+     * Tell whether the current sample is a symbol instant, steering the
+     * instant from the zero crossings, Timing::CROSSING_LOOP.
+     *
+     * @param sample: filtered sample.
+     * @return true at a symbol instant.
+     */
+    bool crossingInstant(const int16_t sample);
+
+    /**
+     * Hand a symbol to the mode, demod_ops::stream.
+     *
+     * @param sample: filtered sample at the symbol instant.
+     */
+    void streamSymbol(const int16_t sample);
+
+    /**
+     * Steer the symbol instant from a zero crossing, Timing::CROSSING_LOOP.
+     *
+     * @param sample: filtered sample.
+     */
+    void trackCrossing(const int16_t sample);
+
+    /**
      * Tell whether the current sample is a symbol instant while locked,
      * and the value of the symbol there.
      *
@@ -232,6 +266,20 @@ private:
      * Search for a syncword to lock on.
      */
     void unlockedState();
+
+    /**
+     * Look for a pattern in the hard bits of this sampling phase,
+     * Acquire::PATTERN.
+     *
+     * @param sample: filtered sample.
+     */
+    void searchPatterns(const int16_t sample);
+
+    /**
+     * Correlate the pattern found over a symbol and lock on the best
+     * sampling phase, Acquire::PATTERN.
+     */
+    void pickState();
 
     /**
      * Verify a syncword found in the previous sample, Acquire::VERIFY.
@@ -345,6 +393,7 @@ private:
         SYNCED,      ///< Syncword found, to be verified
         LOCKED,      ///< Locked
         SYNC_UPDATE, ///< Applying the sync decision of a fixed frame
+        PICK,        ///< Picking the sampling phase of a pattern
     };
 
     /*
@@ -385,29 +434,39 @@ private:
     static constexpr size_t HISTORY_SAMPLES = 8;
     static constexpr size_t CENTRE_WINDOW = 4;
 
-    const struct modemProfile *profile;     ///< Physical layer of the mode
-    const struct demod_ops &ops;            ///< Mode hooks
-    void *priv;                             ///< Private pointer of the hooks
+    /*
+     * Timing::CROSSING_LOOP: mean crossing error that moves the symbol
+     * instant by a sample, above half a sample so that a steady error of
+     * half a sample does not dither, and the distance from the middle
+     * between two symbols past which a crossing is noise, in samples.
+     */
+    static constexpr float CROSSING_STEP = 0.6f;
+    static constexpr float CROSSING_WINDOW = 2.0f;
 
-    std::unique_ptr<uint8_t[]> demodFrame;  ///< Frame being received
-    std::unique_ptr<uint8_t[]> readyFrame;  ///< Frame delivered
-    std::unique_ptr<uint8_t[]> demodSoft;   ///< Soft bits being received
-    std::unique_ptr<uint8_t[]> readySoft;   ///< Soft bits delivered
-    std::unique_ptr<int16_t[]> corrBuf;     ///< Correlator storage
-    std::unique_ptr<float[]> firHist;       ///< Receive filter history
-    std::unique_ptr<uint8_t[]> syncBits[2]; ///< Syncword bits, +/- polarity
+    const struct modemProfile *profile;       ///< Physical layer of the mode
+    const struct demod_ops &ops;              ///< Mode hooks
+    void *priv;                               ///< Private pointer of the hooks
 
-    BasebandInput input;                    ///< Baseband on its way in
-    Correlator correlator;                  ///< Syncword correlator
-    Synchronizer synchronizer;              ///< Syncword peak finder
-    ClockRecovery clockRec;                 ///< Zero crossing clock recovery
-    DevEstimator devEstimator;              ///< Symbol levels
-    Iir<3> thresholdFilter;                 ///< Mean |sample|
-    struct dcBlock dcBlock;                 ///< DcRemoval::BLOCK state
+    std::unique_ptr<uint8_t[]> demodFrame;    ///< Frame being received
+    std::unique_ptr<uint8_t[]> readyFrame;    ///< Frame delivered
+    std::unique_ptr<uint8_t[]> demodSoft;     ///< Soft bits being received
+    std::unique_ptr<uint8_t[]> readySoft;     ///< Soft bits delivered
+    std::unique_ptr<int16_t[]> corrBuf;       ///< Correlator storage
+    std::unique_ptr<float[]> firHist;         ///< Receive filter history
+    std::unique_ptr<uint8_t[]> syncBits[2];   ///< Syncword bits, +/- polarity
+    std::unique_ptr<int8_t[]> patternSymbols; ///< PATTERN: symbols to pick
 
-    size_t capacity;                        ///< Frame storage, in symbols
-    size_t frameBytes;                      ///< Frame storage, in bytes
-    size_t samplesPerSymbol;                ///< Samples per symbol
+    BasebandInput input;                      ///< Baseband on its way in
+    Correlator correlator;                    ///< Syncword correlator
+    Synchronizer synchronizer;                ///< Syncword peak finder
+    ClockRecovery clockRec;                   ///< Zero crossing clock recovery
+    DevEstimator devEstimator;                ///< Symbol levels
+    Iir<3> thresholdFilter;                   ///< Mean |sample|
+    struct dcBlock dcBlock;                   ///< DcRemoval::BLOCK state
+
+    size_t capacity;                          ///< Frame storage, in symbols
+    size_t frameBytes;                        ///< Frame storage, in bytes
+    size_t samplesPerSymbol;                  ///< Samples per symbol
     size_t samplePhase;   ///< Phase of the last sample within its symbol
     size_t readySymbols;  ///< Length of the frame delivered
     size_t firPos;        ///< Receive filter history position
@@ -423,10 +482,19 @@ private:
     float foldInverse;    ///< 1 / foldPeriod, 0 likewise
     float learntFold;     ///< Fold period of the last verified syncword
     float corrThreshold;  ///< Mean |sample|
-    std::array<int16_t, HISTORY_SAMPLES> history;        ///< SYNC_PEAK
-    std::array<int32_t, Synchronizer::MAX_SPS> peakCorr; ///< SYNC_PEAK
+    std::array<int16_t, HISTORY_SAMPLES> history;          ///< SYNC_PEAK
+    std::array<int32_t, Synchronizer::MAX_SPS> peakCorr;   ///< SYNC_PEAK
+    std::array<uint32_t, Synchronizer::MAX_SPS> phaseBits; ///< PATTERN
+    uint32_t bestSample;   ///< PATTERN: sample of the best correlation
+    int32_t bestCorr;      ///< PATTERN: best correlation
+    float crossingError;   ///< CROSSING_LOOP: mean crossing error
     uint16_t frameIndex;   ///< Symbols of the frame received
     uint8_t samplingPoint; ///< ZERO_CROSSING: phase of the symbol centre
+    uint8_t countdown;     ///< PICK, CROSSING_LOOP: samples to the next step
+    uint8_t sinceSymbol;   ///< CROSSING_LOOP: samples since the last symbol
+    uint8_t pattern;       ///< PATTERN: index of the pattern found
+    uint8_t triggerPhase;  ///< PATTERN: sampling phase that found it
+    uint8_t bestPhase;     ///< PATTERN: phase of the best correlation
     uint8_t missedSyncs;   ///< Missed syncs left before the lock is lost
     uint8_t pendingSync;   ///< Sync decision of a fixed frame
     int8_t syncSign;       ///< Sign of the last correlation peak

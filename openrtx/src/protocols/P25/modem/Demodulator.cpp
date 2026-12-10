@@ -73,6 +73,7 @@ static float rxFilter(const float *hist)
 
 const struct Modem::modemProfile Demodulator::PROFILE = {
     rxFilter,                      // rxFilter
+    nullptr,                       // patterns
     FS_SYNC_WORD.data(),           // sync
     24000,                         // sampleRate
     SYMBOL_RATE,                   // symbolRate
@@ -90,6 +91,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
     LOCK_LOSS,                     // lockLoss
     1,                             // slots
     0,                             // equaliserTaps
+    0,                             // patternCount
     Modem::Input::DISCRIMINATOR,   // input
     Modem::Detector::SAMPLE_SLICE, // detector
     Modem::Pulse::RAISED_COSINE,   // pulse
@@ -107,6 +109,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
  */
 const struct Modem::modemProfile Demodulator::CQPSK = {
     rxFilter,                    // rxFilter
+    nullptr,                     // patterns
     FS_SYNC_WORD.data(),         // sync
     24000,                       // sampleRate
     SYMBOL_RATE,                 // symbolRate
@@ -124,6 +127,7 @@ const struct Modem::modemProfile Demodulator::CQPSK = {
     LOCK_LOSS,                   // lockLoss
     1,                           // slots
     0,                           // equaliserTaps
+    0,                           // patternCount
     Modem::Input::DISCRIMINATOR, // input
     Modem::Detector::DIFF_PHASE, // detector
     Modem::Pulse::RAISED_COSINE, // pulse
@@ -141,6 +145,8 @@ const struct Modem::demod_ops Demodulator::OPS = {
     Demodulator::frameLength, // frameLength
     Demodulator::unlock,      // unlock
     Demodulator::resetUnits,  // reset
+    nullptr,                  // acquired
+    nullptr,                  // stream
 };
 
 const struct Modem::modemProfile &Demodulator::profile()

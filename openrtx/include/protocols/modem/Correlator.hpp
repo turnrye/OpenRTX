@@ -58,10 +58,12 @@ public:
      */
     void sample(const int16_t sample)
     {
-        prevIdx += 1;
-        if (prevIdx == length)
-            prevIdx = 0;
-        samples[prevIdx] = sample;
+        size_t idx = prevIdx + 1;
+        if (idx == length)
+            idx = 0;
+
+        prevIdx = idx;
+        samples[idx] = sample;
     }
 
     /**

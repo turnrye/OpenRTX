@@ -67,14 +67,16 @@ enum class DcRemoval : uint8_t {
 enum class Timing : uint8_t {
     ZERO_CROSSING, ///< Sampling phase from the zero crossing energy
     SYNC_PEAK,     ///< Fractional timing from the frame sync correlation
+    CROSSING_LOOP, ///< Symbol clock stepped by the zero crossings
 };
 
 /**
  * What the engine does when the synchroniser finds a syncword.
  */
 enum class Acquire : uint8_t {
-    VERIFY, ///< Slice the syncword out of the correlator, lock if exact
-    TRUST,  ///< Lock at once; the next syncword confirms the lock
+    VERIFY,  ///< Slice the syncword out of the correlator, lock if exact
+    TRUST,   ///< Lock at once; the next syncword confirms the lock
+    PATTERN, ///< Match the hard bits of each phase, then pick the phase
 };
 
 /**
@@ -84,6 +86,16 @@ enum class Equaliser : uint8_t {
     NONE,   ///< No equalisation
     LINEAR, ///< Linear equaliser, equaliserTaps taps
     MLSE,   ///< Sequence detector on a learned context table
+};
+
+/**
+ * A bit pattern that Acquire::PATTERN looks for in the hard bits of each
+ * sampling phase.
+ */
+struct syncPattern {
+    uint32_t bits;     ///< Pattern, its last bit in bit 0
+    uint8_t length;    ///< Bits of the pattern, up to 32
+    uint8_t maxErrors; ///< Bit errors allowed in a match
 };
 
 /**
@@ -105,11 +117,23 @@ enum class Equaliser : uint8_t {
  * modulation received through an FM discriminator (P25 CQPSK) is folded
  * into one turn once the levels are known; 0 for no folding.
  *
+ * Acquire::PATTERN keeps a register of the hard bits of every sampling
+ * phase and compares it with the patterns, the first first. On a match it
+ * picks the sampling phase over one symbol by correlating the last
+ * syncSymbols bits of the pattern, which is at least that long, and calls
+ * demod_ops::acquired(). It goes with Timing::CROSSING_LOOP, which reads a
+ * symbol every samplesPerSymbol samples and moves that instant by a sample
+ * when the mean distance of the zero crossings from the middle between two
+ * symbols, filtered with the gain trackGain, passes 0.6 samples, and with
+ * a mode that frames the symbols itself through demod_ops::stream(). The
+ * engine builds them only on a target that defines CONFIG_MODEM_PATTERN.
+ *
  * C++14 has no designated initializers: a profile lists its values in the
  * order of the fields, one per line with the field's name in a comment.
  */
 struct modemProfile {
     float (*rxFilter)(const float *hist); ///< Receive filter, see below
+    const struct syncPattern *patterns;   ///< Acquire::PATTERN patterns
     const int8_t *sync;       ///< Acquisition syncword, one symbol per element
 
     uint32_t sampleRate;      ///< Baseband sample rate, in Hz
@@ -117,7 +141,7 @@ struct modemProfile {
     uint32_t deviation;       ///< Outer symbol deviation, in Hz
     uint32_t ifBandwidth;     ///< IF bandwidth to receive with, in Hz
     float syncThreshold;      ///< Sync trigger, times the mean |sample|
-    float trackGain;          ///< SYNC_PEAK, 5 samples a symbol: see below
+    float trackGain;          ///< SYNC_PEAK or CROSSING_LOOP: see below
     float foldTurn;           ///< One phase turn in outer levels, see below
 
     uint16_t rxTapsLen;       ///< Number of receive filter taps
@@ -130,6 +154,7 @@ struct modemProfile {
     uint8_t lockLoss;         ///< Missed syncs in a row that lose a lock
     uint8_t slots;            ///< 1 for FDMA, n for TDMA(n)
     uint8_t equaliserTaps;    ///< Taps of a linear equaliser
+    uint8_t patternCount;     ///< Patterns of Acquire::PATTERN
 
     Input input;              ///< Sample source
     Detector detector;        ///< Symbol detector
@@ -158,6 +183,14 @@ enum syncCheckFlags : uint8_t {
     SYNC_LEVELS = 0x01, ///< Good enough to train the levels and the timing
     SYNC_LOCK = 0x02,   ///< Counts as a sync for the lock
     SYNC_END = 0x04,    ///< End of transmission: drop the lock after it
+};
+
+/**
+ * Flags returned by demod_ops::stream().
+ */
+enum streamFlags : uint8_t {
+    STREAM_LEVELS = 0x01, ///< Train the levels on the symbols so far
+    STREAM_UNLOCK = 0x02, ///< Drop the lock
 };
 
 /**
@@ -222,6 +255,29 @@ struct demod_ops {
      * @param priv: mode private data.
      */
     void (*reset)(void *priv);
+
+    /**
+     * Acquire::PATTERN found a pattern and picked the sampling phase: the
+     * lock is taken. May be NULL.
+     *
+     * @param priv: mode private data.
+     * @param pattern: index of the pattern in the profile.
+     * @param bits: hard bits of the phase that matched, the last in bit 0.
+     */
+    void (*acquired)(void *priv, size_t pattern, uint32_t bits);
+
+    /**
+     * Take a symbol of a stream the mode frames itself. When set, the
+     * engine stores no frame and calls neither slice(), syncCheck() nor
+     * frameLength(); the symbol levels have the symbol in already.
+     *
+     * @param priv: mode private data.
+     * @param value: filtered baseband at the symbol centre.
+     * @param levels: current symbol levels.
+     * @return a combination of streamFlags.
+     */
+    uint8_t (*stream)(void *priv, float value,
+                      const struct modemLevels *levels);
 };
 
 } // namespace Modem

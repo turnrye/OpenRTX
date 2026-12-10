@@ -38,6 +38,7 @@ static float rxFilter(const float *hist)
 
 const struct Modem::modemProfile Demodulator::PROFILE = {
     rxFilter,                      // rxFilter
+    nullptr,                       // patterns
     LSF_SYNC_SYMBOLS,              // sync
     24000,                         // sampleRate
     SYMBOL_RATE,                   // symbolRate
@@ -55,6 +56,7 @@ const struct Modem::modemProfile Demodulator::PROFILE = {
     5,                             // lockLoss
     1,                             // slots
     0,                             // equaliserTaps
+    0,                             // patternCount
     Modem::Input::DISCRIMINATOR,   // input
     Modem::Detector::SAMPLE_SLICE, // detector
     Modem::Pulse::RRC,             // pulse
@@ -72,6 +74,8 @@ const struct Modem::demod_ops Demodulator::OPS = {
     nullptr,                // frameLength
     nullptr,                // unlock
     nullptr,                // reset
+    nullptr,                // acquired
+    nullptr,                // stream
 };
 
 const struct Modem::modemProfile &Demodulator::profile()

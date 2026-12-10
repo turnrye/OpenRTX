@@ -5,6 +5,7 @@
  */
 
 #include "protocols/modem/Demodulator.hpp"
+#include "hwconfig.h"
 #include "protocols/modem/GardnerTed.hpp"
 #include "protocols/modem/Interpolation.hpp"
 #include <algorithm>
@@ -16,11 +17,40 @@
 using namespace Modem;
 
 /*
+ * Acquire::PATTERN, with the Timing::CROSSING_LOOP and demod_ops::stream()
+ * that go with it, is built on a target that has a mode using it, which
+ * defines CONFIG_MODEM_PATTERN: the others do not pay the flash for it.
+ */
+#ifdef CONFIG_MODEM_PATTERN
+static constexpr bool PATTERNS = true;
+#else
+static constexpr bool PATTERNS = false;
+#endif
+
+/*
  * Timing::SYNC_PEAK gathers the syncword correlation at the instants from
  * PEAK_CENTRE samples before the base instant of the last syncword symbol
  * to PEAK_CENTRE after it.
  */
 static constexpr int32_t PEAK_CENTRE = 2;
+
+/**
+ * Count the bits of a register that differ from a pattern.
+ *
+ * @param bits: register.
+ * @param pattern: pattern.
+ * @return the number of bit errors.
+ */
+static inline uint8_t patternErrors(const uint32_t bits,
+                                    const struct syncPattern &pattern)
+{
+    const uint32_t mask = (pattern.length >= 32) ?
+                              UINT32_MAX :
+                              ((UINT32_C(1) << pattern.length) - 1);
+
+    return static_cast<uint8_t>(
+        __builtin_popcount((bits ^ pattern.bits) & mask));
+}
 
 /*
  * The helpers sample() calls for every sample are defined inline: called
@@ -61,11 +91,22 @@ void Demodulator::init()
     firHist = std::make_unique<float[]>(2 * profile->rxTapsLen);
 
     // The syncword bits of both polarities, for the acquisition check.
-    for (size_t pol = 0; pol < 2; pol++) {
+    for (size_t pol = 0; (profile->sync != nullptr) && (pol < 2); pol++) {
         syncBits[pol] = std::make_unique<uint8_t[]>(syncBytes);
         for (size_t i = 0; i < profile->syncSymbols; i++) {
             int8_t symbol = (pol == 0) ? profile->sync[i] : -profile->sync[i];
             putSymbol(syncBits[pol].get(), i, symbolBits(symbol));
+        }
+    }
+
+    // The last syncSymbols bits of each pattern, as symbols to correlate.
+    const size_t syms = profile->syncSymbols;
+    const size_t patterns = PATTERNS ? profile->patternCount : 0;
+    patternSymbols = std::make_unique<int8_t[]>(patterns * syms);
+    for (size_t p = 0; p < patterns; p++) {
+        for (size_t i = 0; i < syms; i++) {
+            const uint32_t bit = profile->patterns[p].bits >> (syms - 1 - i);
+            patternSymbols[(p * syms) + i] = ((bit & 1u) != 0) ? +1 : -1;
         }
     }
 
@@ -90,6 +131,7 @@ void Demodulator::terminate()
     firHist.reset();
     syncBits[0].reset();
     syncBits[1].reset();
+    patternSymbols.reset();
     capacity = 0;
 }
 
@@ -123,6 +165,14 @@ void Demodulator::reset()
     missedSyncs = 0;
     pendingSync = 0;
     syncSign = 0;
+    bestSample = 0;
+    bestCorr = 0;
+    crossingError = 0.0f;
+    countdown = 0;
+    sinceSymbol = 0;
+    pattern = 0;
+    triggerPhase = 0;
+    bestPhase = 0;
     state = State::INIT;
     newFrame = false;
     lastSyncValid = false;
@@ -133,6 +183,7 @@ void Demodulator::reset()
     std::fill(firHist.get(), firHist.get() + (2 * profile->rxTapsLen), 0.0f);
     history.fill(0);
     peakCorr.fill(0);
+    phaseBits.fill(0);
     correlator.reset();
     samplePhase = samplesPerSymbol - 1;
     synchronizer.reset();
@@ -142,11 +193,6 @@ void Demodulator::reset()
 
     if (ops.reset != nullptr)
         ops.reset(priv);
-}
-
-bool Demodulator::isLocked() const
-{
-    return (state == State::LOCKED) || (state == State::SYNC_UPDATE);
 }
 
 void Demodulator::setProfile(const struct modemProfile &profile)
@@ -188,6 +234,13 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
 
     correlator.sample(sample);
     samplePhase = (samplePhase + 1 == samplesPerSymbol) ? 0 : samplePhase + 1;
+
+    if (PATTERNS && (profile->acquire == Acquire::PATTERN)) {
+        patternSample(sample);
+        sampleCount += 1;
+        return newFrame;
+    }
+
     timingSample(sample);
     corrThreshold = thresholdFilter(std::abs(sample));
 
@@ -217,11 +270,43 @@ bool Demodulator::sample(const int16_t rawSample, const bool invertPhase)
         case State::SYNC_UPDATE:
             syncUpdateState();
             break;
+
+        case State::PICK:
+            break;
     }
 
     sampleCount += 1;
 
     return newFrame;
+}
+
+inline void Demodulator::patternSample(const int16_t sample)
+{
+    switch (state) {
+        case State::INIT:
+            if (holdoff == 0)
+                state = State::UNLOCKED;
+            else
+                holdoff -= 1;
+            break;
+
+        case State::UNLOCKED:
+            searchPatterns(sample);
+            break;
+
+        case State::PICK:
+            pickState();
+            break;
+
+        case State::LOCKED:
+            if (crossingInstant(sample))
+                streamSymbol(sample);
+            break;
+
+        case State::SYNCED:
+        case State::SYNC_UPDATE:
+            break;
+    }
 }
 
 inline int16_t Demodulator::filter(const int16_t rawSample,
@@ -249,10 +334,12 @@ inline int16_t Demodulator::filter(const int16_t rawSample,
         elem = 0.0f - elem;
 
     const size_t taps = profile->rxTapsLen;
-    firPos = (firPos == 0) ? (taps - 1) : (firPos - 1);
-    firHist[firPos] = elem;
-    firHist[firPos + taps] = elem;
-    elem = profile->rxFilter(&firHist[firPos]);
+    const size_t pos = ((firPos == 0) ? taps : firPos) - 1;
+    float *hist = &firHist[pos];
+    firPos = pos;
+    hist[0] = elem;
+    hist[taps] = elem;
+    elem = profile->rxFilter(hist);
     elem = fold(elem);
 
     // The filter output of int16_t samples fits an int32_t: truncate, then
@@ -312,6 +399,52 @@ inline bool Demodulator::symbolInstant(const int16_t sample, float &value)
 
     value = sample;
     return true;
+}
+
+inline bool Demodulator::crossingInstant(const int16_t sample)
+{
+    sinceSymbol += 1;
+    trackCrossing(sample);
+
+    countdown -= 1;
+    if (countdown > 0)
+        return false;
+
+    countdown = static_cast<uint8_t>(samplesPerSymbol);
+    sinceSymbol = 0;
+    return true;
+}
+
+void Demodulator::trackCrossing(const int16_t sample)
+{
+    // The filtered sample before this one is in the correlator
+    const size_t last = correlator.index();
+    const size_t prev = (last == 0) ? (correlator.size() - 1) : (last - 1);
+    const int16_t lastSample = correlator.data()[prev];
+
+    if ((lastSample > 0) == (sample > 0))
+        return;
+
+    // Where the crossing falls, in samples after the last symbol
+    const float before = static_cast<float>(lastSample);
+    const float after = static_cast<float>(sample);
+    const float crossing = static_cast<float>(sinceSymbol - 1)
+                         + (before / (before - after));
+    const float error = crossing - (samplesPerSymbol / 2.0f);
+
+    if ((error >= CROSSING_WINDOW) || (error <= -CROSSING_WINDOW))
+        return;
+
+    crossingError += profile->trackGain * (error - crossingError);
+
+    // Late crossings: the symbols are later than the sampling
+    if (crossingError > CROSSING_STEP) {
+        countdown += 1;
+        crossingError -= 1.0f;
+    } else if ((crossingError < -CROSSING_STEP) && (countdown > 1)) {
+        countdown -= 1;
+        crossingError += 1.0f;
+    }
 }
 
 void Demodulator::keepPeak()
@@ -390,6 +523,52 @@ inline void Demodulator::unlockedState()
     syncSign = sign;
     samplingPoint = synchronizer.samplingIndex();
     state = State::SYNCED;
+}
+
+void Demodulator::searchPatterns(const int16_t sample)
+{
+    uint32_t &bits = phaseBits[samplePhase];
+    bits = (bits << 1) | ((sample > 0) ? 1u : 0u);
+
+    for (size_t i = 0; i < profile->patternCount; i++) {
+        const struct syncPattern &candidate = profile->patterns[i];
+        if (patternErrors(bits, candidate) > candidate.maxErrors)
+            continue;
+
+        pattern = static_cast<uint8_t>(i);
+        triggerPhase = static_cast<uint8_t>(samplePhase);
+        countdown = static_cast<uint8_t>(samplesPerSymbol);
+        bestCorr = INT32_MIN;
+        state = State::PICK;
+        pickState();
+        return;
+    }
+}
+
+void Demodulator::pickState()
+{
+    const int8_t *symbols = &patternSymbols[pattern * profile->syncSymbols];
+    const int32_t corr = correlator.convolve(symbols);
+    if (corr > bestCorr) {
+        bestCorr = corr;
+        bestSample = sampleCount;
+        bestPhase = static_cast<uint8_t>(samplePhase);
+    }
+
+    countdown -= 1;
+    if (countdown > 0)
+        return;
+
+    // The next symbol comes a symbol after the best phase
+    devEstimator.init(correlator.maxDeviation(bestPhase));
+    countdown =
+        static_cast<uint8_t>(bestSample + samplesPerSymbol - sampleCount);
+    sinceSymbol = static_cast<uint8_t>(sampleCount - bestSample);
+    crossingError = 0.0f;
+    state = State::LOCKED;
+
+    if (ops.acquired != nullptr)
+        ops.acquired(priv, pattern, phaseBits[triggerPhase]);
 }
 
 void Demodulator::syncedState()
@@ -478,6 +657,18 @@ void Demodulator::acquireTrusted(const size_t phase)
         pendingSync = SYNC_LEVELS | SYNC_LOCK;
     else
         countSync(SYNC_LEVELS | SYNC_LOCK);
+}
+
+void Demodulator::streamSymbol(const int16_t sample)
+{
+    devEstimator.sample(sample);
+
+    const struct modemLevels lv = levels();
+    const uint8_t flags = ops.stream(priv, sample, &lv);
+    if ((flags & STREAM_LEVELS) != 0)
+        devEstimator.update();
+    if ((flags & STREAM_UNLOCK) != 0)
+        unlock();
 }
 
 void Demodulator::lockedState(const float value)
@@ -582,6 +773,7 @@ void Demodulator::unlock()
     setFold(learntFold);
     frameIndex = 0;
     synchronizer.reset();
+    phaseBits.fill(0);
     state = State::UNLOCKED;
 
     if (ops.unlock != nullptr)
