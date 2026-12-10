@@ -434,7 +434,7 @@ where `CONFIG_TETRA_TX` is set.
 | Messages of a trunked mobile, read by libtetra's uplink decoder | `"TETRA Mobile Uplink Test"` |
 | Procedures of a trunked mobile against a scripted base station | `"TETRA Mobile Test"` |
 | CAT commands and settings | `"CAT Test"`, `"CAT Debug Test"`, `"Settings Layout Test"` |
-| The whole mode in the emulator: reception, audio, inbox, recording, a lone transmitter, two emulators on a direct mode channel (`tetra_air`), a mobile on a scripted cell (`tetra_swmi`) | `scripts/tetra_emu_check.py build_linux <work dir>` (emulator built with `-Dcat_debug=true`) |
+| The whole mode in the emulator: reception, audio, inbox, recording, a cell of one carrier, a lone transmitter, two emulators on a direct mode channel (`tetra_air`), a mobile on a scripted cell (`tetra_swmi`), with a call whose release is lost | `scripts/tetra_emu_check.py build_linux <work dir>` (emulator built with `-Dcat_debug=true`; the work dir outside `/tmp`, which the sandbox of each emulator hides) |
 | Screens | `tests/e2e/settings_tetra.txt`, `tests/e2e/tuner_dmr_p25.txt` |
 
 The signals are synthetic. Recordings of TETRA networks are not used and

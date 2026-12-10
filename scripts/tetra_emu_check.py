@@ -30,9 +30,10 @@ tetra_swmi tool, in step with it: the tool writes the downlink into the
 FIFO the emulator reads its baseband from, reads the bursts the emulator
 sends, and answers them. The station must register and attach its group,
 hear a group call, be granted the talk and be heard, send a text and get
-the report of its delivery, receive one, and take and make an individual
-call. The base station must find every burst in its slot and on the uplink
-frequency, and every speech frame good.
+the report of its delivery, receive one, leave a call whose release is
+lost, and take and make an individual call. The base station must find
+every burst in its slot and on the uplink frequency, and every speech frame
+good.
 
 The emulator needs to be built with -Dcat_debug=true.
 
@@ -603,6 +604,26 @@ def trunked_station(binary, build, work):
         cell.tell("release")
         ok &= cell.wait("call released", lambda: cell.state(Cell.IDLE))
 
+        # A call whose release is lost: the station leaves it once it has
+        # been quiet for 10 s, of the cell's baseband, which goes slower
+        # than the wall clock, back to the main carrier, where it registers
+        # again
+        spoken = len(cell.heard("speech sent"))
+        cell.tell("groupcall 2002 100")
+        ok &= cell.wait("in the call 2002>G5000",
+                        lambda: cell.call() == "2002>G5000")
+        ok &= cell.wait("its speech sent",
+                        lambda: len(cell.heard("speech sent")) > spoken)
+        moves = cell.audio()[5]
+        attached = len(cell.heard("attach 1001"))
+        cell.tell("drop")
+        ok &= cell.wait("the call left, its release lost",
+                        lambda: cell.audio()[5] > moves, 90)
+        ok &= cell.wait("registered and idle on the cell again",
+                        lambda: len(cell.heard("attach 1001")) > attached
+                        and cell.state(Cell.IDLE))
+        time.sleep(4.0)
+
         # An individual call from 2002: the PTT answers it
         cell.tell("ring 2002")
         ok &= cell.wait("individual call rings",
@@ -620,10 +641,11 @@ def trunked_station(binary, build, work):
                         and cell.state(Cell.IDLE))
 
         # An individual call to 2002
+        registrations = len(cell.heard("location 1001"))
         cell.cat("ZA0000100100002002090109999010;")
         ok &= cell.wait("registered again",
-                        lambda: len(cell.heard("location 1001")) == 3
-                        and cell.state(Cell.IDLE))
+                        lambda: len(cell.heard("location 1001"))
+                        > registrations and cell.state(Cell.IDLE))
         cell.cat("TX1;")
         ok &= cell.wait("call to 2002 connected", lambda: cell.heard(
             "setup 1001 to 2002 unit") and cell.state(Cell.TALKING))
@@ -643,13 +665,14 @@ def trunked_station(binary, build, work):
         cell.tell("neighbour 3720")
         time.sleep(4.0)
         moves = cell.audio()[5]
+        registrations = len(cell.heard("location 1001"))
         cell.tell("silent 1")
         ok &= cell.wait("the neighbour cell tried",
                         lambda: cell.audio()[5] > moves, 60)
         cell.tell("silent 0")
         ok &= cell.wait("registered on the cell found",
-                        lambda: len(cell.heard("location 1001")) == 4
-                        and cell.state(Cell.IDLE))
+                        lambda: len(cell.heard("location 1001"))
+                        > registrations and cell.state(Cell.IDLE))
 
         # What the base station made of the uplink
         cell.tell("stats")
@@ -692,12 +715,17 @@ def main():
 
     subprocess.run([f"{build}/tetra_baseband", "-m", "tmo", "-c", "150",
                     f"{work}/tmo.raw"], check=True)
+    subprocess.run([f"{build}/tetra_baseband", "-m", "tmo", "-c", "150",
+                    "-d", "0", f"{work}/tmo_single.raw"], check=True)
     subprocess.run([f"{build}/tetra_baseband", "-m", "dmo", "-c", "-200",
                     f"{work}/dmo.raw"], check=True)
 
     # Trunked: identity 1001, group 5000, network 901/9999, own calls only
     tmo = run(binary, work, "tmo", f"{work}/tmo.raw",
               "ZA00001001000050000901099990" "00;", 14)
+    # The same cell with the call on its main carrier
+    single = run(binary, work, "tmo_single", f"{work}/tmo_single.raw",
+                 "ZA00001001000050000901099990" "00;", 14)
     # Direct: identity 2002, group 1001, network 262/1
     dmo = run(binary, work, "dmo", f"{work}/dmo.raw",
               "ZA00002002000010010262000011" "00;", 8)
@@ -717,6 +745,15 @@ def main():
         (f"inbox {tmo['inbox']}", inbox(tmo["inbox"]) >= 2),
         (f"recording read back, {tmo['capture']} bytes",
          tmo["capture"] == CAPTURE_BYTES),
+    ])
+    slots, bad, played, _, messages, retunes = single["audio"]
+    ok &= check("single carrier", [
+        ("group call 2002>5000", single["call"] == "2002>G5000"),
+        (f"traffic slots {slots}", slots >= 60),
+        (f"speech frames with bad parity {bad}", bad <= slots // 10),
+        (f"speech frames played {played}", played >= 100),
+        (f"messages {messages}", messages >= 2),
+        ("no change of carrier", retunes == 0),
     ])
     slots, bad, played, _, messages, retunes = dmo["audio"]
     ok &= check("direct", [

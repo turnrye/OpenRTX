@@ -68,6 +68,10 @@ static constexpr int FIFO_BYTES = 4096;
 static constexpr uint8_t MM_LOCATION = 2;  // U-LOCATION UPDATE DEMAND
 static constexpr uint8_t MM_ATTACH = 7;    // U-ATTACH/DETACH GROUP IDENTITY
 static constexpr uint8_t MM_GROUP_ACK = 8; // its acknowledgement
+
+// Slots the uplink of a call stays the mobile's after the call ended
+static constexpr size_t CALL_TAIL = 2 * SLOTS;
+
 static constexpr uint8_t LLC_BL_DATA = 1;
 static constexpr uint8_t LLC_BL_ACK = 3;
 static constexpr uint8_t MAC_CAPACITY_REQUEST = 3;
@@ -102,6 +106,7 @@ struct swmi {
     FILE *commands;        ///< Commands.
     std::string line;      ///< Command line not complete yet.
     size_t slot;           ///< Slots of the downlink written.
+    size_t callEnded;      ///< Slot the last call ended in.
     size_t speechSlots;    ///< Traffic slots of speech left to send.
     uint32_t ceasedDst;    ///< Who to tell when the speech ends.
     uint16_t callId;       ///< Call in progress, or zero.
@@ -127,6 +132,7 @@ static void printHelp()
     puts("                 ring <caller>");
     puts("                 speech <frames>");
     puts("                 release");
+    puts("                 drop (end the call without its release)");
     puts("                 text <sender> <text>");
     puts("                 stats");
     puts("                 quit");
@@ -187,6 +193,7 @@ static void endCall(struct swmi &s)
     s.talking = false;
     s.speechSlots = 0;
     s.callId = 0;
+    s.callEnded = s.slot;
 }
 
 /**
@@ -419,11 +426,13 @@ static void hearBurst(struct swmi &s, const TetraRecords::Burst &burst)
     }
 
     const double timing = static_cast<double>(error) + best;
+    // The mobile may answer the end of a call before it leaves its uplink
+    const bool inCall = (s.callId != 0)
+                     || ((s.slot - s.callEnded) <= CALL_TAIL);
     const uint32_t wanted = tetra_uplink_hz(
         tetra_carrier_hz(BAND,
-                         (burst.tn == CALL_SLOT) && (s.callId != 0) ?
-                             CALL_CARRIER :
-                             MAIN_CARRIER,
+                         (burst.tn == CALL_SLOT) && inCall ? CALL_CARRIER :
+                                                             MAIN_CARRIER,
                          BAND_OFFSET),
         BAND, 0, false);
 
@@ -501,6 +510,12 @@ static void command(struct swmi &s, const std::string &line)
         if ((s.ceasedDst != s.opts.issi) && (s.ceasedDst != s.opts.gssi))
             s.cell.release(s.ceasedDst, s.callId);
         endCall(s);
+    } else if (strcmp(word, "drop") == 0) {
+        // The traffic ends unannounced, as when the release is lost: what
+        // the mobile sends in the call is still on the call's uplink
+        s.cell.traffic(0, 0);
+        s.talking = false;
+        s.speechSlots = 0;
     } else if ((strcmp(word, "text") == 0) || (strcmp(word, "ask") == 0)) {
         // "ask" wants the mobile to report the receipt
         const char *text = strchr(line.c_str() + strlen(word) + 1, ' ');
@@ -720,6 +735,7 @@ int main(int argc, char *argv[])
     s->cell.setAcknowledged(s->opts.issi);
     s->commands = nullptr;
     s->slot = 0;
+    s->callEnded = 0;
     s->speechSlots = 0;
     s->ceasedDst = 0;
     s->callId = 0;
