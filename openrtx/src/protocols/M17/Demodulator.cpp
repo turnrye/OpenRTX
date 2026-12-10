@@ -219,7 +219,12 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
     // Apply RRC on the baseband sample
     float           elem   = static_cast< float >(sample);
     if(invertPhase) elem   = 0.0f - elem;
-    sample = static_cast< int16_t >(rrc_24k(elem));
+    elem = rrc_24k(elem);
+
+    // Saturate: a float out of the int16_t range does not convert to it
+    if(elem > 32767.0f)  elem = 32767.0f;
+    if(elem < -32768.0f) elem = -32768.0f;
+    sample = static_cast< int16_t >(elem);
 
     // Clock recovery reset MUST come before sampling
     if((sampleIndex == 0) && resetClockRec) {
