@@ -231,12 +231,15 @@ void OpMode_DSTAR::receiveHeader(rtxStatus_t *const status)
     clearReception(status);
 
     Header header;
-    if (decoder.decodeHeader(demodulator.getHeader(), header) < 0) {
+    const int corrected = decoder.decodeHeader(demodulator.getHeader(), header);
+    if (corrected < 0) {
         rxStats.badHeaders += 1;
         return;
     }
 
     rxStats.headers += 1;
+    rxStats.bitErrors += corrected;
+    rxStats.bits += HEADER_CODED_BITS;
     publishHeader(header, status);
 }
 

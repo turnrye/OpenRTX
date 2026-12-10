@@ -51,6 +51,8 @@ public:
         uint32_t fastData;   ///< Fast data blocks received.
         uint32_t ends;       ///< Transmissions ended by the end pattern.
         uint32_t losses;     ///< Transmissions ended by a lost lock.
+        uint32_t bitErrors;  ///< Bits the FEC corrected in the good headers.
+        uint32_t bits;       ///< Coded bits of those headers.
     };
 
     /**

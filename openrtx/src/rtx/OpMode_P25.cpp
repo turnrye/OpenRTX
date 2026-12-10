@@ -76,6 +76,26 @@ static_assert(ImbeConcealment::FRAME_BYTES == AudioCodec::FRAME_BYTES,
 OpMode_P25::RxAudioStats rxStats;
 OpMode_P25::RxUnitStats rxUnits;
 
+#ifdef CONFIG_CAT_DEBUG
+// Coded bits of an IMBE voice frame, the size of IMBE_INTERLEAVE
+static constexpr uint32_t IMBE_CODED_BITS = 144;
+
+/**
+ * Count the bits the voice FEC corrected in the frames of an LDU.
+ *
+ * @param errors: bits corrected in each codeword of each frame.
+ */
+static void countVoiceErrors(const uint8_t (*errors)[CAMBEFEC::IMBE_CODEWORDS])
+{
+    for (size_t frame = 0; frame < CP25Audio::IMBE_FRAMES; frame++) {
+        for (size_t cw = 0; cw < CAMBEFEC::IMBE_CODEWORDS; cw++)
+            rxUnits.voiceErrors += errors[frame][cw];
+    }
+
+    rxUnits.voiceBits += CP25Audio::IMBE_FRAMES * IMBE_CODED_BITS;
+}
+#endif
+
 /// A low-level IMBE frame, sent or played when there is no voice.
 constexpr uint8_t QUIET_FRAME[AudioCodec::FRAME_BYTES] = {
     0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45,
@@ -515,6 +535,9 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             memcpy(txUnit, unit.data(), 216);
             uint8_t voiceErrs[CP25Audio::IMBE_FRAMES][CAMBEFEC::IMBE_CODEWORDS];
             audio.process(txUnit, demodulator.getFrameSoft().data(), voiceErrs);
+#ifdef CONFIG_CAT_DEBUG
+            countVoiceErrors(voiceErrs);
+#endif
 
             if (duid == Nid::DUID_LDU1) {
                 // The link control carries the call's addresses: the

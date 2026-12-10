@@ -113,6 +113,8 @@ public:
         uint32_t tsdu;        ///< Trunking signalling units passed on.
         uint32_t blocks;      ///< Signalling blocks handed to the tracker.
         uint32_t noBlock;     ///< Signalling units with no readable block.
+        uint32_t voiceErrors; ///< Bits the voice FEC corrected (debug builds).
+        uint32_t voiceBits;   ///< Coded bits of those voice frames.
         uint16_t lastNac;     ///< NAC of the last unit framed.
     };
 
