@@ -427,7 +427,9 @@ static void tetraDetail(TunerState &t, const bool direct, const bool txing)
     if (txing)
         return;
 
-    if ((rs->tetraRxCall != 0u) && (rs->tetraRxEncrypted != 0u)) {
+    if ((rs->tetraRxCall != 0u) && (rs->tetraRxEmergency != 0u)) {
+        t.detailTag = STR(emergencyShort).str();
+    } else if ((rs->tetraRxCall != 0u) && (rs->tetraRxEncrypted != 0u)) {
         t.detailTag = STR(encryptedShort).str();
     } else if (rs->tetraRxCell != 0u) {
         sniprintf(t.detail, sizeof(t.detail), "%u/%u",

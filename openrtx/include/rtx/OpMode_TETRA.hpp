@@ -186,6 +186,7 @@ private:
         bool valid;     ///< There is a call.
         bool group;     ///< It is a group call.
         bool encrypted; ///< It is encrypted.
+        bool emergency; ///< It is an emergency call.
     };
 
     /**

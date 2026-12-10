@@ -73,6 +73,8 @@ constexpr uint8_t OpMode_TETRA::TRAFFIC_HOLD;
 OpMode_TETRA *OpMode_TETRA::active = nullptr;
 
 static constexpr uint32_t MNI_MCC_SHIFT = 14;
+static constexpr uint8_t PRIORITY_EMERGENCY = 15;
+static constexpr uint8_t PRIORITY_EMERGENCY_DIRECT = 3;
 static constexpr int32_t E7_PER_MICRODEGREE = 10;
 
 /*
@@ -626,6 +628,7 @@ void OpMode_TETRA::report(rtxStatus_t *const status)
     status->tetraRxDstId = call.dst;
     status->tetraRxGroup = call.group;
     status->tetraRxEncrypted = call.encrypted;
+    status->tetraRxEmergency = call.emergency;
     status->tetraRxTraffic = following;
     status->tetraRxOffset = static_cast<int16_t>(stats.offsetHz);
     status->tetraRxPosSeq = posSeq;
@@ -696,9 +699,16 @@ void OpMode_TETRA::onCall(const struct tetra_call &event)
     if ((setup.rxAll == false) && (event.addressed == false))
         return;
 
+    // The highest call priority is the emergency call: 15 on a cell, 3 in
+    // direct mode
+    const uint8_t emergency = setup.direct ? PRIORITY_EMERGENCY_DIRECT :
+                                             PRIORITY_EMERGENCY;
     call.valid = true;
     call.group = event.group;
     call.encrypted = event.encrypted;
+    if ((event.what == TETRA_CALL_SETUP)
+        || (event.what == TETRA_CALL_LATE_ENTRY))
+        call.emergency = (event.priority >= emergency);
     if (event.dst_ssi != 0)
         call.dst = event.dst_ssi;
     if (event.src_ssi != 0)
