@@ -18,6 +18,7 @@
 #include "DqpskChannel.hpp"
 #include "TetraSignal.hpp"
 #include "calibration/calibInfo_DQPSK.h"
+#include "core/utils.h"
 #include "protocols/TETRA/Receiver.hpp"
 
 static constexpr uint16_t MCC = 901;
@@ -181,6 +182,65 @@ static size_t count(const struct heard &h, const enum tetra_call_what what)
         n += (call.what == what) ? 1 : 0;
 
     return n;
+}
+
+// The baseband of an idle cell, with noise before it
+static std::vector<int16_t> cellBaseband(const size_t multiframes,
+                                         const size_t noiseSymbols)
+{
+    TetraDownlink cell(MCC, MNC, COLOUR, MAIN_CARRIER);
+    cell.run(4 * 18 * multiframes);
+    DqpskChannel channel(noisy());
+    if (noiseSymbols != 0)
+        channel.idle(noiseSymbols);
+    channel.transmit(cell.take());
+
+    return channel.samples();
+}
+
+static void receive(TETRA::Receiver &rx, const std::vector<int16_t> &baseband,
+                    const size_t from)
+{
+    for (size_t pos = from; pos < baseband.size();
+         pos += TETRA::Receiver::BLOCK_MAX) {
+        size_t len = std::min(baseband.size() - pos,
+                              TETRA::Receiver::BLOCK_MAX + 0);
+        rx.process(&baseband[pos], len);
+    }
+}
+
+TEST_CASE("TETRA receiver finds a cell again after it jumped or went away",
+          "[tetra][receiver]")
+{
+    static constexpr size_t MULTIFRAMES = 3;
+    static constexpr size_t NOISE = 2 * DqpskChannel::SYMBOL_RATE;
+    // Samples cut off the start of each run: its timing against the last
+    static constexpr size_t CUTS[] = { 0, 1001, 2503 };
+    auto h = std::make_unique<struct heard>();
+    TETRA::Receiver rx;
+    rx.init(TETRA::Mode::TMO, config(*h), dqpskRxCalibration);
+
+    // What the cell gives when nothing came before it
+    receive(rx, cellBaseband(MULTIFRAMES, 0), 0);
+    const uint32_t alone = rx.blocks();
+    REQUIRE(alone > (MULTIFRAMES * 4 * 18));
+
+    // The cell again and again: at once with another timing, which the
+    // receiver follows at a wrong timing first, then after noise
+    uint32_t before = alone;
+    for (size_t i = 0; i < ARRAY_SIZE(CUTS); i++) {
+        const bool gap = ((i % 2) != 0);
+        receive(rx, cellBaseband(MULTIFRAMES, gap ? NOISE : 0), CUTS[i]);
+
+        // A second and a half to notice a jump, up to one more for the
+        // synchronisation burst of the cell, of three
+        INFO("run " << i);
+        REQUIRE((rx.blocks() - before) >= (alone / 5));
+        before = rx.blocks();
+    }
+    REQUIRE(rx.locked());
+
+    rx.terminate();
 }
 
 TEST_CASE("TETRA receiver follows a trunked cell behind the radio's front end",

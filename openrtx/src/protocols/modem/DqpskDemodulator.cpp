@@ -6,6 +6,7 @@
 
 #include "protocols/modem/DqpskDemodulator.hpp"
 #include <cmath>
+#include <cstring>
 
 using namespace Modem;
 
@@ -25,6 +26,7 @@ constexpr uint32_t DqpskDemodulator::LOSS_RESIDUAL;
 constexpr uint32_t DqpskDemodulator::TIMING_WINDOW;
 constexpr uint32_t DqpskDemodulator::OFFSET_WINDOW;
 constexpr uint32_t DqpskDemodulator::LOSS_SYMBOLS;
+constexpr uint32_t DqpskDemodulator::QUIET_SYMBOLS;
 constexpr size_t DqpskDemodulator::BURST_SUM;
 constexpr size_t DqpskDemodulator::BURST_LENGTH;
 constexpr size_t DqpskDemodulator::BURST_MARGIN;
@@ -106,11 +108,13 @@ void DqpskDemodulator::terminate()
 void DqpskDemodulator::reset()
 {
     frontEnd.reset();
+    detector.reload();
     detector.reset();
     written = 0;
     nextSymbol = 0;
     symbols = 0;
     poor = 0;
+    quiet = 0;
     timingCount = 0;
     timingSum[0] = timingSum[1] = timingSum[2] = 0;
     offsetCount = 0;
@@ -175,6 +179,14 @@ bool DqpskDemodulator::carrierOffset(int32_t &hz)
 void DqpskDemodulator::signalOk()
 {
     poor = 0;
+    quiet = 0;
+}
+
+size_t DqpskDemodulator::silence(int8_t *soft, const uint32_t samples)
+{
+    const size_t bits = 2 * (samples / SYMBOL_SAMPLES);
+    memset(soft, 0, bits);
+    return bits;
 }
 
 int16_t DqpskDemodulator::observe(const uint32_t start,
@@ -276,7 +288,7 @@ size_t DqpskDemodulator::acquire(int8_t *soft)
     if (look > ACQ_LOOK_MAX) {
         nextSymbol += span;
         detector.reset();
-        return 0;
+        return silence(soft, span);
     }
 
     /* The whole window, at that timing and at the ones next to it */
@@ -297,7 +309,7 @@ size_t DqpskDemodulator::acquire(int8_t *soft)
     if (best > ACQ_RESIDUAL_MAX) {
         nextSymbol += span / 2;
         detector.reset();
-        return 0;
+        return silence(soft, span / 2);
     }
 
     size_t bits = detectWindow(nextSymbol + bestAt, ACQ_SYMBOLS, soft, 0);
@@ -305,6 +317,7 @@ size_t DqpskDemodulator::acquire(int8_t *soft)
     state = State::TRACK;
     acquired++;
     poor = 0;
+    quiet = 0;
     timingCount = 0;
     timingSum[0] = timingSum[1] = timingSum[2] = 0;
     return bits;
@@ -397,7 +410,11 @@ size_t DqpskDemodulator::track(int8_t *soft)
         soft[bits++] = symbol.soft[0];
         soft[bits++] = symbol.soft[1];
         supervise(symbol);
-        if (poor > LOSS_SYMBOLS) {
+        quiet++;
+        if ((poor > LOSS_SYMBOLS) || (quiet > QUIET_SYMBOLS)) {
+            // What the table learnt of a signal that is gone, or of one
+            // followed at a wrong timing, is not for the next search
+            detector.reload();
             state = State::ACQUIRE;
             break;
         }
@@ -630,6 +647,9 @@ size_t DqpskDemodulator::searchBurst(const uint32_t first, const size_t count,
             return 0;
     }
 
+    // Every burst is another station's, or noise taken for one: what the
+    // table learnt of the last is dropped
+    detector.reload();
     bits += detectWindow(start, length + MlseDetector::LATENCY, &soft[bits],
                          skip);
     w.emitted = start + length * SYMBOL_SAMPLES;

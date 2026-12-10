@@ -52,8 +52,14 @@ a differential modulation carries. The IF filter of the AK2365A (+-7.5 kHz at
 its widest) is narrower than the 18 kHz signal and smears each symbol over
 its neighbours; the demodulator undoes this with a table of what the path
 does to each run of five symbols, and a sequence detector over it.
-That table is the calibration. The one in the tree is made from a model of
-the CS7000-PLUS, not from a radio.
+That table is the calibration. The radio's is measured on a CS7000-PLUS
+([tetra_calibration.md](tetra_calibration.md)); the emulator and the tests
+have one made from a model of it. While a signal is followed the table
+adapts to it; what it learnt is dropped when the signal is lost, and when
+nothing decodes for a second and a half, since noise and a signal followed
+at a wrong timing teach it wrong. Without a signal the demodulator gives
+bits of no value, so that the time of the layers above goes on: a cell that
+went away is declared lost after some three seconds.
 
 A carrier offset shows as a constant at the detector's output, next to the
 detector's own bias. The demodulator measures both together and follows up

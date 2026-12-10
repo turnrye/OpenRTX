@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -310,7 +311,11 @@ TEST_CASE("DQPSK demodulator does not lock to noise", "[modem][dqpsk]")
         struct reception result = receive(channel,
                                           DqpskDemodulator::Timing::CONTINUOUS);
         REQUIRE_FALSE(result.locked);
-        REQUIRE(result.soft.empty());
+
+        // Time goes on for who reads the soft bits, with bits of no value
+        REQUIRE_FALSE(result.soft.empty());
+        REQUIRE(std::all_of(result.soft.begin(), result.soft.end(),
+                            [](const int8_t bit) { return bit == 0; }));
     }
 
     SECTION("bursts")

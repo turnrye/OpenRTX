@@ -87,7 +87,9 @@ public:
 
     /**
      * Tell the demodulator that what it gives decodes: it then holds on to
-     * its timing through a stretch of poor signal.
+     * its timing through a stretch of poor signal. A continuous signal not
+     * confirmed for a second and a half is searched for again: the timing may be
+     * held on a signal that jumped, with nothing decoding.
      */
     void signalOk();
 
@@ -225,9 +227,20 @@ private:
      * Search the window at the start of the buffered samples.
      *
      * @param soft: where to write the soft bits of the window.
-     * @return number of soft bits written, zero when no signal was found.
+     * @return number of soft bits written: those of the window, or as many
+     * of no value when no signal was found, so that time goes on for who
+     * reads them.
      */
     size_t acquire(int8_t *soft);
+
+    /**
+     * Soft bits of no value for a stretch without a signal.
+     *
+     * @param soft: where to write them.
+     * @param samples: length of the stretch, in front end samples.
+     * @return number of soft bits written.
+     */
+    static size_t silence(int8_t *soft, const uint32_t samples);
 
     /**
      * Detect the symbols that the buffered samples complete.
@@ -353,6 +366,8 @@ private:
     static constexpr uint32_t TIMING_WINDOW = 512;   ///< Symbols a decision.
     static constexpr uint32_t OFFSET_WINDOW = 9000;  ///< Symbols an estimate.
     static constexpr uint32_t LOSS_SYMBOLS = 18000;  ///< Poor before a search.
+    static constexpr uint32_t QUIET_SYMBOLS = 27000; ///< Without signalOk()
+                                                     ///< before a search.
 
     static constexpr size_t BURST_SUM = 232;    ///< Symbols the watch sums.
     static constexpr size_t BURST_LENGTH = 235; ///< Longest burst, symbols.
@@ -425,6 +440,7 @@ private:
     uint32_t symbols;                ///< Symbols given to the detector.
     uint32_t acquired;               ///< Acquisitions so far.
     uint32_t poor;                   ///< Symbols since the signal was good.
+    uint32_t quiet;                  ///< Symbols since signalOk().
     uint32_t timingCount;            ///< Symbols in the timing sums.
     int32_t meanHalf;                ///< Phase mean per half symbol.
     Timing timing;                   ///< How the signal is followed.
