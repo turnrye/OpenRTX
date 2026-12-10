@@ -20,8 +20,12 @@ takes them to build the calibration of a radio from a capture.
 The third signal (call) is a cell that sets a call up, from the tetra_baseband
 tool: a text and a status for the station 1001, then a group call to 5000
 from 2002 on another carrier, its release, and silence. The same bits go out
-on the main carrier and on the one of the call, --distance carriers of
-25 kHz above, as a base station sends them at once. It does not loop
+on the main carrier and, from the set-up of the call to its release, on
+the one of the call, --distance carriers of 25 kHz above, as a base
+station sends them at once. With --distance 0 the
+call is on the main carrier, a cell of one carrier, sent 6 dB above each
+of two: set-up, traffic and release through the attenuators of a bench
+without an amplifier. It does not loop
 without a jump: the cell starts again. Its speech is a voice tetra_baseband
 makes, or the audio of --speech, 16 bit mono at 8 kHz, raw or WAV; with
 --decoded the frames sent are written back as OpenACELP decodes them, the
@@ -43,7 +47,13 @@ SYMBOL_RATE = 18000
 ROLL_OFF = 0.35          # of the root raised cosine filter of TETRA
 SPAN = 6                 # symbols of the filter on each side
 CARRIER_HZ = 25000
-CARRIER_SCALE = 30.0     # top of a lone symbol on each of two carriers
+CARRIER_SCALE = 60.0     # top of a lone symbol, shared by the carriers
+SLOT_SYMBOLS = 255
+MULTIFRAME_SLOTS = 72
+# The call of tetra_baseband: its set-up after 5 multiframes, then 2 frames
+# to the traffic, and a multiframe for the release after the speech
+CALL_SETUP_SLOTS = 5 * MULTIFRAME_SLOTS
+CALL_EXTRA_SLOTS = 8 + MULTIFRAME_SLOTS
 # Phase steps of pi/4-DQPSK for the bit pairs 00, 01, 10, 11, in quarters
 # of pi: EN 300 392-2, 5.5.2
 STEPS = np.array([1, 3, -1, -3])
@@ -125,8 +135,12 @@ def scenario(build, multiframes, frequency, distance, late, speech, decoded,
     return bits
 
 
-def modulate(bits, out, rate, offsets):
-    """Write the bits as pi/4-DQPSK on each offset from the centre, cs8."""
+def modulate(bits, out, rate, carriers):
+    """Write the bits as pi/4-DQPSK on each carrier, cs8.
+
+    A carrier is its offset from the centre and the symbols it is on the
+    air between, which the bits of the others go on without it.
+    """
     pairs = bits.reshape(-1, 2)
     steps = STEPS[2 * pairs[:, 0] + pairs[:, 1]]
     symbols = np.exp(0.25j * np.pi * np.cumsum(steps))
@@ -145,9 +159,10 @@ def modulate(bits, out, rate, offsets):
             for tap in taps:
                 iq += symbols[first + SPAN + tap] * rrc(part - tap)
             mix = np.zeros(n.size, dtype=np.complex128)
-            for offset in offsets:
-                mix += np.exp(2j * np.pi * offset * n / rate)
-            iq *= mix * CARRIER_SCALE
+            for offset, first, last in carriers:
+                on = np.clip(at - first, 0, 1) * np.clip(last - at, 0, 1)
+                mix += on * np.exp(2j * np.pi * offset * n / rate)
+            iq *= mix * (CARRIER_SCALE / len(carriers))
             cs8 = np.empty(2 * iq.size, dtype=np.int8)
             cs8[0::2] = np.clip(np.round(iq.real), -127, 127)
             cs8[1::2] = np.clip(np.round(iq.imag), -127, 127)
@@ -160,12 +175,24 @@ def call(args, build):
     """The cell that sets a call up, on two carriers."""
     bits = scenario(build, args.multiframes, args.frequency, args.distance,
                     args.late, args.speech, args.decoded, args.out)
-    offsets = [args.offset, args.offset + args.distance * CARRIER_HZ]
-    seconds = modulate(bits, args.out, args.rate, offsets)
+    # With --distance 0 the call is on the main carrier, sent once. The
+    # carrier of the call is on the air only from its set-up to its
+    # release, so that a radio that missed the release finds nothing there
+    carriers = [(args.offset, 0, np.inf)]
+    if args.distance != 0:
+        first = CALL_SETUP_SLOTS * SLOT_SYMBOLS
+        last = first + (args.multiframes * MULTIFRAME_SLOTS
+                        + CALL_EXTRA_SLOTS) * SLOT_SYMBOLS
+        carriers.append((args.offset + args.distance * CARRIER_HZ, first,
+                         last))
+    offsets = [carrier[0] for carrier in carriers]
+    seconds = modulate(bits, args.out, args.rate, carriers)
     centre = args.frequency - args.offset
-    print(f"{args.out}: {seconds:.2f} s at {args.rate} S/s, main carrier "
-          f"{offsets[0]:+.1f} Hz and call carrier {offsets[1]:+.1f} Hz from "
-          "the centre")
+    carriers = f"main carrier {offsets[0]:+.1f} Hz"
+    if len(offsets) > 1:
+        carriers += f" and call carrier {offsets[1]:+.1f} Hz"
+    print(f"{args.out}: {seconds:.2f} s at {args.rate} S/s, {carriers} "
+          "from the centre")
     print("To play it on the bench, into a dummy load or through "
           "attenuators (lowest gain first; -R repeats it, the cell then "
           "starts again every time):")
@@ -194,7 +221,7 @@ def main():
     parser.add_argument("--bits", help="also write the bits of one period")
     parser.add_argument("--distance", type=int, default=5,
                         help="call: carriers from the main one to the "
-                             "call's")
+                             "call's, 0 for a cell of one carrier")
     parser.add_argument("--late", action="store_true",
                         help="call: repeat the set-up during the call, for "
                              "a station that comes late")

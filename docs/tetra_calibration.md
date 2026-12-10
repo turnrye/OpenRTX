@@ -85,7 +85,12 @@ call to 5000 from 2002 on the carrier 125 kHz above, with ten multiframes
 of speech there, and releases it; `--late` repeats the set-up in every
 multiframe of the call, for a radio that comes to the cell while it runs.
 Both carriers are in the file and carry the same bits, as the tests of
-the emulator have them. The speech of the call is a voice made by
+the emulator have them, the call's only from the set-up to the release: a
+radio that misses the release loses the carrier and goes back to the main
+one, rather than hear the next set-up there when the file loops. With `--distance 0` the call is on the main
+carrier instead, a cell of one carrier sent 6 dB above each of two: the
+whole call, set-up, speech and release, reaches a radio through the
+attenuators of a bench without an amplifier. The speech of the call is a voice made by
 `tetra_baseband`, vowels on a falling pitch, 3 s long and repeated;
 `--speech file` puts other audio there, 16 bit mono at 8 kHz, raw or WAV,
 and `--decoded out.raw` writes what a radio that hears every frame plays,
