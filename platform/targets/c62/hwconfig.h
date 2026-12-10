@@ -65,6 +65,17 @@ enum AdcChannels {
 #endif
 
 /*
+ * DMR voice through a vocoder image the user makes with
+ * scripts/dmr_vocoder_tool.py and flashes to the dmr_vocoder partition,
+ * read through the XIP window of the SPI flash. Without one the PTT is
+ * refused in DMR and received voice is not played.
+ */
+#define CONFIG_DMR_CODEC_IMAGE
+#define CONFIG_DMR_CODEC_IMAGE_ADDR \
+    (DT_REG_ADDR(DT_NODELABEL(flash0)) + DT_REG_ADDR(DT_NODELABEL(dmr_vocoder)))
+#define CONFIG_DMR_CODEC_IMAGE_SIZE DT_REG_SIZE(DT_NODELABEL(dmr_vocoder))
+
+/*
  * Delay from a baseband chunk starting to play, as the output stream reports
  * it, to its samples at the antenna, and from the antenna to the receiver
  * getting the samples: the DSP buffering. Measured off air by Lieven AI5US in

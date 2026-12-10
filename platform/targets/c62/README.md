@@ -87,3 +87,20 @@ cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all \
     0x100000 build/zephyr/dsp_firmware.bin \
     0x000000 build/zephyr/zephyr.bin
 ```
+
+## DMR voice
+
+The C62 has no DMR vocoder of its own and OpenRTX ships none. DMR data,
+signalling and reception work without one; for voice, make a vocoder image
+from a firmware file of your own with `scripts/dmr_vocoder_tool.py` and
+write it to the `dmr_vocoder` partition:
+
+```bash
+python3 scripts/dmr_vocoder_tool.py --donor <firmware> --target c62 \
+    --output dmr_vocoder.img
+cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all \
+    0x360000 dmr_vocoder.img
+```
+
+The image holds the vendor's code: keep it for your own radio. Without one,
+the PTT is refused in DMR.

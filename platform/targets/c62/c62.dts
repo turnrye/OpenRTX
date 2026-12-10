@@ -251,7 +251,17 @@
 		 * OpenRTX loads its own DSP image and uses none of it.
 		 */
 		storage_partition: partition@200000 {
-			reg = <0x200000 0x1b0000>;
+			reg = <0x200000 0x160000>;
+		};
+
+		/* DMR vocoder image of scripts/dmr_vocoder_tool.py, which the
+		 * user makes from a firmware of their own and flashes here. The
+		 * codec runs in place, from the XIP window at 0x18000000.
+		 */
+		dmr_vocoder: partition@360000 {
+			label = "dmr_vocoder";
+			reg = <0x360000 0x50000>;
+			read-only;
 		};
 
 		/* OEM settings and calibration journal, unique to each radio.

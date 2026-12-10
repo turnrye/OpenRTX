@@ -67,13 +67,13 @@ target_compile_definitions(app PRIVATE platform_init=openrtx_platform_init)
 target_compile_definitions(app PRIVATE PLATFORM_C62)
 
 #
-# DMR on the software baseband: data, signalling and the station list. The
-# radio has no DMR vocoder of its own, so this builds no voice. -DC62_DMR=OFF
-# leaves DMR out.
+# DMR on the software baseband: data, signalling and the station list, and
+# voice when the user installed a vocoder image (see CONFIG_DMR_CODEC_IMAGE
+# in hwconfig.h). -DC62_DMR=OFF leaves DMR out.
 #
 option(C62_DMR "DMR data and signalling on the software baseband" ON)
 if(C62_DMR)
-    target_compile_definitions(app PRIVATE CONFIG_DMR CONFIG_DMR_NO_VOICE)
+    target_compile_definitions(app PRIVATE CONFIG_DMR)
     target_sources(app
       PRIVATE
         ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_DMR.cpp
@@ -106,7 +106,8 @@ if(C62_DMR)
         ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Demodulator.cpp
         ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Modulator.cpp
         ${OPENRTX_ROOT}/platform/drivers/baseband/dmr_soft.cpp
-        ${OPENRTX_ROOT}/platform/drivers/stubs/dmr_codec_stub.c
+        ${OPENRTX_ROOT}/platform/drivers/baseband/dmr_codec.c
+        ${OPENRTX_ROOT}/platform/drivers/baseband/dmr_codec_image.c
     )
 endif()
 
