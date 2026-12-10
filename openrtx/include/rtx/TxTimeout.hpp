@@ -54,6 +54,16 @@ public:
         return timedOut;
     }
 
+    /**
+     * Get how long the transmission being timed may still last.
+     *
+     * @param now: current time, in milliseconds.
+     * @param limit: transmit timeout in milliseconds, 0 for none.
+     * @return milliseconds left, 0 when no transmission is timed or with no
+     * timeout.
+     */
+    uint32_t remaining(const long long now, const uint32_t limit) const;
+
 private:
     long long start; ///< When the transmission started
     bool timing;     ///< A transmission is being timed

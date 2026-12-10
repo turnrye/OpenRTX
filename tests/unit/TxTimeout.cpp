@@ -47,6 +47,24 @@ TEST_CASE("TX timeout times a transmission from its start", "[rtx][tot]")
     REQUIRE(tot.update(1080060, true, true, LIMIT_MS));
 }
 
+TEST_CASE("TX timeout tells how long a transmission may last", "[rtx][tot]")
+{
+    TxTimeout tot;
+
+    // Nothing timed yet
+    REQUIRE(tot.remaining(0, LIMIT_MS) == 0);
+    REQUIRE_FALSE(tot.update(0, true, false, LIMIT_MS));
+    REQUIRE(tot.remaining(0, LIMIT_MS) == 0);
+
+    // From the start of the transmission down to the timeout
+    REQUIRE_FALSE(tot.update(1000, true, true, LIMIT_MS));
+    REQUIRE(tot.remaining(1000, LIMIT_MS) == LIMIT_MS);
+    REQUIRE(tot.remaining(61000, LIMIT_MS) == (LIMIT_MS - 60000));
+    REQUIRE(tot.remaining(1000, 0) == 0);
+    REQUIRE(tot.update(1000 + LIMIT_MS, true, true, LIMIT_MS));
+    REQUIRE(tot.remaining(1000 + LIMIT_MS, LIMIT_MS) == 0);
+}
+
 TEST_CASE("TX timeout of 0 never runs out", "[rtx][tot]")
 {
     TxTimeout tot;

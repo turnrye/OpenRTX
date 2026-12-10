@@ -59,8 +59,11 @@ static std::atomic<bool> pttHeld(false);      // PTT held by a remote controller
 static std::atomic<uint32_t> pttHeldUntil(0); // End of the hold, from getTick()
 
 static TxTimeout txTimeout;                   // Transmit timeout of every mode
-static std::atomic<bool> txTimedOut(false);   // The timeout withdrew the PTT
-static std::atomic<bool> monitor(false);      // Monitor squelch asked for
+
+// Milliseconds in a second, the unit of the transmit timeout
+static constexpr uint32_t MS_PER_S = 1000;
+static std::atomic<bool> txTimedOut(false); // The timeout withdrew the PTT
+static std::atomic<bool> monitor(false);    // Monitor squelch asked for
 
 static bool pttHoldRunning();
 
@@ -141,8 +144,6 @@ const rtxStatus_t *rtx_getStatus()
  */
 static void updateTxTimeout()
 {
-    static constexpr uint32_t MS_PER_S = 1000;
-
     bool ptt = pttHoldRunning() || platform_getPttStatus();
     bool transmitting = (rtxStatus.opStatus == TX);
     uint32_t limit = rtxStatus.txTimeout * MS_PER_S;
@@ -151,6 +152,11 @@ static void updateTxTimeout()
         pttHeld = false;
 
     txTimedOut = txTimeout.expired();
+}
+
+uint32_t rtx_txTimeLeft()
+{
+    return txTimeout.remaining(getTick(), rtxStatus.txTimeout * MS_PER_S);
 }
 
 void rtx_task()

@@ -42,3 +42,15 @@ bool TxTimeout::update(const long long now, const bool ptt,
     timedOut = true;
     return true;
 }
+
+uint32_t TxTimeout::remaining(const long long now, const uint32_t limit) const
+{
+    if ((timing == false) || timedOut || (limit == 0))
+        return 0;
+
+    const long long elapsed = now - start;
+    if (elapsed >= limit)
+        return 0;
+
+    return static_cast<uint32_t>(limit - elapsed);
+}

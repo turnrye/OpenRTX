@@ -378,6 +378,14 @@ bool rtx_pttActive();
 bool rtx_txTimedOut();
 
 /**
+ * Get how long the transmission in progress may still last before the
+ * transmit timeout ends it. Call it from the rtx thread.
+ *
+ * @return milliseconds left, 0 when not transmitting or with no timeout.
+ */
+uint32_t rtx_txTimeLeft();
+
+/**
  * Hold the PTT on behalf of a remote controller, such as CAT, until a time
  * limit. Holding again while a hold is running does not extend it. This
  * function can be called from any thread.
