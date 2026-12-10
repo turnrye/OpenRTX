@@ -50,6 +50,10 @@ dmo_scenario_dep = declare_dependency(
     include_directories : include_directories('tools'),
     link_with : dmo_scenario)
 
+# The internals of the receiver, for tests that play the base station
+libtetra_internal_dep = declare_dependency(
+    include_directories : include_directories('src'))
+
 # Signal generators and a reference receiver, for the tests and the bench
 if not meson.is_cross_build()
   cc    = meson.get_compiler('c')

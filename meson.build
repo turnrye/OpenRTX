@@ -179,6 +179,7 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/DSP.cpp',
 # TETRA: the receiver that joins the pi/4-DQPSK modem to libtetra
 tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
              'openrtx/src/protocols/TETRA/DirectTransmitter.cpp',
+             'openrtx/src/protocols/TETRA/MobileUplink.cpp',
              'openrtx/src/protocols/TETRA/Speech.cpp',
              'openrtx/src/protocols/TETRA/MessageSource.c',
              'openrtx/src/rtx/OpMode_TETRA.cpp']
@@ -334,6 +335,7 @@ libtetra_dep   = libtetra_proj.get_variable('libtetra_dep')
 openacelp_proj = subproject('openacelp')
 openacelp_dep  = openacelp_proj.get_variable('openacelp_dep')
 dmo_scenario_dep = libtetra_proj.get_variable('dmo_scenario_dep')
+libtetra_internal_dep = libtetra_proj.get_variable('libtetra_internal_dep')
 tetra_dep      = [libtetra_dep, openacelp_dep, dmo_scenario_dep]
 
 # Catch2, C++ testing framework (only for native/linux builds)
@@ -1631,6 +1633,12 @@ tetra_direct_tx_test = executable('tetra_direct_tx_test',
                             sources: unit_test_src + dqpsk_channel_src + ['tests/unit/tetra_direct_tx.cpp'],
                             kwargs: tetra_test_opts)
 
+# The messages of a trunked mobile, read by the uplink side of libtetra
+tetra_mobile_uplink_test = executable('tetra_mobile_uplink_test',
+                            sources: unit_test_src + ['tests/unit/tetra_mobile_uplink.cpp'],
+                            kwargs: unit_test_opts + {
+                                'dependencies' : unit_test_opts['dependencies'] + [libtetra_internal_dep]})
+
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
 dqpsk_caltable = executable('dqpsk_caltable',
@@ -2398,6 +2406,7 @@ test('DQPSK Demodulator Test', dqpsk_demodulator_test)
 test('TETRA Receiver Test', tetra_receiver_test)
 test('DQPSK Modulator Test', dqpsk_modulator_test)
 test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test)
+test('TETRA Mobile Uplink Test', tetra_mobile_uplink_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
