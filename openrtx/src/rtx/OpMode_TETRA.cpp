@@ -30,22 +30,19 @@
  * The receive chain, allocated while the mode is enabled.
  */
 struct OpMode_TETRA::Context {
-    TETRA::Receiver receiver;           ///< Baseband to events.
-    TETRA::Speech speech;               ///< Speech frames to the speaker.
-    Modem::BasebandInput input;         ///< Baseband from the radio.
-    struct tetra_speech_ws speechWs;    ///< Speech channel decoder.
-    struct tetraPacket message;         ///< Message waiting to be read.
-    uint32_t posSrcId;                  ///< Unit that sent a position.
-    int32_t latitude;                   ///< Its latitude, microdegrees.
-    int32_t longitude;                  ///< Its longitude, microdegrees.
-    std::unique_ptr<int16_t[]> capture; ///< Baseband recording.
-    size_t captureWanted;               ///< Its length.
-    size_t captureLen;                  ///< Samples recorded so far.
-    bool built;                         ///< The receiver was initialised.
+    TETRA::Receiver receiver;        ///< Baseband to events.
+    TETRA::Speech speech;            ///< Speech frames to the speaker.
+    Modem::BasebandInput input;      ///< Baseband from the radio.
+    struct tetra_speech_ws speechWs; ///< Speech channel decoder.
+    struct tetraPacket message;      ///< Message waiting to be read.
+    uint32_t posSrcId;               ///< Unit that sent a position.
+    int32_t latitude;                ///< Its latitude, microdegrees.
+    int32_t longitude;               ///< Its longitude, microdegrees.
+    bool built;                      ///< The receiver was initialised.
 #ifdef CONFIG_TETRA_TX
-    TETRA::DirectStation direct;        ///< The station in direct mode.
-    TETRA::MobileTransmitter uplink;    ///< The station on a cell.
-    Modem::DqpskModulator modulator;    ///< Bursts to baseband.
+    TETRA::DirectStation direct;     ///< The station in direct mode.
+    TETRA::MobileTransmitter uplink; ///< The station on a cell.
+    Modem::DqpskModulator modulator; ///< Bursts to baseband.
 #endif
 };
 
@@ -72,7 +69,6 @@ static_assert(sizeof(struct tetraPacket) <= MSG_PKT_MAX_SIZE,
 static_assert(sizeof(tetraPacket::src) <= MSG_ADDR_MAX_LEN,
               "TETRA addresses must fit in a message address");
 
-constexpr size_t OpMode_TETRA::CAPTURE_MAX;
 constexpr size_t OpMode_TETRA::BLOCK_SAMPLES;
 constexpr size_t OpMode_TETRA::GROUP_SCAN;
 constexpr size_t OpMode_TETRA::GROUP_DYNAMIC;
@@ -155,49 +151,6 @@ void OpMode_TETRA::getStats(Stats &stats)
     stats.talking = ctx.uplink.talking();
     stats.dynamicGroup = station.dynamicGroup();
 #endif
-}
-
-int OpMode_TETRA::startCapture(const size_t samples)
-{
-    if ((samples == 0) || (samples > CAPTURE_MAX))
-        return -EINVAL;
-
-    if ((active == nullptr) || (active->ctx == nullptr))
-        return -EPERM;
-
-    Context &ctx = *active->ctx;
-    ctx.capture.reset();
-    ctx.capture = std::make_unique<int16_t[]>(samples);
-    ctx.captureWanted = samples;
-    ctx.captureLen = 0;
-
-    return 0;
-}
-
-size_t OpMode_TETRA::readCapture(const size_t offset, int16_t *out,
-                                 const size_t count)
-{
-    if ((active == nullptr) || (active->ctx == nullptr))
-        return 0;
-
-    const Context &ctx = *active->ctx;
-    if (offset >= ctx.captureLen)
-        return 0;
-
-    const size_t len = std::min(count, ctx.captureLen - offset);
-    memcpy(out, &ctx.capture[offset], len * sizeof(int16_t));
-
-    return len;
-}
-
-size_t OpMode_TETRA::captured(size_t &wanted)
-{
-    wanted = 0;
-    if ((active == nullptr) || (active->ctx == nullptr))
-        return 0;
-
-    wanted = active->ctx->captureWanted;
-    return active->ctx->captureLen;
 }
 
 void OpMode_TETRA::enable()
@@ -733,14 +686,6 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
 
     if (trafficAge < TRAFFIC_HOLD)
         trafficAge += 1;
-
-    if (ctx->captureLen < ctx->captureWanted) {
-        const size_t len = std::min(block.len,
-                                    ctx->captureWanted - ctx->captureLen);
-        memcpy(&ctx->capture[ctx->captureLen], block.data,
-               len * sizeof(int16_t));
-        ctx->captureLen += len;
-    }
 
     ctx->receiver.process(block.data, block.len);
     rxSamples += block.len;

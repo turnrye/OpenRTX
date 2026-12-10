@@ -95,34 +95,6 @@ public:
     static void getStats(Stats &stats);
 
     /**
-     * Record the baseband the receiver is given from now on, for the
-     * calibration of a radio. To be called from the RTX thread. The
-     * recording is kept until the next one or until the mode is disabled.
-     *
-     * @param samples: samples to record, CAPTURE_MAX at most.
-     * @return 0 on success, -EINVAL for a bad length, -EPERM when the mode
-     * is not enabled.
-     */
-    static int startCapture(const size_t samples);
-
-    /**
-     * Read a part of the recording. To be called from the RTX thread.
-     *
-     * @param offset: first sample to read.
-     * @param out: samples read.
-     * @param count: number of samples to read.
-     * @return samples read: fewer than asked for past what was recorded
-     * so far.
-     */
-    static size_t readCapture(const size_t offset, int16_t *out,
-                              const size_t count);
-
-    /**
-     * @return samples recorded so far, and the length asked for.
-     */
-    static size_t captured(size_t &wanted);
-
-    /**
      * Leave the call on a trunked cell, or refuse the one that rings. To
      * be called from the RTX thread.
      *
@@ -140,8 +112,6 @@ public:
      * not enabled, -ENOTSUP if the mode does not transmit.
      */
     static int setPriority(const uint8_t priority);
-
-    static constexpr size_t CAPTURE_MAX = 96000; ///< Two seconds.
 
     /**
      * Enable the operating mode.

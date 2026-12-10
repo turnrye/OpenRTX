@@ -31,6 +31,11 @@
  *
  * - ZZCL: clears the counters: from then on every counter a readout prints
  *   counts from zero, as do the error counts of ZZRB;
+ * - ZZBB: records the baseband of the soft modem receiving, for the
+ *   calibration of a radio: ZZBB <n> starts a recording of n samples, kept
+ *   until the next one or a change of mode; ZZBB reads how many are
+ *   recorded, the length asked for and the sample rate; ZZBB <offset>
+ *   <count> reads up to 10 samples from an offset, 16-bit two's complement;
  * - ZZSY: the health of the system: uptime in seconds, the heap's size,
  *   free space and least free space since boot, the RTX thread's stack size
  *   and least free space since it started, in bytes.
@@ -98,9 +103,6 @@
  *   type of the last, call events, the last one (a tetra_call_event plus
  *   one, zero for none), and three flags: the speech thread runs, the path
  *   to the speaker is ours, the speech decoder did not start.
- * - ZZTB: baseband recording for the calibration. ZZTB <n> starts one of n
- *   samples; ZZTB reads how many are recorded and asked for; ZZTB <offset>
- *   <count> reads up to 10 samples from an offset, 16-bit two's complement.
  * - ZZTM: the station that transmits. On a trunked cell: its state with
  *   the cell (a TETRA::Mobile::State), what became of the last text (a
  *   TETRA::Mobile::Delivery), group attached, talking; then the call
@@ -149,6 +151,7 @@
  *   another talkgroup, pre-empted by the selected one, or found encrypted.
  */
 
+#include "core/baseband_capture.h"
 #include "core/cat/debug.hpp"
 #include "core/memory_profiling.h"
 #include "interfaces/delays.h"
@@ -537,6 +540,74 @@ static int catDebugSystem(const CatRequest &req, CatAnswer &answer)
     appendHex(answer, getAbsoluteFreeHeap(), HEAP_DIGITS);
     appendHex(answer, stack, STACK_DIGITS);
     appendHex(answer, stackFree, STACK_DIGITS);
+    return 0;
+}
+
+// Samples ZZBB reads at most in one answer, four hexadecimal digits each
+static constexpr size_t BB_CHUNK = 10;
+
+// Hexadecimal digits of a sample count, and of a sample rate
+static constexpr size_t BB_COUNT_DIGITS = 6;
+static constexpr size_t BB_RATE_DIGITS = 5;
+
+/**
+ * ZZBB: record the baseband of the soft modem receiving and read it back.
+ * ZZBB <n>; starts a recording of n samples, kept on the heap until the next
+ * one or a change of operating mode; ZZBB; answers the samples recorded so
+ * far, the length asked for and their sample rate in Hz; ZZBB <offset>
+ * <count>; reads up to 10 samples from an offset, 16-bit two's complement.
+ *
+ * @param req: request: nothing, a length, or an offset and a count.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugBaseband(const CatRequest &req, CatAnswer &answer)
+{
+    std::array<uint32_t, 2> values;
+    std::array<int16_t, BB_CHUNK> samples;
+    int count = cat_debugParseHex(req, values.data(), values.size());
+    if (count < 0)
+        return count;
+
+    if (count == 1) {
+        const size_t wanted = values[0];
+        return cat_debugOnRtx(
+            [wanted]() { return basebandCapture_start(wanted); });
+    }
+
+    answer.append("ZZBB", 4);
+    if (count == 0) {
+        size_t wanted = 0;
+        size_t have = 0;
+        uint32_t rate = 0;
+        int ret = cat_debugOnRtx([&wanted, &have, &rate]() {
+            have = basebandCapture_status(&wanted, &rate);
+            return 0;
+        });
+        if (ret < 0)
+            return ret;
+
+        appendHex(answer, have, BB_COUNT_DIGITS);
+        appendHex(answer, wanted, BB_COUNT_DIGITS);
+        appendHex(answer, rate, BB_RATE_DIGITS);
+        return 0;
+    }
+
+    if (values[1] > BB_CHUNK)
+        return -EINVAL;
+
+    size_t len = 0;
+    int ret = cat_debugOnRtx([&values, &samples, &len]() {
+        len = basebandCapture_read(values[0], samples.data(), values[1]);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append(' ');
+    for (size_t i = 0; i < len; i++)
+        answer.appendNumber(static_cast<uint16_t>(samples[i]), 4, 16);
+
     return 0;
 }
 
@@ -1640,7 +1711,6 @@ static int catDebugDstarTuning(const CatRequest &req, CatAnswer &answer)
 #ifdef CONFIG_TETRA
 static constexpr size_t TETRA_MCC_DIGITS = 3;
 static constexpr size_t TETRA_MNC_DIGITS = 4;
-static constexpr size_t CAPTURE_CHUNK = 10;
 static constexpr size_t COUNTER_DIGITS = 6; // counters show their low 24 bits
 static constexpr uint32_t WORD_MASK = 0xFFFF;
 
@@ -1896,64 +1966,6 @@ static int catDebugTetraPriority(const CatRequest &req, CatAnswer &answer)
     });
 }
 
-/**
- * ZZTB: record the baseband of the TETRA receiver and read it back.
- *
- * @param req: request: nothing, a length, or an offset and a count.
- * @param answer: answer.
- * @return 0 on success, a negative error code otherwise.
- */
-static int catDebugTetraBaseband(const CatRequest &req, CatAnswer &answer)
-{
-    std::array<uint32_t, 2> values;
-    std::array<int16_t, CAPTURE_CHUNK> samples;
-    int count = (req.len == 0) ?
-                    0 :
-                    cat_debugParseHex(req, values.data(), values.size());
-    if (count < 0)
-        return count;
-
-    if (count == 1) {
-        const size_t wanted = values[0];
-        return cat_debugOnRtx(
-            [wanted]() { return OpMode_TETRA::startCapture(wanted); });
-    }
-
-    answer.append("ZZTB", 4);
-    if (count == 0) {
-        size_t wanted = 0;
-        size_t have = 0;
-        int ret = cat_debugOnRtx([&wanted, &have]() {
-            have = OpMode_TETRA::captured(wanted);
-            return 0;
-        });
-        if (ret < 0)
-            return ret;
-
-        answer.append(' ');
-        answer.appendNumber(have, COUNTER_DIGITS, 16);
-        answer.append(' ');
-        answer.appendNumber(wanted, COUNTER_DIGITS, 16);
-        return 0;
-    }
-
-    if (values[1] > CAPTURE_CHUNK)
-        return -EINVAL;
-
-    size_t len = 0;
-    int ret = cat_debugOnRtx([&values, &samples, &len]() {
-        len = OpMode_TETRA::readCapture(values[0], samples.data(), values[1]);
-        return 0;
-    });
-    if (ret < 0)
-        return ret;
-
-    answer.append(' ');
-    for (size_t i = 0; i < len; i++)
-        answer.appendNumber(static_cast<uint16_t>(samples[i]), 4, 16);
-
-    return 0;
-}
 #endif
 
 #ifdef CONFIG_M17
@@ -2106,6 +2118,7 @@ static int catDebugBitErrors(const CatRequest &req, CatAnswer &answer)
 static CatDebugCommand rtxCommands[] = {
     { { 'C', 'L' }, catDebugClear, nullptr },
     { { 'S', 'Y' }, catDebugSystem, nullptr },
+    { { 'B', 'B' }, catDebugBaseband, nullptr },
     { { 'R', 'S' }, catDebugStatus, nullptr },
     { { 'R', 'B' }, catDebugBitErrors, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
@@ -2153,7 +2166,6 @@ static CatDebugCommand rtxCommands[] = {
     { { 'T', 'A' }, catDebugTetraAudio, nullptr },
     { { 'T', 'L' }, catDebugTetraChannels, nullptr },
     { { 'T', 'D' }, catDebugTetraSignalling, nullptr },
-    { { 'T', 'B' }, catDebugTetraBaseband, nullptr },
     { { 'T', 'M' }, catDebugTetraMobile, nullptr },
     { { 'T', 'H' }, catDebugTetraHangUp, nullptr },
     { { 'T', 'P' }, catDebugTetraPriority, nullptr },

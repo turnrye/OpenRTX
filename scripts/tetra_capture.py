@@ -6,7 +6,7 @@
 
 The radio, running a firmware built with -Dcat_debug=true and set to TETRA,
 records the 48 kHz samples its receiver is given and hands them back ten at
-a time (debug command ZZTB). The file written is what dqpsk_caltable takes
+a time (debug command ZZBB). The file written is what dqpsk_caltable takes
 to build the pi/4-DQPSK calibration of that radio: 16 bit samples, 48 kHz.
 
 usage: tetra_capture.py [--seconds S] <serial port> <out.s16>
@@ -46,25 +46,29 @@ def main():
         if cat(port, "ZM;") != "ZM06":
             print("Error: the radio is not in TETRA mode (ZM06)")
             return 1
-        if cat(port, f"ZZTB {wanted:X};") == "?":
+        if cat(port, f"ZZBB {wanted:X};") == "?":
             print("Error: the radio refused the recording")
             return 1
 
         have = 0
         while have < wanted:
             time.sleep(0.2)
-            fields = cat(port, "ZZTB;").split()
-            if len(fields) != 3:
-                print("Error: no answer to ZZTB")
+            fields = cat(port, "ZZBB;").split()
+            if len(fields) != 4:
+                print("Error: no answer to ZZBB")
                 return 1
             have = int(fields[1], 16)
+            rate = int(fields[3], 16)
+            if have and rate != SAMPLE_RATE:
+                print(f"Error: the baseband runs at {rate} Hz")
+                return 1
 
         with open(args.out, "wb") as out:
             for offset in range(0, wanted, CHUNK):
                 count = min(CHUNK, wanted - offset)
-                answer = cat(port, f"ZZTB {offset:X} {count:X};")
+                answer = cat(port, f"ZZBB {offset:X} {count:X};")
                 digits = answer[5:]
-                if (not answer.startswith("ZZTB ")
+                if (not answer.startswith("ZZBB ")
                         or len(digits) != 4 * count):
                     print(f"Error: bad answer at sample {offset}: {answer}")
                     return 1

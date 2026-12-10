@@ -109,9 +109,9 @@ void cat_debugFlush(const struct chardev_ops *dev);
 int cat_cmdZZ(const CatRequest &req, CatAnswer &answer);
 
 /**
- * Register the debug commands reporting what the RTX receives, ZZRS, ZZRM,
- * ZZRD, ZZRA, ZZRG and ZZRP, the one replacing the P25 modem tuning,
- * ZZPT, and those of TETRA, ZZTS, ZZTC, ZZTA, ZZTB, ZZTM, ZZTH and ZZTP.
+ * Register the debug commands of the RTX: what it receives in each mode,
+ * its counters, the modem tunings, the baseband recording ZZBB and the
+ * system health ZZSY. core/cat/rtxdebug.cpp lists them.
  */
 void cat_debugRtxInit();
 

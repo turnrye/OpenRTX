@@ -20,9 +20,11 @@
 #include <cstring>
 #include <thread>
 
+#include "core/baseband_capture.h"
 #include "core/cat/cat.h"
 #include "core/cat/debug.hpp"
 #include "core/stations.h"
+#include "core/utils.h"
 #include "interfaces/delays.h"
 #include "protocols/DMR/CsbkService.h"
 #include "rtx/rtx.h"
@@ -578,10 +580,7 @@ TEST_CASE("CAT debug reports the TETRA receiver, idle", "[cat][debug]")
     // No recording, and none can start out of the mode
     REQUIRE(answers("ZZTL;", "ZZTL 0000 0000 0000 0000 0000 0000 0000 0000;"));
     REQUIRE(answers("ZZTD;", "ZZTD 000000 00 00 000000 00 000;"));
-    REQUIRE(answers("ZZTB;", "ZZTB 000000 000000;"));
-    REQUIRE(answers("ZZTB 100;", "?;"));
-    REQUIRE(answers("ZZTB 0 A;", "ZZTB ;"));
-    REQUIRE(answers("ZZTB 0 B;", "?;"));
+    REQUIRE(answers("ZZTB;", "?;"));
 }
 
 TEST_CASE("CAT debug clears the counters and reports the system",
@@ -606,6 +605,38 @@ TEST_CASE("CAT debug clears the counters and reports the system",
         // ZZSY, then 8, 6, 6, 6, 5 and 5 digits after a space each
         REQUIRE(strlen(text) == (4 + 9 + (3 * 7) + (2 * 6) + 1));
         REQUIRE(answers("ZZSY1;", "?;"));
+    }
+}
+
+TEST_CASE("CAT debug records the baseband", "[cat][debug]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+    basebandCapture_free();
+
+    SECTION("Nothing recorded, and bad lengths refused")
+    {
+        REQUIRE(answers("ZZBB;", "ZZBB 000000 000000 00000;"));
+        REQUIRE(answers("ZZBB 0;", "?;"));
+        REQUIRE(answers("ZZBB 17701;", "?;"));
+        REQUIRE(answers("ZZBB 0 A;", "ZZBB ;"));
+    }
+
+    SECTION("Samples recorded up to the length asked for, then read back")
+    {
+        REQUIRE(answers("ZZBB C;", ""));
+        basebandCapture_setRate(48000);
+        const int16_t samples[] = { 1, -1, 2, -2, 3, -3, 4, -4 };
+        basebandCapture_record(samples, ARRAY_SIZE(samples));
+        REQUIRE(answers("ZZBB;", "ZZBB 000008 00000C 0BB80;"));
+        basebandCapture_record(samples, ARRAY_SIZE(samples));
+        REQUIRE(answers("ZZBB;", "ZZBB 00000C 00000C 0BB80;"));
+        REQUIRE(answers("ZZBB 0 3;", "ZZBB 0001FFFF0002;"));
+        REQUIRE(answers("ZZBB A 5;", "ZZBB 0002FFFE;"));
+        REQUIRE(answers("ZZBB 0 B;", "?;"));
+        basebandCapture_free();
+        REQUIRE(answers("ZZBB;", "ZZBB 000000 000000 00000;"));
     }
 }
 
