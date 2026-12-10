@@ -27,7 +27,6 @@ constexpr uint32_t DqpskDemodulator::TIMING_WINDOW;
 constexpr uint32_t DqpskDemodulator::OFFSET_WINDOW;
 constexpr int64_t DqpskDemodulator::OFFSET_GAIN_ONE;
 constexpr uint32_t DqpskDemodulator::LOSS_SYMBOLS;
-constexpr uint32_t DqpskDemodulator::QUIET_SYMBOLS;
 constexpr size_t DqpskDemodulator::BURST_SUM;
 constexpr size_t DqpskDemodulator::BURST_LENGTH;
 constexpr size_t DqpskDemodulator::BURST_MARGIN;
@@ -96,6 +95,7 @@ void DqpskDemodulator::init(const struct dqpskCalibration &calibration,
     }
     frontEnd.init(cal->hzPerLsbQ16, SAMPLE_RATE);
     detector.init(cal->table);
+    supervisor.init(MlseDetector::OPS, &detector, SYMBOL_RATE, BURST_UNPROVEN);
     acquired = 0;
     reset();
 }
@@ -110,13 +110,11 @@ void DqpskDemodulator::terminate()
 void DqpskDemodulator::reset()
 {
     frontEnd.reset();
-    detector.reload();
-    detector.reset();
+    supervisor.reset();
     written = 0;
     nextSymbol = 0;
     symbols = 0;
     poor = 0;
-    quiet = 0;
     timingCount = 0;
     timingSum[0] = timingSum[1] = timingSum[2] = 0;
     offsetCount = 0;
@@ -142,7 +140,6 @@ void DqpskDemodulator::reset()
         watch->slots = 0;
         watch->slotAt = 0;
         watch->slotMean = 0;
-        watch->unproven = 0;
     }
 }
 
@@ -182,10 +179,7 @@ bool DqpskDemodulator::carrierOffset(int32_t &hz)
 void DqpskDemodulator::signalOk()
 {
     poor = 0;
-    quiet = 0;
-
-    if (watch)
-        watch->unproven = 0;
+    supervisor.signalOk();
 }
 
 size_t DqpskDemodulator::silence(int8_t *soft, const uint32_t samples)
@@ -323,7 +317,7 @@ size_t DqpskDemodulator::acquire(int8_t *soft)
     state = State::TRACK;
     acquired++;
     poor = 0;
-    quiet = 0;
+    supervisor.signalOk();
     timingCount = 0;
     timingSum[0] = timingSum[1] = timingSum[2] = 0;
     return bits;
@@ -411,17 +405,17 @@ size_t DqpskDemodulator::track(int8_t *soft)
         starts[symbols % starts.size()] = at;
         symbols++;
         nextSymbol += SYMBOL_SAMPLES;
-        if (!detector.step(observe(at, 0), observe(at, 1), symbol))
+        if (!supervisor.step(observe(at, 0), observe(at, 1), symbol))
             continue;
 
         soft[bits++] = symbol.soft[0];
         soft[bits++] = symbol.soft[1];
         supervise(symbol);
-        quiet++;
-        if ((poor > LOSS_SYMBOLS) || (quiet > QUIET_SYMBOLS)) {
+        const bool quiet = supervisor.elapse(1);
+        if ((poor > LOSS_SYMBOLS) || quiet) {
             // What the table learnt of a signal that is gone, or of one
             // followed at a wrong timing, is not for the next search
-            detector.reload();
+            supervisor.unlock();
             state = State::ACQUIRE;
             break;
         }
@@ -654,17 +648,8 @@ size_t DqpskDemodulator::searchBurst(const uint32_t first, const size_t count,
             return 0;
     }
 
-    /*
-     * The table goes on learning from burst to burst: it takes many bursts
-     * to learn a transmitter, and the first ones after a pause, which set
-     * up a call or carry a message, cannot wait for it. Bursts that go on
-     * not decoding, of another station or of noise taken for bursts, have
-     * it start from the calibration again.
-     */
-    if (++w.unproven > BURST_UNPROVEN) {
-        w.unproven = 0;
-        detector.reload();
-    }
+    // The table learns on from the last burst, unless they stopped decoding
+    supervisor.burst();
     bits += detectWindow(start, length + MlseDetector::LATENCY, &soft[bits],
                          skip);
     w.emitted = start + length * SYMBOL_SAMPLES;

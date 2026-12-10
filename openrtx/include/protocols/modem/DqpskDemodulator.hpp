@@ -14,6 +14,7 @@
 #include "calibration/calibInfo_DQPSK.h"
 #include "protocols/modem/DiffPhaseFrontEnd.hpp"
 #include "protocols/modem/MlseDetector.hpp"
+#include "protocols/modem/SequenceSupervisor.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -368,8 +369,6 @@ private:
     static constexpr uint32_t OFFSET_WINDOW = 9000;  ///< Symbols an estimate.
     static constexpr int64_t OFFSET_GAIN_ONE = 256;  ///< offsetGainQ8 of 1.
     static constexpr uint32_t LOSS_SYMBOLS = 18000;  ///< Poor before a search.
-    static constexpr uint32_t QUIET_SYMBOLS = 27000; ///< Without signalOk()
-                                                     ///< before a search.
 
     static constexpr size_t BURST_SUM = 232;    ///< Symbols the watch sums.
     static constexpr size_t BURST_LENGTH = 235; ///< Longest burst, symbols.
@@ -424,7 +423,6 @@ private:
         int64_t bestSize;   ///< That largest sum, squared.
         bool pending;       ///< A burst waits for its end.
         bool again;         ///< The search goes on after a stretch without.
-        uint8_t unproven;   ///< Bursts detected since signalOk().
         std::array<struct symbolFit, BURST_WINDOW> fit; ///< Scratch.
     };
 
@@ -432,6 +430,7 @@ private:
     const struct dqpskCalibration *cal;       ///< Receiver calibration.
     DiffPhaseFrontEnd frontEnd;               ///< Samples to phase.
     MlseDetector detector;                    ///< Phase to symbols.
+    SequenceSupervisor supervisor;            ///< Its resets and reloads.
     std::unique_ptr<int32_t[]> phase;         ///< Phase samples, a ring.
     std::unique_ptr<struct burstWatch> watch; ///< Only for bursts.
     std::array<uint32_t, 32> starts; ///< Start sample of recent symbols.
@@ -444,7 +443,6 @@ private:
     uint32_t symbols;                ///< Symbols given to the detector.
     uint32_t acquired;               ///< Acquisitions so far.
     uint32_t poor;                   ///< Symbols since the signal was good.
-    uint32_t quiet;                  ///< Symbols since signalOk().
     uint32_t timingCount;            ///< Symbols in the timing sums.
     int32_t meanHalf;                ///< Phase mean per half symbol.
     Timing timing;                   ///< How the signal is followed.
