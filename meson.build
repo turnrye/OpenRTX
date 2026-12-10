@@ -1822,6 +1822,8 @@ dmr_soft_seam_test = executable('dmr_soft_seam_test',
                                           'openrtx/src/protocols/DMR/DataPacket.c',
                                           'openrtx/src/protocols/DMR/TalkerAlias.c',
                                           'openrtx/src/protocols/DMR/LcRotation.c',
+                                          'openrtx/src/protocols/DMR/VoiceFrame.c',
+                                          'openrtx/src/protocols/DMR/VoiceSequence.c',
                                           'openrtx/src/core/crc.c'],
                                 # The baseband streams of a radio, faked: not
                                 # the emulator's, which has no transmitter

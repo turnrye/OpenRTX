@@ -5,6 +5,8 @@
  */
 
 #include "interfaces/dmr.h"
+#include "interfaces/dmr_codec.h"
+#include "core/dmr_audio.h"
 #include "interfaces/delays.h"
 #include "interfaces/radio.h"
 #include "protocols/DMR/BlockCoding.hpp"
@@ -13,6 +15,9 @@
 #include "protocols/DMR/Constants.hpp"
 #include "protocols/DMR/Demodulator.hpp"
 #include "protocols/DMR/Modulator.hpp"
+#include "protocols/DMR/Fec.hpp"
+#include "protocols/DMR/VoiceFrame.h"
+#include "protocols/DMR/VoiceSequence.h"
 #include "protocols/modem/BasebandInput.hpp"
 #include "hwconfig.h"
 #include <algorithm>
@@ -30,9 +35,12 @@
  * the HR_C6000's silicon. Its thread takes the receiver's samples, hands
  * the bursts up as the HR_C6000 driver does, and sends the transmissions.
  *
- * Voice is neither played nor sent: the software baseband has no vocoder.
- * The voice bursts are decoded for their link control and embedded
- * signalling, and their payload is dropped; dmr_startTx() sends nothing,
+ * Voice goes through the vocoder of interfaces/dmr_codec.h when the radio
+ * has one, such as a vocoder image the user installed: the received voice
+ * payloads go up to be played, and dmr_startTx() sends a voice call of
+ * headers, superframes of the microphone's frames and a terminator. Without
+ * a vocoder the voice bursts are decoded for their link control and embedded
+ * signalling only, their payload dropped, and dmr_startTx() sends nothing,
  * the operating mode refusing the PTT before it gets there.
  *
  * The timing of a repeater's uplink follows the port by Lieven AI5US of
@@ -92,6 +100,12 @@ static constexpr size_t TX_CLOCK_MAX_CHUNKS = 20;
 /* Both halves of the output hold carrier when the stream stops */
 static constexpr size_t TX_TAIL_CHUNKS = 2;
 
+/* Voice link control headers opening a call, as the HR_C6000 driver sends */
+static constexpr uint8_t TX_HEADERS = 3;
+
+/* The embedded link control of a superframe, coded: four fragments */
+static constexpr size_t EMBEDDED_LC_BYTES = 4 * EMBEDDED_BYTES;
+
 /**
  * What the thread is asked to transmit.
  */
@@ -100,6 +114,7 @@ enum class TxJob : uint8_t {
     CSBK,
     WAKEUP,
     DATA,
+    VOICE,
 };
 
 static const struct dmr_rx_ops *rxOps;
@@ -114,27 +129,30 @@ static pthread_t thread;
 static pthread_t paThreadId;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static struct dmrConfig config;    // Applied by the thread
-static struct dmrConfig newConfig; // Handed to the thread
-static size_t txCount;             // Bursts of a DATA job
-static uint8_t txCsbk[INFO_BYTES]; // Content of a CSBK or WAKEUP job
+static struct dmrConfig config;        // Applied by the thread
+static struct dmrConfig newConfig;     // Handed to the thread
+static size_t txCount;                 // Bursts of a DATA job
+static uint8_t txCsbk[INFO_BYTES];     // Content of a CSBK or WAKEUP job
+static uint8_t txLc[LC_BYTES];         // Link control of a VOICE job
+static const struct dmr_tx_ops *txOps; // Superframes of a VOICE job
 
-static long long rxClock;          // Receiver sample count to tick samples
-static uint32_t rxClockCount;      // Sample count of the last update
-static long long downlinkEnd;      // Our downlink burst's end, tick samples
-static long long downlinkTick;     // When the downlink was last heard, 0: never
-static long long txTick;           // When the output started
-static long long txPrevTick;       // When the last chunk was taken
-static int32_t txClockUs;          // Output clock offset, us
+static long long rxClock;              // Receiver sample count to tick samples
+static uint32_t rxClockCount;          // Sample count of the last update
+static long long downlinkEnd;          // Our downlink burst's end, tick samples
+static long long downlinkTick; // When the downlink was last heard, 0: never
+static long long txTick;       // When the output started
+static long long txPrevTick;   // When the last chunk was taken
+static int32_t txClockUs;      // Output clock offset, us
 static int32_t txOffsets[TX_CLOCK_WINDOW];
-static size_t txClockChunks;       // Chunks that gave the clock
-static uint32_t paEdge;            // Output sample of the next PA edge
-static bool paNextOn;              // The next edge switches the PA on
+static size_t txClockChunks;   // Chunks that gave the clock
+static uint32_t paEdge;        // Output sample of the next PA edge
+static bool paNextOn;          // The next edge switches the PA on
 
 static std::atomic<uint32_t> txBurstsSent; // Bursts queued for the PA
 static std::atomic<uint32_t> paBursts;     // Bursts the PA was keyed for
 static std::atomic<bool> paStop;           // No more bursts coming
 static std::atomic<bool> txActive;         // A job is pending or running
+static std::atomic<bool> txStopRequested;  // End the VOICE job
 static std::atomic<bool> running;          // The thread is to run
 static std::atomic<bool> rxClockValid;
 static TxJob txJob;                        // Under the mutex
@@ -249,10 +267,13 @@ static void trackDownlink(const Demodulator::Event &ev)
 }
 
 /**
- * Hand a received burst up and do what the layer above asks. A voice
- * payload asked for is not there to play: the payload is dropped.
+ * Hand a received burst up and do what the layer above asks: a voice payload
+ * asked for is handed over from the burst's bits.
+ *
+ * @param burst: the burst, as decoded.
+ * @param bits: the bits of the burst received.
  */
-static void deliver(const struct dmrBurst &burst)
+static void deliver(const struct dmrBurst &burst, const uint8_t *bits)
 {
     // A colour code read right but not ours is another channel
     if ((burst.colorCode != DMR_CC_UNKNOWN)
@@ -270,7 +291,13 @@ static void deliver(const struct dmrBurst &burst)
             rxOps->ended(DMR_END_TERMINATOR);
             break;
 
-        case DMR_RX_PLAY:
+        case DMR_RX_PLAY: {
+            uint8_t payload[VOICE_BYTES];
+            getVoice(bits, payload);
+            rxOps->voice(payload);
+            break;
+        }
+
         case DMR_RX_NONE:
             break;
     }
@@ -302,7 +329,7 @@ static void handleEvent(const Demodulator::Event &ev)
     const size_t count = decoder.decode(ev.burst, ev.sync, source, slot, locked,
                                         bursts);
     for (size_t i = 0; i < count; i++)
-        deliver(bursts[i]);
+        deliver(bursts[i], ev.burst);
 }
 
 static void receive()
@@ -503,15 +530,84 @@ static void stopOutput()
 
 /**
  * Send a burst in the next frame, a burst every 60 ms.
+ *
+ * @param burst: the burst, BURST_BYTES octets.
+ */
+static void sendFrame(const uint8_t *burst)
+{
+    mod->sendBurst(burst);
+    txBurstsSent++;
+    mod->sendCarrier(FRAME_SYMBOLS - BURST_SYMBOLS);
+}
+
+/**
+ * Send a data burst in the next frame.
  */
 static void sendSlot(const uint8_t dataType, const uint8_t *content)
 {
     uint8_t burst[BURST_BYTES];
     buildDataBurst(dataType, content, config.colorCode, MS_DATA_SYNC, burst);
+    sendFrame(burst);
+}
 
-    mod->sendBurst(burst);
-    txBurstsSent++;
-    mod->sendCarrier(FRAME_SYMBOLS - BURST_SYMBOLS);
+/**
+ * Build the payload of the next voice burst: three encoded frames from the
+ * microphone, silence for any not encoded yet.
+ *
+ * @param payload: destination, VOICE_BYTES octets.
+ */
+static void nextVoicePayload(uint8_t *payload)
+{
+    for (size_t f = 0; f < DMR_BURST_VOICE_FRAMES; f++) {
+        uint8_t *frame = &payload[f * DMR_CODEC_FRAME_BYTES];
+        if (dmrAudio_popFrame(frame) == false)
+            memcpy(frame, DMR_VOICE_SILENCE_FRAME, DMR_CODEC_FRAME_BYTES);
+    }
+}
+
+/**
+ * Send a voice call: its headers, superframes until asked to stop, at a
+ * superframe boundary, and its terminator, ETSI TS 102 361-1 clause 5.1.
+ */
+static void sendVoiceCall()
+{
+    struct dmrTxSequence seq;
+    uint8_t embedded[EMBEDDED_LC_BYTES];
+    uint8_t burst[BURST_BYTES];
+
+    dmrTx_start(&seq, TX_HEADERS);
+
+    while (true) {
+        const struct dmrTxBurst next = dmrTx_nextBurst(&seq, txStopRequested);
+
+        switch (next.type) {
+            case DMR_TX_HEADER:
+                sendSlot(DMR_DATA_VOICE_HEADER, txLc);
+                break;
+
+            case DMR_TX_TERMINATOR:
+                sendSlot(DMR_DATA_TERMINATOR, txLc);
+                break;
+
+            case DMR_TX_VOICE: {
+                if (next.frame == 0) {
+                    uint8_t lc[LC_BYTES] = { 0 };
+                    txOps->superframe(lc);
+                    embeddedLcEncode(lc, embedded);
+                }
+
+                uint8_t payload[VOICE_BYTES];
+                nextVoicePayload(payload);
+                buildVoiceBurst(burst, next.frame, config.colorCode,
+                                MS_VOICE_SYNC, embedded, payload);
+                sendFrame(burst);
+                break;
+            }
+
+            default:
+                return;
+        }
+    }
 }
 
 static void transmit(const TxJob job)
@@ -528,11 +624,19 @@ static void transmit(const TxJob job)
 
     startKeying(lead);
 
-    if (job == TxJob::DATA) {
-        for (size_t i = 0; i < txCount; i++)
-            sendSlot(txBursts[i].dataType, txBursts[i].octets);
-    } else {
-        sendSlot(DMR_DATA_CSBK, txCsbk);
+    switch (job) {
+        case TxJob::DATA:
+            for (size_t i = 0; i < txCount; i++)
+                sendSlot(txBursts[i].dataType, txBursts[i].octets);
+            break;
+
+        case TxJob::VOICE:
+            sendVoiceCall();
+            break;
+
+        default:
+            sendSlot(DMR_DATA_CSBK, txCsbk);
+            break;
     }
 
     stopOutput();
@@ -636,15 +740,32 @@ void dmr_task()
     // The baseband's thread follows the calls and their expiry by itself
 }
 
+/**
+ * Hand a transmission to the thread.
+ */
+static void requestTx(const TxJob job)
+{
+    pthread_mutex_lock(&mutex);
+    txActive = true;
+    txJob = job;
+    pthread_mutex_unlock(&mutex);
+}
+
 void dmr_startTx(const uint8_t *lc, const struct dmr_tx_ops *ops)
 {
-    // No vocoder: no voice call goes out, see the top of this file
-    (void)lc;
-    (void)ops;
+    // Without a vocoder no voice call goes out, see the top of this file
+    if (dmr_codec_available() == false)
+        return;
+
+    memcpy(txLc, lc, LC_BYTES);
+    txOps = ops;
+    txStopRequested = false;
+    requestTx(TxJob::VOICE);
 }
 
 void dmr_stopTx()
 {
+    txStopRequested = true;
 }
 
 void dmr_txTask()
@@ -657,17 +778,6 @@ enum dmrTxReadiness dmr_txReadiness()
         return DMR_TX_READY;
 
     return downlinkKnown() ? DMR_TX_READY : DMR_TX_WAKEUP;
-}
-
-/**
- * Hand a transmission to the thread.
- */
-static void requestTx(const TxJob job)
-{
-    pthread_mutex_lock(&mutex);
-    txActive = true;
-    txJob = job;
-    pthread_mutex_unlock(&mutex);
 }
 
 void dmr_startWakeup(const uint8_t *csbk)

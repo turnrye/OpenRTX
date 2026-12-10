@@ -20,8 +20,10 @@
 
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
+#include "core/dmr_audio.h"
 #include "interfaces/delays.h"
 #include "interfaces/dmr.h"
+#include "interfaces/dmr_codec.h"
 #include "protocols/DMR/BlockCoding.hpp"
 #include "protocols/DMR/BurstFields.hpp"
 #include "protocols/DMR/Constants.hpp"
@@ -181,12 +183,33 @@ void sleepUntil(long long timestamp)
     }
 }
 
+/* The vocoder: present or not, and the frames the microphone encoded */
+static std::atomic<bool> codecPresent;
+static std::atomic<int> micFrames;
+static constexpr uint8_t MIC_FRAME_BYTE = 0xA5;
+
+bool dmr_codec_available(void)
+{
+    return codecPresent;
+}
+
+bool dmrAudio_popFrame(uint8_t frame[DMR_CODEC_FRAME_BYTES])
+{
+    if (micFrames <= 0)
+        return false;
+
+    micFrames--;
+    memset(frame, MIC_FRAME_BYTE, DMR_CODEC_FRAME_BYTES);
+    return true;
+}
+
 /* ------------------------------------------------- the layer above, fake -- */
 
 static std::mutex rxMutex;
 static std::vector<struct dmrBurst> received;
 static std::vector<enum dmrCallEnd> ends;
 static std::atomic<int> voicePayloads;
+static std::vector<Bytes> payloads; // Voice handed up, under rxMutex
 
 static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
 {
@@ -200,8 +223,9 @@ static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
             return DMR_RX_END;
     }
 
-    // Ask for the voice: the baseband has none to give
-    if (burst->kind == DMR_BURST_VOICE)
+    // Ask for the voice, played when the radio has a vocoder
+    if ((burst->kind == DMR_BURST_VOICE_SYNC)
+        || (burst->kind == DMR_BURST_VOICE))
         return DMR_RX_PLAY;
 
     return DMR_RX_NONE;
@@ -209,7 +233,8 @@ static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
 
 static void takeVoice(const uint8_t *payload)
 {
-    (void)payload;
+    std::lock_guard<std::mutex> lock(rxMutex);
+    payloads.emplace_back(payload, payload + VOICE_BYTES);
     voicePayloads++;
 }
 
@@ -271,8 +296,11 @@ Baseband::Baseband(const enum dmrAccess access) : running(true)
         std::lock_guard<std::mutex> lock(rxMutex);
         received.clear();
         ends.clear();
+        payloads.clear();
     }
     voicePayloads = 0;
+    codecPresent = false;
+    micFrames = 0;
     simTime = 1000;
 
     const struct dmrConfig config = { access, COLOR_CODE, 1, OWN_ID };
@@ -592,11 +620,13 @@ TEST_CASE("DMR soft baseband hands up a voice call's LC, alias and position",
     REQUIRE(positionHeard);
     REQUIRE(voiceLcs == SUPERFRAMES / 2);
 
-    // The call ended on its terminator; no voice was handed up to play
+    // The call ended on its terminator, every voice payload handed up
     std::lock_guard<std::mutex> lock(rxMutex);
     REQUIRE(ends.size() == 1);
     REQUIRE(ends[0] == DMR_END_TERMINATOR);
-    REQUIRE(voicePayloads == 0);
+    REQUIRE(voicePayloads == SUPERFRAMES * 6);
+    for (const auto &p : payloads)
+        REQUIRE(p == Bytes(payload, payload + VOICE_BYTES));
 }
 
 TEST_CASE("DMR soft baseband drops another colour code", "[dmr][soft][seam]")
@@ -641,7 +671,7 @@ TEST_CASE("DMR soft baseband refuses what it cannot send", "[dmr][soft][seam]")
         burst.dataType = DMR_DATA_VOICE_HEADER;
         REQUIRE(dmr_sendData(&burst, 1) == -ENOTSUP);
 
-        // No voice goes out: no vocoder
+        // No voice goes out without a vocoder
         uint8_t lc[DMR_LC_LENGTH] = {};
         dmr_startTx(lc, nullptr);
         REQUIRE(dmr_txActive() == false);
@@ -669,4 +699,67 @@ TEST_CASE("DMR soft baseband refuses what it cannot send", "[dmr][soft][seam]")
         std::lock_guard<std::mutex> lock(streamMutex);
         REQUIRE(txSamples.empty() == false);
     }
+}
+
+/* The link control of the voice call sent, for the transmitter's ops */
+static uint8_t callLc[DMR_LC_LENGTH];
+static std::atomic<int> superframes;
+
+static void nextSuperframe(uint8_t *lc)
+{
+    memcpy(lc, callLc, DMR_LC_LENGTH);
+    superframes++;
+}
+
+static const struct dmr_tx_ops TX_OPS = {
+    nextSuperframe,
+};
+
+TEST_CASE("DMR soft baseband sends a voice call its receiver takes back",
+          "[dmr][soft][seam]")
+{
+    Baseband baseband;
+    codecPresent = true;
+    superframes = 0;
+
+    // Two superframes of microphone frames, then the silence frame
+    static constexpr int MIC_FRAMES = 2 * 6 * DMR_BURST_VOICE_FRAMES;
+    micFrames = MIC_FRAMES;
+    dmr_buildVoiceLc(callLc, true, 91, OWN_ID);
+
+    dmr_startTx(callLc, &TX_OPS);
+    REQUIRE(dmr_txActive());
+    const auto deadline = std::chrono::steady_clock::now() + TIMEOUT;
+    while ((superframes < 3) && (std::chrono::steady_clock::now() < deadline))
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    dmr_stopTx();
+    waitTxDone();
+
+    loopBack();
+    waitRxDone();
+    baseband.stop();
+
+    // The headers and the terminator carry the call's LC
+    const auto data = takeReceived(DMR_BURST_DATA);
+    REQUIRE(data.size() == 4);
+    for (size_t i = 0; i < data.size(); i++) {
+        const auto type = (i < 3) ? DMR_DATA_VOICE_HEADER : DMR_DATA_TERMINATOR;
+        REQUIRE(data[i].dataType == type);
+        REQUIRE(data[i].crcOk);
+        struct dmrVoiceCall call;
+        REQUIRE(dmr_parseVoiceLc(data[i].data, &call));
+        REQUIRE(call.srcId == OWN_ID);
+        REQUIRE(call.dstId == 91);
+    }
+
+    // Whole superframes went out, the microphone's frames first
+    std::lock_guard<std::mutex> lock(rxMutex);
+    REQUIRE(ends.size() == 1);
+    REQUIRE(ends[0] == DMR_END_TERMINATOR);
+    REQUIRE(payloads.size() >= 3 * 6);
+    REQUIRE((payloads.size() % 6) == 0);
+    const Bytes mic(VOICE_BYTES, MIC_FRAME_BYTE);
+    for (size_t i = 0; i < 2 * 6; i++)
+        REQUIRE(payloads[i] == mic);
+    REQUIRE(payloads[2 * 6] != mic);
 }
