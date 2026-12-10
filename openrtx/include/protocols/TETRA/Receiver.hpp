@@ -172,6 +172,15 @@ public:
     }
 
     /**
+     * @return symbol timing of the demodulator, in samples of its front
+     * end modulo a symbol.
+     */
+    uint8_t timingPhase() const
+    {
+        return demodulator.timingPhase();
+    }
+
+    /**
      * @return how badly the symbols fit, see DqpskDemodulator::residual().
      */
     uint32_t residual() const

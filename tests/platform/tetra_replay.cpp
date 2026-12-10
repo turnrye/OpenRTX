@@ -26,6 +26,8 @@
 
 static constexpr uint32_t MNI_MCC_SHIFT = 14;
 static constexpr double Q16 = 65536.0;
+static constexpr uint32_t BLOCKS_PER_SECOND = TETRA::Receiver::SAMPLE_RATE
+                                            / TETRA::Receiver::BLOCK_MAX;
 
 struct replay {
     struct tetra_speech_ws speech; ///< Speech channel decoder.
@@ -54,6 +56,7 @@ static void printHelp()
     puts("  -a       take every call, not only ours");
     puts("  -d       direct mode");
     puts("  -v       print every event");
+    puts("  -s       print the counters after every second of the capture");
 }
 
 static void onEvent(void *user, const struct tetra_event *ev)
@@ -152,9 +155,10 @@ int main(int argc, char *argv[])
     bool all = false;
     bool direct = false;
     bool verbose = false;
+    bool seconds = false;
 
     int opt;
-    while ((opt = getopt(argc, argv, "t:B:A:g:n:i:G:m:c:advh")) != -1) {
+    while ((opt = getopt(argc, argv, "t:B:A:g:n:i:G:m:c:advsh")) != -1) {
         switch (opt) {
             case 't':
                 tablePath = optarg;
@@ -191,6 +195,9 @@ int main(int argc, char *argv[])
                 break;
             case 'v':
                 verbose = true;
+                break;
+            case 's':
+                seconds = true;
                 break;
             case 'h':
                 printHelp();
@@ -267,6 +274,14 @@ int main(int argc, char *argv[])
             blocks += 1;
             if (rx->locked())
                 lockedBlocks += 1;
+            if (seconds && ((blocks % BLOCKS_PER_SECOND) == 0))
+                printf("%u s: %s, good blocks %u, acquisitions %u, "
+                       "residual %u, mean %d Hz, timing %u, traffic slots "
+                       "%u\n",
+                       blocks / BLOCKS_PER_SECOND,
+                       rx->locked() ? "locked" : "not locked", rx->blocks(),
+                       rx->acquisitions(), rx->residual(), rx->meanHz(),
+                       rx->timingPhase(), r->events[TETRA_EV_TRAFFIC]);
         }
     }
 
