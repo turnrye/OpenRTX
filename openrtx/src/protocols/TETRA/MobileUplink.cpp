@@ -25,6 +25,7 @@ constexpr size_t MobileUplink::SPEECH_BITS;
 enum mmType {
     MM_U_LOCATION_UPDATE_DEMAND = 2,
     MM_U_ATTACH_DETACH_GROUP = 7,
+    MM_U_ATTACH_DETACH_GROUP_ACK = 8,
 };
 
 /* Call control PDU types of the uplink, clause 14.8.28 */
@@ -45,6 +46,8 @@ static constexpr uint8_t CAUSE_USER = 1;       ///< User requested disconnect.
 static constexpr uint8_t SDS_LENGTH_DATA = 3;  ///< User defined data 4.
 static constexpr uint8_t SDS_TL_TEXT = 0x82;   ///< Text messaging, SDS-TL.
 static constexpr uint8_t REPORT_RECEIVED = 1;  ///< Report when received.
+static constexpr uint8_t SDS_TL_REPORT = 1;    ///< SDS-REPORT.
+static constexpr uint8_t STATUS_RECEIVED = 0;  ///< Receipt acknowledged.
 static constexpr uint8_t CODING_LATIN1 = 1;    ///< ISO 8859-1.
 static constexpr uint8_t ELEMENT_GROUP_UL = 8; ///< Group identity uplink.
 
@@ -221,6 +224,38 @@ size_t MobileUplink::text(const uint32_t dst, const char *text,
     for (size_t i = 0; i < length; i++)
         put(static_cast<uint8_t>(text[i]), 8);
     put(0, 1);
+
+    return finish();
+}
+
+size_t MobileUplink::report(const uint32_t dst, const uint8_t reference)
+{
+    static constexpr size_t REPORT_BITS = 8 + 4 + 1 + 2 + 1 + 8 + 8;
+
+    begin(PROTO_CMCE);
+    put(CMCE_U_SDS_DATA, 5);
+    put(0, 4); // area not defined
+    putCalled(dst);
+    put(SDS_LENGTH_DATA, 2);
+    put(REPORT_BITS, 11);
+    put(SDS_TL_TEXT, 8);
+    put(SDS_TL_REPORT, 4);
+    put(0, 1); // no acknowledgement of the report asked
+    put(0, 2); // reserved
+    put(0, 1); // no storage
+    put(STATUS_RECEIVED, 8);
+    put(reference, 8);
+    put(0, 1);
+
+    return finish();
+}
+
+size_t MobileUplink::groupAck()
+{
+    begin(PROTO_MM);
+    put(MM_U_ATTACH_DETACH_GROUP_ACK, 4);
+    put(0, 1); // every group accepted
+    put(0, 1); // no optional elements
 
     return finish();
 }

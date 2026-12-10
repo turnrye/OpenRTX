@@ -212,6 +212,15 @@ public:
     }
 
     /**
+     * @return the group the cell assigned to us besides our own, by dynamic
+     * group number assignment, or zero.
+     */
+    uint32_t dynamicGroup() const
+    {
+        return assigned;
+    }
+
+    /**
      * @return true if the group attachment was accepted.
      */
     bool attached() const
@@ -233,6 +242,8 @@ private:
         DISCONNECT,
         STATUS,
         TEXT,
+        REPORT,
+        GROUP_ACK,
     };
 
     /**
@@ -367,6 +378,7 @@ private:
     std::array<char, TEXT_SIZE> text;      ///< Text waiting.
     uint32_t issi;                         ///< Our identity.
     uint32_t gssi;                         ///< Our group, or zero.
+    uint32_t assigned;                     ///< Group the cell gave us, or 0.
     uint32_t random;                       ///< State of the random waits.
     Access access;                         ///< Random access parameters.
     size_t builtBlocks;                    ///< Blocks of the head, if built.

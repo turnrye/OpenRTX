@@ -81,8 +81,10 @@ public:
      * @param dst: called identity.
      * @param src: calling identity.
      * @param text: ASCII text.
+     * @param report: the sender asks to be told of its receipt.
      */
-    void sdsText(const uint32_t dst, const uint32_t src, const char *text);
+    void sdsText(const uint32_t dst, const uint32_t src, const char *text,
+                 const bool report = false);
 
     /**
      * Queue a status message.
@@ -127,6 +129,27 @@ public:
      * @param rejected: true if a group was refused.
      */
     void groupAck(const uint32_t dst, const bool rejected);
+
+    /**
+     * Queue a D-ATTACH/DETACH GROUP IDENTITY: the cell gives a mobile a
+     * group, or takes it back.
+     *
+     * @param dst: the mobile.
+     * @param gssi: the group.
+     * @param detach: the group is taken back.
+     */
+    void groupAssign(const uint32_t dst, const uint32_t gssi,
+                     const bool detach);
+
+    /**
+     * Give the call set-ups queued from now on a priority.
+     *
+     * @param priority: call priority, 0 not defined to 15 emergency.
+     */
+    void setPriority(const uint8_t priority)
+    {
+        callPriority = priority;
+    }
 
     /**
      * Queue a demand for authentication.
@@ -330,33 +353,36 @@ private:
      */
     void slot();
 
-    static constexpr size_t SCHF_BITS = 268; ///< Bits of a full block.
-    static constexpr size_t SCHH_BITS = 124; ///< Bits of a half block.
+    static constexpr uint8_t FIRST_REFERENCE = 7; ///< Of the first text.
+    static constexpr size_t SCHF_BITS = 268;      ///< Bits of a full block.
+    static constexpr size_t SCHH_BITS = 124;      ///< Bits of a half block.
 
-    std::deque<std::vector<uint8_t>> blocks; ///< Blocks waiting.
-    std::deque<std::vector<uint8_t>> frames; ///< Speech frames waiting.
-    TetraBits nextAllocation;                ///< For the next message.
-    std::vector<uint8_t> lastFrame;          ///< Speech frame sent last.
-    std::vector<uint8_t> out;                ///< Bits generated.
-    uint32_t scrambling;                     ///< Scrambler seed of the cell.
-    uint32_t acknowledged;                   ///< Mobile sent BL-DATA, or 0.
-    uint16_t mcc;                            ///< Country code.
-    uint16_t mnc;                            ///< Network code.
-    uint16_t carrier;                        ///< Main carrier.
-    uint8_t colour;                          ///< Colour code.
-    uint8_t tn;                              ///< Time slot, 1 to 4.
-    uint8_t fn;                              ///< Frame, 1 to 18.
-    uint8_t mn;                              ///< Multiframe, 1 to 60.
-    uint8_t trafficSlot;                     ///< Slot of the traffic, or 0.
-    uint8_t trafficMarker;                   ///< Its usage marker.
-    uint8_t nextMarker;                      ///< With nextAllocation.
-    uint8_t linkNumber;                      ///< N(S) of the next BL-DATA.
-    uint8_t accessImmediate;                 ///< IMM of the cell.
-    uint8_t accessWait;                      ///< WT of the cell.
-    uint8_t accessSendings;                  ///< Nu of the cell.
-    bool accessLong;                         ///< Frame length factor.
-    bool grant;                              ///< Next resource grants a slot.
-    bool synced;                             ///< A sync burst was sent.
+    std::deque<std::vector<uint8_t>> blocks;      ///< Blocks waiting.
+    std::deque<std::vector<uint8_t>> frames;      ///< Speech frames waiting.
+    TetraBits nextAllocation;                     ///< For the next message.
+    std::vector<uint8_t> lastFrame;               ///< Speech frame sent last.
+    std::vector<uint8_t> out;                     ///< Bits generated.
+    uint32_t scrambling;     ///< Scrambler seed of the cell.
+    uint32_t acknowledged;   ///< Mobile sent BL-DATA, or 0.
+    uint16_t mcc;            ///< Country code.
+    uint16_t mnc;            ///< Network code.
+    uint16_t carrier;        ///< Main carrier.
+    uint8_t colour;          ///< Colour code.
+    uint8_t tn;              ///< Time slot, 1 to 4.
+    uint8_t fn;              ///< Frame, 1 to 18.
+    uint8_t mn;              ///< Multiframe, 1 to 60.
+    uint8_t trafficSlot;     ///< Slot of the traffic, or 0.
+    uint8_t trafficMarker;   ///< Its usage marker.
+    uint8_t nextMarker;      ///< With nextAllocation.
+    uint8_t linkNumber;      ///< N(S) of the next BL-DATA.
+    uint8_t accessImmediate; ///< IMM of the cell.
+    uint8_t accessWait;      ///< WT of the cell.
+    uint8_t accessSendings;  ///< Nu of the cell.
+    uint8_t callPriority;    ///< Of the next call set-ups.
+    uint8_t textReference;   ///< Of the next text.
+    bool accessLong;         ///< Frame length factor.
+    bool grant;              ///< Next resource grants a slot.
+    bool synced;             ///< A sync burst was sent.
 };
 
 /**

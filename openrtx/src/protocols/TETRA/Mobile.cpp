@@ -96,6 +96,7 @@ void Mobile::reset()
     groupAttached = false;
     groupCall = false;
     pttHeld = false;
+    assigned = 0;
     text[0] = '\0';
 }
 
@@ -407,6 +408,10 @@ size_t Mobile::build()
             return uplink.disconnect(head.value);
         case Kind::STATUS:
             return uplink.status(head.dst, head.value);
+        case Kind::REPORT:
+            return uplink.report(head.dst, static_cast<uint8_t>(head.value));
+        case Kind::GROUP_ACK:
+            return uplink.groupAck();
         case Kind::TEXT:
         default:
             return uplink.text(head.dst, text.data(), reference);
@@ -589,6 +594,27 @@ void Mobile::onMobility(const struct tetra_mm &mm)
                 registerNow();
             break;
 
+        case TETRA_MM_GROUP_ATTACH_DETACH:
+            // Dynamic group number assignment: the cell gives a group, or
+            // takes one back. The last one given is kept.
+            if (current < State::IDLE)
+                break;
+
+            if (mm.detach_all)
+                assigned = 0;
+            for (size_t i = 0; i < mm.ngroups; i++) {
+                const struct tetra_mm_group &group = mm.groups[i];
+                if ((group.gssi == 0) || (group.gssi == gssi))
+                    continue;
+
+                if (group.detach == false)
+                    assigned = group.gssi;
+                else if (group.gssi == assigned)
+                    assigned = 0;
+            }
+            push({ 0, 0, Kind::GROUP_ACK, false });
+            break;
+
         case TETRA_MM_GROUP_ATTACH_DETACH_ACK:
             if (current != State::ATTACHING)
                 break;
@@ -686,6 +712,15 @@ void Mobile::onCall(const struct tetra_call &event)
 
 void Mobile::onShortData(const struct tetra_sds &sds)
 {
+    // A text for us alone whose sender asked to be told of its receipt
+    struct tetra_sds_text received;
+    if ((sds.dst_ssi == issi) && sds.complete && (current >= State::IDLE)
+        && (tetra_sds_parse_text(&sds, &received) == 0) && received.sdstl
+        && (received.report_req != 0)) {
+        push({ sds.src_ssi, received.msg_ref, Kind::REPORT, false });
+        return;
+    }
+
     if ((report != Delivery::WAITING) || (sds.type != TETRA_SDS_UDD4)
         || (sds.nbits < REPORT_BITS) || (sds.addressed == false))
         return;

@@ -63,6 +63,7 @@ enum class Mm : uint32_t {
     AUTHENTICATION = 1,
     LOCATION_ACCEPT = 5,
     LOCATION_REJECT = 7,
+    GROUP_ASSIGN = 10,
     GROUP_ACK = 11,
 };
 
@@ -124,7 +125,8 @@ TetraDownlink::TetraDownlink(const uint16_t mcc, const uint16_t mnc,
     acknowledged(0), mcc(mcc), mnc(mnc), carrier(carrier), colour(colour),
     tn(1), fn(17), mn(1), trafficSlot(0), trafficMarker(0), nextMarker(0),
     linkNumber(0), accessImmediate(ACCESS_IMMEDIATE), accessWait(ACCESS_WAIT),
-    accessSendings(ACCESS_SENDINGS), accessLong(false), grant(false),
+    accessSendings(ACCESS_SENDINGS), callPriority(0),
+    textReference(FIRST_REFERENCE), accessLong(false), grant(false),
     synced(false)
 {
 }
@@ -134,7 +136,7 @@ TetraDownlink::~TetraDownlink()
 }
 
 void TetraDownlink::sdsText(const uint32_t dst, const uint32_t src,
-                            const char *text)
+                            const char *text, const bool report)
 {
     const size_t len = strlen(text);
     const size_t octets = ((7 * len) + 7) / 8;
@@ -155,13 +157,15 @@ void TetraDownlink::sdsText(const uint32_t dst, const uint32_t src,
     beginCmce(pdu, Cmce::SDS_DATA);
     pdu.put(PARTY_SSI, 2);
     pdu.put(src, SSI_BITS);
-    pdu.put(3, 2);             // user defined data 4
+    pdu.put(3, 2);              // user defined data 4
     pdu.put(32 + (8 * octets), 11);
-    pdu.put(0x82, 8);          // protocol: text messaging with SDS-TL
-    pdu.put(0, 4 + 2 + 1 + 1); // SDS-TRANSFER, no report, no storage
-    pdu.put(7, 8);             // message reference
-    pdu.put(0, 1);             // no time stamp
-    pdu.put(0, 7);             // 7 bit alphabet
+    pdu.put(0x82, 8);           // protocol: text messaging with SDS-TL
+    pdu.put(0, 4);              // SDS-TRANSFER
+    pdu.put(report ? 1 : 0, 2); // report of the receipt asked, or none
+    pdu.put(0, 1 + 1);          // no short form report, no storage
+    pdu.put(textReference++, 8);
+    pdu.put(0, 1);              // no time stamp
+    pdu.put(0, 7);              // 7 bit alphabet
     for (size_t i = 0; i < octets; i++)
         pdu.put(packed[i], 8);
     pdu.put(0, 1);
@@ -219,6 +223,37 @@ void TetraDownlink::locationReject(const uint32_t dst, const uint8_t cause)
     pdu.put(cause, 5);
     pdu.put(0, 1); // ciphering off
     pdu.put(0, 1); // no optional elements
+
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::groupAssign(const uint32_t dst, const uint32_t gssi,
+                                const bool detach)
+{
+    static constexpr uint32_t ELEMENT_GROUP_DL = 7;
+    static constexpr uint32_t ATTACH_BITS = 6 + 1 + 2 + 3 + 2 + 24;
+
+    TetraBits pdu;
+    beginMm(pdu, Mm::GROUP_ASSIGN);
+    pdu.put(0, 1); // no report asked
+    pdu.put(1, 1); // acknowledgement asked
+    pdu.put(0, 1); // amendment of the groups attached
+    pdu.put(1, 1); // optional elements follow
+    pdu.put(1, 1); // an element with a length follows
+    pdu.put(ELEMENT_GROUP_DL, 4);
+    pdu.put(detach ? (ATTACH_BITS - 3) : ATTACH_BITS, 11);
+    pdu.put(1, 6); // one group
+    if (detach) {
+        pdu.put(1, 1);
+        pdu.put(0, 2); // reason not known
+    } else {
+        pdu.put(0, 1);
+        pdu.put(3, 2); // until the next location update
+        pdu.put(0, 3); // class of usage 1
+    }
+    pdu.put(0, 2);     // a GSSI
+    pdu.put(gssi, SSI_BITS);
+    pdu.put(0, 1);     // no further element
 
     resource(dst, pdu, TetraBits(), 0);
 }
@@ -361,7 +396,7 @@ void TetraDownlink::setup(const uint32_t dst, const uint32_t src,
     pdu.put(0, 4 + 1 + 1);     // time-out, hook method, simplex
     pdu.put(group ? 4 : 0, 8); // clear speech, point to multipoint or not
     pdu.put(0, 2 + 1);         // transmission granted
-    pdu.put(0, 4);             // priority
+    pdu.put(callPriority, 4);
     pdu.put(1, 1);             // optional elements follow
     pdu.put(0, 1 + 1);         // no notification, no temporary address
     pdu.put(1, 1);             // calling party

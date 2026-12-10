@@ -70,6 +70,17 @@ public:
     void terminate();
 
     /**
+     * Change one of the groups given to init() while the receiver runs.
+     *
+     * @param index: place of the group among those given.
+     * @param ssi: the group, or a value no group has to leave it empty.
+     */
+    void setGroup(const uint8_t index, const uint32_t ssi)
+    {
+        groups[index] = ssi;
+    }
+
+    /**
      * Start again on a signal that has nothing to do with the last one, as
      * after a change of channel. What was learnt of the radio is kept.
      */

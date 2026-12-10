@@ -180,6 +180,24 @@ public:
     size_t text(const uint32_t dst, const char *text, const uint8_t reference);
 
     /**
+     * Build the report that a text was received, U-SDS-DATA with an
+     * SDS-REPORT of SDS-TL, for the unit that asked for one.
+     *
+     * @param dst: unit that sent the text.
+     * @param reference: message reference of the text.
+     * @return number of blocks.
+     */
+    size_t report(const uint32_t dst, const uint8_t reference);
+
+    /**
+     * Build the acknowledgement of the groups the cell attached or
+     * detached, U-ATTACH/DETACH GROUP IDENTITY ACKNOWLEDGEMENT.
+     *
+     * @return number of blocks.
+     */
+    size_t groupAck();
+
+    /**
      * A block of the last message built.
      *
      * @param index: its number, below the count the builder returned.

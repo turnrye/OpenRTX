@@ -42,6 +42,7 @@ static constexpr uint16_t STATUS = 32770;
 static constexpr uint8_t SLOTS = 4;         // of a frame
 static constexpr uint8_t MM_LOCATION = 2;   // U-LOCATION UPDATE DEMAND
 static constexpr uint8_t MM_ATTACH = 7;     // U-ATTACH/DETACH GROUP IDENTITY
+static constexpr uint8_t MM_GROUP_ACK = 8;  // its acknowledgement
 static constexpr uint8_t CAUSE_UNKNOWN = 1; // ITSI/ATSI unknown
 static constexpr size_t SECOND = 18;        // frames, about
 static constexpr size_t SENDINGS = 5;       // Nu of the test cell
@@ -93,6 +94,8 @@ struct world {
     std::vector<struct tetra_call> calls; // call control the cell heard
     std::vector<uint16_t> statuses;       // statuses the cell heard
     std::vector<std::string> texts;       // texts the cell heard
+    std::vector<uint8_t> receipts;        // references of the receipts it heard
+    size_t groupAcks = 0;                 // acknowledgements of groups assigned
 };
 
 // The downlink as the mobile's receiver decodes it
@@ -173,6 +176,8 @@ static void onUplink(void *user, const struct tetra_event *ev)
                     w->downlink.authenticationDemand(ev->u.pdu.addr);
             } else if (ev->u.pdu.type == MM_ATTACH) {
                 w->downlink.groupAck(ev->u.pdu.addr, false);
+            } else if (ev->u.pdu.type == MM_GROUP_ACK) {
+                w->groupAcks++;
             }
             break;
 
@@ -195,7 +200,14 @@ static void onUplink(void *user, const struct tetra_event *ev)
             struct tetra_sds_text text;
             char utf8[256];
 
-            if (ev->u.sds.type == TETRA_SDS_STATUS) {
+            // An SDS-REPORT of SDS-TL: protocol, message type, status and
+            // reference
+            const struct tetra_sds &sds = ev->u.sds;
+            if ((sds.type == TETRA_SDS_UDD4) && (sds.nbits >= 32)
+                && (sds.data[0] == 0x82) && ((sds.data[1] >> 4) == 1)
+                && (sds.data[2] == 0)) {
+                w->receipts.push_back(sds.data[3]);
+            } else if (ev->u.sds.type == TETRA_SDS_STATUS) {
                 w->statuses.push_back(ev->u.sds.status);
             } else if ((tetra_sds_parse_text(&ev->u.sds, &text) == 0)
                        && (tetra_sds_text_utf8(&text, utf8, sizeof(utf8))
@@ -614,6 +626,53 @@ TEST_CASE("TETRA mobile is told when a text was not delivered",
     w->downlink.sdsReport(OUR_ISSI, UNIT, FIRST_REFERENCE, NOT_REACHABLE);
     run(*w, SECOND);
     REQUIRE(w->mobile.delivery() == Mobile::Delivery::FAILED);
+}
+
+TEST_CASE("TETRA mobile reports the receipt of a text that asks for it",
+          "[tetra][mobile]")
+{
+    static constexpr uint8_t REFERENCE = 8; // of the cell's second text
+    auto w = registered();
+
+    // No report is asked: none is sent
+    w->downlink.sdsText(OUR_ISSI, UNIT, "no need to answer");
+    run(*w, 2 * SECOND);
+    REQUIRE(w->receipts.empty());
+
+    w->downlink.sdsText(OUR_ISSI, UNIT, "did you get it", true);
+    run(*w, 2 * SECOND);
+    REQUIRE(w->receipts.size() == 1);
+    REQUIRE(w->receipts[0] == REFERENCE);
+
+    // A text to the group is for many: nobody reports
+    w->downlink.sdsText(GROUP, UNIT, "all of you", true);
+    run(*w, 2 * SECOND);
+    REQUIRE(w->receipts.size() == 1);
+}
+
+TEST_CASE("TETRA mobile takes the group a cell assigns and gives it back",
+          "[tetra][mobile]")
+{
+    static constexpr uint32_t ASSIGNED = 6000;
+    auto w = registered();
+    REQUIRE(w->mobile.dynamicGroup() == 0);
+
+    w->downlink.groupAssign(OUR_ISSI, ASSIGNED, false);
+    run(*w, 2 * SECOND);
+    REQUIRE(w->mobile.dynamicGroup() == ASSIGNED);
+    REQUIRE(w->groupAcks == 1);
+    REQUIRE(w->mobile.attached());
+
+    // What is for another mobile is not ours
+    w->downlink.groupAssign(UNIT, ASSIGNED + 1, false);
+    run(*w, 2 * SECOND);
+    REQUIRE(w->mobile.dynamicGroup() == ASSIGNED);
+    REQUIRE(w->groupAcks == 1);
+
+    w->downlink.groupAssign(OUR_ISSI, ASSIGNED, true);
+    run(*w, 2 * SECOND);
+    REQUIRE(w->mobile.dynamicGroup() == 0);
+    REQUIRE(w->groupAcks == 2);
 }
 
 TEST_CASE("TETRA mobile numbers its messages and acknowledges the cell's",
