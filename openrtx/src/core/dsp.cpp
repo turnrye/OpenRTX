@@ -259,6 +259,8 @@ void dsp_lowPassInterpolatorTerminate(struct lowPassInterpolator *state)
     delete static_cast<Interp6 *>(state->fir);
     state->fir = nullptr;
     state->ratio = 0;
+}
+
 // Automatic gain control, per 20 ms block. Range of the gain over the mic
 // gain: down far enough for any input, up enough for a quiet talker.
 static constexpr float AGC_MIN_GAIN_DB = -40.0f;

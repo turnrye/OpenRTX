@@ -69,6 +69,8 @@ BUILD_ASSERT(((int)SOURCE_MIC == (int)SINK_SPK)
 #define IO_TIMEOUT_MS 1000
 /* Added to the drain estimate, which cannot see the DAC */
 #define DRAIN_MARGIN_MS 20
+/* DSP frames kept in its playback FIFO */
+#define PLAYBACK_QUEUE_FRAMES 2
 #define NO_SOURCE (-1)
 /* Above the rtx and UI threads (Zephyr priority 14 as POSIX default), below
  * main, so the DSP streams are paced on time */
@@ -172,8 +174,6 @@ static AudioTrack playbackTrack;
 static bool captureRunning;
 static uint16_t micPeak;
 static bool playbackRunning;
-static int64_t playbackDeadline;
-static uint32_t playbackFraction;
 static struct k_thread worker;
 static K_THREAD_STACK_DEFINE(workerStack, WORKER_STACK_SIZE);
 /*
@@ -615,8 +615,6 @@ static void setPlayback(AudioTrack *track, bool enable)
 
     if (enable) {
         AudioTrack_start(track);
-        playbackDeadline = k_uptime_get();
-        playbackFraction = 0;
     } else {
         AudioTrack_stop(track);
         AudioTrack_flush(track);
@@ -976,37 +974,38 @@ static bool outputsPending(void)
 }
 
 /**
- * Schedule the next playback frame. The DSP FIFO can accept several frames
- * at once: pacing writes keeps it from consuming application halves faster
- * than callers can refill them. Carry fractional milliseconds forward, and
- * don't catch up in a burst after a stall.
+ * Frames written to the DSP that it has not played yet.
  *
- * @param frames: frames just written.
+ * @param track: playback stream.
+ * @return the number of 48 kHz stereo frames in the DSP FIFO.
  */
-static void pacePlayback(size_t frames)
+static size_t queuedFrames(AudioTrack *track)
 {
-    uint64_t duration = frames * (uint64_t)MSEC_PER_SEC + playbackFraction;
-    int64_t period = duration / DSP_SAMPLE_RATE;
-    playbackFraction = duration % DSP_SAMPLE_RATE;
-    playbackDeadline += period;
-    if (playbackDeadline + period <= k_uptime_get())
-        playbackDeadline = k_uptime_get() + MAX(1, period);
+    ICStream_Producer_fetchRemote(track->mICStream);
+    const ICStreamFifo *fifo = &track->mICStream->share->fifo;
+
+    return (fifo->size - fifo_avail(fifo)) / (CODEC_CHANNELS * sizeof(int16_t));
 }
 
 /**
  * Write one stereo frame, speaker and radio on their codec channels, to the
- * DSP, paced to the 48 kHz rate.
+ * DSP when its FIFO runs below PLAYBACK_QUEUE_FRAMES DSP frames. The DSP
+ * clock paces the output, at a constant latency: the system tick drifts from
+ * it by about 700 ppm, and pacing on the tick slowly drained the FIFO.
  *
  * @param track: playback stream.
  */
 static void playFrame(AudioTrack *track)
 {
-    if (!outputsPending() || !playbackRunning
-        || (k_uptime_get() < playbackDeadline))
+    if (!outputsPending() || !playbackRunning)
+        return;
+
+    const size_t frameCount = track->mICStream->share->sampleCountPerFrame;
+    if (queuedFrames(track) >= (PLAYBACK_QUEUE_FRAMES * frameCount))
         return;
 
     AudioTrack_Buffer buffer = {
-        .frameCount = track->mICStream->share->sampleCountPerFrame,
+        .frameCount = frameCount,
     };
     if (AudioTrack_obtainBuffer(track, &buffer, DSP_BUFFER_NO_WAIT) != 0)
         return;
@@ -1017,7 +1016,6 @@ static void playFrame(AudioTrack *track)
                 buffer.frameCount);
     /* Always publish a complete frame, padding the final tail with silence. */
     AudioTrack_releaseBuffer(track, &buffer);
-    pacePlayback(buffer.frameCount);
 }
 
 /**
@@ -1029,10 +1027,7 @@ static void playFrame(AudioTrack *track)
  */
 static int64_t drainDeadline(AudioTrack *track)
 {
-    ICStream_Producer_fetchRemote(track->mICStream);
-    const ICStreamFifo *fifo = &track->mICStream->share->fifo;
-    size_t frames = (fifo->size - fifo_avail(fifo))
-                  / (CODEC_CHANNELS * sizeof(int16_t));
+    size_t frames = queuedFrames(track);
     return k_uptime_get() + DIV_ROUND_UP(frames * MSEC_PER_SEC, DSP_SAMPLE_RATE)
          + track->mLatency + DRAIN_MARGIN_MS;
 }
@@ -1072,8 +1067,8 @@ static void finishOutputs(AudioTrack *track)
 }
 
 /**
- * Time until the worker has something to do: the next playback frame, or the
- * next capture poll. Call with audioMutex held.
+ * Time until the worker looks again at the DSP FIFOs. Polling at half a
+ * frame keeps the playback FIFO from running dry. Call with audioMutex held.
  *
  * @return the timeout, K_FOREVER while nothing is captured or played.
  */
@@ -1082,11 +1077,7 @@ static k_timeout_t workerTimeout(void)
     if (!captureRunning && !playbackRunning)
         return K_FOREVER;
 
-    int64_t wait = CAPTURE_POLL_MS;
-    if (playbackRunning)
-        wait = MIN(wait, playbackDeadline - k_uptime_get());
-
-    return K_MSEC(MAX(wait, 1));
+    return K_MSEC(CAPTURE_POLL_MS);
 }
 
 /**

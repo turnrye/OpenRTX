@@ -187,6 +187,8 @@ int16_t dsp_lowPassInterpolate(struct lowPassInterpolator *state,
  * @param state: pointer to the interpolator state.
  */
 void dsp_lowPassInterpolatorTerminate(struct lowPassInterpolator *state);
+
+/**
  * Number of windows over which the AGC tracks the noise floor.
  */
 #define DSP_AGC_WINDOWS 4
