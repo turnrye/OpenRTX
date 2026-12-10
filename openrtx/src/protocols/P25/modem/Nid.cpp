@@ -8,6 +8,7 @@
 #include "hwconfig.h"
 #include "core/bch.hpp"
 #include "core/galois.hpp"
+#include "core/reciprocal_field.hpp"
 
 #ifdef CONFIG_P25
 
@@ -24,8 +25,11 @@ namespace
  * 64-bit NID, bit n (MSB first) is: n < 16 the coefficient of x^(47 + n),
  * the information bits; 16 <= n < 63 the coefficient of x^(n - 16), the
  * parity bits; n = 63 the parity bit.
+ *
+ * That field is GF(2^6) on x^6 + x + 1, the field of the hex bit codes, seen
+ * through 1 / alpha: one set of tables serves both codes.
  */
-using Field = GaloisField<6, 0x61>;
+using Field = ReciprocalField<GaloisField<6, 0x43>>;
 
 // g(x) coefficients, bit i = coefficient of x^i (degree 47), the LCM of the
 // minimal polynomials of alpha^1 .. alpha^22 over the field above.

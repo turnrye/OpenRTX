@@ -44,6 +44,18 @@ public:
     }
 
     /**
+     * Power of the primitive element for a reduced exponent, without the
+     * reduction of exp().
+     *
+     * @param i: the exponent, at most 2 ORDER - 1.
+     * @return alpha^i.
+     */
+    static uint8_t expReduced(const unsigned i)
+    {
+        return TABLES.exp[i];
+    }
+
+    /**
      * Logarithm of an element.
      *
      * @param a: the element.

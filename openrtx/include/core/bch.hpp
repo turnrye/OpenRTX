@@ -93,7 +93,7 @@ public:
                 if (reg[i] == Field::LOG_ZERO)
                     continue;
 
-                value ^= Field::exp(reg[i]);
+                value ^= Field::expReduced(reg[i]);
                 reg[i] = (reg[i] >= i) ? (reg[i] - i) : (reg[i] + N - i);
             }
 
