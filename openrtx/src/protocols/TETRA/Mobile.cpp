@@ -11,11 +11,12 @@
 using namespace TETRA;
 
 constexpr size_t Mobile::QUEUE_SIZE;
-constexpr uint8_t Mobile::ANSWER_FRAMES;
-constexpr uint8_t Mobile::ATTEMPTS;
-constexpr uint8_t Mobile::ACCESS_SPREAD;
+constexpr uint16_t Mobile::ANSWER_FRAMES;
 constexpr uint16_t Mobile::RETRY_FRAMES;
 constexpr uint16_t Mobile::SETUP_FRAMES;
+constexpr uint8_t Mobile::FRAME_SHORT;
+constexpr uint8_t Mobile::FRAME_LONG;
+constexpr uint8_t Mobile::IMMEDIATE;
 constexpr size_t Mobile::TEXT_SIZE;
 
 static constexpr uint8_t MM_D_AUTHENTICATION = 1; ///< Downlink MM PDU type.
@@ -23,6 +24,34 @@ static constexpr uint8_t SDS_TL_TEXT = 0x82;      ///< Text messaging, SDS-TL.
 static constexpr uint8_t SDS_TL_REPORT = 1;       ///< SDS-REPORT.
 static constexpr uint8_t REPORT_FAILED = 0x20;    ///< Status from here: failed.
 static constexpr size_t REPORT_BITS = 32;         ///< Up to the reference.
+
+// Broadcasts and grants of the MAC, as the receiver reports them
+static constexpr uint8_t MAC_SYSINFO = 0;
+static constexpr uint8_t MAC_ACCESS_DEFINE = 1;
+static constexpr uint8_t MAC_SLOT_GRANT = 2;
+static constexpr size_t SYSINFO_OPTION = 60;   ///< Bit of its option flag.
+static constexpr uint8_t OPTION_ACCESS_A = 2;  ///< Default for code A.
+static constexpr size_t DEFINE_CODE = 5;       ///< Bit of the access code.
+static constexpr size_t ACCESS_BITS = 13;      ///< IMM, WT, Nu, factor.
+static constexpr uint8_t GRANT_WAIT_MORE = 15; ///< Granting delay: not yet.
+
+// Basic link PDU types, two low bits, and where their numbers are
+static constexpr uint8_t LLC_ADATA = 0;
+static constexpr uint8_t LLC_DATA = 1;
+static constexpr uint8_t LLC_ACK = 3;
+static constexpr size_t LLC_HEADER_BITS = 5; ///< The type and one number.
+
+/**
+ * Read bits of a packed buffer, the first one on top.
+ */
+static uint32_t bitsAt(const uint8_t *data, const size_t at, const size_t count)
+{
+    uint32_t value = 0;
+    for (size_t i = at; i < (at + count); i++)
+        value = (value << 1) | ((data[i / 8] >> (7 - (i % 8))) & 1);
+
+    return value;
+}
 
 Mobile::Mobile()
 {
@@ -47,16 +76,23 @@ void Mobile::init(const uint32_t issi, const uint32_t gssi)
 
 void Mobile::reset()
 {
+    access = { IMMEDIATE, DEFAULT_WAIT, DEFAULT_SENDINGS, false, false };
     builtBlocks = 0;
     call = 0;
     timer = 0;
     queued = 0;
-    attempts = 0;
+    answerWait = 0;
     sendings = 0;
     wait = 0;
     cause = 0;
+    number = 0;
+    ackNumber = 0;
     current = State::NO_CELL;
     awaiting = false;
+    needGrant = false;
+    granted = false;
+    ackOwed = false;
+    ackBuilt = false;
     groupAttached = false;
     groupCall = false;
     pttHeld = false;
@@ -88,14 +124,7 @@ void Mobile::event(const struct tetra_event &ev)
             break;
 
         case TETRA_EV_PDU:
-            // What authentication asks for cannot be answered here
-            if ((ev.u.pdu.proto == TETRA_PROTO_MM)
-                && (ev.u.pdu.type == MM_D_AUTHENTICATION)
-                && (ev.u.pdu.addr == issi)) {
-                queued = 0;
-                awaiting = false;
-                current = State::AUTHENTICATION;
-            }
+            onPdu(ev.u.pdu);
             break;
 
         case TETRA_EV_CALL:
@@ -116,26 +145,23 @@ void Mobile::frame()
     if (wait > 0)
         wait--;
 
-    if (timer > 0) {
-        timer--;
-        if (timer == 0) {
-            // The registration is tried again, a call that never connected
-            // is given up
-            if (current == State::REJECTED)
-                registerNow();
-            else if (current == State::CALLING)
-                current = State::IDLE;
-        }
+    if ((timer > 0) && (--timer == 0))
+        timedOut();
+
+    // What was sent waits for its grant or its acknowledgement
+    if ((needGrant == false) && (awaiting == false))
+        return;
+
+    if ((answerWait > 0) && (--answerWait > 0))
+        return;
+
+    needGrant = false;
+    awaiting = false;
+    if (sendings < access.sendings) {
+        wait = randomWait(false);
+        return;
     }
 
-    if ((awaiting == false) || (queued == 0))
-        return;
-
-    // The head of the queue was sent and waits for its answer
-    if (--attempts > 0)
-        return;
-
-    awaiting = false;
     gaveUp();
 }
 
@@ -158,6 +184,7 @@ bool Mobile::ptt(const bool pressed, const uint32_t dst, const bool group)
             if (push({ 0, call, Kind::TX_DEMAND, false }) == false)
                 return false;
 
+            timer = ANSWER_FRAMES;
             current = State::DEMANDING;
             return true;
         }
@@ -170,7 +197,9 @@ bool Mobile::ptt(const bool pressed, const uint32_t dst, const bool group)
         push({ 0, call, Kind::TX_CEASED, false });
         current = State::IN_CALL;
     } else if (current == State::DEMANDING) {
-        answered(Kind::TX_DEMAND);
+        // Granted or not, the talk is over
+        push({ 0, call, Kind::TX_CEASED, false });
+        timer = 0;
         current = State::IN_CALL;
     }
 
@@ -185,6 +214,7 @@ bool Mobile::answer()
     if (push({ 0, call, Kind::CONNECT, false }) == false)
         return false;
 
+    timer = ANSWER_FRAMES;
     current = State::ANSWERING;
     return true;
 }
@@ -201,9 +231,7 @@ bool Mobile::hangUp()
         return false;
 
     // What still waited belonged to the call
-    queued = 0;
-    awaiting = false;
-    builtBlocks = 0;
+    clearQueue();
     push({ 0, call, Kind::DISCONNECT, false });
     timer = 0;
     current = State::IDLE;
@@ -241,7 +269,18 @@ bool Mobile::sendText(const uint32_t dst, const char *text)
 
 const MobileUplink *Mobile::pending(size_t &blocks)
 {
-    if ((queued == 0) || awaiting || (wait > 0))
+    const bool busy = awaiting || needGrant || granted;
+
+    // What the cell sent in the acknowledged service is answered first,
+    // unless a message of ours is half way out
+    if (ackOwed && (needGrant == false) && (granted == false)) {
+        blocks = uplink.acknowledge(ackNumber);
+        builtBlocks = 0;
+        ackBuilt = true;
+        return &uplink;
+    }
+
+    if ((queued == 0) || busy || (wait > 0))
         return nullptr;
 
     if (builtBlocks == 0)
@@ -253,17 +292,42 @@ const MobileUplink *Mobile::pending(size_t &blocks)
 
 void Mobile::sent()
 {
-    if (queued == 0)
-        return;
-
-    if (expectsAnswer(queue[0].kind) == false) {
-        pop();
+    if (ackBuilt) {
+        ackBuilt = false;
+        ackOwed = false;
         return;
     }
 
-    // Repeated after a wait, as long as no answer comes
+    if ((queued == 0) || (builtBlocks == 0))
+        return;
+
+    // The rest of a long message waits for the slots the cell grants; then,
+    // or at once, the wait for the acknowledgement
+    sendings++;
+    answerWait = access.wait;
+    if (builtBlocks > 1)
+        needGrant = true;
+    else
+        awaiting = true;
+}
+
+const MobileUplink *Mobile::continuation(size_t &blocks)
+{
+    if ((granted == false) || (builtBlocks < 2))
+        return nullptr;
+
+    blocks = builtBlocks;
+    return &uplink;
+}
+
+void Mobile::continued()
+{
+    if (granted == false)
+        return;
+
+    granted = false;
     awaiting = true;
-    attempts = ANSWER_FRAMES + randomWait();
+    answerWait = access.wait;
 }
 
 bool Mobile::push(const Request &request)
@@ -273,9 +337,8 @@ bool Mobile::push(const Request &request)
 
     if (queued == 0) {
         builtBlocks = 0;
-        attempts = 0;
         sendings = 0;
-        wait = randomWait();
+        wait = randomWait(true);
     }
 
     queue[queued++] = request;
@@ -287,14 +350,33 @@ void Mobile::pop()
     if (queued == 0)
         return;
 
+    // A message that went out used its number in the link
+    if (sendings > 0)
+        number ^= 1;
+
     queued--;
     for (uint8_t i = 0; i < queued; i++)
         queue[i] = queue[i + 1];
 
     builtBlocks = 0;
     awaiting = false;
+    needGrant = false;
+    granted = false;
     sendings = 0;
-    wait = (queued > 0) ? randomWait() : 0;
+    wait = (queued > 0) ? randomWait(true) : 0;
+}
+
+void Mobile::clearQueue()
+{
+    if ((queued > 0) && (sendings > 0))
+        number ^= 1;
+
+    queued = 0;
+    builtBlocks = 0;
+    awaiting = false;
+    needGrant = false;
+    granted = false;
+    sendings = 0;
 }
 
 void Mobile::answered(const Kind kind)
@@ -307,7 +389,7 @@ size_t Mobile::build()
 {
     const Request &head = queue[0];
 
-    sendings++;
+    uplink.setNumber(number);
     switch (head.kind) {
         case Kind::LOCATION:
             return uplink.locationUpdate(MobileUplink::Update::ATTACH);
@@ -331,29 +413,15 @@ size_t Mobile::build()
     }
 }
 
-bool Mobile::expectsAnswer(const Kind kind)
-{
-    return (kind == Kind::LOCATION) || (kind == Kind::ATTACH)
-        || (kind == Kind::SETUP) || (kind == Kind::CONNECT)
-        || (kind == Kind::TX_DEMAND);
-}
-
 void Mobile::gaveUp()
 {
-    // Sent again, until it was sent often enough
-    if (sendings < ATTEMPTS) {
-        builtBlocks = 0;
-        wait = randomWait();
-        return;
-    }
-
     const Kind kind = queue[0].kind;
     pop();
     switch (kind) {
         case Kind::LOCATION:
         case Kind::ATTACH:
             // The cell does not answer: wait, then register again
-            queued = 0;
+            clearQueue();
             cause = 0;
             timer = RETRY_FRAMES;
             current = State::REJECTED;
@@ -363,14 +431,130 @@ void Mobile::gaveUp()
             current = State::IDLE;
             break;
         case Kind::CONNECT:
+            timer = 0;
             current = State::IDLE;
             break;
         case Kind::TX_DEMAND:
+            timer = 0;
+            current = State::IN_CALL;
+            break;
+        case Kind::TEXT:
+            report = Delivery::FAILED;
+            break;
+        default:
+            break;
+    }
+}
+
+void Mobile::timedOut()
+{
+    switch (current) {
+        case State::REGISTERING:
+        case State::ATTACHING:
+            // Acknowledged and never answered
+            clearQueue();
+            cause = 0;
+            timer = RETRY_FRAMES;
+            current = State::REJECTED;
+            break;
+        case State::REJECTED:
+            registerNow();
+            break;
+        case State::CALLING:
+        case State::ANSWERING:
+            answered((current == State::CALLING) ? Kind::SETUP : Kind::CONNECT);
+            current = State::IDLE;
+            break;
+        case State::DEMANDING:
+            answered(Kind::TX_DEMAND);
             current = State::IN_CALL;
             break;
         default:
             break;
     }
+}
+
+void Mobile::linkAcknowledged(const uint8_t received)
+{
+    if ((queued == 0) || (sendings == 0) || (received != number))
+        return;
+
+    if ((awaiting == false) && (needGrant == false) && (granted == false))
+        return;
+
+    // The cell has the message: what it answers at layer 3 has its own wait
+    pop();
+}
+
+void Mobile::onPdu(const struct tetra_pdu &pdu)
+{
+    if (pdu.proto == TETRA_PROTO_MM) {
+        // What authentication asks for cannot be answered here
+        if ((pdu.type == MM_D_AUTHENTICATION) && (pdu.addr == issi)) {
+            clearQueue();
+            timer = 0;
+            current = State::AUTHENTICATION;
+        }
+        return;
+    }
+
+    if (pdu.proto == TETRA_PROTO_LLC) {
+        if ((pdu.addr != issi) || (pdu.nbits < LLC_HEADER_BITS))
+            return;
+
+        // BL-ADATA: N(R) then N(S); BL-DATA: N(S); BL-ACK: N(R)
+        const uint8_t type = pdu.type & 3;
+        const uint8_t first = bitsAt(pdu.data, 4, 1);
+        if (type == LLC_ACK) {
+            linkAcknowledged(first);
+        } else if ((type == LLC_ADATA) && (pdu.nbits > LLC_HEADER_BITS)) {
+            linkAcknowledged(first);
+            ackNumber = bitsAt(pdu.data, 5, 1);
+            ackOwed = true;
+        } else if (type == LLC_DATA) {
+            ackNumber = first;
+            ackOwed = true;
+        }
+        return;
+    }
+
+    if (pdu.proto != TETRA_PROTO_MGMT)
+        return;
+
+    if (pdu.type == MAC_SLOT_GRANT) {
+        // Capacity allocation, then the granting delay
+        const bool later = (bitsAt(pdu.data, 4, 4) == GRANT_WAIT_MORE);
+        if ((pdu.addr == issi) && needGrant && (later == false)) {
+            needGrant = false;
+            granted = true;
+        }
+        return;
+    }
+
+    // The random access parameters of access code A, which a mobile has
+    // unless the cell gave it another: an ACCESS-DEFINE, and until one is
+    // heard the default in the SYSINFO
+    size_t at = 0;
+    if ((pdu.type == MAC_SYSINFO) && (access.defined == false)
+        && (pdu.nbits >= (SYSINFO_OPTION + 2 + ACCESS_BITS))
+        && (bitsAt(pdu.data, SYSINFO_OPTION, 2) == OPTION_ACCESS_A))
+        at = SYSINFO_OPTION + 2;
+    else if ((pdu.type == MAC_ACCESS_DEFINE)
+             && (pdu.nbits >= (DEFINE_CODE + 2 + ACCESS_BITS))
+             && (bitsAt(pdu.data, DEFINE_CODE, 2) == 0))
+        at = DEFINE_CODE + 2;
+    if (at == 0)
+        return;
+
+    access.defined = (pdu.type == MAC_ACCESS_DEFINE);
+    access.immediate = bitsAt(pdu.data, at, 4);
+    access.wait = bitsAt(pdu.data, at + 4, 4);
+    access.sendings = bitsAt(pdu.data, at + 8, 4);
+    access.longFrame = (bitsAt(pdu.data, at + 12, 1) != 0);
+    if (access.wait == 0)
+        access.wait = 1;
+    if (access.sendings == 0)
+        access.sendings = 1;
 }
 
 void Mobile::onMobility(const struct tetra_mm &mm)
@@ -381,9 +565,11 @@ void Mobile::onMobility(const struct tetra_mm &mm)
                 break;
 
             answered(Kind::LOCATION);
+            timer = 0;
             current = State::IDLE;
             if (gssi != 0) {
                 push({ gssi, 0, Kind::ATTACH, true });
+                timer = ANSWER_FRAMES;
                 current = State::ATTACHING;
             }
             break;
@@ -392,8 +578,7 @@ void Mobile::onMobility(const struct tetra_mm &mm)
             if (current != State::REGISTERING)
                 break;
 
-            queued = 0;
-            awaiting = false;
+            clearQueue();
             cause = mm.cause;
             timer = RETRY_FRAMES;
             current = State::REJECTED;
@@ -410,6 +595,7 @@ void Mobile::onMobility(const struct tetra_mm &mm)
 
             answered(Kind::ATTACH);
             groupAttached = (mm.group_reject == false);
+            timer = 0;
             current = State::IDLE;
             break;
 
@@ -443,6 +629,7 @@ void Mobile::onCall(const struct tetra_call &event)
                     push({ 0, call, Kind::TX_CEASED, false });
             } else if ((current == State::ANSWERING) && ours) {
                 answered(Kind::CONNECT);
+                timer = 0;
                 current = State::IN_CALL;
             }
             break;
@@ -464,12 +651,14 @@ void Mobile::onCall(const struct tetra_call &event)
             if (event.src_ssi == issi) {
                 if (current == State::DEMANDING) {
                     answered(Kind::TX_DEMAND);
+                    timer = 0;
                     current = State::TALKING;
                 }
             } else if ((current == State::DEMANDING)
                        || (current == State::TALKING)) {
                 // Given to another party
                 answered(Kind::TX_DEMAND);
+                timer = 0;
                 current = State::IN_CALL;
             }
             break;
@@ -483,9 +672,7 @@ void Mobile::onCall(const struct tetra_call &event)
             if (ours
                 || ((current == State::CALLING) && (call == 0)
                     && event.addressed)) {
-                queued = 0;
-                awaiting = false;
-                builtBlocks = 0;
+                clearQueue();
                 timer = 0;
                 call = 0;
                 current = State::IDLE;
@@ -514,19 +701,25 @@ void Mobile::onShortData(const struct tetra_sds &sds)
 
 void Mobile::registerNow()
 {
-    queued = 0;
-    awaiting = false;
-    builtBlocks = 0;
-    timer = 0;
+    clearQueue();
     call = 0;
     groupAttached = false;
     push({ 0, 0, Kind::LOCATION, false });
+    timer = ANSWER_FRAMES;
     current = State::REGISTERING;
 }
 
-uint8_t Mobile::randomWait()
+uint8_t Mobile::randomWait(const bool first)
 {
-    random = (random * 1664525u) + 1013904223u;
+    // A first sending may go at once where the cell allows it. Any other
+    // is drawn over an access frame, whose base length the cell gives in
+    // the access field of each slot, which the receiver does not report:
+    // four opportunities are assumed, times four with the long factor
+    if (first && (access.immediate != 0))
+        return 0;
 
-    return static_cast<uint8_t>((random >> 24) % ACCESS_SPREAD);
+    random = (random * 1664525u) + 1013904223u;
+    const uint8_t length = access.longFrame ? FRAME_LONG : FRAME_SHORT;
+
+    return static_cast<uint8_t>(1 + ((random >> 24) % length));
 }

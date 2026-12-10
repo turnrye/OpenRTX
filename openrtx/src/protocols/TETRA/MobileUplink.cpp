@@ -17,6 +17,9 @@ constexpr size_t MobileUplink::FULL_BITS;
 constexpr size_t MobileUplink::BLOCKS_MAX;
 constexpr size_t MobileUplink::TEXT_MAX;
 constexpr size_t MobileUplink::BURST_BITS;
+constexpr size_t MobileUplink::NORMAL_BITS;
+constexpr size_t MobileUplink::STOLEN_BITS;
+constexpr size_t MobileUplink::SPEECH_BITS;
 
 /* Mobility management PDU types of the uplink, clause 16.10.39 */
 enum mmType {
@@ -45,7 +48,9 @@ static constexpr uint8_t REPORT_RECEIVED = 1;  ///< Report when received.
 static constexpr uint8_t CODING_LATIN1 = 1;    ///< ISO 8859-1.
 static constexpr uint8_t ELEMENT_GROUP_UL = 8; ///< Group identity uplink.
 
-MobileUplink::MobileUplink() : sduBits(0), issi(0)
+static constexpr size_t BLOCK_CODED = 216;     ///< Coded bits of half a burst.
+
+MobileUplink::MobileUplink() : sduBits(0), issi(0), sendNumber(0)
 {
 }
 
@@ -57,6 +62,16 @@ void MobileUplink::init(const uint32_t issi)
 {
     this->issi = issi;
     sduBits = 0;
+    sendNumber = 0;
+}
+
+size_t MobileUplink::acknowledge(const uint8_t number)
+{
+    sduBits = 0;
+    put(LLC_BL_ACK, 4);
+    put(number & 1, 1);
+
+    return finish();
 }
 
 size_t MobileUplink::locationUpdate(const Update type)
@@ -223,10 +238,82 @@ void MobileUplink::controlBurst(const Block &block, const uint16_t mcc,
     tetra_tmo_build_cb(burst, coded);
 }
 
+bool MobileUplink::stolen(Block &block) const
+{
+    // MAC-DATA: type, fill bit, not encrypted, our short identity, then
+    // the length in octets
+    static constexpr size_t DATA_HEADER = 2 + 1 + 1 + 2 + 24 + 1 + 6;
+    const size_t bits = DATA_HEADER + sduBits;
+    const size_t octets = (bits + 7) / 8;
+    if ((octets * 8) > STOLEN_BITS)
+        return false;
+
+    const bool fill = ((octets * 8) != bits);
+    block.bits.fill(0);
+    block.length = STOLEN_BITS;
+    block.bits[2] = fill ? 1 : 0;
+
+    size_t at = 6;
+    for (uint8_t bit = 24; bit > 0; bit--)
+        block.bits[at++] = (issi >> (bit - 1)) & 1;
+    at++; // a length follows
+    for (uint8_t bit = 6; bit > 0; bit--)
+        block.bits[at++] = (octets >> (bit - 1)) & 1;
+    for (size_t i = 0; i < sduBits; i++)
+        block.bits[at++] = sdu[i];
+    if (fill)
+        block.bits[at] = 1;
+
+    // What is left of the half slot reads as a null PDU
+    return true;
+}
+
+void MobileUplink::stealingBurst(const Block &block, const uint8_t *speech,
+                                 const uint16_t mcc, const uint16_t mnc,
+                                 const uint8_t colour,
+                                 uint8_t burst[NORMAL_BITS])
+{
+    const uint32_t scrambling =
+        tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour));
+    uint8_t first[BLOCK_CODED];
+    uint8_t second[BLOCK_CODED];
+
+    tetra_encode_sch(TETRA_SCH_H, block.bits.data(), scrambling, first);
+    tetra_speech_encode_half(speech, second);
+    tetra_scramble(second, sizeof(second), scrambling);
+    tetra_tmo_build_nub(burst, first, second, true);
+}
+
+void MobileUplink::normalBurst(const Block &block, const uint16_t mcc,
+                               const uint16_t mnc, const uint8_t colour,
+                               uint8_t burst[NORMAL_BITS])
+{
+    uint8_t coded[2 * BLOCK_CODED];
+
+    tetra_encode_sch(TETRA_SCH_F, block.bits.data(),
+                     tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour)),
+                     coded);
+    tetra_tmo_build_nub(burst, coded, &coded[BLOCK_CODED], false);
+}
+
+void MobileUplink::trafficBurst(const uint8_t *first, const uint8_t *second,
+                                const uint16_t mcc, const uint16_t mnc,
+                                const uint8_t colour,
+                                uint8_t burst[NORMAL_BITS])
+{
+    uint8_t coded[2 * BLOCK_CODED];
+
+    tetra_speech_encode_slot(first, second, coded);
+    tetra_scramble(coded, sizeof(coded),
+                   tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour)));
+    tetra_tmo_build_nub(burst, coded, &coded[BLOCK_CODED], false);
+}
+
 void MobileUplink::begin(const uint8_t protocol)
 {
     sduBits = 0;
-    put(LLC_BL_UDATA, 4);
+    put(LLC_BL_DATA, 4);
+    put(sendNumber, 1);
     put(protocol, 3);
 }
 

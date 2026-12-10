@@ -24,23 +24,30 @@ namespace TETRA
  * EN 300 392-2 (clauses 14.7 and 16.9), in the basic link of the LLC
  * (clause 21) and the MAC PDUs of the uplink (clause 21.4).
  *
+ * The messages go in the acknowledged service of the basic link (BL-DATA),
+ * numbered by setNumber(); acknowledge() builds the BL-ACK for what the
+ * cell sent in that service.
+ *
  * A message goes in a MAC-ACCESS on the control uplink burst when it fits
  * there, which the call control messages do. A longer one starts in a
  * MAC-ACCESS that asks for capacity and goes on in MAC-FRAG and MAC-END on
  * the slots the cell then grants.
  *
- * This is the message layer only. Sending the blocks at the right time
- * (random access, the grants of the cell) and the procedures around them
- * are not here: see docs/tetra.md.
+ * The blocks are channel coded into the bursts of the uplink by
+ * controlBurst(), normalBurst() and trafficBurst(). When they are sent is
+ * not decided here: see TETRA::Mobile and docs/tetra.md.
  */
 class MobileUplink
 {
 public:
-    static constexpr size_t HALF_BITS = 92;   ///< Bits of an SCH/HU block.
-    static constexpr size_t FULL_BITS = 268;  ///< Bits of an SCH/F block.
-    static constexpr size_t BLOCKS_MAX = 6;   ///< Blocks of one message.
-    static constexpr size_t TEXT_MAX = 120;   ///< Characters of a text.
-    static constexpr size_t BURST_BITS = 206; ///< Bits of a control burst.
+    static constexpr size_t HALF_BITS = 92;    ///< Bits of an SCH/HU block.
+    static constexpr size_t FULL_BITS = 268;   ///< Bits of an SCH/F block.
+    static constexpr size_t STOLEN_BITS = 124; ///< Bits of an STCH block.
+    static constexpr size_t BLOCKS_MAX = 6;    ///< Blocks of one message.
+    static constexpr size_t TEXT_MAX = 120;    ///< Characters of a text.
+    static constexpr size_t BURST_BITS = 206;  ///< Bits of a control burst.
+    static constexpr size_t NORMAL_BITS = 462; ///< Bits of a normal burst.
+    static constexpr size_t SPEECH_BITS = 137; ///< Bits of a speech frame.
 
     /**
      * One block of the uplink.
@@ -75,6 +82,25 @@ public:
      * @param issi: individual identity of the station.
      */
     void init(const uint32_t issi);
+
+    /**
+     * Set the number the next messages carry in the link, N(S).
+     *
+     * @param number: zero or one.
+     */
+    void setNumber(const uint8_t number)
+    {
+        sendNumber = number & 1;
+    }
+
+    /**
+     * BL-ACK: acknowledge a message the cell sent in the acknowledged
+     * service.
+     *
+     * @param number: the N(S) of that message.
+     * @return number of blocks of the message.
+     */
+    size_t acknowledge(const uint8_t number);
 
     /**
      * U-LOCATION UPDATE DEMAND: register with the cell.
@@ -177,6 +203,57 @@ public:
                              const uint16_t mnc, const uint8_t colour,
                              uint8_t burst[BURST_BITS]);
 
+    /**
+     * The last message as one block for a stolen half slot of the traffic
+     * channel, a MAC-DATA on the STCH: how a station that talks signals.
+     *
+     * @param block: the block, of STOLEN_BITS.
+     * @return false if the message does not fit in a half slot.
+     */
+    bool stolen(Block &block) const;
+
+    /**
+     * Channel code a normal uplink burst of traffic whose first half is
+     * stolen for signalling; the second keeps one speech frame.
+     *
+     * @param block: block of STOLEN_BITS for the first half.
+     * @param speech: SPEECH_BITS bits of the speech frame.
+     * @param mcc: country code of the cell.
+     * @param mnc: network code of the cell.
+     * @param colour: colour code of the cell.
+     * @param burst: NORMAL_BITS bits, one per element.
+     */
+    static void stealingBurst(const Block &block, const uint8_t *speech,
+                              const uint16_t mcc, const uint16_t mnc,
+                              const uint8_t colour, uint8_t burst[NORMAL_BITS]);
+
+    /**
+     * Channel code a block of FULL_BITS into a normal uplink burst.
+     *
+     * @param block: the block.
+     * @param mcc: country code of the cell.
+     * @param mnc: network code of the cell.
+     * @param colour: colour code of the cell.
+     * @param burst: NORMAL_BITS bits, one per element.
+     */
+    static void normalBurst(const Block &block, const uint16_t mcc,
+                            const uint16_t mnc, const uint8_t colour,
+                            uint8_t burst[NORMAL_BITS]);
+
+    /**
+     * Channel code two speech frames into a normal uplink burst of traffic.
+     *
+     * @param first: SPEECH_BITS bits of the first frame.
+     * @param second: those of the second.
+     * @param mcc: country code of the cell.
+     * @param mnc: network code of the cell.
+     * @param colour: colour code of the cell.
+     * @param burst: NORMAL_BITS bits, one per element.
+     */
+    static void trafficBurst(const uint8_t *first, const uint8_t *second,
+                             const uint16_t mcc, const uint16_t mnc,
+                             const uint8_t colour, uint8_t burst[NORMAL_BITS]);
+
 private:
     /**
      * Start a message: the LLC header and the protocol discriminator.
@@ -231,7 +308,8 @@ private:
     static constexpr size_t SDU_MAX = 1200;     ///< Bits of a message.
     static constexpr uint8_t PROTO_MM = 1;      ///< Mobility management.
     static constexpr uint8_t PROTO_CMCE = 2;    ///< Call control.
-    static constexpr uint8_t LLC_BL_UDATA = 2;  ///< Unacknowledged data.
+    static constexpr uint8_t LLC_BL_DATA = 1;   ///< Acknowledged data.
+    static constexpr uint8_t LLC_BL_ACK = 3;    ///< Acknowledgement.
     static constexpr size_t ACCESS_HEADER = 30; ///< MAC-ACCESS, whole SDU.
     static constexpr size_t ACCESS_FRAG = 36;   ///< MAC-ACCESS, a start.
     static constexpr size_t FRAG_HEADER = 4;    ///< MAC-FRAG.
@@ -241,6 +319,7 @@ private:
     std::array<uint8_t, SDU_MAX> sdu;           ///< The message being built.
     size_t sduBits;                             ///< Its length so far.
     uint32_t issi;                              ///< Our identity.
+    uint8_t sendNumber;                         ///< N(S) of the messages.
 };
 
 } // namespace TETRA

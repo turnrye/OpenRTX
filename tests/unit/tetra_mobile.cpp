@@ -41,6 +41,9 @@ static constexpr uint8_t MM_LOCATION = 2;   // U-LOCATION UPDATE DEMAND
 static constexpr uint8_t MM_ATTACH = 7;     // U-ATTACH/DETACH GROUP IDENTITY
 static constexpr uint8_t CAUSE_UNKNOWN = 1; // ITSI/ATSI unknown
 static constexpr size_t SECOND = 18;        // frames, about
+static constexpr size_t SENDINGS = 5;       // Nu of the test cell
+static constexpr uint8_t LLC_BL_DATA = 1;   // link header types
+static constexpr uint8_t LLC_BL_ACK = 3;
 static const char TEXT[] = "On my way, ten minutes";
 
 // How the base station of the test treats a registration
@@ -62,9 +65,15 @@ struct world {
     Mobile mobile;
     Admission admission = Admission::ACCEPT;
     uint32_t group = GROUP;
-    size_t deaf = 0;       // uplink messages the cell still misses
-    size_t uplinkMessages; // messages the mobile sent
-    size_t locations;      // location updates the cell heard
+    bool mute = false;            // the cell acknowledges nothing in the link
+    bool reports = true;          // the cell reports the delivery of a text
+    bool grants = true;           // the cell grants the slots asked for
+    std::vector<uint8_t> numbers; // N(S) of the messages the cell heard
+    std::vector<uint8_t> acks;    // N(R) of the acknowledgements it heard
+    size_t deaf = 0;              // uplink messages the cell still misses
+    bool hearing = true;          // the cell hears the current one
+    size_t uplinkMessages;        // messages the mobile sent
+    size_t locations;             // location updates the cell heard
     std::vector<struct tetra_call> calls; // call control the cell heard
     std::vector<uint16_t> statuses;       // statuses the cell heard
     std::vector<std::string> texts;       // texts the cell heard
@@ -83,6 +92,20 @@ static void onUplink(void *user, const struct tetra_event *ev)
 
     switch (ev->type) {
         case TETRA_EV_PDU:
+            if (ev->u.pdu.proto == TETRA_PROTO_LLC) {
+                // Type and number of a link header: a BL-DATA is
+                // acknowledged, a BL-ACK noted
+                const uint8_t header = ev->u.pdu.data[0] >> 3;
+                if ((header >> 1) == LLC_BL_DATA) {
+                    w->numbers.push_back(header & 1);
+                    if (w->mute == false)
+                        w->downlink.linkAck(ev->u.pdu.addr, header & 1);
+                } else if ((header >> 1) == LLC_BL_ACK) {
+                    w->acks.push_back(header & 1);
+                }
+                break;
+            }
+
             if (ev->u.pdu.proto != TETRA_PROTO_MM)
                 break;
 
@@ -124,7 +147,7 @@ static void onUplink(void *user, const struct tetra_event *ev)
                        && (tetra_sds_text_utf8(&text, utf8, sizeof(utf8))
                            >= 0)) {
                 w->texts.push_back(utf8);
-                if (text.report_req != 0)
+                if ((text.report_req != 0) && w->reports)
                     w->downlink.sdsReport(ev->u.sds.src_ssi, ev->u.sds.dst_ssi,
                                           text.msg_ref, 0);
             }
@@ -166,15 +189,26 @@ static std::unique_ptr<struct world> makeWorld(const uint32_t group = GROUP)
 
 // Give a message of the mobile to the uplink of the cell
 static void uplink(struct world &w, const MobileUplink &message,
-                   const size_t blocks)
+                   const size_t blocks, const bool rest)
 {
-    w.uplinkMessages++;
-    if (w.deaf > 0) {
-        w.deaf--;
-        return;
+    if (rest == false) {
+        w.uplinkMessages++;
+        w.hearing = (w.deaf == 0);
+        if (w.deaf > 0)
+            w.deaf--;
     }
 
-    for (size_t i = 0; i < blocks; i++) {
+    if (w.hearing == false)
+        return;
+
+    // The first block goes by random access; the others in the slot the
+    // cell grants for them
+    const size_t begin = rest ? 1 : 0;
+    const size_t end = rest ? blocks : 1;
+    if ((rest == false) && (blocks > 1) && w.grants)
+        w.downlink.slotGrant(OUR_ISSI);
+
+    for (size_t i = begin; i < end; i++) {
         const MobileUplink::Block &block = message[i];
         uint8_t packed[(MobileUplink::FULL_BITS + 7) / 8] = {};
         for (size_t bit = 0; bit < block.length; bit++)
@@ -198,8 +232,14 @@ static void run(struct world &w, const size_t frames)
         size_t blocks = 0;
         const MobileUplink *message = w.mobile.pending(blocks);
         if (message != nullptr) {
-            uplink(w, *message, blocks);
+            uplink(w, *message, blocks, false);
             w.mobile.sent();
+        }
+
+        message = w.mobile.continuation(blocks);
+        if (message != nullptr) {
+            uplink(w, *message, blocks, true);
+            w.mobile.continued();
         }
     }
 }
@@ -281,7 +321,7 @@ TEST_CASE("TETRA mobile repeats a registration the cell did not hear",
         w->deaf = 100;
         run(*w, 8 * SECOND);
         REQUIRE(w->mobile.state() == Mobile::State::REJECTED);
-        REQUIRE(w->uplinkMessages == 4);
+        REQUIRE(w->uplinkMessages == SENDINGS);
 
         w->deaf = 0;
         run(*w, 14 * SECOND);
@@ -380,7 +420,7 @@ TEST_CASE("TETRA mobile gives up a call the cell never answers",
     REQUIRE(w->mobile.ptt(true, GROUP, true));
     run(*w, 8 * SECOND);
     REQUIRE(w->mobile.state() == Mobile::State::IDLE);
-    REQUIRE(w->uplinkMessages == before + 4);
+    REQUIRE(w->uplinkMessages == before + SENDINGS);
 }
 
 TEST_CASE("TETRA mobile joins a group call and is granted the talk",
@@ -479,8 +519,8 @@ TEST_CASE("TETRA mobile is told when a text was not delivered",
     static constexpr uint8_t NOT_REACHABLE = 0x4A;
     auto w = registered();
 
-    // The cell loses the text, and reports the failure on its own
-    w->deaf = 1;
+    // The cell takes the text, and reports later what became of it
+    w->reports = false;
     REQUIRE(w->mobile.sendText(UNIT, TEXT));
     run(*w, SECOND);
     REQUIRE(w->mobile.delivery() == Mobile::Delivery::WAITING);
@@ -492,4 +532,107 @@ TEST_CASE("TETRA mobile is told when a text was not delivered",
     w->downlink.sdsReport(OUR_ISSI, UNIT, FIRST_REFERENCE, NOT_REACHABLE);
     run(*w, SECOND);
     REQUIRE(w->mobile.delivery() == Mobile::Delivery::FAILED);
+}
+
+TEST_CASE("TETRA mobile numbers its messages and acknowledges the cell's",
+          "[tetra][mobile]")
+{
+    auto w = makeWorld();
+    w->downlink.setAcknowledged(OUR_ISSI);
+    run(*w, 6 * SECOND);
+    REQUIRE(w->mobile.state() == Mobile::State::IDLE);
+
+    // Registration and attachment: N(S) 0 then 1, each sent once, and the
+    // acknowledgements of the two answers
+    REQUIRE(w->numbers == std::vector<uint8_t>{ 0, 1 });
+    REQUIRE(w->uplinkMessages == 4);
+
+    // The two answers of the cell came numbered, and were acknowledged
+    REQUIRE(w->acks == std::vector<uint8_t>{ 0, 1 });
+
+    // The acknowledgements do not use up the numbers of the mobile
+    REQUIRE(w->mobile.sendStatus(UNIT, STATUS));
+    run(*w, SECOND);
+    REQUIRE(w->statuses.size() == 1);
+    REQUIRE(w->numbers.back() == 0);
+}
+
+TEST_CASE("TETRA mobile sends again what the cell did not acknowledge",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+    const size_t before = w->uplinkMessages;
+
+    // Heard each time, never acknowledged: the same number each time
+    w->mute = true;
+    REQUIRE(w->mobile.sendStatus(UNIT, STATUS));
+    run(*w, 6 * SECOND);
+    REQUIRE(w->uplinkMessages == before + SENDINGS);
+    REQUIRE(w->statuses.size() == SENDINGS);
+    for (size_t i = 0; i < SENDINGS; i++)
+        REQUIRE(w->numbers[w->numbers.size() - 1 - i] == w->numbers.back());
+
+    // The next message has the next number
+    const uint8_t number = w->numbers.back();
+    w->mute = false;
+    REQUIRE(w->mobile.sendStatus(UNIT, STATUS));
+    run(*w, SECOND);
+    REQUIRE(w->uplinkMessages == before + SENDINGS + 1);
+    REQUIRE(w->numbers.back() != number);
+}
+
+TEST_CASE("TETRA mobile follows the random access parameters of the cell",
+          "[tetra][mobile]")
+{
+    static constexpr uint8_t ALWAYS_WAIT = 0; // IMM: draw a wait each time
+    static constexpr uint8_t WAIT = 3;        // WT
+    static constexpr uint8_t TWICE = 2;       // Nu
+    static constexpr uint8_t THRICE = 3;
+
+    SECTION("from the system information")
+    {
+        auto w = makeWorld(0);
+        w->downlink.setAccess(ALWAYS_WAIT, WAIT, TWICE, false);
+        w->deaf = 100;
+        run(*w, 8 * SECOND);
+        REQUIRE(w->mobile.state() == Mobile::State::REJECTED);
+        REQUIRE(w->uplinkMessages == TWICE);
+    }
+
+    SECTION("from an access definition")
+    {
+        auto w = registered();
+        const size_t before = w->uplinkMessages;
+
+        w->downlink.accessDefine(ALWAYS_WAIT, WAIT, THRICE, false);
+        run(*w, SECOND / 2);
+        w->deaf = 100;
+        REQUIRE(w->mobile.sendStatus(UNIT, STATUS));
+
+        // Not at once: the first sending waits for its draw
+        size_t blocks = 0;
+        REQUIRE(w->mobile.pending(blocks) == nullptr);
+        run(*w, 4 * SECOND);
+        REQUIRE(w->uplinkMessages == before + THRICE);
+    }
+}
+
+TEST_CASE("TETRA mobile keeps the rest of a long message for a granted slot",
+          "[tetra][mobile]")
+{
+    auto w = registered();
+    const size_t before = w->uplinkMessages;
+
+    // No slot is granted: the text is not complete, and starts again
+    w->grants = false;
+    REQUIRE(w->mobile.sendText(UNIT, TEXT));
+    run(*w, SECOND);
+    REQUIRE(w->texts.empty());
+    REQUIRE(w->uplinkMessages > before + 1);
+
+    w->grants = true;
+    run(*w, 2 * SECOND);
+    REQUIRE(w->texts.size() == 1);
+    REQUIRE(w->texts[0] == TEXT);
+    REQUIRE(w->mobile.delivery() == Mobile::Delivery::DELIVERED);
 }

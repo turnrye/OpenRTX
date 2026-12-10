@@ -28,7 +28,16 @@ static constexpr uint32_t MAC_BROADCAST = 2;
 static constexpr uint32_t ADDR_NULL = 0;
 static constexpr uint32_t ADDR_SSI = 1;
 static constexpr uint32_t ADDR_SSI_MARKER = 6;
+static constexpr uint32_t LLC_BL_DATA = 1;
 static constexpr uint32_t LLC_BL_UDATA = 2;
+static constexpr uint32_t LLC_BL_ACK = 3;
+static constexpr size_t LLC_TYPE_BITS = 4;
+static constexpr uint32_t BROADCAST_ACCESS_DEFINE = 1;
+static constexpr uint32_t ACCESS_DEFAULT_A = 2; // SYSINFO option field
+static constexpr uint32_t GRANT_ONE_SLOT = 1;   // capacity allocation
+static constexpr uint8_t ACCESS_IMMEDIATE = 15; // IMM: at once
+static constexpr uint8_t ACCESS_WAIT = 5;       // WT
+static constexpr uint8_t ACCESS_SENDINGS = 5;   // Nu
 static constexpr uint32_t MLE_CMCE = 2;
 static constexpr uint32_t MLE_MM = 1;
 static constexpr uint32_t PARTY_SSI = 1;
@@ -112,8 +121,11 @@ TetraDownlink::TetraDownlink(const uint16_t mcc, const uint16_t mnc,
                              const uint8_t colour, const uint16_t carrier) :
     lastFrame(SPEECH_BITS, 0),
     scrambling(tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour))),
-    mcc(mcc), mnc(mnc), carrier(carrier), colour(colour), tn(1), fn(17), mn(1),
-    trafficSlot(0), trafficMarker(0), synced(false)
+    acknowledged(0), mcc(mcc), mnc(mnc), carrier(carrier), colour(colour),
+    tn(1), fn(17), mn(1), trafficSlot(0), trafficMarker(0), linkNumber(0),
+    accessImmediate(ACCESS_IMMEDIATE), accessWait(ACCESS_WAIT),
+    accessSendings(ACCESS_SENDINGS), accessLong(false), grant(false),
+    synced(false)
 {
 }
 
@@ -266,6 +278,60 @@ void TetraDownlink::connect(const uint32_t dst, const uint16_t callId,
     resource(dst, pdu, TetraBits(), 0);
 }
 
+void TetraDownlink::setAcknowledged(const uint32_t issi)
+{
+    acknowledged = issi;
+}
+
+void TetraDownlink::setAccess(const uint8_t immediate, const uint8_t wait,
+                              const uint8_t sendings, const bool longFrame)
+{
+    accessImmediate = immediate;
+    accessWait = wait;
+    accessSendings = sendings;
+    accessLong = longFrame;
+}
+
+void TetraDownlink::accessDefine(const uint8_t immediate, const uint8_t wait,
+                                 const uint8_t sendings, const bool longFrame)
+{
+    TetraBits block;
+    block.put(MAC_BROADCAST, 2);
+    block.put(BROADCAST_ACCESS_DEFINE, 2);
+    block.put(0, 1 + 2); // common control channel, access code A
+    putAccess(block, immediate, wait, sendings, longFrame);
+    block.put(0, 2 + 3); // no optional field, filler
+
+    nullPdu(block);
+    block.fillTo(SCHF_BITS);
+    blocks.push_back(block.bits);
+}
+
+void TetraDownlink::linkAck(const uint32_t dst, const uint8_t number)
+{
+    TetraBits pdu;
+    pdu.put(LLC_BL_ACK, LLC_TYPE_BITS);
+    pdu.put(number & 1u, 1);
+    resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::slotGrant(const uint32_t dst)
+{
+    grant = true;
+    resource(dst, TetraBits(), TetraBits(), 0);
+}
+
+void TetraDownlink::putAccess(TetraBits &pdu, const uint8_t immediate,
+                              const uint8_t wait, const uint8_t sendings,
+                              const bool longFrame)
+{
+    pdu.put(immediate, 4);
+    pdu.put(wait, 4);
+    pdu.put(sendings, 4);
+    pdu.put(longFrame ? 1 : 0, 1);
+    pdu.put(0, 4 + 3); // time slot pointer, minimum priority
+}
+
 void TetraDownlink::txGranted(const uint32_t dst, const uint16_t callId,
                               const uint32_t talker, const bool toTalker)
 {
@@ -361,13 +427,28 @@ std::vector<uint8_t> TetraDownlink::take()
     return bits;
 }
 
-void TetraDownlink::resource(const uint32_t dst, const TetraBits &sdu,
+void TetraDownlink::resource(const uint32_t dst, const TetraBits &given,
                              const TetraBits &allocation, const uint8_t marker)
 {
+    // To the mobile that is sent to in the acknowledged service, the
+    // header of the unacknowledged one becomes a BL-DATA with its number
+    TetraBits sdu = given;
+    if ((dst == acknowledged) && (sdu.bits.size() > LLC_TYPE_BITS)
+        && (sdu.bits[2] == 1) && (sdu.bits[3] == 0)) {
+        TetraBits numbered;
+        numbered.put(LLC_BL_DATA, LLC_TYPE_BITS);
+        numbered.put(linkNumber, 1);
+        numbered.bits.insert(numbered.bits.end(),
+                             sdu.bits.begin() + LLC_TYPE_BITS, sdu.bits.end());
+        sdu = numbered;
+        linkNumber ^= 1;
+    }
+
     const bool hasAllocation = (allocation.bits.empty() == false);
     const size_t addrBits = (marker != 0) ? (SSI_BITS + 6) : SSI_BITS;
-    const size_t len = MAC_HEADER_BITS + addrBits + 3 + allocation.bits.size()
-                     + sdu.bits.size();
+    const size_t grantBits = grant ? 8 : 0;
+    const size_t len = MAC_HEADER_BITS + addrBits + 3 + grantBits
+                     + allocation.bits.size() + sdu.bits.size();
     const size_t octets = (len + 7) / 8;
 
     TetraBits block;
@@ -379,7 +460,13 @@ void TetraDownlink::resource(const uint32_t dst, const TetraBits &sdu,
     block.put(dst, SSI_BITS);
     if (marker != 0)
         block.put(marker, 6);
-    block.put(0, 1 + 1); // no power control, no slot granting
+    block.put(0, 1); // no power control
+    block.put(grant ? 1 : 0, 1);
+    if (grant) {
+        block.put(GRANT_ONE_SLOT, 4);
+        block.put(0, 4); // at the next opportunity
+    }
+    grant = false;
     block.put(hasAllocation ? 1 : 0, 1);
     block.put(allocation);
     block.put(sdu);
@@ -432,8 +519,9 @@ void TetraDownlink::slot()
         info.put(0, 3 + 1 + 2 + 3 + 4 + 4 + 4);
         info.put(0, 1);
         info.put(HYPERFRAME, 16);
-        info.put(2, 2);
-        info.put(0, 20);
+        info.put(ACCESS_DEFAULT_A, 2);
+        putAccess(info, accessImmediate, accessWait, accessSendings,
+                  accessLong);
         info.put(LOCATION_AREA, 14);
         info.put(0xFFFF, 16);
         info.put(0xD70, 12);

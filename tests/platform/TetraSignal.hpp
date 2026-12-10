@@ -154,6 +154,52 @@ public:
                  const bool acknowledge);
 
     /**
+     * Send what is addressed to one mobile in the acknowledged service of
+     * the link, BL-DATA, numbered in turn.
+     *
+     * @param issi: the mobile, or zero for none.
+     */
+    void setAcknowledged(const uint32_t issi);
+
+    /**
+     * Set the random access parameters the system information gives for
+     * access code A.
+     *
+     * @param immediate: IMM.
+     * @param wait: WT, in frames.
+     * @param sendings: Nu.
+     * @param longFrame: frame length factor.
+     */
+    void setAccess(const uint8_t immediate, const uint8_t wait,
+                   const uint8_t sendings, const bool longFrame);
+
+    /**
+     * Queue an ACCESS-DEFINE for access code A.
+     *
+     * @param immediate: IMM.
+     * @param wait: WT, in frames.
+     * @param sendings: Nu.
+     * @param longFrame: frame length factor.
+     */
+    void accessDefine(const uint8_t immediate, const uint8_t wait,
+                      const uint8_t sendings, const bool longFrame);
+
+    /**
+     * Queue a BL-ACK.
+     *
+     * @param dst: the mobile acknowledged.
+     * @param number: the N(S) of its message.
+     */
+    void linkAck(const uint32_t dst, const uint8_t number);
+
+    /**
+     * Queue the grant of a slot of the uplink.
+     *
+     * @param dst: the mobile it is granted to.
+     */
+    void slotGrant(const uint32_t dst);
+
+    /**
      * Queue a D-TX GRANTED.
      *
      * @param dst: the mobile or the group it is sent to.
@@ -248,6 +294,19 @@ private:
                   const TetraBits &allocation, const uint8_t marker);
 
     /**
+     * Put the random access parameters in a PDU.
+     *
+     * @param pdu: the PDU.
+     * @param immediate: IMM.
+     * @param wait: WT, in frames.
+     * @param sendings: Nu.
+     * @param longFrame: frame length factor.
+     */
+    static void putAccess(TetraBits &pdu, const uint8_t immediate,
+                          const uint8_t wait, const uint8_t sendings,
+                          const bool longFrame);
+
+    /**
      * Generate the next time slot.
      */
     void slot();
@@ -260,6 +319,7 @@ private:
     std::vector<uint8_t> lastFrame;          ///< Speech frame sent last.
     std::vector<uint8_t> out;                ///< Bits generated.
     uint32_t scrambling;                     ///< Scrambler seed of the cell.
+    uint32_t acknowledged;                   ///< Mobile sent BL-DATA, or 0.
     uint16_t mcc;                            ///< Country code.
     uint16_t mnc;                            ///< Network code.
     uint16_t carrier;                        ///< Main carrier.
@@ -269,6 +329,12 @@ private:
     uint8_t mn;                              ///< Multiframe, 1 to 60.
     uint8_t trafficSlot;                     ///< Slot of the traffic, or 0.
     uint8_t trafficMarker;                   ///< Its usage marker.
+    uint8_t linkNumber;                      ///< N(S) of the next BL-DATA.
+    uint8_t accessImmediate;                 ///< IMM of the cell.
+    uint8_t accessWait;                      ///< WT of the cell.
+    uint8_t accessSendings;                  ///< Nu of the cell.
+    bool accessLong;                         ///< Frame length factor.
+    bool grant;                              ///< Next resource grants a slot.
     bool synced;                             ///< A sync burst was sent.
 };
 

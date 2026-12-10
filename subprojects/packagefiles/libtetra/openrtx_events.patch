@@ -1,0 +1,83 @@
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Make the receiver report what a mobile station needs to transmit: the
+basic link headers that number or acknowledge, the broadcasts with the
+random access parameters and the slot granting element.
+
+--- a/src/l2/tmo_mac.c
++++ b/src/l2/tmo_mac.c
+@@ -22,6 +22,33 @@
+     tmo_emit(rx, &ev);
+ }
+ 
++/*
++ * OpenRTX: what the MAC tells a mobile about access, as it is. Type 0 is a
++ * SYSINFO, 1 an ACCESS-DEFINE, 2 the slot granting element of a resource.
++ */
++static void emit_broadcast(struct tetra_tmo_rx *rx, uint8_t type,
++                           uint32_t addr, const uint8_t *blk, unsigned s,
++                           unsigned e)
++{
++    struct tetra_event ev;
++    uint8_t tmp[34];
++    unsigned n = e - s;
++
++    if (n > sizeof(tmp) * 8)
++        n = sizeof(tmp) * 8;
++    memset(tmp, 0, sizeof(tmp));
++    bits_copy(tmp, 0, blk, s, n);
++
++    memset(&ev, 0, sizeof(ev));
++    ev.type = TETRA_EV_PDU;
++    ev.u.pdu.proto = TETRA_PROTO_MGMT;
++    ev.u.pdu.type = type;
++    ev.u.pdu.addr = addr;
++    ev.u.pdu.data = tmp;
++    ev.u.pdu.nbits = (uint16_t)n;
++    tmo_emit(rx, &ev);
++}
++
+ /* State derived from one serving cell must not leak into another. */
+ static void clear_cell_associations(struct tetra_tmo_rx *rx)
+ {
+@@ -523,8 +550,10 @@
+ #endif
+     if (br_get(&b, 1))
+         br_skip(&b, 4); /* power control */
+-    if (br_get(&b, 1))
++    if (br_get(&b, 1)) {
++        emit_broadcast(rx, 2, mi.ssi, blk, b.pos, b.pos + 8);
+         br_skip(&b, 8); /* basic slot granting */
++    }
+     ca_present = br_get(&b, 1);
+     if (ca_present) {
+ #if TETRA_ENABLE_CRYPTO
+@@ -796,9 +825,14 @@
+         case 2: {
+             struct bitrd b;
+ 
++            unsigned btype;
++
+             br_init(&b, blk, pos + 2, nbits);
+-            if (br_get(&b, 2) == 0)
++            btype = br_get(&b, 2);
++            if (btype == 0)
+                 parse_sysinfo(rx, &b);
++            if (btype <= 1)
++                emit_broadcast(rx, (uint8_t)btype, 0, blk, pos, nbits);
+             break;
+         }
+         case 3:
+--- a/src/l3/tmo_l3.c
++++ b/src/l3/tmo_l3.c
+@@ -810,6 +810,9 @@
+         emit_pdu(rx, TETRA_PROTO_LLC, (uint8_t)type, addr, buf, *start, e);
+         return false;
+     }
++    /* OpenRTX: the basic link headers that number or acknowledge */
++    if ((type & 3) != 2 && !b.err)
++        emit_pdu(rx, TETRA_PROTO_LLC, (uint8_t)type, addr, buf, *start, e);
+     if (type & 4) {
+         unsigned fcs_pos;
+         uint32_t fcs = 0;

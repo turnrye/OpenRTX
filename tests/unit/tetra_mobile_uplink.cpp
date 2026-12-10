@@ -8,6 +8,7 @@
 
 #include <tetra/tetra.h>
 #include <tetra/tetra_sds.h>
+#include <tetra/tetra_speech.h>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -39,6 +40,7 @@ struct heard {
     std::vector<std::string> texts;
     std::vector<struct tetra_sds> sds;
     std::vector<uint8_t> references;
+    std::vector<uint8_t> links; // link headers: type, then the number
 };
 
 static void onEvent(void *user, const struct tetra_event *ev)
@@ -50,7 +52,11 @@ static void onEvent(void *user, const struct tetra_event *ev)
             h->calls.push_back(ev->u.call);
             break;
         case TETRA_EV_PDU:
-            h->pdus.push_back(ev->u.pdu);
+            // The link headers are reported next to what they carry
+            if (ev->u.pdu.proto == TETRA_PROTO_LLC)
+                h->links.push_back(ev->u.pdu.data[0] >> 3);
+            else
+                h->pdus.push_back(ev->u.pdu);
             break;
         case TETRA_EV_SDS: {
             struct tetra_sds_text text;
@@ -210,20 +216,140 @@ TEST_CASE("TETRA mobile's mobility messages reach a base station's layer 3",
     MobileUplink uplink;
     uplink.init(OUR_ISSI);
 
+    static constexpr uint8_t BL_DATA_ZERO = 0x02; // BL-DATA, N(S) 0
+    static constexpr uint8_t BL_DATA_ONE = 0x03;  // BL-DATA, N(S) 1
+    static constexpr uint8_t BL_ACK_ONE = 0x07;   // BL-ACK, N(R) 1
+
     REQUIRE(uplink.locationUpdate(MobileUplink::Update::ATTACH) == 1);
     auto h = receive(uplink, 1);
+    REQUIRE(h->links.size() == 1);
+    REQUIRE(h->links[0] == BL_DATA_ZERO);
     REQUIRE(h->pdus.size() == 1);
     REQUIRE(h->pdus[0].proto == TETRA_PROTO_MM);
     REQUIRE(h->pdus[0].type == PDU_LOCATION_UPDATE);
     REQUIRE(h->pdus[0].addr == OUR_ISSI);
 
+    uplink.setNumber(1);
     const size_t count = uplink.groupAttachment(GROUP, true);
     REQUIRE(count == 2);
     h = receive(uplink, count);
+    REQUIRE(h->links.size() == 1);
+    REQUIRE(h->links[0] == BL_DATA_ONE);
     REQUIRE(h->pdus.size() == 1);
     REQUIRE(h->pdus[0].proto == TETRA_PROTO_MM);
     REQUIRE(h->pdus[0].type == PDU_GROUP_ATTACH);
     REQUIRE(h->pdus[0].addr == OUR_ISSI);
+
+    // The acknowledgement of what the cell sent with N(S) 1
+    REQUIRE(uplink.acknowledge(1) == 1);
+    h = receive(uplink, 1);
+    REQUIRE(h->pdus.empty());
+    REQUIRE(h->links.size() == 1);
+    REQUIRE(h->links[0] == BL_ACK_ONE);
+}
+
+// The bursts of a message, then two of speech, as the uplink receiver of a
+// base station hears them: bits, with silence between the bursts
+TEST_CASE("TETRA mobile's bursts are decoded by an uplink receiver",
+          "[tetra][mobile]")
+{
+    static constexpr uint16_t MCC = 901;
+    static constexpr uint16_t MNC = 9999;
+    static constexpr uint8_t COLOUR = 5;
+    static constexpr size_t GAP = 300; // bits between two bursts
+    static const char TEXT[] = "Text of two bursts";
+
+    struct heardBursts {
+        struct heard h;
+        struct tetra_speech_ws ws;
+        std::vector<struct tetra_speech> traffic;
+    } heard;
+
+    auto rx = std::make_unique<struct tetra_tmo_rx>();
+    struct tetra_rx_config cfg = {};
+    cfg.cb = [](void *user, const struct tetra_event *ev) {
+        auto *all = static_cast<struct heardBursts *>(user);
+        if (ev->type == TETRA_EV_TRAFFIC) {
+            struct tetra_speech speech;
+            tetra_speech_decode(&all->ws, &ev->u.traffic, &speech);
+            all->traffic.push_back(speech);
+        } else {
+            onEvent(&all->h, ev);
+        }
+    };
+    cfg.user = &heard;
+    cfg.promiscuous = true;
+    tetra_tmo_init(rx.get(), &cfg);
+    tetra_tmo_set_uplink_cell(rx.get(), MCC, MNC, COLOUR);
+
+    std::vector<uint8_t> bits;
+    auto gap = [&bits]() {
+        // Not a pattern a training sequence could be found in
+        uint32_t state = 0x1234567u + static_cast<uint32_t>(bits.size());
+        for (size_t i = 0; i < GAP; i++) {
+            state = (state * 1664525u) + 1013904223u;
+            bits.push_back((state >> 24) & 1);
+        }
+    };
+
+    MobileUplink uplink;
+    uplink.init(OUR_ISSI);
+    REQUIRE(uplink.text(UNIT, TEXT, REFERENCE) == 2);
+
+    uint8_t control[MobileUplink::BURST_BITS];
+    uint8_t normal[MobileUplink::NORMAL_BITS];
+    gap();
+    MobileUplink::controlBurst(uplink[0], MCC, MNC, COLOUR, control);
+    bits.insert(bits.end(), control, control + sizeof(control));
+    gap();
+    MobileUplink::normalBurst(uplink[1], MCC, MNC, COLOUR, normal);
+    bits.insert(bits.end(), normal, normal + sizeof(normal));
+    gap();
+
+    // Speech: two frames per burst, told apart by their bits
+    uint8_t frames[4][MobileUplink::SPEECH_BITS];
+    for (size_t f = 0; f < 4; f++) {
+        for (size_t i = 0; i < MobileUplink::SPEECH_BITS; i++)
+            frames[f][i] = ((i * (f + 3)) % 7) < 3;
+    }
+    for (size_t f = 0; f < 4; f += 2) {
+        MobileUplink::trafficBurst(frames[f], frames[f + 1], MCC, MNC, COLOUR,
+                                   normal);
+        bits.insert(bits.end(), normal, normal + sizeof(normal));
+        gap();
+    }
+
+    // The talk ends: the message that says so steals half of a burst, and
+    // the other half keeps a speech frame
+    MobileUplink::Block stolen;
+    REQUIRE(uplink.stolen(stolen) == false); // the text was too long
+    REQUIRE(uplink.txCeased(CALL_ID) == 1);
+    REQUIRE(uplink.stolen(stolen));
+    MobileUplink::stealingBurst(stolen, frames[0], MCC, MNC, COLOUR, normal);
+    bits.insert(bits.end(), normal, normal + sizeof(normal));
+    gap();
+
+    tetra_tmo_push_bits(rx.get(), bits.data(), bits.size());
+
+    REQUIRE(heard.h.calls.size() == 1);
+    REQUIRE(heard.h.calls[0].what == TETRA_CALL_TX_CEASED);
+    REQUIRE(heard.h.calls[0].call_id == CALL_ID);
+    REQUIRE(heard.traffic.size() == 3);
+    REQUIRE(heard.traffic[2].bfi[0]);
+    REQUIRE(heard.traffic[2].bfi[1] == false);
+    REQUIRE(memcmp(heard.traffic[2].bits[1], frames[0], sizeof(frames[0]))
+            == 0);
+
+    REQUIRE(heard.h.texts.size() == 1);
+    REQUIRE(heard.h.texts[0] == TEXT);
+    REQUIRE(heard.h.references[0] == REFERENCE);
+
+    // The speech comes back as the same frames
+    for (size_t f = 0; f < 4; f++) {
+        const struct tetra_speech &speech = heard.traffic[f / 2];
+        REQUIRE(speech.bfi[f % 2] == false);
+        REQUIRE(memcmp(speech.bits[f % 2], frames[f], sizeof(frames[f])) == 0);
+    }
 }
 
 TEST_CASE("TETRA mobile's control burst carries its block", "[tetra][mobile]")
