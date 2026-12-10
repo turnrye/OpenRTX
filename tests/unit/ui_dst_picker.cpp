@@ -148,6 +148,28 @@ TEST_CASE("DMR offers the known talkgroups, then the stations heard",
     stations_terminate();
 }
 
+TEST_CASE("TETRA offers the group set and the default one", "[ui][dstpicker]")
+{
+    setup();
+    state.settings.tetra_dstId = 5000;
+    state.settings.tetra_private_call = 0;
+
+    Suggestions s;
+    DstPicker::suggest(s, OPMODE_TETRA);
+    REQUIRE(s.rowCount() == 2);
+    REQUIRE(strcmp(valueAt(s, 0), "5000") == 0);
+    REQUIRE(s.shown(0)->kind == Kind::Group);
+    REQUIRE(strcmp(valueAt(s, 1), "1") == 0);
+
+    // A station heard on TETRA is offered as a unit to call
+    stations_update("2002", STATION_CARRIER_TETRA, 10);
+    DstPicker::suggest(s, OPMODE_TETRA);
+    REQUIRE(s.rowCount() == 3);
+    REQUIRE(strcmp(valueAt(s, 2), "2002") == 0);
+    REQUIRE(s.shown(2)->kind == Kind::Individual);
+    stations_terminate();
+}
+
 TEST_CASE("P25 offers the talkgroup set and the all call", "[ui][dstpicker]")
 {
     setup();

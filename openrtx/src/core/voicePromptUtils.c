@@ -134,6 +134,10 @@ void vp_announceRadioMode(const uint8_t mode, const enum vpQueueFlags flags)
         case OPMODE_DSTAR:
             vp_queueStringTableEntry(&currentLanguage->dstar);
             break;
+
+        case OPMODE_TETRA:
+            vp_queueStringTableEntry(&currentLanguage->tetra);
+            break;
     }
 
     playIfNeeded(flags);

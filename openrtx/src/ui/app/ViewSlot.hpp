@@ -29,6 +29,7 @@
 #include "views/RadioView.hpp"
 #include "views/M17View.hpp"
 #include "views/P25View.hpp"
+#include "views/TetraView.hpp"
 #include "views/DmrView.hpp"
 #include "views/DefaultsView.hpp"
 #include "views/ChannelsView.hpp"
@@ -73,6 +74,9 @@ public:
 #endif
 #ifdef CONFIG_P25
         sizeof(P25View),
+#endif
+#ifdef CONFIG_TETRA
+        sizeof(TetraView),
 #endif
         sizeof(DefaultsView),
         sizeof(ChannelsView),

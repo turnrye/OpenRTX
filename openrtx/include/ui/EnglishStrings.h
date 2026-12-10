@@ -293,5 +293,17 @@ const stringsTable_t englishStrings =
     .cqpsk             = N_("CQPSK"),
     // i18n: the D-STAR digital mode, as JARL names it
     .dstar             = N_("D-STAR"),
+    // i18n: the TETRA operating mode, a name
+    .tetra             = N_("TETRA"),
+    // i18n: TETRA direct mode, radio to radio without a base station
+    .directMode        = N_("Direct Mode"),
+    // i18n: tag of TETRA direct mode on the main screen; keep it short
+    .directShort       = N_("DMO"),
+    // i18n: tag of TETRA trunked mode on the main screen; keep it short
+    .trunkedShort      = N_("TMO"),
+    // i18n: mobile country code of the TETRA network; keep it short
+    .countryCode       = N_("MCC"),
+    // i18n: mobile network code of the TETRA network; keep it short
+    .networkCode       = N_("MNC"),
 };
 #endif  // ENGLISHSTRINGS_H

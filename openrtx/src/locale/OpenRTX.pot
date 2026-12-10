@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-04 18:34-0600\n"
+"POT-Creation-Date: 2026-12-10 09:25-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -876,4 +876,34 @@ msgstr ""
 #. i18n: the D-STAR digital mode, as JARL names it
 #: openrtx/include/ui/EnglishStrings.h
 msgid "D-STAR"
+msgstr ""
+
+#. i18n: the TETRA operating mode, a name
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TETRA"
+msgstr ""
+
+#. i18n: TETRA direct mode, radio to radio without a base station
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Direct Mode"
+msgstr ""
+
+#. i18n: tag of TETRA direct mode on the main screen; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "DMO"
+msgstr ""
+
+#. i18n: tag of TETRA trunked mode on the main screen; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TMO"
+msgstr ""
+
+#. i18n: mobile country code of the TETRA network; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "MCC"
+msgstr ""
+
+#. i18n: mobile network code of the TETRA network; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "MNC"
 msgstr ""

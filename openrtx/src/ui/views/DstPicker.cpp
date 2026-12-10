@@ -264,6 +264,15 @@ void DstPicker::suggest(Suggestions &s, uint8_t mode)
             addStations(s, STATION_CARRIER_DSTAR, Kind::Plain);
             break;
 
+        case OPMODE_TETRA:
+            addId(s, st.tetra_dstId, nullptr,
+                  (st.tetra_private_call != 0u) ? Kind::Individual :
+                                                  Kind::Group);
+            addId(s, default_settings.tetra_dstId, nullptr, Kind::Group);
+            addPeers(s, mode);
+            addStations(s, STATION_CARRIER_TETRA, Kind::Individual);
+            break;
+
         default:
             break;
     }
@@ -375,6 +384,28 @@ static bool storeP25(const char *text, const Suggestions::Entry *picked)
 }
 
 /**
+ * Store the TETRA destination: a group or a unit, any identity but the
+ * broadcast one. A suggestion picked brings its call type.
+ *
+ * @param text: text typed.
+ * @param picked: suggestion picked, or nullptr.
+ * @return false for a destination out of range.
+ */
+static bool storeTetra(const char *text, const Suggestions::Entry *picked)
+{
+    struct settings &st = state.settings;
+    const uint32_t dst = parseId(pickedValue(text, picked), 10, UINT32_MAX);
+    if ((dst == 0u) || (dst > TETRA_SSI_MAX))
+        return false;
+
+    if ((picked != nullptr) && (picked->kind != Kind::Plain))
+        st.tetra_private_call = (picked->kind == Kind::Individual) ? 1 : 0;
+
+    st.tetra_dstId = dst;
+    return true;
+}
+
+/**
  * Store the recipient of the message being composed, a DMR talkgroup with
  * its group mark.
  *
@@ -437,6 +468,14 @@ bool DstPicker::open(uint8_t mode)
                                         storeDstar, /*rtx=*/true);
             break;
 
+        case OPMODE_TETRA:
+            sniprintf(id, sizeof(id), "%lu",
+                      static_cast<unsigned long>(st.tetra_dstId));
+            s = TextInputView::openPick(STR(talkgroup), id, sizeof(id),
+                                        CHARSET_DIGITS, MTAP_DIGITS, storeTetra,
+                                        /*rtx=*/true);
+            break;
+
         default:
             break;
     }
@@ -484,6 +523,12 @@ bool DstPicker::openRecipient()
         s->clear();
         s->add(P25_BROADCAST_ADDR, STR(allShort).str(), Kind::Plain);
         addPeers(*s, mode);
+    } else if (mode == OPMODE_TETRA) {
+        /* TETRA text goes to an identity, a group's or a unit's alike. */
+        s->clear();
+        addId(*s, state.settings.tetra_dstId, nullptr, Kind::Plain);
+        addPeers(*s, mode);
+        addStations(*s, STATION_CARRIER_TETRA, Kind::Plain);
     } else {
         suggest(*s, mode);
     }

@@ -216,6 +216,12 @@ typedef struct
     const char* c4fm;
     const char* cqpsk;
     const char* dstar;
+    const char* tetra;
+    const char* directMode;
+    const char* directShort;
+    const char* trunkedShort;
+    const char* countryCode;
+    const char* networkCode;
 }
 stringsTable_t;
 

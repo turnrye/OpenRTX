@@ -9,8 +9,8 @@ key ENTER
 wait_stable
 key DOWN DOWN DOWN DOWN DOWN ENTER
 wait_stable
-# Default Settings is the last Settings row (idx 7)
-key DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN ENTER
+# Default Settings is the last Settings row (idx 10)
+key DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN ENTER
 wait_stable
 screenshot_sync defaults.bmp
 # ENTER arms the confirmation ("Are you sure?")

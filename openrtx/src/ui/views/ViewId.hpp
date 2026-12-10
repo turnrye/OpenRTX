@@ -36,6 +36,7 @@ enum class ViewId : uint8_t {
     M17,            ///< Settings > M17
     Dmr,            ///< Settings > DMR
     P25,            ///< Settings > P25
+    Tetra,          ///< Settings > TETRA
     Defaults,       ///< Settings > Default Settings
     Channels,       ///< Channel browser
     Contacts,       ///< Contact browser

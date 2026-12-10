@@ -69,6 +69,11 @@ static constexpr Builder BUILDERS[] = {
 #else
     { ViewId::P25, nullptr },
 #endif
+#ifdef CONFIG_TETRA
+    { ViewId::Tetra, make<TetraView> },
+#else
+    { ViewId::Tetra, nullptr },
+#endif
     { ViewId::Defaults, make<DefaultsView> },
     { ViewId::Channels, make<ChannelsView> },
     { ViewId::Contacts, make<ContactsView> },

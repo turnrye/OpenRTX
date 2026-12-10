@@ -48,6 +48,9 @@ static constexpr MenuRow SETTINGS_MENU[] = {
 #ifdef CONFIG_P25
     { STR(p25), ViewId::P25 },
 #endif
+#ifdef CONFIG_TETRA
+    { STR(tetra), ViewId::Tetra },
+#endif
     { STR(fm), ViewId::Fm },
     { STR(accessibility), ViewId::Accessibility },
     { STR(defaultSettings), ViewId::Defaults },

@@ -302,18 +302,28 @@ static bool dstarCallLabel(char *out, uint16_t sz)
 }
 
 /**
- * Compose the DMR or P25 destination label, "TG" or "ID" and its number.
+ * Compose the DMR, P25 or TETRA destination label, "TG" or "ID" and its
+ * number.
  *
- * @param mode: OPMODE_DMR or OPMODE_P25.
+ * @param mode: OPMODE_DMR, OPMODE_P25 or OPMODE_TETRA.
  * @param out: output buffer.
  * @param sz: output buffer size.
  */
 static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
 {
     const struct settings &st = state.settings;
-    const bool dmr = (mode == OPMODE_DMR);
-    const bool individual = dmr && (st.dmr_private_call != 0u);
-    const uint32_t dst = dmr ? st.dmr_talkgroup : st.p25_dstId;
+    bool individual = false;
+    uint32_t dst = st.p25_dstId;
+    if (mode == OPMODE_DMR) {
+        individual = (st.dmr_private_call != 0u);
+        dst = st.dmr_talkgroup;
+#ifdef CONFIG_TETRA
+    } else if (mode == OPMODE_TETRA) {
+        individual = (st.tetra_private_call != 0u);
+        dst = st.tetra_dstId;
+#endif
+    }
+
     sniprintf(out, sz, "%s%lu",
               (individual ? STR(idShort) : STR(talkgroupShort)).str(),
               static_cast<unsigned long>(dst));
@@ -336,10 +346,11 @@ static const char *dmrAlias(const rtxStatus_t *rs)
 }
 
 /**
- * Compose the addresses of the DMR or P25 call being received, "source>TG
- * destination". A DMR station that sent its talker alias goes by it.
+ * Compose the addresses of the DMR, P25 or TETRA call being received,
+ * "source>TG destination". A DMR station that sent its talker alias goes by
+ * it.
  *
- * @param mode: OPMODE_DMR or OPMODE_P25.
+ * @param mode: OPMODE_DMR, OPMODE_P25 or OPMODE_TETRA.
  * @param out: output buffer.
  * @param sz: output buffer size.
  * @return false if no call is being received.
@@ -365,6 +376,14 @@ static bool callLabel(uint8_t mode, char *out, uint16_t sz)
         src = rs->P25_SrcId;
         dst = rs->P25_DstId;
         group = (rs->p25RxGroupCall != 0u);
+#ifdef CONFIG_TETRA
+    } else if (mode == OPMODE_TETRA) {
+        if ((rs->tetraRxCall == 0u) || (rs->tetraRxSrcId == 0u))
+            return false;
+        src = rs->tetraRxSrcId;
+        dst = rs->tetraRxDstId;
+        group = (rs->tetraRxGroup != 0u);
+#endif
     } else {
         return false;
     }
@@ -389,6 +408,35 @@ static bool callLabel(uint8_t mode, char *out, uint16_t sz)
 
     sniprintf(out, sz, "%.*s%s", static_cast<int>(n), alias, to);
     return true;
+}
+
+/**
+ * Compose the TETRA detail: direct or trunked mode, with the network of the
+ * cell received in trunked mode, or the mark of an encrypted call, which
+ * stays silent.
+ *
+ * @param t: tuner description, whose detail is written.
+ * @param direct: direct mode is selected.
+ * @param txing: the radio transmits.
+ */
+static void tetraDetail(TunerState &t, const bool direct, const bool txing)
+{
+    t.detailTag = (direct ? STR(directShort) : STR(trunkedShort)).str();
+#ifdef CONFIG_TETRA
+    const rtxStatus_t *rs = rtx_getStatus();
+    if (txing)
+        return;
+
+    if ((rs->tetraRxCall != 0u) && (rs->tetraRxEncrypted != 0u)) {
+        t.detailTag = STR(encryptedShort).str();
+    } else if (rs->tetraRxCell != 0u) {
+        sniprintf(t.detail, sizeof(t.detail), "%u/%u",
+                  static_cast<unsigned>(rs->tetraRxMcc),
+                  static_cast<unsigned>(rs->tetraRxMnc));
+    }
+#else
+    (void)txing;
+#endif
 }
 
 /**
@@ -573,6 +621,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         case OPMODE_DSTAR:
             t.mode = STR(dstar).str();
             break;
+        case OPMODE_TETRA:
+            t.mode = STR(tetra).str();
+            break;
         default:
             t.mode = "--";
             break;
@@ -623,6 +674,8 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
             sniprintf(t.detail, sizeof(t.detail), "%03X",
                       static_cast<unsigned>(s.settings.p25_nac & 0xFFFu));
         }
+    } else if (ch.mode == OPMODE_TETRA) {
+        tetraDetail(t, s.settings.tetra_direct != 0u, txing);
     }
 
     /* The channel line: "VFO" or the memory index, and the channel name or
@@ -632,7 +685,8 @@ void TunerView::describe(uint8_t tuner, const state_t &s, uint8_t opStatus,
         sniprintf(t.index, sizeof(t.index), "%s", STR(VFO).str());
         if (ch.mode == OPMODE_M17)
             m17DstLabel(t.name, sizeof(t.name));
-        else if ((ch.mode == OPMODE_DMR) || (ch.mode == OPMODE_P25))
+        else if ((ch.mode == OPMODE_DMR) || (ch.mode == OPMODE_P25)
+                 || (ch.mode == OPMODE_TETRA))
             idDstLabel(ch.mode, t.name, sizeof(t.name));
         else if (ch.mode == OPMODE_DSTAR)
             dstarDstLabel(t.name, sizeof(t.name));

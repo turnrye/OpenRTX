@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # variants: default smallscreen
 
-# The tuner in DMR and P25: MONI+5 steps the mode FM -> M17 -> DMR -> P25.
-# DMR shows its timeslot and colour code and the talkgroup it calls, which
-# '#' types in; P25 shows its NAC and talkgroup.
+# The tuner in DMR, P25 and TETRA: MONI+5 steps the mode FM -> M17 -> DMR ->
+# P25 -> TETRA. DMR shows its timeslot and colour code and the talkgroup it
+# calls, which '#' types in; P25 shows its NAC and talkgroup; TETRA shows
+# direct mode and its group.
 rssi 0
 wait_stable 5000 3
 keycombo MONI 5
@@ -25,9 +26,13 @@ screenshot_sync tuner_dmr_tg.bmp
 keycombo MONI 5
 wait_stable
 screenshot_sync tuner_p25.bmp
-# And back to FM, past D-STAR.
+# Past D-STAR to TETRA.
 keycombo MONI 5
 wait_stable
+keycombo MONI 5
+wait_stable
+screenshot_sync tuner_tetra.bmp
+# And back to FM.
 keycombo MONI 5
 wait_stable
 screenshot_sync tuner_fm.bmp

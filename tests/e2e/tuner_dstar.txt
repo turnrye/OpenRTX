@@ -23,7 +23,9 @@ wait_stable
 screenshot_sync tuner_dstar_ur_pick.bmp
 key ESC
 wait_stable
-# And back to FM.
+# Past TETRA and back to FM.
+keycombo MONI 5
+wait_stable
 keycombo MONI 5
 wait_stable
 screenshot_sync tuner_dstar_fm.bmp
