@@ -79,6 +79,19 @@ static struct C62Calib calData;  // TX calibration
 static struct C62CalPoint txCal; // TX calibration at the TX frequency
 
 /**
+ * Digital modes using the flat baseband path, receiving and transmitting.
+ * The DSP modulates and demodulates them: the BK4819 keeps the M17 settings
+ * for all of them, and the deviation is set by the modulator level.
+ *
+ * @param mode: operating mode.
+ * @return true for a mode on the baseband path.
+ */
+static bool basebandMode(const uint8_t mode)
+{
+    return (mode == OPMODE_M17) || (mode == OPMODE_DMR);
+}
+
+/**
  * Set the TX power control (APC) voltage through the PWM on pin A03.
  *
  * @param duty: duty cycle, in percent; zero turns the PWM output off.
@@ -168,7 +181,7 @@ void radio_setOpmode(const enum opmode mode)
     // The core calls this before disabling the old mode: unkey first
     radio_disableRtx();
 
-    if (mode == OPMODE_M17) {
+    if (basebandMode(mode)) {
         bk4819_setAudioMode(&c62_bk4819, BK4819_AUDIO_BYPASS);
         // 12.5 kHz bandwidth mode; the M17 filters then replace its filters
         bk4819_setBandwidth(&c62_bk4819, BK4819_BW_12K5);
@@ -223,11 +236,11 @@ void radio_enableRx()
 
     bk4819_setFrequency(&c62_bk4819, config->rxFrequency);
 
-    rxCtcss = (radioMode != OPMODE_M17) && (config->rxToneEn == 1);
-    if (radioMode == OPMODE_M17) {
+    rxCtcss = !basebandMode(radioMode) && (config->rxToneEn == 1);
+    if (basebandMode(radioMode)) {
         // The DSP takes the baseband from the AF output for the whole
-        // reception. M17 sets its bandwidth on the mode change and has no
-        // CTCSS.
+        // reception. The baseband modes set their bandwidth on the mode
+        // change and have no CTCSS.
         bk4819_setAfOutput(&c62_bk4819, BK4819_AF_BYPASS);
     } else if (rxCtcss) {
         bk4819_enableRxCtcss(&c62_bk4819, config->rxTone);
@@ -282,7 +295,7 @@ void radio_enableTx()
         setTxPower(config->txPower);
     }
 
-    if ((radioMode != OPMODE_M17) && (config->txToneEn == 1))
+    if (!basebandMode(radioMode) && (config->txToneEn == 1))
         bk4819_enableTxCtcss(&c62_bk4819, config->txTone, CTCSS_TX_GAIN);
     else
         bk4819_disableTxCtcss(&c62_bk4819);
@@ -323,8 +336,8 @@ void radio_disableRtx()
 
     rfSwitchesOff();
 
-    // Leaving RX closes the AF output: M17 opened it in radio_enableRx(),
-    // FM's audio path closes it too
+    // Leaving RX closes the AF output: a baseband mode opened it in
+    // radio_enableRx(), FM's audio path closes it too
     if (radioStatus == RX)
         radio_disableAfOutput();
 
@@ -349,8 +362,9 @@ void radio_updateConfiguration()
             break;
     }
 
-    // Bandwidth and deviation: M17 sets its bandwidth on the mode change
-    if (config->opMode == OPMODE_M17)
+    // Bandwidth and deviation: the baseband modes set their bandwidth on the
+    // mode change
+    if (basebandMode(config->opMode))
         bk4819_setTxDeviation(&c62_bk4819, true, m17TxDeviation());
 
     if (config->opMode == OPMODE_FM) {
