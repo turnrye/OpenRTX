@@ -9,8 +9,10 @@
 #include "protocols/DMR/Fec.hpp"
 #include "protocols/DMR/Bits.hpp"
 #include "protocols/DMR/Constants.hpp"
+#include "core/galois.hpp"
 #include "core/golay.h"
 #include "core/hamming.h"
+#include "core/reed_solomon.hpp"
 #include <cerrno>
 #include <cstring>
 
@@ -36,9 +38,6 @@ static constexpr uint16_t QR1676_PARITY[128] = {
     0x177, 0x1E1, 0x192, 0x0CD, 0x0BE, 0x028, 0x05B,
 };
 
-/* Generator polynomial of the Reed-Solomon (12,9) code, MMDVMHost RS129.cpp */
-static constexpr uint8_t RS129_POLY[3] = { 64, 56, 14 };
-
 /* Bit corrections of each code, beyond which a word is not believed */
 static constexpr int QR1676_CORRECTS = 2;
 
@@ -46,6 +45,14 @@ static constexpr int QR1676_CORRECTS = 2;
 static constexpr uint32_t GOLAY2087_MASK = 0xFFFFF;
 static constexpr size_t QR1676_DATA_VALUES = 128;
 static constexpr size_t RS129_PARITY = 3;
+static constexpr size_t RS129_LENGTH = LC_BYTES + RS129_PARITY;
+
+/*
+ * The Reed-Solomon (12,9) code, B.3.6: GF(2^8) with the field polynomial
+ * x^8 + x^4 + x^3 + x^2 + 1, the generator having the roots alpha^1 to
+ * alpha^3, (x - alpha)(x - alpha^2)(x - alpha^3) = x^3 + 14x^2 + 56x + 64.
+ */
+using Rs129 = ReedSolomon<GaloisField<8, 0x11D>, RS129_PARITY>;
 
 /*
  * The BPTC (196,96), B.1.1: a reserved bit, then a matrix of 13 rows of 15
@@ -124,44 +131,12 @@ int DMR::qr1676Decode(const uint16_t code, uint8_t *data)
     return (best > QR1676_CORRECTS) ? -EBADMSG : best;
 }
 
-/**
- * Multiply in GF(2^8) with the field polynomial x^8 + x^4 + x^3 + x^2 + 1,
- * the field of the Reed-Solomon (12,9) code, B.3.6.
- */
-static uint8_t gfMult(uint8_t a, uint8_t b)
-{
-    uint8_t res = 0;
-
-    while (b != 0) {
-        if ((b & 0x01) != 0)
-            res ^= a;
-
-        const bool carry = (a & 0x80) != 0;
-        a = static_cast<uint8_t>(a << 1);
-        if (carry)
-            a ^= 0x1D;
-
-        b >>= 1;
-    }
-
-    return res;
-}
-
 void DMR::rs129Encode(const uint8_t *lc, uint8_t *parity)
 {
-    uint8_t reg[RS129_PARITY] = { 0, 0, 0 };
-
-    for (size_t i = 0; i < LC_BYTES; i++) {
-        const uint8_t feedback = lc[i] ^ reg[2];
-
-        reg[2] = reg[1] ^ gfMult(RS129_POLY[2], feedback);
-        reg[1] = reg[0] ^ gfMult(RS129_POLY[1], feedback);
-        reg[0] = gfMult(RS129_POLY[0], feedback);
-    }
-
-    parity[0] = reg[2];
-    parity[1] = reg[1];
-    parity[2] = reg[0];
+    uint8_t codeword[RS129_LENGTH];
+    memcpy(codeword, lc, LC_BYTES);
+    Rs129::encode(codeword, RS129_LENGTH, LC_BYTES);
+    memcpy(parity, &codeword[LC_BYTES], RS129_PARITY);
 }
 
 bool DMR::rs129Check(const uint8_t *data)
