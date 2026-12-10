@@ -1613,6 +1613,14 @@ tetra_receiver_test = executable('tetra_receiver_test',
                             sources: unit_test_src + dqpsk_channel_src + tetra_signal_src + ['tests/unit/tetra_receiver.cpp'],
                             kwargs: tetra_test_opts)
 
+# Host tool that writes the baseband of a synthetic TETRA signal for the
+# emulator, see scripts/tetra_emu_check.py
+tetra_baseband = executable('tetra_baseband',
+                            sources : ['tests/platform/tetra_baseband.cpp'] + dqpsk_channel_src + tetra_signal_src,
+                            include_directories : [openrtx_inc, 'tests/platform'],
+                            dependencies : [libtetra_dep, dmo_scenario_dep],
+                            build_by_default : false)
+
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a
 # capture of its baseband
 dqpsk_caltable = executable('dqpsk_caltable',

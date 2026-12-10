@@ -1,0 +1,178 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
+ * Write the baseband a CS7000-PLUS would give the TETRA receiver for a
+ * synthetic signal, as the Linux emulator reads it from /tmp/baseband.raw:
+ * 48 kHz, 16 bit. The signals are those of the unit tests: a trunked cell
+ * with two messages and a group call on a traffic channel, or libtetra's
+ * direct mode scenario.
+ */
+
+#include <getopt.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "DqpskChannel.hpp"
+#include "TetraSignal.hpp"
+
+static constexpr uint16_t MCC = 901;
+static constexpr uint16_t MNC = 9999;
+static constexpr uint8_t COLOUR = 5;
+static constexpr uint16_t MAIN_CARRIER = 3700;
+static constexpr uint16_t CALL_CARRIER = 3705;
+static constexpr uint32_t OUR_ISSI = 1001;
+static constexpr uint32_t OUR_GROUP = 5000;
+static constexpr uint32_t CALLER = 2002;
+static constexpr uint16_t CALL_ID = 321;
+static constexpr uint8_t MARKER = 9;
+static constexpr uint16_t STATUS = 32770;
+static constexpr size_t MULTIFRAME_SLOTS = 4 * 18;
+static constexpr size_t SLOT_SYMBOLS = 255;
+static constexpr size_t BURST_START = 17;
+static constexpr size_t LEAD_SYMBOLS = 18000;
+
+struct options {
+    const char *output;   ///< File to write.
+    double esN0;          ///< Symbol energy over noise density, dB.
+    double carrierHz;     ///< Carrier offset.
+    double biasHz;        ///< Discriminator bias.
+    unsigned multiframes; ///< Length of the trunked call.
+    bool direct;          ///< Direct mode scenario.
+};
+
+static void printHelp()
+{
+    puts("Usage: tetra_baseband [options] <output.raw>");
+    puts("  -m <mode>    tmo (default) or dmo");
+    puts("  -e <dB>      Es/N0, default 20");
+    puts("  -c <Hz>      carrier offset, default 0");
+    puts("  -b <Hz>      discriminator bias, default 0");
+    puts("  -n <count>   multiframes of traffic in the trunked call, "
+         "default 4");
+    puts("  -h           this help");
+}
+
+static void speechFrame(uint8_t *frame, uint32_t seed)
+{
+    for (size_t i = 0; i < TetraDownlink::SPEECH_BITS; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        frame[i] = seed & 1;
+    }
+}
+
+static void trunked(DqpskChannel &channel, const unsigned multiframes)
+{
+    TetraDownlink cell(MCC, MNC, COLOUR, MAIN_CARRIER);
+
+    cell.run(MULTIFRAME_SLOTS * 3);
+    cell.sdsText(OUR_ISSI, CALLER, "Hello TETRA");
+    cell.sdsStatus(OUR_ISSI, CALLER, STATUS);
+    cell.run(MULTIFRAME_SLOTS * 2);
+    cell.setup(OUR_GROUP, CALLER, true, CALL_ID, CALL_CARRIER, 2, MARKER);
+    cell.run(4 * 2);
+
+    uint8_t frame[TetraDownlink::SPEECH_BITS];
+    for (uint32_t i = 0; i < (multiframes * 34); i++) {
+        speechFrame(frame, 1000 + i);
+        cell.speech(frame);
+    }
+    cell.traffic(2, MARKER);
+    cell.run(MULTIFRAME_SLOTS * multiframes);
+    cell.traffic(0, 0);
+    cell.txCeased(OUR_GROUP, CALL_ID);
+    cell.release(OUR_GROUP, CALL_ID);
+    cell.run(MULTIFRAME_SLOTS * 3);
+
+    channel.transmit(cell.take());
+}
+
+static void direct(DqpskChannel &channel)
+{
+    channel.idle(LEAD_SYMBOLS);
+    for (const auto &slot : TetraDirect::reference(1)) {
+        if (slot.bits.empty()) {
+            channel.idle(SLOT_SYMBOLS);
+            continue;
+        }
+
+        channel.idle(BURST_START);
+        channel.transmit(slot.bits);
+        channel.idle(SLOT_SYMBOLS - BURST_START
+                     - (TetraDirect::BURST_BITS / 2));
+    }
+    channel.idle(LEAD_SYMBOLS);
+}
+
+int main(int argc, char *argv[])
+{
+    struct options opts = { nullptr, 20.0, 0.0, 0.0, 4, false };
+    int opt;
+
+    while ((opt = getopt(argc, argv, "m:e:c:b:n:h")) != -1) {
+        switch (opt) {
+            case 'm':
+                opts.direct = (strcmp(optarg, "dmo") == 0);
+                break;
+            case 'e':
+                opts.esN0 = atof(optarg);
+                break;
+            case 'c':
+                opts.carrierHz = atof(optarg);
+                break;
+            case 'b':
+                opts.biasHz = atof(optarg);
+                break;
+            case 'n':
+                opts.multiframes = static_cast<unsigned>(atoi(optarg));
+                break;
+            case 'h':
+                printHelp();
+                return 0;
+            default:
+                printHelp();
+                return -1;
+        }
+    }
+
+    if (optind >= argc) {
+        puts("Error: no output file given");
+        return -1;
+    }
+    opts.output = argv[optind];
+
+    struct dqpskChannelSetup setup = DqpskChannel::clean();
+    setup.esN0 = opts.esN0;
+    setup.noise = true;
+    setup.carrierHz = opts.carrierHz;
+    setup.biasHz = opts.biasHz;
+
+    DqpskChannel channel(setup);
+    if (opts.direct)
+        direct(channel);
+    else
+        trunked(channel, opts.multiframes);
+
+    std::vector<int16_t> samples = channel.samples();
+    FILE *out = fopen(opts.output, "wb");
+    if (out == nullptr) {
+        puts("Error: cannot open the output file");
+        return -1;
+    }
+
+    fwrite(samples.data(), sizeof(int16_t), samples.size(), out);
+    fclose(out);
+    printf("%zu samples, %.1f s\n", samples.size(),
+           samples.size() / static_cast<double>(DqpskChannel::OUTPUT_RATE));
+
+    return 0;
+}

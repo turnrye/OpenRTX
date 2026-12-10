@@ -7,3 +7,5 @@ gcovr>=7.2
 Pillow>=10.0.0
 fonttools>=4.0.0
 ninja>=1.13
+numpy>=1.26
+pyserial>=3.5
