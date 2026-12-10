@@ -41,6 +41,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/dsp.cpp',
                'openrtx/src/core/cps.c',
                'openrtx/src/core/crc.c',
+               'openrtx/src/core/golay.c',
                'openrtx/src/core/datetime.c',
                'openrtx/src/core/openrtx.c',
                'openrtx/src/core/audio_codec.c',
@@ -101,7 +102,6 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/modem/DqpskDemodulator.cpp',
                'openrtx/src/protocols/modem/DqpskModulator.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
-               'openrtx/src/protocols/M17/Golay.cpp',
                'openrtx/src/protocols/M17/MetaText.cpp',
                'openrtx/src/protocols/M17/Callsign.cpp',
                'openrtx/src/protocols/M17/Modulator.cpp',
@@ -1561,8 +1561,8 @@ unit_test_opts = {'c_args'             : linux_c_args,
 
 unit_test_src = linux_src + ui_src
 
-m17_golay_test = executable('m17_golay_test',
-                            sources : unit_test_src + ['tests/unit/M17_golay.cpp'],
+golay_test = executable('golay_test',
+                            sources : unit_test_src + ['tests/unit/golay.cpp'],
                             kwargs  : unit_test_opts)
 
 file_source_test = executable('file_source_test',
@@ -2445,7 +2445,7 @@ dstar_modem_test = executable('dstar_modem_test',
                                         + ['tests/unit/DSTAR_modem.cpp'],
                               kwargs  : unit_test_opts)
 
-test('M17 Golay Unit Test',   m17_golay_test)
+test('Golay Unit Test',       golay_test)
 test('File Source Restart Test', file_source_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)

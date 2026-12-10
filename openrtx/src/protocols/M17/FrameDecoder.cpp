@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include "protocols/M17/Golay.hpp"
+#include "core/golay.h"
 #include "protocols/M17/FrameDecoder.hpp"
 #include "protocols/M17/FrameEncoder.hpp"
 #include "protocols/M17/Interleaver.hpp"
@@ -245,7 +245,7 @@ bool FrameDecoder::decodeLich(std::array<uint8_t, 6> &segment,
         for (size_t j = 0; j < block.size(); j++)
             block[j] = payloadBit(soft, block.size() * i + j);
 
-        uint16_t decoded = golay24_softDecode(block);
+        uint16_t decoded = golay24_softDecode(block.data());
 
         // Unrecoverable error, abort decoding
         if (decoded == 0xFFFF) {

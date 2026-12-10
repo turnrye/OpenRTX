@@ -5,7 +5,7 @@
  */
 
 #include <cstring>
-#include "protocols/M17/Golay.hpp"
+#include "core/golay.h"
 #include "protocols/M17/LinkSetupFrame.hpp"
 #include "core/utils.h"
 #include "core/crc.h"

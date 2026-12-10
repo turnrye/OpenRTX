@@ -120,6 +120,7 @@ target_sources(app
     openrtx/src/core/dsp.cpp
     openrtx/src/core/cps.c
     openrtx/src/core/crc.c
+    openrtx/src/core/golay.c
     openrtx/src/core/datetime.c
     openrtx/src/core/openrtx.c
     openrtx/src/core/audio_codec.c
@@ -156,7 +157,6 @@ target_sources(app
     openrtx/src/protocols/modem/BasebandOutput.cpp
     openrtx/src/protocols/modem/GardnerTed.cpp
     openrtx/src/protocols/M17/DSP.cpp
-    openrtx/src/protocols/M17/Golay.cpp
     openrtx/src/protocols/M17/Callsign.cpp
     openrtx/src/protocols/M17/MetaText.cpp
     openrtx/src/protocols/M17/Modulator.cpp

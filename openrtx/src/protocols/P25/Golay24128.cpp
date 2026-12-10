@@ -6,7 +6,7 @@
  */
 
 #include "protocols/P25/Golay24128.h"
-#include "protocols/M17/Golay.hpp"
+#include "core/golay.h"
 
 #include <cstdio>
 
@@ -46,20 +46,21 @@ static unsigned int get_syndrome_23127(unsigned int pattern)
 }
 
 /*
- * The (23,12) code is the (24,12) code of M17 without its overall parity bit:
- * both use the generator polynomial 0xC75 with the data in the upper bits, so
- * the M17 encoder and decoder serve here too, instead of 40 KB of tables.
+ * The (23,12) code is the (24,12) code of core/golay.h without its overall
+ * parity bit: both use the generator polynomial 0xC75 with the data in the
+ * upper bits, so the core encoder and decoder serve here too, instead of
+ * 40 KB of tables.
  */
 
 unsigned int CGolay24128::encode23127(unsigned int data)
 {
     // The 23-bit codeword, left-aligned in 24 bits as the callers expect
-    return M17::golay24_encode(data) & 0xFFFFFEU;
+    return golay24_encode(data) & 0xFFFFFEU;
 }
 
 unsigned int CGolay24128::encode24128(unsigned int data)
 {
-    return M17::golay24_encode(data);
+    return golay24_encode(data);
 }
 
 unsigned int CGolay24128::decode23127(unsigned int code)
@@ -72,7 +73,7 @@ unsigned int CGolay24128::decode23127(unsigned int code)
 
     unsigned int odd = (__builtin_popcount(code) & 0x01U) ^ 0x01U;
     uint32_t word = (code << 1) | odd;
-    uint32_t errors = M17::Golay24::detectErrors(word);
+    uint32_t errors = golay24_errors(word);
 
     return ((word ^ errors) >> 12) & 0x0FFFU;
 }

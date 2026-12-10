@@ -70,7 +70,6 @@ openrtx/include/protocols/M17/Datatypes.hpp
 openrtx/include/protocols/M17/Decorrelator.hpp
 openrtx/include/protocols/M17/Demodulator.hpp
 openrtx/include/protocols/M17/FrameEncoder.hpp
-openrtx/include/protocols/M17/Golay.hpp
 openrtx/include/protocols/M17/Interleaver.hpp
 openrtx/include/protocols/M17/LinkSetupFrame.hpp
 openrtx/include/protocols/M17/Prbs.hpp
@@ -97,7 +96,6 @@ openrtx/src/main.c
 openrtx/src/protocols/M17/DSP.cpp
 openrtx/src/protocols/M17/Demodulator.cpp
 openrtx/src/protocols/M17/FrameEncoder.cpp
-openrtx/src/protocols/M17/Golay.cpp
 openrtx/src/protocols/M17/LinkSetupFrame.cpp
 openrtx/src/protocols/M17/MetaText.cpp
 openrtx/src/rtx/OpMode_FM.cpp
