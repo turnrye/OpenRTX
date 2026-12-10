@@ -120,7 +120,8 @@ OpMode_P25::OpMode_P25() :
     invertTxPhase(false), invertRxPhase(false), ldu2Next(false),
     callForUs(false), txRefused(false), rejectTone(false), txNac(0),
     rxAudioPath(-1), txAudioPath(-1),
-    txStatusSymbol(InboundStatus::UNKNOWN_TALKAROUND), callRx(), callRxSrc(0),
+    txStatusSymbol(InboundStatus::UNKNOWN_TALKAROUND),
+    rxModulation(Demodulator::Modulation::C4FM), callRx(), callRxSrc(0),
     currRxPkt(nullptr)
 {
 }
@@ -197,6 +198,7 @@ void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
 
     // The monitor switch can change at any time, not only with the config
     configureSquelch(status);
+    configureModulation(status);
 
 #if defined(PLATFORM_MOD17)
     invertTxPhase = (mod17CalData.bb_tx_invert == 1) ? false : true;
@@ -755,6 +757,20 @@ void OpMode_P25::configureSquelch(const rtxStatus_t *const status)
         mode = P25Squelch::MODE_SELECTIVE;
 
     squelch.configure(mode, status->p25Nac, status->p25SrcId, status->p25DstId);
+}
+
+void OpMode_P25::configureModulation(const rtxStatus_t *const status)
+{
+    Demodulator::Modulation modulation = Demodulator::Modulation::C4FM;
+    if (status->p25Mod == P25_MOD_CQPSK)
+        modulation = Demodulator::Modulation::CQPSK;
+
+    // Changing it drops the lock: only on a real change
+    if (modulation == rxModulation)
+        return;
+
+    rxModulation = modulation;
+    demodulator.setModulation(modulation);
 }
 
 void OpMode_P25::reportEncryption(rtxStatus_t *const status)

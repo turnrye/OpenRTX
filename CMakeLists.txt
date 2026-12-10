@@ -150,6 +150,7 @@ target_sources(app
     openrtx/src/rtx/OpMode_M17.cpp
     openrtx/src/protocols/modem/BasebandInput.cpp
     openrtx/src/protocols/modem/BasebandOutput.cpp
+    openrtx/src/protocols/modem/GardnerTed.cpp
     openrtx/src/protocols/M17/DSP.cpp
     openrtx/src/protocols/M17/Golay.cpp
     openrtx/src/protocols/M17/Callsign.cpp

@@ -212,6 +212,9 @@ typedef struct
     const char* privateShort;
     const char* callHang;
     const char* autoAnswer;
+    const char* modulation;
+    const char* c4fm;
+    const char* cqpsk;
 }
 stringsTable_t;
 

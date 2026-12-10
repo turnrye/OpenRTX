@@ -70,6 +70,16 @@ enum p25Trunk {
 };
 
 /**
+ * Modulation of the received P25 signal (TIA-102.BAAA-A 9.1, page 41).
+ * Settings saved before the field existed read back as C4FM.
+ */
+enum p25Modulation {
+    P25_MOD_C4FM  = 0, ///< Constant envelope 4-level FM
+    P25_MOD_CQPSK = 1, ///< Linear simulcast (LSM)
+    P25_MOD_MAX   = 1, ///< Largest valid value, 2 and 3 are reserved
+};
+
+/**
  * Hang time of a private call session, in steps of CALL_HANG_STEP_S
  * seconds: how long it lasts after the last transmission, ours or the
  * peer's, before the radio is back on its talkgroup.
@@ -146,7 +156,8 @@ struct settings
     uint8_t  p25_dst_check    : 1, ///< Check the P25 destination ID on RX
              _p25_retired     : 1, ///< Was the call type; unused
              p25_emergency    : 1, ///< P25 emergency state, off at power-on
-             _p25_reserved    : 5; ///< Reserved for future use, keep set to 0
+             p25_mod          : 2, ///< P25 receive modulation, enum p25Modulation
+             _p25_reserved    : 3; ///< Reserved for future use, keep set to 0
     uint8_t  tx_timeout;           ///< Transmit timeout, enum txTimeout steps
     uint8_t  p25_trunk        : 2, ///< P25 trunking, enum p25Trunk
              p25_net_time_off : 1, ///< Do not set the clock from P25 trunking
@@ -192,6 +203,7 @@ static const struct settings default_settings =
     0,                            // P25 destination check off
     0,                            // Was the call type
     0,                            // P25 emergency state off
+    P25_MOD_C4FM,                 // P25 receive modulation C4FM
     0,                            // not used
     TX_TIMEOUT_DEFAULT,           // Transmit timeout, 180 s
     P25_TRUNK_OFF,                // P25 trunking off

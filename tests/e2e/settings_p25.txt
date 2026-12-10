@@ -4,7 +4,8 @@
 # variants: default smallscreen
 
 # Menu > Settings > P25: the NAC typed in hex, the destination check, the
-# emergency state, the trunking mode, then the network time.
+# emergency state, the trunking mode, the network time, then the receive
+# modulation.
 wait_stable 5000 3
 key ENTER
 wait_stable
@@ -55,4 +56,14 @@ wait_stable
 key ENTER
 wait_stable
 screenshot_sync p25_net_time.bmp
+# Receive modulation: C4FM -> CQPSK.
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+key UP
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync p25_modulation.bmp
 quit

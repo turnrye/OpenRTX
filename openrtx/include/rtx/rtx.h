@@ -134,6 +134,8 @@ typedef struct {
     uint8_t p25Emergency   : 1; /**< P25 send emergency calls    */
     uint8_t p25Trunking    : 2; /**< P25 trunking, enum p25Trunk */
     uint8_t                : 1;
+    uint8_t p25Mod         : 2; /**< P25 RX, enum p25Modulation  */
+    uint8_t                : 6;
     uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
 
 #ifdef CONFIG_P25

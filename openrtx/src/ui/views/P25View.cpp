@@ -47,6 +47,7 @@ void P25View::build()
     items[RowNetTime].checkbox = true;
     items[RowNetTime].checked = !state.settings.p25_net_time_off;
 #endif
+    items[RowModulation].label = STR(modulation);
 
     buildList(STR(p25), items.data(), RowCount);
 }
@@ -63,6 +64,7 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 #endif
             return RowKind::Checkbox;
         case RowTrunking:
+        case RowModulation:
             return RowKind::Stepper;
         default:
             return RowKind::Custom;
@@ -74,6 +76,10 @@ void P25View::formatValue(uint8_t row, char *out, size_t cap)
     const struct settings &st = state.settings;
     if (row == RowTrunking)
         sniprintf(out, cap, "%s", TRUNK_LABELS[st.p25_trunk].str());
+    else if (row == RowModulation)
+        sniprintf(
+            out, cap, "%s",
+            ((st.p25_mod == P25_MOD_CQPSK) ? STR(cqpsk) : STR(c4fm)).str());
     else
         sniprintf(out, cap, "%lu", static_cast<unsigned long>(st.p25_dstId));
 }
@@ -89,12 +95,17 @@ NavIntent P25View::onActivate(uint8_t row)
 
 void P25View::onAdjust(uint8_t row, int8_t dir)
 {
-    /* The trunking mode is the only Stepper row. */
-    (void)row;
     struct settings &st = state.settings;
-    const int32_t next = st.p25_trunk + dir;
-    const int32_t mode = std::max<int32_t>(next, P25_TRUNK_OFF);
-    st.p25_trunk = static_cast<uint8_t>(std::min<int32_t>(mode, P25_TRUNK_MAX));
+    if (row == RowModulation) {
+        // Two values: any step toggles it
+        st.p25_mod = (st.p25_mod == P25_MOD_CQPSK) ? P25_MOD_C4FM :
+                                                     P25_MOD_CQPSK;
+    } else {
+        const int32_t next = st.p25_trunk + dir;
+        const int32_t mode = std::max<int32_t>(next, P25_TRUNK_OFF);
+        st.p25_trunk =
+            static_cast<uint8_t>(std::min<int32_t>(mode, P25_TRUNK_MAX));
+    }
     requestSyncRtx();
 }
 

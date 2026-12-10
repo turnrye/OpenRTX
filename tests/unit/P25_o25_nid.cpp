@@ -41,11 +41,112 @@ TEST_CASE("NID encode/decode round trip", "[p25][o25][nid]")
                                || duid == Nid::DUID_LDU2);
             CHECK(((nid[7] & 0x01) != 0) == want);
 
+            // The all-ones word is rejected, see below.
+            if ((nac == 0xFFF) && (duid == Nid::DUID_TDULC))
+                continue;
+
             uint16_t rnac = 0xFFFF;
             uint8_t rduid = 0xFF;
             REQUIRE(Nid::decode(nid, rnac, rduid) == true);
             CHECK(rnac == nac);
             CHECK(rduid == duid);
+        }
+    }
+}
+
+/*
+ * NID formed by a run of one symbol: the dibit repeated 32 times (TIA dibit
+ * map, 01 = +3, 00 = +1, 10 = -1, 11 = -3).
+ */
+static void constantRun(const uint8_t dibit, uint8_t *nid)
+{
+    const uint8_t byte = static_cast<uint8_t>(dibit * 0x55);
+    memset(nid, byte, Nid::BYTES);
+}
+
+TEST_CASE("NID rejects the all-ones word", "[p25][o25][nid]")
+{
+    uint8_t nid[Nid::BYTES];
+    uint16_t nac;
+    uint8_t duid;
+    uint8_t rel[64];
+    memset(rel, 255, sizeof(rel));
+
+    SECTION("All ones, with and without reliabilities")
+    {
+        memset(nid, 0xFF, sizeof(nid));
+        CHECK(Nid::decode(nid, nac, duid) == false);
+        CHECK(Nid::decode(nid, nac, duid, rel) == false);
+
+        // The parity bit is ignored: the encoded word is rejected too.
+        Nid::encode(0xFFF, Nid::DUID_TDULC, nid);
+        CHECK(Nid::decode(nid, nac, duid) == false);
+    }
+
+    SECTION("Words the decoder corrects onto all ones")
+    {
+        // Up to eleven errors: the hard decoder lands on all ones.
+        uint32_t rng = 0xF00D;
+        for (int errors = 1; errors <= 11; errors++) {
+            memset(nid, 0xFF, sizeof(nid));
+            for (int e = 0; e < errors; e++) {
+                const int p = (lcg(rng) % 9) + (7 * e);
+                nid[p / 8] ^= 0x80 >> (p % 8);
+            }
+            INFO(errors << " errors");
+            CHECK(Nid::decode(nid, nac, duid) == false);
+        }
+
+        // Twelve errors, two of them on the least reliable bits: the
+        // Chase flips would pull the word onto all ones.
+        memset(nid, 0xFF, sizeof(nid));
+        memset(rel, 200, sizeof(rel));
+        for (int e = 0; e < 12; e++) {
+            const int p = 5 * e;
+            nid[p / 8] ^= 0x80 >> (p % 8);
+        }
+        rel[0] = 0;
+        rel[5] = 1;
+        CHECK(Nid::decode(nid, nac, duid, rel) == false);
+    }
+
+    SECTION("Runs of one symbol")
+    {
+        // -3: the all-ones word, rejected.
+        constantRun(0x3, nid);
+        CHECK(Nid::decode(nid, nac, duid) == false);
+
+        // +1: the all-zeros word, NAC $000 with an HDU. A valid codeword
+        // that clicks do not produce (they slice to the outer levels): it
+        // is left to decode.
+        constantRun(0x0, nid);
+        REQUIRE(Nid::decode(nid, nac, duid) == true);
+        CHECK(nac == 0x000);
+        CHECK(duid == Nid::DUID_HDU);
+
+        // +3 and -1: alternating bits, too far from any codeword.
+        constantRun(0x1, nid);
+        CHECK(Nid::decode(nid, nac, duid) == false);
+        constantRun(0x2, nid);
+        CHECK(Nid::decode(nid, nac, duid) == false);
+    }
+
+    SECTION("Every other NAC still decodes with a TDULC")
+    {
+        const uint16_t nacs[] = { 0x000, 0x293, 0xF7E, 0xF7F, 0xFFE };
+        for (uint16_t n : nacs) {
+            Nid::encode(n, Nid::DUID_TDULC, nid);
+            REQUIRE(Nid::decode(nid, nac, duid) == true);
+            CHECK(nac == n);
+        }
+
+        // NAC $FFF with any other DUID is not the all-ones word.
+        for (uint8_t d : duids) {
+            if (d == Nid::DUID_TDULC)
+                continue;
+            Nid::encode(0xFFF, d, nid);
+            REQUIRE(Nid::decode(nid, nac, duid) == true);
+            CHECK(duid == d);
         }
     }
 }

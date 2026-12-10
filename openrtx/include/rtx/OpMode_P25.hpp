@@ -304,6 +304,15 @@ private:
     void configureSquelch(const rtxStatus_t *const status);
 
     /**
+     * Set the modulation the demodulator receives, when the configuration
+     * changes it.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void configureModulation(const rtxStatus_t *const status);
+
+    /**
      * Report the ALGID of the call being received in the RTX status, once
      * its encryption sync is known.
      *
@@ -460,9 +469,11 @@ private:
     pathId txAudioPath; ///< Audio path ID for TX.
     /// Status symbol of the transmission.
     P25::InboundStatus::Symbol txStatusSymbol;
+    /// Modulation the demodulator receives.
+    P25::Demodulator::Modulation rxModulation;
 
     P25::Modulator modulator;        ///< C4FM modulator.
-    P25::Demodulator demodulator;    ///< C4FM demodulator.
+    P25::Demodulator demodulator;    ///< C4FM and CQPSK demodulator.
     CP25Data rxData;                 ///< Link control of the received call.
     CP25Data txData;                 ///< Link control of our call.
     CP25Audio audio;                 ///< IMBE frame placement and FEC.

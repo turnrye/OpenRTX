@@ -42,17 +42,17 @@ private:
     /**
      * The radio ID and the NAC are Custom, the talkgroup an Action, the
      * destination check, the emergency state and the network time
-     * Checkboxes, the trunking mode a Stepper.
+     * Checkboxes, the trunking mode and the receive modulation Steppers.
      */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render the talkgroup and the trunking mode. */
+    /** Render the talkgroup, the trunking mode and the modulation. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
 
     /** Open the destination picker on the talkgroup. */
     NavIntent onActivate(uint8_t row) override;
 
-    /** Step the trunking mode. */
+    /** Step the trunking mode or switch the receive modulation. */
     void onAdjust(uint8_t row, int8_t dir) override;
 
     /** Apply the destination check, the emergency state or the network time. */
@@ -66,16 +66,17 @@ private:
 
     /** Rows, top to bottom. */
     enum Row : uint8_t {
-        RowId,        ///< Radio ID
-        RowTalkgroup, ///< Destination talkgroup
-        RowNac,       ///< Network access code
-        RowDstCheck,  ///< Play only calls to us
-        RowEmergency, ///< Emergency state
-        RowTrunking,  ///< Trunking mode, enum p25Trunk
+        RowId,         ///< Radio ID
+        RowTalkgroup,  ///< Destination talkgroup
+        RowNac,        ///< Network access code
+        RowDstCheck,   ///< Play only calls to us
+        RowEmergency,  ///< Emergency state
+        RowTrunking,   ///< Trunking mode, enum p25Trunk
 #ifdef CONFIG_RTC
-        RowNetTime,   ///< Set the clock from the trunking network time
+        RowNetTime,    ///< Set the clock from the trunking network time
 #endif
-        RowCount,     ///< Number of rows
+        RowModulation, ///< Receive modulation, C4FM or CQPSK
+        RowCount,      ///< Number of rows
     };
 
     std::array<ListItem, RowCount> items = {}; ///< Rows

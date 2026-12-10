@@ -485,8 +485,8 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
 
     SECTION("ZF carries the P25 settings in one record")
     {
-        REQUIRE(
-            answers("ZF0310612300000001F7E10;ZF;", "ZF0310612300000001F7E10;"));
+        REQUIRE(answers("ZF0310612300000001F7E10;ZF;",
+                        "ZF0310612300000001F7E100;"));
         REQUIRE(state.settings.p25_srcId == 3106123);
         REQUIRE(state.settings.p25_dstId == 1);
         REQUIRE(state.settings.p25_nac == 0xF7E);
@@ -496,14 +496,14 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
         REQUIRE(answers("ZF0310612300065536F7E10;", "?;"));
         REQUIRE(answers("ZF0310612300000000F7E10;", "?;"));
         REQUIRE(answers("ZF1000000000000001F7E10;", "?;"));
-        REQUIRE(
-            answers("ZF0999999900065535F7E10;ZF;", "ZF0999999900065535F7E10;"));
+        REQUIRE(answers("ZF0999999900065535F7E10;ZF;",
+                        "ZF0999999900065535F7E100;"));
 
         // A unit-to-unit call is a private call session, on a P25 channel
         REQUIRE(answers("ZF0310612309999999F7E11;", "?;"));
         state.channel.mode = OPMODE_P25;
-        REQUIRE(
-            answers("ZF0310612309999999F7E11;ZF;", "ZF0310612309999999F7E11;"));
+        REQUIRE(answers("ZF0310612309999999F7E11;ZF;",
+                        "ZF0310612309999999F7E110;"));
         REQUIRE(callSession_active(&state.call));
         REQUIRE(strcmp(state.call.peer, "9999999") == 0);
         REQUIRE(state.settings.p25_dstId == 65535);
@@ -516,13 +516,25 @@ TEST_CASE("CAT DMR and P25 settings", "[cat][commands]")
         // The record of hosts that predate the unit-to-unit flag, as the
         // acceptance tests send it: a group call, which ends the session
         REQUIRE(
-            answers("ZF03106123000001012930;ZF;", "ZF031061230000010129300;"));
+            answers("ZF03106123000001012930;ZF;", "ZF0310612300000101293000;"));
         REQUIRE_FALSE(callSession_active(&state.call));
         REQUIRE(state.settings.p25_dstId == 101);
         REQUIRE(state.settings.p25_nac == 0x293);
         REQUIRE(state.settings.p25_dst_check == 0);
         // ... and only to a talkgroup
         REQUIRE(answers("ZF0310612300065536F7E1;", "?;"));
+
+        // The receive modulation, CQPSK then C4FM; a record without it
+        // leaves it as it is
+        REQUIRE(answers("ZF0310612300000001F7E101;ZF;",
+                        "ZF0310612300000001F7E101;"));
+        REQUIRE(state.settings.p25_mod == P25_MOD_CQPSK);
+        REQUIRE(answers("ZF0310612300000001F7E10;ZF;",
+                        "ZF0310612300000001F7E101;"));
+        REQUIRE(answers("ZF0310612300000001F7E100;ZF;",
+                        "ZF0310612300000001F7E100;"));
+        REQUIRE(state.settings.p25_mod == P25_MOD_C4FM);
+        REQUIRE(answers("ZF0310612300000001F7E102;", "?;"));
 
         // A lower-case or non-hex NAC, a flag of 2, a short record
         REQUIRE(answers("ZF0310612300000001f7e10;", "?;"));

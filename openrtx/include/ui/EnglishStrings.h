@@ -283,5 +283,13 @@ const stringsTable_t englishStrings =
     .callHang          = N_("Call Hang"),
     // i18n: a private call to us starts a private call session
     .autoAnswer        = N_("Auto Answer"),
+    // i18n: P25 receive modulation, C4FM or CQPSK
+    .modulation        = N_("Modulation"),
+    // i18n: P25 modulation name, constant envelope 4-level FM; usually
+    // kept as is
+    .c4fm              = N_("C4FM"),
+    // i18n: P25 modulation name, used by simulcast (LSM) systems; usually
+    // kept as is
+    .cqpsk             = N_("CQPSK"),
 };
 #endif  // ENGLISHSTRINGS_H

@@ -77,7 +77,9 @@ static inline uint8_t symbolToValue(const int8_t symbol)
     return static_cast<uint8_t>((symbol == -1) ? 2 : 3);
 }
 
-Demodulator::Demodulator()
+Demodulator::Demodulator() :
+    modulation(Modulation::C4FM), foldPeriod(0.0f), foldInverse(0.0f),
+    learntFoldPeriod(0.0f)
 {
 }
 
@@ -171,16 +173,15 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
 
     // Receive filter: TIA-102 integrate and dump.
     elem = rxf_24k(elem);
+    elem = foldPhase(elem);
     if (elem > 32767.0f)
         elem = 32767.0f;
     if (elem < -32768.0f)
         elem = -32768.0f;
     int16_t sample = static_cast<int16_t>(elem);
 
-    history[0] = history[1];
-    history[1] = history[2];
-    history[2] = history[3];
-    history[3] = sample;
+    std::copy(history.begin() + 1, history.end(), history.begin());
+    history.back() = sample;
 
     correlator.sample(sample);
     corrThreshold = sampleFilter(std::abs(sample));
@@ -219,6 +220,52 @@ bool Demodulator::update(const bool invertPhase)
         sample(baseband.data[i], invertPhase);
 
     return newFrame;
+}
+
+void Demodulator::setModulation(const Modulation modulation)
+{
+    this->modulation = modulation;
+    learntFoldPeriod = 0.0f;
+    setFoldPeriod(0.0f);
+
+    float gain = C4FM_TIMING_GAIN;
+    if (modulation == Modulation::CQPSK)
+        gain = CQPSK_TIMING_GAIN;
+    timingDetector = Modem::GardnerTed(gain);
+
+    if (demodState == DemodState::LOCKED)
+        unlock();
+}
+
+float Demodulator::foldPhase(const float value) const
+{
+    if (foldPeriod == 0.0f)
+        return value;
+
+    return value - foldPeriod * roundf(value * foldInverse);
+}
+
+void Demodulator::setFoldPeriod(const float period)
+{
+    foldPeriod = period;
+    foldInverse = 0.0f;
+    if (period != 0.0f)
+        foldInverse = 1.0f / period;
+}
+
+void Demodulator::foldFromLevels(const bool verified)
+{
+    if (modulation != Modulation::CQPSK)
+        return;
+
+    auto outer = devEstimator.outerDeviation();
+    const float level = 0.5f * static_cast<float>(outer.first - outer.second);
+    if (level <= 0.0f)
+        return;
+
+    setFoldPeriod(FOLD_TURN * level);
+    if (verified)
+        learntFoldPeriod = foldPeriod;
 }
 
 void Demodulator::quantize(const float sample)
@@ -331,12 +378,17 @@ void Demodulator::reset()
     initCount = RX_SAMPLE_RATE / 50; // 50ms of init time
 
     history.fill(0);
+    lastSymbol = 0.0f;
     fsCorr.fill(0);
     rxf_24k.reset();
     correlator.reset();
     fsSync.reset();
     sampleFilter.reset();
     devEstimator.init({ 0, 0 });
+
+    // A new reception starts unfolded, see learntFoldPeriod.
+    learntFoldPeriod = 0.0f;
+    setFoldPeriod(0.0f);
 }
 
 void Demodulator::setTiming(const float centre)
@@ -369,6 +421,7 @@ void Demodulator::unlockedState()
 
     // Initial symbol levels from the frame sync, all outer symbols.
     devEstimator.init(correlator.maxDeviation(phase));
+    foldFromLevels(false);
 
     // The frame sync is known: store it and start on the first NID symbol.
     // Its bits are perfectly reliable by assumption, like the reference
@@ -393,6 +446,7 @@ void Demodulator::unlockedState()
 
 void Demodulator::unlock()
 {
+    setFoldPeriod(learntFoldPeriod);
     frameIndex = 0;
     frameSymbols = 0;
     dataBlocks = 0;
@@ -421,10 +475,11 @@ void Demodulator::lockedState()
     if (sampleCount != (symbolBase + 2))
         return;
 
-    float value = Modem::cubicInterpolate(history.data(), symbolFrac);
+    float value = Modem::cubicInterpolate(&history[CENTRE_WINDOW], symbolFrac);
     quantize(value);
     devEstimator.sample(static_cast<int16_t>(value));
     symbolBase += SAMPLES_PER_SYMBOL;
+    trackTiming(value);
 
     if (frameIndex == SYNCWORD_SYMBOLS) {
         bool valid = checkFrameSync(demodFrame->data(), FS_SYNC_BYTES,
@@ -440,6 +495,11 @@ void Demodulator::lockedState()
 
         if (valid)
             refineTiming();
+
+        if (valid)
+            foldFromLevels(true);
+        else
+            setFoldPeriod(learntFoldPeriod);
 
         // Noise forms one syncword now and then, rarely two in a row: a new
         // lock is lost on its first missed sync, a verified one on the
@@ -607,6 +667,37 @@ bool Demodulator::frameDataUnit()
     dataBlocks += 1;
     frameSymbols = DataUnit::symbols(dataBlocks);
     return true;
+}
+
+void Demodulator::trackTiming(const float value)
+{
+    const float previous = lastSymbol;
+    lastSymbol = value;
+
+    // refineTiming() owns the timing while the frame sync is received
+    if (frameIndex <= (SYNCWORD_SYMBOLS + 1))
+        return;
+
+    /*
+     * The symbol centre lies symbolFrac after history[CENTRE_WINDOW + 1];
+     * half a symbol (two and a half samples) earlier is in the window two
+     * or three samples before.
+     */
+    float middle;
+    if (symbolFrac >= 0.5f)
+        middle = Modem::cubicInterpolate(&history[CENTRE_WINDOW - 2],
+                                         symbolFrac - 0.5f);
+    else
+        middle = Modem::cubicInterpolate(&history[CENTRE_WINDOW - 3],
+                                         symbolFrac + 0.5f);
+
+    auto outer = devEstimator.outerDeviation();
+    const float level = 0.5f * static_cast<float>(outer.first - outer.second);
+    const float zero = static_cast<float>(devEstimator.zeroOffset());
+    const float shift = timingDetector.correction(value, middle, previous, zero,
+                                                  level);
+
+    setTiming(static_cast<float>(symbolBase) + symbolFrac + shift);
 }
 
 void Demodulator::refineTiming()

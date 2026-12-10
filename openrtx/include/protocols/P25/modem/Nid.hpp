@@ -57,6 +57,10 @@ public:
      * decodes. This is the NID-side analogue of the M17 soft-decision work
      * (soft dibits making a hard FEC go further), not maximum likelihood.
      *
+     * The all-ones codeword, NAC $FFF with DUID $F, is rejected wherever
+     * it comes from: it is what a run of -3 symbols decodes to, and
+     * discriminator clicks on CQPSK produce such runs.
+     *
      * @param in: NID, 8 bytes, MSB first.
      * @param nac: decoded network access code.
      * @param duid: decoded data unit ID.

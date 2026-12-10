@@ -855,3 +855,20 @@ msgstr ""
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Auto Answer"
 msgstr ""
+
+#. i18n: P25 receive modulation, C4FM or CQPSK
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Modulation"
+msgstr ""
+
+#. i18n: P25 modulation name, constant envelope 4-level FM; usually
+#. kept as is
+#: openrtx/include/ui/EnglishStrings.h
+msgid "C4FM"
+msgstr ""
+
+#. i18n: P25 modulation name, used by simulcast (LSM) systems; usually
+#. kept as is
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CQPSK"
+msgstr ""

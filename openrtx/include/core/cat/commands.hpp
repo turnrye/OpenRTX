@@ -239,11 +239,12 @@ int cat_cmdZE(const CatRequest &req, CatAnswer &answer);
 /**
  * ZF: P25 settings, one record: source and destination IDs (8 digits each),
  * NAC (3 hexadecimal digits), the destination check and unit-to-unit calls
- * (0 or 1 each). A unit-to-unit call is a private call session with the
- * destination unit, on a P25 channel with a source ID set: setting one
- * begins the session and keeps the talkgroup, reading one reports the peer.
- * A group call sets the talkgroup and ends the session; a record set
- * without the last flag sets a group call.
+ * (0 or 1 each), then the receive modulation (0 C4FM, 1 CQPSK). A
+ * unit-to-unit call is a private call session with the destination unit, on
+ * a P25 channel with a source ID set: setting one begins the session and
+ * keeps the talkgroup, reading one reports the peer. A group call sets the
+ * talkgroup and ends the session; a record set without the unit-to-unit flag
+ * sets a group call, one set without the modulation leaves it unchanged.
  */
 int cat_cmdZF(const CatRequest &req, CatAnswer &answer);
 
