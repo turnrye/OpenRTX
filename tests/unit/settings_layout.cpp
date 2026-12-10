@@ -28,8 +28,8 @@ static_assert(offsetof(struct settings, dmr_talkgroup)
                   == offsetof(struct settings, dmr_id) + sizeof(uint32_t),
               "the DMR destination follows the DMR ID");
 static_assert(offsetof(struct settings, p25_srcId)
-                  == offsetof(struct settings, dmr_talkgroup)
-                         + sizeof(uint32_t) + 1,
+                  == offsetof(struct settings, dmr_talkgroup) + sizeof(uint32_t)
+                         + 1,
               "the DMR bit fields take a single byte before the P25 settings");
 
 /* The byte holding the DMR bit fields, as stored. */

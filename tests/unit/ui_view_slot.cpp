@@ -291,8 +291,7 @@ TEST_CASE("The editor survives the picker", "[ui][slot]")
     ViewSlot slot;
     Navigator nav(slot, uiMemory);
     forgetLists();
-    memset(state.channel.M17_meta_text, 0,
-           sizeof(state.channel.M17_meta_text));
+    memset(state.channel.M17_meta_text, 0, sizeof(state.channel.M17_meta_text));
 
     nav.setRoot(ViewId::Tuner);
     nav.openModal(ViewId::M17);

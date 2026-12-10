@@ -111,8 +111,7 @@ int cat_cmdZN(const CatRequest &req, CatAnswer &answer)
     uint32_t can;
 
     if (req.len == 0) {
-        can =
-            cat_lockState([](const state_t &s) { return s.channel.m17_can; });
+        can = cat_lockState([](const state_t &s) { return s.channel.m17_can; });
 
         answer.append("ZN", 2);
         answer.appendNumber(can, 2);
