@@ -67,6 +67,8 @@ path = [
     "subprojects/radio_tool.wrap",
     "subprojects/codec2.wrap",
     "subprojects/imbe_vocoder.wrap",
+    "subprojects/libtetra.wrap",
+    "subprojects/openacelp.wrap",
     "subprojects/XPowersLib.wrap",
     "scripts/uf2families.json",
 ]

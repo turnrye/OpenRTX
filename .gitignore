@@ -71,6 +71,8 @@ subprojects/imbe_vocoder
 subprojects/tinyusb
 subprojects/XPowersLib
 subprojects/catch2
+subprojects/libtetra
+subprojects/openacelp
 
 # ignore log files
 *.log

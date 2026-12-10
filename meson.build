@@ -314,6 +314,14 @@ endif
 imbe_vocoder_proj = subproject('imbe_vocoder')
 imbe_vocoder_dep  = imbe_vocoder_proj.get_variable('imbe_vocoder_dep')
 
+# libtetra and OpenACELP for TETRA, subprojects like codec2. libtetra's air
+# interface encryption is not built, see its meson.build
+libtetra_proj  = subproject('libtetra')
+libtetra_dep   = libtetra_proj.get_variable('libtetra_dep')
+openacelp_proj = subproject('openacelp')
+openacelp_dep  = openacelp_proj.get_variable('openacelp_dep')
+tetra_dep      = [libtetra_dep, openacelp_dep]
+
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
   catch2_dep = dependency('catch2-with-main', fallback: ['catch2', 'catch2_with_main_dep'])
@@ -1056,7 +1064,7 @@ endforeach
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
-  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
   'c_args'             : linux_c_args,
   'cpp_args'           : linux_cpp_args,
   'link_args'          : linux_l_args
@@ -1065,7 +1073,7 @@ linux_opts = {
 linux_small_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
     'c_args'             : linux_small_c_args,
     'cpp_args'           : linux_small_cpp_args,
     'link_args'          : linux_l_args
@@ -1074,7 +1082,7 @@ linux_small_opts = {
 linux_uv3x0_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
     'c_args'             : linux_uv3x0_c_args,
     'cpp_args'           : linux_uv3x0_cpp_args,
     'link_args'          : linux_l_args
@@ -1083,7 +1091,7 @@ linux_uv3x0_opts = {
 linux_mod17_opts = {
     'sources'            : linux_mod17_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
     'link_args'          : linux_l_args
@@ -1092,7 +1100,7 @@ linux_mod17_opts = {
 linux_rt950pro_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
     'c_args'             : linux_rt950pro_c_args,
     'cpp_args'           : linux_rt950pro_cpp_args,
     'link_args'          : linux_l_args
@@ -1192,7 +1200,7 @@ cs7000_opts = {
 cs7000p_opts = {
   'sources'            : cs7000p_src,
   'include_directories': cs7000p_inc,
-  'dependencies'       : [codec2_dep, imbe_vocoder_dep, stm32h743_tinyusb_dep],
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep, stm32h743_tinyusb_dep] + tetra_dep,
   'c_args'             : cs7000p_args,
   'cpp_args'           : cs7000p_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32H7xx/linker_script_cs7000p.ld',
@@ -1522,7 +1530,7 @@ linux = alias_target('linux', linux_targets)
 unit_test_opts = {'c_args'             : linux_c_args,
                   'cpp_args'           : linux_cpp_args,
                   'include_directories': linux_inc,
-                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep, imbe_vocoder_dep],
+                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep, imbe_vocoder_dep] + tetra_dep,
                   'link_args'          : linux_l_args}
 
 unit_test_src = linux_src + ui_src
