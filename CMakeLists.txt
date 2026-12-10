@@ -125,6 +125,7 @@ target_sources(app
     openrtx/src/core/audio_codec.c
     openrtx/src/core/mic_frame.c
     openrtx/src/core/audio_stream.c
+    openrtx/src/core/baseband_capture.c
     openrtx/src/core/audio_path.cpp
     openrtx/src/core/data_conversion.c
     openrtx/src/core/memory_profiling.cpp

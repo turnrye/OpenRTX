@@ -5,6 +5,7 @@
  */
 
 #include "protocols/modem/BasebandInput.hpp"
+#include "core/baseband_capture.h"
 
 using namespace Modem;
 
@@ -36,6 +37,9 @@ void BasebandInput::start(const uint32_t sampleRate)
     inPath = audioPath_request(SOURCE_RTX, SINK_MCU, PRIO_RX);
     inStream = audioStream_start(inPath, buffer.get(), 2 * blockSamples,
                                  sampleRate, STREAM_INPUT | BUF_CIRC_DOUBLE);
+#ifdef CONFIG_CAT_DEBUG
+    basebandCapture_setRate(sampleRate);
+#endif
 }
 
 void BasebandInput::stop()
@@ -54,5 +58,12 @@ dataBlock_t BasebandInput::read()
     if (audioPath_getStatus(inPath) != PATH_OPEN)
         return { NULL, 0 };
 
-    return inputStream_getData(inStream);
+    dataBlock_t block = inputStream_getData(inStream);
+#ifdef CONFIG_CAT_DEBUG
+    // Recorded for the debug command ZZBB
+    if (block.data != NULL)
+        basebandCapture_record(block.data, block.len);
+#endif
+
+    return block;
 }

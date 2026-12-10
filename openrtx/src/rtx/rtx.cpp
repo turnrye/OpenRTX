@@ -12,6 +12,7 @@
 #include "rtx/OpMode_M17.hpp"
 #include "rtx/OpMode_DMR.hpp"
 #include "rtx/TxTimeout.hpp"
+#include "core/baseband_capture.h"
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
@@ -238,6 +239,12 @@ void rtx_task()
 
             currMode->disable();
             rtxStatus.opStatus = OFF;
+
+#ifdef CONFIG_CAT_DEBUG
+            // A baseband recording belongs to the mode left
+            basebandCapture_free();
+#endif
+
             rtxStatus.callRx.active = 0;
             currMode = newMode;
 
