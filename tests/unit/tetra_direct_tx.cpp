@@ -247,12 +247,13 @@ static void receive(struct heard &h, DqpskChannel &channel)
     }
 }
 
-static DqpskChannel makeChannel()
+static DqpskChannel makeChannel(const uint32_t seed = 1)
 {
     struct dqpskChannelSetup setup = DqpskChannel::clean();
     setup.esN0 = ES_N0;
     setup.noise = true;
     setup.carrierHz = -200.0;
+    setup.seed = seed;
 
     return DqpskChannel(setup);
 }
@@ -468,4 +469,40 @@ TEST_CASE("TETRA direct mode call through a frequency modulator is heard "
     std::vector<std::vector<uint8_t>> sent;
     auto h = modulated(Form::CONSTANT, sent);
     requireHeard(*h, sent);
+}
+
+TEST_CASE("TETRA direct mode text after a pause is heard when the "
+          "transmitter is keyed",
+          "[tetra][transmitter][modulator]")
+{
+    static constexpr size_t PAUSE_SLOTS = 360; // five seconds
+    static constexpr uint32_t SEEDS = 4;
+
+    /*
+     * The bursts of a call teach the receiver what this transmitter looks
+     * like; the text comes after a pause long enough for the channel to be
+     * given up, and must not have to be learnt again. Each noise is another
+     * chance for the first bursts of the text to fail.
+     */
+    auto l = makeStation();
+    talk(*l, GROUP, true, MODULATED_SLOTS);
+    run(*l, PAUSE_SLOTS);
+    REQUIRE(l->station.sendText(UNIT, TEXT, false));
+    finish(*l);
+
+    size_t heardTexts = 0;
+    for (uint32_t seed = 1; seed <= SEEDS; seed++) {
+        auto h = std::make_unique<struct heard>();
+        DqpskChannel channel = makeChannel(seed);
+        auto a = std::make_unique<struct air>();
+        a->channel = &channel;
+        a->form = Form::CONSTANT;
+        a->phase = 0.0;
+        a->modulator.init(3);
+        playModulated(*l, *a);
+        receive(*h, channel);
+        if ((h->texts.size() == 1) && (h->texts[0] == TEXT))
+            heardTexts++;
+    }
+    REQUIRE(heardTexts == SEEDS);
 }
