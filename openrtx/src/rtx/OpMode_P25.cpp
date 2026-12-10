@@ -157,6 +157,7 @@ void OpMode_P25::enable()
     inbound.reset();
     trunk.reset();
     controlFrequency = 0;
+    tunedFrequency = 0;
 
     // Descriptors submitted while the mode was disabled are handed back.
     pktDeframer.reset();
@@ -196,6 +197,15 @@ void OpMode_P25::disable()
 void OpMode_P25::update(rtxStatus_t *const status, const bool newCfg)
 {
     configureTrunk(status, newCfg);
+
+    // Another channel, tuned by a trunking retune or a new configuration,
+    // is received from scratch: the lock, levels and offset learnt on the
+    // last one would keep the demodulator from acquiring it.
+    if (status->rxFrequency != tunedFrequency) {
+        tunedFrequency = status->rxFrequency;
+        demodulator.reset();
+        locked = false;
+    }
 
     // The monitor switch can change at any time, not only with the config
     configureSquelch(status);

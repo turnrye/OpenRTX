@@ -79,6 +79,13 @@ public:
     void terminate();
 
     /**
+     * Forget what was learnt of the signal received: lock, levels, symbol
+     * timing and carrier offset. A receiver retuned to another channel
+     * calls it, as the new signal has nothing in common with the old one.
+     */
+    void reset();
+
+    /**
      * Starts the sampling of the baseband signal in a double buffer.
      */
     void startBasebandSampling();
@@ -222,11 +229,6 @@ private:
      * @param lsb: confidence of the outer/inner bit (second dibit bit).
      */
     void softDibit(const float sample, uint8_t &msb, uint8_t &lsb);
-
-    /**
-     * Reset the demodulator state.
-     */
-    void reset();
 
     /**
      * State handler function for DemodState::UNLOCKED: search for the P25
