@@ -13,8 +13,14 @@ level, which the other modes use, is 2.32 Hz per LSB of the 12 bit ADC and
 clips at +/-4.75 kHz, a third of the samples of a TETRA signal. TETRA
 selects the wide level (`AK2365A_BAND_WIDE`): 4.64 to 4.69 Hz per LSB with
 FM tones, 5 % of a TETRA signal still on the rails. With the measured
-centre table the radio holds a cell down to about -107 dBm. The tables for
-a carrier 500 Hz below and above are not measured yet: section 4.
+centre table the radio holds a cell down to about -112 dBm. The table for
+a carrier 500 Hz above is measured too; the one below is its mirror, since
+the recording made for it lost a block of samples. The carrier offset the
+radio reports has the right sign and about two thirds of the right size.
+
+Check a recording before using it: one multiframe played in a loop repeats
+after 48960 samples, and a recording that does not has lost samples on the
+way.
 
 A recording read back from the radio can be given to the firmware's
 receiver on the host, with the firmware's table or another:
@@ -57,6 +63,23 @@ frequency, away from its carrier leak.
 
 `... dmo dmo.cs8 --multiframes 16` writes a direct mode channel with two
 radios calling in turn instead.
+
+That cell sends speech and never a call set-up: the radio plays it only
+with *All Calls* set. A cell that sets a call up is
+
+```bash
+scripts/tetra_hackrf_signal.py build_linux call call.cs8 \
+    --frequency 433500000 --multiframes 10 --late
+```
+
+It sends a text and a status to the station 1001, then sets up a group
+call to 5000 from 2002 on the carrier 125 kHz above, with ten multiframes
+of speech there, and releases it; `--late` repeats the set-up in every
+multiframe of the call, for a radio that comes to the cell while it runs.
+Both carriers are in the file and carry the same bits, as the tests of
+the emulator have them. It does not loop without a jump: played with `-R`
+the cell starts again every time, and the radio finds it again within two
+or three seconds.
 
 ## 2. Does the radio hear it
 

@@ -9,7 +9,9 @@
  * synthetic signal, as the Linux emulator reads it from /tmp/baseband.raw:
  * 48 kHz, 16 bit. The signals are those of the unit tests: a trunked cell
  * with two messages and a group call on a traffic channel, or libtetra's
- * direct mode scenario.
+ * direct mode scenario. With -B the bits of the trunked signal are written
+ * in place of the baseband, for a signal generator to modulate on the main
+ * carrier and on the one of the call at once: scripts/tetra_hackrf_signal.py.
  */
 
 #include <getopt.h>
@@ -48,7 +50,13 @@ struct options {
     double biasHz;        ///< Discriminator bias.
     unsigned multiframes; ///< Length of the trunked call.
     bool direct;          ///< Direct mode scenario.
+    uint32_t frequency;   ///< Main carrier of the cell, Hz, or zero.
+    uint16_t distance;    ///< Carriers from the main one to the call's.
+    bool repeat;          ///< The set-up is repeated during the call.
 };
+
+static constexpr uint32_t BAND_HZ = 100000000;
+static constexpr uint32_t CARRIER_HZ = 25000;
 
 static void printHelp()
 {
@@ -59,6 +67,15 @@ static void printHelp()
     puts("  -b <Hz>      discriminator bias, default 0");
     puts("  -n <count>   multiframes of traffic in the trunked call, "
          "default 4");
+    puts("  -B           write the bits of the trunked signal, one in a byte,");
+    puts("               in place of the baseband");
+    puts("  -f <Hz>      main carrier of the trunked cell, a multiple of");
+    puts("               25 kHz (default: carrier 3700 of the 300 MHz band,");
+    puts("               392.5125 MHz)");
+    puts("  -d <count>   carriers from the main one up to the one of the");
+    puts("               call, default 5");
+    puts("  -l           repeat the set-up in every multiframe of the call,");
+    puts("               for a station that comes late");
     puts("  -t <file>    take the signal the emulator transmitted, from its");
     puts("               /tmp/tetra_output.raw, instead of making one");
     puts("  -k           with -t: a keyed transmitter, which does not");
@@ -76,15 +93,24 @@ static void speechFrame(uint8_t *frame, uint32_t seed)
     }
 }
 
-static void trunked(DqpskChannel &channel, const unsigned multiframes)
+static std::vector<uint8_t> trunked(const struct options &opts)
 {
-    TetraDownlink cell(MCC, MNC, COLOUR, MAIN_CARRIER);
+    const unsigned multiframes = opts.multiframes;
+    uint16_t mainCarrier = MAIN_CARRIER;
+    if (opts.frequency != 0)
+        mainCarrier =
+            static_cast<uint16_t>((opts.frequency % BAND_HZ) / CARRIER_HZ);
+    const uint16_t callCarrier = mainCarrier + opts.distance;
+
+    TetraDownlink cell(MCC, MNC, COLOUR, mainCarrier);
+    if (opts.frequency != 0)
+        cell.setBand(static_cast<uint8_t>(opts.frequency / BAND_HZ), 0);
 
     cell.run(MULTIFRAME_SLOTS * 3);
     cell.sdsText(OUR_ISSI, CALLER, "Hello TETRA");
     cell.sdsStatus(OUR_ISSI, CALLER, STATUS);
     cell.run(MULTIFRAME_SLOTS * 2);
-    cell.setup(OUR_GROUP, CALLER, true, CALL_ID, CALL_CARRIER, 2, MARKER);
+    cell.setup(OUR_GROUP, CALLER, true, CALL_ID, callCarrier, 2, MARKER);
     cell.run(4 * 2);
 
     uint8_t frame[TetraDownlink::SPEECH_BITS];
@@ -93,13 +119,18 @@ static void trunked(DqpskChannel &channel, const unsigned multiframes)
         cell.speech(frame);
     }
     cell.traffic(2, MARKER);
-    cell.run(MULTIFRAME_SLOTS * multiframes);
+    for (unsigned i = 0; i < multiframes; i++) {
+        if (opts.repeat && (i != 0))
+            cell.setup(OUR_GROUP, CALLER, true, CALL_ID, callCarrier, 2,
+                       MARKER);
+        cell.run(MULTIFRAME_SLOTS);
+    }
     cell.traffic(0, 0);
     cell.txCeased(OUR_GROUP, CALL_ID);
     cell.release(OUR_GROUP, CALL_ID);
     cell.run(MULTIFRAME_SLOTS * 3);
 
-    channel.transmit(cell.take());
+    return cell.take();
 }
 
 static void direct(DqpskChannel &channel)
@@ -172,18 +203,34 @@ static bool transmitted(DqpskChannel &channel, const char *path,
 
 int main(int argc, char *argv[])
 {
-    struct options opts = { nullptr, 20.0, 0.0, 0.0, 4, false };
+    struct options opts = {
+        nullptr, 20.0, 0.0, 0.0, 4, false, 0, CALL_CARRIER - MAIN_CARRIER,
+        false,
+    };
+    bool bits = false;
     const char *sent = nullptr;
     bool keyed = false;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kh")) != -1) {
+    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:lh")) != -1) {
         switch (opt) {
             case 't':
                 sent = optarg;
                 break;
             case 'k':
                 keyed = true;
+                break;
+            case 'B':
+                bits = true;
+                break;
+            case 'f':
+                opts.frequency = static_cast<uint32_t>(atol(optarg));
+                break;
+            case 'd':
+                opts.distance = static_cast<uint16_t>(atoi(optarg));
+                break;
+            case 'l':
+                opts.repeat = true;
                 break;
             case 'm':
                 opts.direct = (strcmp(optarg, "dmo") == 0);
@@ -215,6 +262,31 @@ int main(int argc, char *argv[])
     }
     opts.output = argv[optind];
 
+    if ((opts.frequency % CARRIER_HZ) != 0) {
+        puts("Error: the main carrier is not a multiple of 25 kHz");
+        return -1;
+    }
+
+    if (bits) {
+        if (opts.direct || (sent != nullptr)) {
+            puts("Error: only the trunked signal is written as bits");
+            return -1;
+        }
+
+        const std::vector<uint8_t> signal = trunked(opts);
+        FILE *out = fopen(opts.output, "wb");
+        if (out == nullptr) {
+            puts("Error: cannot open the output file");
+            return -1;
+        }
+
+        fwrite(signal.data(), 1, signal.size(), out);
+        fclose(out);
+        printf("%zu bits, %.1f s\n", signal.size(),
+               signal.size() / (2.0 * DqpskChannel::SYMBOL_RATE));
+        return 0;
+    }
+
     struct dqpskChannelSetup setup = DqpskChannel::clean();
     setup.esN0 = opts.esN0;
     setup.noise = true;
@@ -230,7 +302,7 @@ int main(int argc, char *argv[])
     } else if (opts.direct)
         direct(channel);
     else
-        trunked(channel, opts.multiframes);
+        channel.transmit(trunked(opts));
 
     std::vector<int16_t> samples = channel.samples();
     FILE *out = fopen(opts.output, "wb");

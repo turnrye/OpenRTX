@@ -125,8 +125,9 @@ TetraDownlink::TetraDownlink(const uint16_t mcc, const uint16_t mnc,
     lastFrame(SPEECH_BITS, 0),
     scrambling(tetra_scramb_init(tetra_tmo_colour_code(mcc, mnc, colour))),
     acknowledged(0), mcc(mcc), mnc(mnc), carrier(carrier), colour(colour),
-    tn(1), fn(17), mn(1), trafficSlot(0), trafficMarker(0), nextMarker(0),
-    linkNumber(0), accessImmediate(ACCESS_IMMEDIATE), accessWait(ACCESS_WAIT),
+    band(BAND), offset(OFFSET), tn(1), fn(17), mn(1), trafficSlot(0),
+    trafficMarker(0), nextMarker(0), linkNumber(0),
+    accessImmediate(ACCESS_IMMEDIATE), accessWait(ACCESS_WAIT),
     accessSendings(ACCESS_SENDINGS), callPriority(0),
     textReference(FIRST_REFERENCE), accessLong(false), grant(false),
     synced(false)
@@ -135,6 +136,12 @@ TetraDownlink::TetraDownlink(const uint16_t mcc, const uint16_t mnc,
 
 TetraDownlink::~TetraDownlink()
 {
+}
+
+void TetraDownlink::setBand(const uint8_t band, const uint8_t offset)
+{
+    this->band = band;
+    this->offset = offset;
 }
 
 void TetraDownlink::sdsText(const uint32_t dst, const uint32_t src,
@@ -595,8 +602,8 @@ void TetraDownlink::slot()
         info.put(MAC_BROADCAST, 2);
         info.put(0, 2); // SYSINFO
         info.put(carrier, 12);
-        info.put(BAND, 4);
-        info.put(OFFSET, 2);
+        info.put(band, 4);
+        info.put(offset, 2);
         info.put(0, 3 + 1 + 2 + 3 + 4 + 4 + 4);
         info.put(0, 1);
         info.put(HYPERFRAME, 16);

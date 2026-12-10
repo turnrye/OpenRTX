@@ -17,7 +17,14 @@ loop stays seamless.
 With --bits the bits of one period are written too, as dqpsk_caltable
 takes them to build the calibration of a radio from a capture.
 
-usage: tetra_hackrf_signal.py [options] <build dir> <tmo|dmo> <out.cs8>
+The third signal (call) is a cell that sets a call up, from the tetra_baseband
+tool: a text and a status for the station 1001, then a group call to 5000
+from 2002 on another carrier, its release, and silence. The same bits go out
+on the main carrier and on the one of the call, --distance carriers of
+25 kHz above, as a base station sends them at once. It does not loop
+without a jump: the cell starts again.
+
+usage: tetra_hackrf_signal.py [options] <build dir> <tmo|dmo|call> <out.cs8>
 """
 import argparse
 import os
@@ -29,6 +36,14 @@ import numpy as np
 CHUNK = 1 << 18          # complex samples converted at a time
 FULL_SCALE_IN = 16384.0  # the generators peak at half of 16 bit full scale
 FULL_SCALE_OUT = 100.0   # of 127: headroom for the HackRF's DAC
+SYMBOL_RATE = 18000
+ROLL_OFF = 0.35          # of the root raised cosine filter of TETRA
+SPAN = 6                 # symbols of the filter on each side
+CARRIER_HZ = 25000
+CARRIER_SCALE = 30.0     # top of a lone symbol on each of two carriers
+# Phase steps of pi/4-DQPSK for the bit pairs 00, 01, 10, 11, in quarters
+# of pi: EN 300 392-2, 5.5.2
+STEPS = np.array([1, 3, -1, -3])
 
 
 def generate(build, mode, rate, multiframes, frequency, bits, out):
@@ -68,10 +83,95 @@ def convert(cs16, out, rate, offset):
     return turns * rate / total, total / rate
 
 
+def rrc(t):
+    """Root raised cosine pulse at t symbols, one at its top."""
+    a = ROLL_OFF
+    t = np.asarray(t, dtype=np.float64)
+    out = np.empty_like(t)
+    zero = np.abs(t) < 1e-9
+    edge = np.abs(np.abs(t) - 1.0 / (4.0 * a)) < 1e-9
+    rest = ~(zero | edge)
+    x = t[rest]
+    out[rest] = ((np.sin(np.pi * x * (1.0 - a))
+                  + 4.0 * a * x * np.cos(np.pi * x * (1.0 + a)))
+                 / (np.pi * x * (1.0 - (4.0 * a * x) ** 2)))
+    out[zero] = 1.0 - a + 4.0 * a / np.pi
+    out[edge] = (a / np.sqrt(2.0)) * (
+        (1.0 + 2.0 / np.pi) * np.sin(np.pi / (4.0 * a))
+        + (1.0 - 2.0 / np.pi) * np.cos(np.pi / (4.0 * a)))
+    return out / (1.0 - a + 4.0 * a / np.pi)
+
+
+def scenario(build, multiframes, frequency, distance, late, out):
+    """Run tetra_baseband; return the bits of the cell with a call."""
+    subprocess.run(["meson", "compile", "-C", build, "tetra_baseband"],
+                   check=True, stdout=subprocess.DEVNULL)
+    name = out + ".bits"
+    cmd = [f"{build}/tetra_baseband", "-B", "-f", str(frequency), "-d",
+           str(distance), "-n", str(multiframes)]
+    if late:
+        cmd.append("-l")
+    subprocess.run(cmd + [name], check=True, stdout=subprocess.DEVNULL)
+    bits = np.fromfile(name, dtype=np.uint8)
+    os.remove(name)
+    return bits
+
+
+def modulate(bits, out, rate, offsets):
+    """Write the bits as pi/4-DQPSK on each offset from the centre, cs8."""
+    pairs = bits.reshape(-1, 2)
+    steps = STEPS[2 * pairs[:, 0] + pairs[:, 1]]
+    symbols = np.exp(0.25j * np.pi * np.cumsum(steps))
+    # Silence either side, for the filter to start and to end in
+    symbols = np.concatenate([np.zeros(SPAN), symbols, np.zeros(SPAN + 1)])
+    total = (symbols.size - 2 * SPAN) * rate // SYMBOL_RATE
+    taps = np.arange(-SPAN, SPAN + 1)
+    done = 0
+    with open(out, "wb") as dst:
+        while done < total:
+            n = done + np.arange(min(CHUNK, total - done))
+            at = n * (SYMBOL_RATE / rate)
+            first = np.floor(at).astype(np.int64)
+            part = at - first
+            iq = np.zeros(n.size, dtype=np.complex128)
+            for tap in taps:
+                iq += symbols[first + SPAN + tap] * rrc(part - tap)
+            mix = np.zeros(n.size, dtype=np.complex128)
+            for offset in offsets:
+                mix += np.exp(2j * np.pi * offset * n / rate)
+            iq *= mix * CARRIER_SCALE
+            cs8 = np.empty(2 * iq.size, dtype=np.int8)
+            cs8[0::2] = np.clip(np.round(iq.real), -127, 127)
+            cs8[1::2] = np.clip(np.round(iq.imag), -127, 127)
+            cs8.tofile(dst)
+            done += n.size
+    return total / rate
+
+
+def call(args, build):
+    """The cell that sets a call up, on two carriers."""
+    bits = scenario(build, args.multiframes, args.frequency, args.distance,
+                    args.late, args.out)
+    offsets = [args.offset, args.offset + args.distance * CARRIER_HZ]
+    seconds = modulate(bits, args.out, args.rate, offsets)
+    centre = args.frequency - args.offset
+    print(f"{args.out}: {seconds:.2f} s at {args.rate} S/s, main carrier "
+          f"{offsets[0]:+.1f} Hz and call carrier {offsets[1]:+.1f} Hz from "
+          "the centre")
+    print("To play it on the bench, into a dummy load or through "
+          "attenuators (lowest gain first; -R repeats it, the cell then "
+          "starts again every time):")
+    print(f"  hackrf_transfer -t {args.out} -f {centre:.0f} "
+          f"-s {args.rate} -x 0 -a 0 -R")
+    print(f"Tune the radio to {args.frequency} Hz: station 1001, group 5000, "
+          "network 901/9999.")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("build", help="Linux build directory")
-    parser.add_argument("mode", choices=["tmo", "dmo"])
+    parser.add_argument("mode", choices=["tmo", "dmo", "call"])
     parser.add_argument("out", help=".cs8 file to write")
     parser.add_argument("--frequency", type=int, default=438275000,
                         help="frequency of the signal, Hz (the trunked "
@@ -81,11 +181,21 @@ def main():
     parser.add_argument("--rate", type=int, default=2000000,
                         help="sample rate")
     parser.add_argument("--multiframes", type=int, default=20,
-                        help="length, 1.02 s each (dmo: at least 16)")
+                        help="length, 1.02 s each (dmo: at least 16; "
+                             "call: of the speech)")
     parser.add_argument("--bits", help="also write the bits of one period")
+    parser.add_argument("--distance", type=int, default=5,
+                        help="call: carriers from the main one to the "
+                             "call's")
+    parser.add_argument("--late", action="store_true",
+                        help="call: repeat the set-up during the call, for "
+                             "a station that comes late")
     args = parser.parse_args()
 
     build = os.path.abspath(args.build)
+    if args.mode == "call":
+        return call(args, build)
+
     cs16 = generate(build, args.mode, args.rate, args.multiframes,
                     args.frequency, args.bits, args.out)
     offset, seconds = convert(cs16, args.out, args.rate, args.offset)

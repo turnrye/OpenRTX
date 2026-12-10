@@ -76,6 +76,15 @@ public:
     ~TetraDownlink();
 
     /**
+     * Put the cell in another band than the 300 MHz one of the tests.
+     *
+     * @param band: frequency band, in hundreds of MHz.
+     * @param offset: offset of the carriers, as the system information
+     * codes it: 0 for none, 3 for +12.5 kHz.
+     */
+    void setBand(const uint8_t band, const uint8_t offset);
+
+    /**
      * Queue an SDS type 4 text message, SDS-TL coded in 7 bit characters.
      *
      * @param dst: called identity.
@@ -377,6 +386,8 @@ private:
     uint16_t mnc;            ///< Network code.
     uint16_t carrier;        ///< Main carrier.
     uint8_t colour;          ///< Colour code.
+    uint8_t band;            ///< Frequency band, hundreds of MHz.
+    uint8_t offset;          ///< Offset of the carriers, as coded.
     uint8_t tn;              ///< Time slot, 1 to 4.
     uint8_t fn;              ///< Frame, 1 to 18.
     uint8_t mn;              ///< Multiframe, 1 to 60.
