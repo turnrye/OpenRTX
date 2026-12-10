@@ -265,6 +265,10 @@ int main(int argc, char *argv[])
 
     uint32_t lockedBlocks = 0;
     uint32_t blocks = 0;
+    int32_t offset = 0;
+    bool haveOffset = false;
+    int64_t offsetSum = 0;
+    uint32_t offsets = 0;
     for (unsigned pass = 0; pass < count; pass++) {
         for (size_t pos = 0; pos < capture.size();
              pos += TETRA::Receiver::BLOCK_MAX) {
@@ -272,6 +276,13 @@ int main(int argc, char *argv[])
                                         TETRA::Receiver::BLOCK_MAX + 0);
             rx->process(&capture[pos], len);
             blocks += 1;
+            int32_t estimate;
+            if (rx->carrierOffset(estimate)) {
+                offset = estimate;
+                haveOffset = true;
+                offsetSum += estimate;
+                offsets += 1;
+            }
             if (rx->locked())
                 lockedBlocks += 1;
             if (seconds && ((blocks % BLOCKS_PER_SECOND) == 0))
@@ -285,14 +296,15 @@ int main(int argc, char *argv[])
         }
     }
 
-    int32_t offset = 0;
-    const bool haveOffset = rx->carrierOffset(offset);
     const struct tetra_cell *cell = rx->cell();
     printf("locked %u of %u blocks of samples, good blocks %u, "
            "acquisitions %u\n",
            lockedBlocks, blocks, rx->blocks(), rx->acquisitions());
     printf("residual %u, mean %d Hz, carrier offset %d Hz%s\n", rx->residual(),
            rx->meanHz(), offset, haveOffset ? "" : " (not known)");
+    if (offsets != 0)
+        printf("carrier offset estimates %u, their mean %d Hz\n", offsets,
+               static_cast<int>(offsetSum / offsets));
     if (cell != nullptr)
         printf("cell %u/%u colour %u%s\n", cell->mcc, cell->mnc,
                cell->colour_code, cell->have_sysinfo ? " sysinfo" : "");
