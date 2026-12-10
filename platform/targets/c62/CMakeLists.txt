@@ -67,6 +67,50 @@ target_compile_definitions(app PRIVATE platform_init=openrtx_platform_init)
 target_compile_definitions(app PRIVATE PLATFORM_C62)
 
 #
+# DMR on the software baseband: data, signalling and the station list. The
+# radio has no DMR vocoder of its own, so this builds no voice. -DC62_DMR=OFF
+# leaves DMR out.
+#
+option(C62_DMR "DMR data and signalling on the software baseband" ON)
+if(C62_DMR)
+    target_compile_definitions(app PRIVATE CONFIG_DMR CONFIG_DMR_NO_VOICE)
+    target_sources(app
+      PRIVATE
+        ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_DMR.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/LinkControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Csbk.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/CsbkControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/CsbkService.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/ChannelAccess.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/TalkerAlias.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/LcRotation.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/VoiceFrame.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/CallControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Receiver.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/RepeaterSlot.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/VoiceSequence.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/DataHeader.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/DataPacket.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/IpDatagram.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/TextMessage.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Location.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Mnis.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/DataControl.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/MessageSource.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Bits.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Fec.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Trellis.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/BurstFields.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/BlockCoding.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/BurstDecoder.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Demodulator.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/DMR/Modulator.cpp
+        ${OPENRTX_ROOT}/platform/drivers/baseband/dmr_soft.cpp
+        ${OPENRTX_ROOT}/platform/drivers/stubs/dmr_codec_stub.c
+    )
+endif()
+
+#
 # DSP firmware, flashed separately at 0x100000 (dsp_firmware partition). The
 # firmware does not boot without it, and it must match the audio code, so the
 # build pins one image by hash: by default it is downloaded from OpenRTX's

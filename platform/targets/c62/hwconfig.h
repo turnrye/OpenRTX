@@ -55,6 +55,29 @@ enum AdcChannels {
 /* The PA can be switched off between the bursts of a TDMA transmission */
 #define CONFIG_RADIO_PA_KEYING
 
+/*
+ * With DMR (CMake option C62_DMR): DMR text messages in the inbox, and the
+ * station list of the stations heard.
+ */
+#ifdef CONFIG_DMR
+#define CONFIG_DMR_TEXT
+#define CONFIG_STATIONS
+#endif
+
+/*
+ * Delay from a baseband chunk starting to play, as the output stream reports
+ * it, to its samples at the antenna, and from the antenna to the receiver
+ * getting the samples: the DSP buffering. Measured off air by Lieven AI5US in
+ * TDMA direct mode on the first C62 port, with the PA keyed around the
+ * bursts and against the slots of an AnyTone. The restacked codec filters
+ * the 8 and 24 kHz streams, which may move them: measure them again.
+ */
+#define CONFIG_BASEBAND_TX_DELAY_US 32900
+#define CONFIG_BASEBAND_RX_DELAY_US 3900
+
+/* The baseband path turns the transmitted baseband over, as for M17 */
+#define CONFIG_BASEBAND_TX_INVERT 1
+
 /* Software gain of the M17 microphone input, set for the codec's mic gains */
 #define CONFIG_MIC_GAIN 13
 
