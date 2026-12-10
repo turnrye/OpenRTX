@@ -95,6 +95,13 @@ public:
     bool pushFrame(const uint8_t *bits, const bool bad);
 
     /**
+     * Tell the decoder that the call ended: the frames that wait play even
+     * if fewer than it holds back before playing. The next frame pushed
+     * starts a new call.
+     */
+    void finish();
+
+    /**
      * Take an encoded frame, waiting for one.
      *
      * @param bits: the frame, one bit per element.
@@ -190,6 +197,7 @@ private:
     pathId audioPath;                     ///< Path the codec works on.
     std::atomic<bool> isRunning;          ///< The thread runs.
     std::atomic<bool> reqStop;            ///< The thread is asked to end.
+    std::atomic<bool> ended;              ///< The call ended.
     bool joinable;                        ///< A thread waits to be joined.
 };
 

@@ -1680,6 +1680,11 @@ tetra_mobile_test = executable('tetra_mobile_test',
                             kwargs: tetra_test_opts + {
                                 'dependencies' : tetra_test_opts['dependencies'] + [libtetra_internal_dep]})
 
+# The speech decoder's queue, played by the dummy SDL audio driver
+tetra_speech_test = executable('tetra_speech_test',
+                            sources: unit_test_src + ['tests/unit/tetra_speech.cpp'],
+                            kwargs: unit_test_opts)
+
 # The speech encoder with its speed patch, against the bits without it
 tetra_acelp_test = executable('tetra_acelp_test',
                             sources: unit_test_src + ['tests/unit/tetra_acelp.cpp'],
@@ -2467,6 +2472,7 @@ test('DQPSK Modulator Test', dqpsk_modulator_test)
 test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test, timeout : 120)
 test('TETRA Direct Mode Station Test', tetra_direct_station_test)
 test('TETRA Mobile Uplink Test', tetra_mobile_uplink_test)
+test('TETRA Speech Queue Test', tetra_speech_test)
 test('TETRA Mobile Test', tetra_mobile_test)
 test('TETRA Speech Encoder Test', tetra_acelp_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)

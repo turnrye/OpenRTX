@@ -712,8 +712,11 @@ void OpMode_TETRA::rxState(rtxStatus_t *const status)
     receiving = call.valid && (trafficAge < TRAFFIC_HOLD);
 
     // The audio of a call that ended plays out before its path closes
-    if ((receiving == false) && (rxAudioPath >= 0) && ctx->speech.queueEmpty())
-        stopAudio();
+    if ((receiving == false) && (rxAudioPath >= 0)) {
+        ctx->speech.finish();
+        if (ctx->speech.queueEmpty())
+            stopAudio();
+    }
 
     deliverMessage();
 

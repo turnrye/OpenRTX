@@ -33,7 +33,7 @@ static_assert(Speech::FRAME_SAMPLES == OA_FRAME_SAMPLES, "Frame mismatch");
 
 Speech::Speech() :
     queue(), stats(), thread(), attr(), readPos(0), count(0), audioPath(-1),
-    isRunning(false), reqStop(false), joinable(false)
+    isRunning(false), reqStop(false), ended(false), joinable(false)
 {
     pthread_mutex_init(&mutex, nullptr);
     pthread_cond_init(&wakeup, nullptr);
@@ -85,12 +85,18 @@ bool Speech::pushFrame(const uint8_t *bits, const bool bad)
     Frame frame;
     memcpy(frame.bits.data(), bits, FRAME_BITS);
     frame.bad = bad;
+    ended = false;
 
     if (add(frame, false))
         return true;
 
     stats.dropped += 1;
     return false;
+}
+
+void Speech::finish()
+{
+    ended = true;
 }
 
 bool Speech::popFrame(uint8_t *bits)
@@ -143,6 +149,7 @@ bool Speech::start(const pathId path, void *(*func)(void *))
     readPos = 0;
     count = 0;
     reqStop = false;
+    ended = false;
     isRunning = true;
 
     pthread_attr_init(&attr);
@@ -245,8 +252,11 @@ void *Speech::decodeFunc(void *arg)
             break;
 
         // The slots of a call come in pairs of frames with a gap at each
-        // multiframe: play only once a few frames wait
-        if ((playing == false) && (self->waiting() >= PREBUFFER)) {
+        // multiframe: play only once a few frames wait, or once the call
+        // ended and no more will come
+        const size_t waiting = self->waiting();
+        if ((playing == false)
+            && ((waiting >= PREBUFFER) || (self->ended && (waiting != 0)))) {
             playing = true;
             concealed = 0;
         }
