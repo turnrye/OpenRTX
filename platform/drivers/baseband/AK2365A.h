@@ -31,6 +31,31 @@ enum AK2365A_BPF
 };
 
 /**
+ * Level of the demodulated signal at the AUDIOOUT pin, the BAND bit of
+ * register 0x01: 100 mVrms for a deviation of +/-1.5 kHz, or for one of
+ * +/-3 kHz. Datasheet MS1591-E-03, description of Control Register 1; the
+ * same text is on page 18 of the AK2365 datasheet, MS1453-E-02.
+ */
+enum AK2365A_BAND
+{
+    AK2365A_BAND_NARROW = 0,    ///< 100 mVrms at +/-1.5kHz deviation
+    AK2365A_BAND_WIDE   = 1,    ///< 100 mVrms at +/-3kHz deviation
+};
+
+/**
+ * Fields of Control Register 1, address 0x01. Datasheet MS1591-E-03,
+ * description of the registers.
+ */
+#define AK2365A_REG01_BS(x)          (((x) & 0x07) << 5)  ///< Operation mode
+#define AK2365A_REG01_BS_MASK        AK2365A_REG01_BS(7)
+#define AK2365A_REG01_BAND           (1 << 4)             ///< Wide demodulated level
+#define AK2365A_REG01_BAND_MASK      AK2365A_REG01_BAND
+#define AK2365A_REG01_BPF_BW(x)      (((x) & 0x03) << 2)  ///< BPF_BW[1:0]
+#define AK2365A_REG01_BPF_BW_MASK    AK2365A_REG01_BPF_BW(3)
+#define AK2365A_REG01_LOFREQ(x)      ((x) & 0x03)         ///< Local oscillator
+#define AK2365A_REG01_LOFREQ_MASK    AK2365A_REG01_LOFREQ(3)
+
+/**
  * AK2365A device data.
  */
 struct ak2365a
@@ -62,6 +87,19 @@ void AK2365A_terminate(const struct ak2365a *dev);
  * @param bw: bandwidth.
  */
 void AK2365A_setFilterBandwidth(const struct ak2365a *dev, const uint8_t bw);
+
+/**
+ * Set the level of the demodulated signal. AK2365A_setFilterBandwidth()
+ * leaves it narrow. The level shares register 0x01 with the two low bits of
+ * the filter bandwidth and the driver keeps no state, so the bandwidth in
+ * use is given again.
+ *
+ * @param dev: pointer to device data.
+ * @param bw: bandwidth of the IF filter in use.
+ * @param band: level of the demodulated signal.
+ */
+void AK2365A_setDemodLevel(const struct ak2365a *dev, const uint8_t bw,
+                           const enum AK2365A_BAND band);
 
 #ifdef __cplusplus
 }

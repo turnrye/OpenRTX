@@ -44,10 +44,30 @@ void AK2365A_terminate(const struct ak2365a *dev)
     gpioPin_clear(&dev->res);
 }
 
+/**
+ * Value of register 0x01 in operation: mode 7, local oscillator at 50.4MHz.
+ * The values of BS and LOFREQ are those the driver always wrote.
+ */
+static uint8_t controlReg1(const uint8_t bw, const enum AK2365A_BAND band)
+{
+    uint8_t reg01 = AK2365A_REG01_BS(7) | AK2365A_REG01_BPF_BW(bw)
+                  | AK2365A_REG01_LOFREQ(1);
+    if(band == AK2365A_BAND_WIDE)
+        reg01 |= AK2365A_REG01_BAND;
+
+    return reg01;
+}
+
+void AK2365A_setDemodLevel(const struct ak2365a *dev, const uint8_t bw,
+                           const enum AK2365A_BAND band)
+{
+    writeReg(dev, 0x01, controlReg1(bw, band));
+}
+
 void AK2365A_setFilterBandwidth(const struct ak2365a *dev, const uint8_t bw)
 {
     // BPF_BW[1:0] in register 0x01, BPF_BW[2] (F0 select) in register 0x0B.
-    uint8_t reg01 = 0xE1 | ((bw & 0x03) << 2);
+    uint8_t reg01 = controlReg1(bw, AK2365A_BAND_NARROW);
     uint8_t reg0B = 0x01 | ((bw & 0x04) << 5);
 
     writeReg(dev, 0x01, reg01);  // Operating mode 7, LO freq. 50.4MHz
