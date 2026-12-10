@@ -397,7 +397,15 @@ void radio_enableRx()
     if(config->opMode == OPMODE_DMR)
         AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_4p5);
     else if(config->opMode == OPMODE_TETRA)
+    {
+        // The detector's wide output level: with the narrow one the ADC
+        // clips at +/-4.75 kHz of deviation, a third of the samples of a
+        // TETRA signal (measured on a CS7000-PLUS, 2.32 Hz per ADC LSB).
+        // With the wide one it is 4.66 Hz per LSB and clips at +/-9.5 kHz.
+        // The other modes keep the level their receivers were made for.
         AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_7p5);
+        AK2365A_setDemodLevel(&detector, AK2365A_BPF_7p5, AK2365A_BAND_WIDE);
+    }
     else
         AK2365A_setFilterBandwidth(&detector, AK2365A_BPF_6);
 

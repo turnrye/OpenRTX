@@ -2,13 +2,27 @@
 
 The TETRA receiver ([tetra.md](tetra.md)) undoes what the radio's IF filter
 and detector do to a pi/4-DQPSK signal with a table, the calibration of the
-receive path. The table in `platform/drivers/baseband/dqpsk_cal_AK2365A.c`
-comes from a model of the CS7000-PLUS. This page is how to see whether a
-radio receives with it, and how to replace it with one measured on a radio.
+receive path. The centre table in
+`platform/drivers/baseband/dqpsk_cal_AK2365A.c` was measured this way on one
+CS7000-PLUS; the emulator and the host tests keep the model of the radio
+they were made with, `dqpsk_cal_AK2365A_model.c`. This page is how to see
+whether a radio receives, and how to measure its table.
 
-None of this has been done yet. The steps were run against the emulator
-where it can stand in for the radio (the recording and the tools); the
-levels and the outcome on a radio are unknown.
+Measured so far, on one radio at 433.5 MHz: the detector's narrow output
+level, which the other modes use, is 2.32 Hz per LSB of the 12 bit ADC and
+clips at +/-4.75 kHz, a third of the samples of a TETRA signal. TETRA
+selects the wide level (`AK2365A_BAND_WIDE`): 4.64 to 4.69 Hz per LSB with
+FM tones, 5 % of a TETRA signal still on the rails. With the measured
+centre table the radio holds a cell down to about -107 dBm. The tables for
+a carrier 500 Hz below and above are not measured yet: section 4.
+
+A recording read back from the radio can be given to the firmware's
+receiver on the host, with the firmware's table or another:
+
+```bash
+meson compile -C build_linux tetra_replay
+build_linux/tetra_replay -a -v centre.s16
+```
 
 **The signal goes from the HackRF to the radio through a cable and
 attenuators, never to an antenna.** Use a frequency you may use, in a band
@@ -115,10 +129,9 @@ recording first, and move the HackRF until it is near zero.
 ## 5. Into the firmware
 
 The three arrays, `hzPerLsbQ16`, `biasHz` and `burstTaps` replace the ones
-in `platform/drivers/baseband/dqpsk_cal_AK2365A.c`. The demodulator's unit
-tests run the model of the radio against the table of that file: once the
-table is a measured one, the model's table has to move to the tests, so
-that both keep what they were made for.
+in `platform/drivers/baseband/dqpsk_cal_AK2365A.c`. The emulator and the
+host tests run the model of the radio against the model's own table,
+`dqpsk_cal_AK2365A_model.c`, which stays as it is.
 
 A table belongs to a receive path, not to one radio, as far as is known:
 whether radios of the same model differ enough to need their own is one of
