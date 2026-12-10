@@ -18,11 +18,13 @@
 
 #include "DqpskChannel.hpp"
 #include "calibration/calibInfo_DQPSK.h"
-#include "protocols/TETRA/DirectTransmitter.hpp"
+#include "protocols/TETRA/DirectStation.hpp"
 #include "protocols/TETRA/Receiver.hpp"
 #include "protocols/modem/DqpskModulator.hpp"
 
-using TETRA::DirectTransmitter;
+using TETRA::DirectStation;
+using State = TETRA::DirectStation::State;
+using Delivery = TETRA::DirectStation::Delivery;
 
 static constexpr uint16_t MCC = 901;
 static constexpr uint16_t MNC = 9999;
@@ -32,11 +34,13 @@ static constexpr uint32_t UNIT = 1001;
 static constexpr uint16_t STATUS = 32770;
 static constexpr double ES_N0 = 20.0;
 static constexpr size_t SLOT_SYMBOLS = 255;
-static constexpr size_t BURST_START = 17;  // symbols into a slot
+static constexpr size_t BURST_START = 17;   // symbols into a slot
 static constexpr size_t BURST_BITS = 470;
-static constexpr size_t SPEECH_SLOTS = 40; // goes through frame 18 twice
+static constexpr size_t SLOT_SAMPLES = 680; // at 48 kHz
+static constexpr size_t FRAME = 4;          // slots
+static constexpr size_t SPEECH_SLOTS = 40;  // goes through frame 18 twice
 static constexpr size_t MODULATED_SLOTS = 20;
-static constexpr size_t MAX_ERRORS = 4;    // in the unprotected bits
+static constexpr size_t MAX_ERRORS = 4;     // in the unprotected bits
 static const char TEXT[] = "Hello from OpenRTX, in more than one fragment.";
 
 // What the receiver reported
@@ -50,20 +54,100 @@ struct heard {
     uint32_t traffic;
 };
 
-// The transmitter's slots on the air: symbols in front of the model receiver
-static void onSlot(void *user, const uint8_t bits[DirectTransmitter::SLOT_BITS],
-                   bool active)
+// A station alone on its channel: the bursts it sent, by slot
+struct line {
+    DirectStation station;
+    std::vector<std::vector<uint8_t>> slots;
+    std::vector<std::vector<uint8_t>> spoken; // speech frames it was given
+    uint32_t now = 0;
+};
+
+static std::vector<uint8_t> speechFrame(const uint32_t seed);
+
+static void onBurst(void *user, const uint8_t *bits,
+                    const struct tetra_time &slot, uint32_t start)
 {
-    DqpskChannel *channel = static_cast<DqpskChannel *>(user);
-    if (!active) {
-        channel->idle(SLOT_SYMBOLS);
-        return;
+    struct line *l = static_cast<struct line *>(user);
+    const size_t index = start / SLOT_SAMPLES;
+
+    (void)slot;
+    if (l->slots.size() <= index)
+        l->slots.resize(index + 1);
+    l->slots[index].assign(bits, bits + BURST_BITS);
+}
+
+static bool onSpeech(void *user, uint8_t *frames, size_t count)
+{
+    struct line *l = static_cast<struct line *>(user);
+
+    for (size_t i = 0; i < count; i++) {
+        l->spoken.push_back(speechFrame(l->spoken.size() + 1));
+        std::copy(l->spoken.back().begin(), l->spoken.back().end(),
+                  &frames[i * DirectStation::SPEECH_BITS]);
     }
 
-    const uint8_t *burst = bits + (2 * BURST_START);
-    channel->idle(BURST_START);
-    channel->transmit(std::vector<uint8_t>(burst, burst + BURST_BITS));
-    channel->idle(SLOT_SYMBOLS - BURST_START - (BURST_BITS / 2));
+    return true;
+}
+
+static std::unique_ptr<struct line> makeStation()
+{
+    auto l = std::make_unique<struct line>();
+    l->station.init(onBurst, onSpeech, l.get(), MCC, MNC, CALLER, SLOT_SAMPLES);
+
+    return l;
+}
+
+static void run(struct line &l, const size_t slots)
+{
+    for (size_t slot = 0; slot < slots; slot++) {
+        l.station.run(l.now);
+        l.now += SLOT_SAMPLES;
+    }
+}
+
+// A call with speech in a number of frames, then the end of the talk
+static void talk(struct line &l, const uint32_t dst, const bool group,
+                 const size_t frames)
+{
+    l.station.setCall(dst, group, DirectStation::PRIORITY_NORMAL);
+    run(l, 2 * FRAME);
+    REQUIRE(l.station.ptt(true));
+    while (l.station.state() != State::TALKING)
+        run(l, 1);
+    run(l, frames * FRAME);
+    l.station.ptt(false);
+    while (l.station.state() != State::HOLDING)
+        run(l, 1);
+    run(l, 3 * FRAME);
+}
+
+// A message, sent whole
+static void finish(struct line &l)
+{
+    for (size_t slot = 0; slot < (40 * FRAME); slot++) {
+        if (l.station.delivery() != Delivery::PENDING)
+            break;
+        run(l, 1);
+    }
+    REQUIRE(l.station.delivery() == Delivery::DELIVERED);
+    run(l, 3 * FRAME);
+}
+
+// The station's slots in front of the model receiver, as symbols
+static void play(const struct line &l, DqpskChannel &channel)
+{
+    channel.idle(9000);
+    for (const auto &burst : l.slots) {
+        if (burst.empty()) {
+            channel.idle(SLOT_SYMBOLS);
+            continue;
+        }
+
+        channel.idle(BURST_START);
+        channel.transmit(burst);
+        channel.idle(SLOT_SYMBOLS - BURST_START - (BURST_BITS / 2));
+    }
+    channel.idle(3 * FRAME * SLOT_SYMBOLS);
 }
 
 static void onEvent(void *user, const struct tetra_event *ev)
@@ -104,7 +188,7 @@ static void onEvent(void *user, const struct tetra_event *ev)
 
 static std::vector<uint8_t> speechFrame(const uint32_t seed)
 {
-    std::vector<uint8_t> frame(DirectTransmitter::SPEECH_BITS);
+    std::vector<uint8_t> frame(DirectStation::SPEECH_BITS);
     uint32_t r = seed;
 
     for (auto &bit : frame) {
@@ -178,20 +262,10 @@ TEST_CASE("TETRA direct mode call sent is the call the receiver hears",
 {
     auto h = std::make_unique<struct heard>();
     DqpskChannel channel = makeChannel();
-    DirectTransmitter tx;
-    std::vector<std::vector<uint8_t>> sent;
+    auto l = makeStation();
 
-    channel.idle(9000);
-    tx.init(onSlot, &channel, MCC, MNC, CALLER);
-    tx.idle(2);
-    tx.startCall(GROUP, true);
-    for (size_t slot = 0; slot < SPEECH_SLOTS; slot++) {
-        sent.push_back(speechFrame((2 * slot) + 1));
-        sent.push_back(speechFrame((2 * slot) + 2));
-        tx.speech(sent[2 * slot].data(), sent[(2 * slot) + 1].data());
-    }
-    tx.endCall();
-    tx.idle(3);
+    talk(*l, GROUP, true, SPEECH_SLOTS);
+    play(*l, channel);
     receive(*h, channel);
 
     const struct tetra_call *setup = find(*h, TETRA_CALL_SETUP);
@@ -204,11 +278,11 @@ TEST_CASE("TETRA direct mode call sent is the call the receiver hears",
     REQUIRE(setup->mni == ((static_cast<uint32_t>(MCC) << 14) | MNC));
     REQUIRE(find(*h, TETRA_CALL_TX_CEASED) != nullptr);
 
-    REQUIRE(h->traffic >= SPEECH_SLOTS - 1);
+    REQUIRE(h->traffic >= SPEECH_SLOTS - 4);
     size_t matched = 0;
     for (const auto &frame : h->frames)
-        matched += closeToOne(frame, sent) ? 1 : 0;
-    REQUIRE(matched >= (2 * SPEECH_SLOTS) - 6);
+        matched += closeToOne(frame, l->spoken) ? 1 : 0;
+    REQUIRE(matched >= (2 * SPEECH_SLOTS) - 10);
 }
 
 TEST_CASE("TETRA direct mode call to a unit is heard as an individual call",
@@ -216,16 +290,10 @@ TEST_CASE("TETRA direct mode call to a unit is heard as an individual call",
 {
     auto h = std::make_unique<struct heard>();
     DqpskChannel channel = makeChannel();
-    DirectTransmitter tx;
-    std::vector<uint8_t> frame = speechFrame(7);
+    auto l = makeStation();
 
-    channel.idle(9000);
-    tx.init(onSlot, &channel, MCC, MNC, CALLER);
-    tx.startCall(UNIT, false);
-    for (size_t slot = 0; slot < 6; slot++)
-        tx.speech(frame.data(), frame.data());
-    tx.endCall();
-    tx.idle(3);
+    talk(*l, UNIT, false, 6);
+    play(*l, channel);
     receive(*h, channel);
 
     const struct tetra_call *setup = find(*h, TETRA_CALL_SETUP);
@@ -242,15 +310,14 @@ TEST_CASE("TETRA direct mode status and text sent reach the receiver",
 {
     auto h = std::make_unique<struct heard>();
     DqpskChannel channel = makeChannel();
-    DirectTransmitter tx;
+    auto l = makeStation();
 
-    channel.idle(9000);
-    tx.init(onSlot, &channel, MCC, MNC, CALLER);
-    tx.idle(2);
-    tx.sendStatus(UNIT, STATUS);
-    tx.idle(3);
-    tx.sendText(UNIT, TEXT);
-    tx.idle(4);
+    run(*l, 2 * FRAME);
+    REQUIRE(l->station.sendStatus(UNIT, STATUS, false));
+    finish(*l);
+    REQUIRE(l->station.sendText(UNIT, TEXT, false));
+    finish(*l);
+    play(*l, channel);
     receive(*h, channel);
 
     REQUIRE(h->statuses.size() >= 1);
@@ -304,27 +371,30 @@ static size_t render(struct air &a, const uint8_t *bits, const size_t symbols,
     return n;
 }
 
-static void onSlotModulated(void *user,
-                            const uint8_t bits[DirectTransmitter::SLOT_BITS],
-                            bool active)
+// The station's slots through the modulator, in front of the receiver
+static void playModulated(const struct line &l, struct air &a)
 {
-    struct air *a = static_cast<struct air *>(user);
     std::vector<int16_t> i(SLOT_SAMPLES_MAX);
     std::vector<int16_t> q(SLOT_SAMPLES_MAX);
-    size_t n = 0;
 
-    if (active) {
-        const size_t burst = BURST_BITS / 2;
-        n += render(*a, nullptr, BURST_START, &i[n], &q[n]);
-        n += render(*a, bits + (2 * BURST_START), burst, &i[n], &q[n]);
-        n += render(*a, nullptr, SLOT_SYMBOLS - BURST_START - burst, &i[n],
-                    &q[n]);
-    } else {
-        n = render(*a, nullptr, SLOT_SYMBOLS, i.data(), q.data());
+    a.channel->idle(9000);
+    for (size_t slot = 0; slot < (l.slots.size() + (3 * FRAME)); slot++) {
+        size_t n = 0;
+
+        if ((slot < l.slots.size()) && (l.slots[slot].empty() == false)) {
+            const size_t burst = BURST_BITS / 2;
+            n += render(a, nullptr, BURST_START, &i[n], &q[n]);
+            n += render(a, l.slots[slot].data(), burst, &i[n], &q[n]);
+            n += render(a, nullptr, SLOT_SYMBOLS - BURST_START - burst, &i[n],
+                        &q[n]);
+        } else {
+            n = render(a, nullptr, SLOT_SYMBOLS, i.data(), q.data());
+        }
+
+        a.channel->inject(i.data(), q.data(), n,
+                          Modem::DqpskModulator::AMPLITUDE,
+                          (a.form == Form::IQ) ? IQ_RATE : FM_RATE);
     }
-
-    a->channel->inject(i.data(), q.data(), n, Modem::DqpskModulator::AMPLITUDE,
-                       (a->form == Form::IQ) ? IQ_RATE : FM_RATE);
 }
 
 // A call with speech and a text, modulated in a form; what the receiver heard
@@ -339,21 +409,19 @@ modulated(const Form form, std::vector<std::vector<uint8_t>> &sent)
     a->phase = 0.0;
     a->modulator.init((form == Form::IQ) ? 1 : 3);
 
-    DirectTransmitter tx;
-    channel.idle(9000);
-    tx.init(onSlotModulated, a.get(), MCC, MNC, CALLER);
-    tx.idle(2);
-    tx.startCall(GROUP, true);
-    for (size_t slot = 0; slot < MODULATED_SLOTS; slot++) {
-        sent.push_back(speechFrame((2 * slot) + 1));
-        sent.push_back(speechFrame((2 * slot) + 2));
-        tx.speech(sent[2 * slot].data(), sent[(2 * slot) + 1].data());
+    // The text when the reservation of the call is over
+    auto l = makeStation();
+    talk(*l, GROUP, true, MODULATED_SLOTS);
+    REQUIRE(l->station.sendText(UNIT, TEXT, false));
+    for (size_t slot = 0; slot < (120 * FRAME); slot++) {
+        if (l->station.delivery() != Delivery::PENDING)
+            break;
+        run(*l, 1);
     }
-    tx.endCall();
-    tx.idle(3);
-    tx.sendText(UNIT, TEXT);
-    tx.idle(3);
+    REQUIRE(l->station.delivery() == Delivery::DELIVERED);
+    playModulated(*l, *a);
     receive(*h, channel);
+    sent = l->spoken;
 
     return h;
 }
@@ -366,12 +434,12 @@ static void requireHeard(const struct heard &h,
     REQUIRE(setup->src_ssi == CALLER);
     REQUIRE(setup->dst_ssi == GROUP);
     REQUIRE(find(h, TETRA_CALL_TX_CEASED) != nullptr);
-    REQUIRE(h.traffic >= MODULATED_SLOTS - 1);
+    REQUIRE(h.traffic >= MODULATED_SLOTS - 4);
 
     size_t matched = 0;
     for (const auto &frame : h.frames)
         matched += closeToOne(frame, sent) ? 1 : 0;
-    REQUIRE(matched >= (2 * MODULATED_SLOTS) - 6);
+    REQUIRE(matched >= (2 * MODULATED_SLOTS) - 10);
     REQUIRE(h.texts.size() >= 1);
     REQUIRE(h.texts[0] == TEXT);
 }

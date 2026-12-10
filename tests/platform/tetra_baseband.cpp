@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "DqpskChannel.hpp"
+#include "TetraRecords.hpp"
 #include "TetraSignal.hpp"
 
 static constexpr uint16_t MCC = 901;
@@ -119,14 +120,14 @@ static void direct(DqpskChannel &channel)
 }
 
 /**
- * Put what the emulator transmitted on the channel: for each sample at
- * 48 kHz its frequency in Hz, as a frequency modulator takes it, then the
- * amplitude of the signal.
+ * Put what the emulator transmitted on the channel: its bursts, each where
+ * its slot starts, for each sample at 48 kHz the frequency in Hz, as a
+ * frequency modulator takes it, and the amplitude of the signal.
  *
  * @param channel: channel to transmit on.
- * @param path: file the emulator wrote.
+ * @param path: file of bursts the emulator wrote.
  * @param keyed: the transmitter is keyed and ignores the amplitude.
- * @return true if the file was read.
+ * @return true if the file held bursts.
  */
 static bool transmitted(DqpskChannel &channel, const char *path,
                         const bool keyed)
@@ -137,28 +138,36 @@ static bool transmitted(DqpskChannel &channel, const char *path,
     static constexpr int16_t KEYED_ABOVE = 1024; // carrier on above this
     static constexpr size_t LEAD = 9000;         // symbols of silence before
 
-    FILE *in = fopen(path, "rb");
-    if (in == nullptr)
+    TetraRecords records(path);
+    std::vector<TetraRecords::Burst> bursts;
+    if ((records.read(bursts) == false) || bursts.empty())
         return false;
 
-    std::vector<int16_t> i;
-    std::vector<int16_t> q;
-    int16_t pair[2];
-    double phase = 0.0;
-    while (fread(pair, sizeof(int16_t), 2, in) == 2) {
-        double size = pair[1];
-        if (keyed)
-            size = (pair[1] > KEYED_ABOVE) ? TOP : 0.0;
-        phase += 2.0 * PI * pair[0] / RATE;
-        i.push_back(static_cast<int16_t>(std::lround(size * std::cos(phase))));
-        q.push_back(static_cast<int16_t>(std::lround(size * std::sin(phase))));
+    // From the first slot sent to the end of the last
+    const uint32_t first = bursts.front().start;
+    const size_t length = (bursts.back().start - first)
+                        + bursts.back().hertz.size();
+    std::vector<int16_t> i(length, 0);
+    std::vector<int16_t> q(length, 0);
+    for (const TetraRecords::Burst &burst : bursts) {
+        const size_t at = burst.start - first;
+        double phase = 0.0;
+        for (size_t n = 0; n < burst.hertz.size(); n++) {
+            double size = burst.amplitude[n];
+            if (keyed)
+                size = (burst.amplitude[n] > KEYED_ABOVE) ? TOP : 0.0;
+            phase += 2.0 * PI * burst.hertz[n] / RATE;
+            i[at + n] =
+                static_cast<int16_t>(std::lround(size * std::cos(phase)));
+            q[at + n] =
+                static_cast<int16_t>(std::lround(size * std::sin(phase)));
+        }
     }
-    fclose(in);
 
     channel.idle(LEAD);
     channel.inject(i.data(), q.data(), i.size(), TOP, RATE);
     channel.idle(LEAD);
-    return i.empty() == false;
+    return true;
 }
 
 int main(int argc, char *argv[])

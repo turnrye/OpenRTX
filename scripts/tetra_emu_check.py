@@ -12,10 +12,18 @@ The messages must reach the inbox, and tetra_capture.py must read a
 recording of the baseband back.
 
 Then an emulator in direct mode is keyed over CAT and sends a text. The
-baseband it transmits goes through the same front end model, once as a
-transmitter that follows the amplitude of the signal would send it and once
-as a keyed one would, and a second emulator must hear the call and get the
-text.
+bursts it transmits go through the same front end model, once as a
+transmitter that follows the amplitude of the signal would send them and
+once as a keyed one would, and a second emulator must hear the call and get
+the text.
+
+Then two emulators share a direct mode channel, which the tetra_air tool
+stands for, in step with both: each receives the bursts of the other, at
+the time it sent them. One calls the group and the other hears it, they
+take the talk in turns in that call, one sends the other a text that is
+acknowledged, and one takes the channel from the other with an emergency
+call. Every burst must lie in the slots of the one before it, and every
+speech frame must be good.
 
 Last, an emulator is a station on a trunked cell whose base station is the
 tetra_swmi tool, in step with it: the tool writes the downlink into the
@@ -170,45 +178,123 @@ def inbox(answer):
 
 
 def transmit(binary, build, work):
-    """Key an emulator and send a text; return what it answered to ZS.
+    """Key an emulator alone on a channel, then have it send a text.
 
     Writes tx_polar.raw and tx_keyed.raw, the receive basebands of what it
     transmitted, in the work directory.
     """
-    silence = f"{work}/silence.raw"
-    with open(silence, "wb") as out:
-        out.write(bytes(2 * 48000))
-    text = "Hello from OpenRTX".encode().hex().upper()
-    # The microphone of the emulator: a tone that wanders, 8 kHz
-    with open(f"{work}/mic.raw", "wb") as out:
-        out.write(b"".join(
-            int(8000 * math.sin(n * (0.2 + 0.1 * math.sin(n / 900.0))))
-            .to_bytes(2, "little", signed=True) for n in range(16000)))
-    emu, pty = start(binary, work, "tx", silence, f"{work}/mic.raw")
+    air = Air(binary, build, work, ["tx"])
+    radio = air.radios[0]
+    ok = True
     try:
-        with serial.Serial(pty, 115200, timeout=0.2) as port:
-            print("tx:", flush=True)
-            # Identity 2002, group 5000, network 901/9999, direct mode
-            for command in ["ZA0000200200005000090109999100;", "ZM05;",
-                            "TX1;"]:
-                print(f"  {command:32s} -> {cat(port, command)}", flush=True)
-            time.sleep(3.0)
-            cat(port, "TX0;")
-            time.sleep(1.5)
-            cat(port, "ZW0;")
-            for at in range(0, len(text), 16):
-                cat(port, f"ZW1{text[at:at + 16]};")
-            sent = cat(port, "ZS5000;")
-            print(f"  ZS5000; -> {sent}", flush=True)
-            time.sleep(3.0)
+        print("tx:", flush=True)
+        # Identity 2002, group 5000, network 901/9999, direct mode
+        for command in ["ZA0000200200005000090109999100;", "ZM06;", "TX1;"]:
+            radio.cat(command)
+        ok &= wait("tx", "talking", lambda: radio.state(Air.TALKING))
+        ok &= wait("tx", "speech sent",
+                   lambda: radio.station()["bursts"] >= 50)
+        radio.cat("TX0;")
+        ok &= wait("tx", "channel reserved after the talk",
+                   lambda: radio.state(Air.HOLDING))
+        sent = radio.send("Hello from OpenRTX", 5000)
+        ok &= check("tx", [(f"text accepted, {sent}", sent != "?;")])
+        ok &= wait("tx", "text sent when the channel is free",
+                   lambda: radio.station()["delivered"] == 1, 60)
+        time.sleep(1.0)
     finally:
-        stop(emu)
+        air.close()
 
-    output = f"{work}/tx_tmp/tetra_output.raw"
+    output = f"{work}/tx_tmp/tetra_uplink.raw"
     for name, flags in (("polar", []), ("keyed", ["-k"])):
         subprocess.run([f"{build}/tetra_baseband", "-t", output, *flags,
                         f"{work}/tx_{name}.raw"], check=False)
-    return sent
+    return ok
+
+
+def direct_pair(binary, build, work):
+    """Two emulators on one direct mode channel."""
+    air = Air(binary, build, work, ["a", "b"])
+    a, b = air.radios
+    ok = True
+    try:
+        print("pair:", flush=True)
+        # Identities 2002 and 3003, group 5000, network 901/9999
+        for radio, issi in ((a, 2002), (b, 3003)):
+            radio.cat(f"ZA0000{issi}00005000090109999100;")
+            radio.cat("ZM06;")
+
+        def over(talker, listener, name):
+            """One over: the talk taken, heard, and given back."""
+            done = True
+            before = listener.audio()[2]
+            talker.cat("TX1;")
+            done &= wait("pair", f"{talker.name} talks",
+                         lambda: talker.state(Air.TALKING))
+            done &= wait("pair", f"{listener.name} hears {name}",
+                         lambda: listener.state(Air.LISTENING)
+                         and listener.call() == name)
+            done &= wait("pair", f"{listener.name} plays the speech",
+                         lambda: listener.audio()[2] >= before + 50)
+            talker.cat("TX0;")
+            done &= wait("pair", f"{talker.name} keeps the channel reserved",
+                         lambda: talker.state(Air.HOLDING))
+            return done
+
+        # The call, then the talk taken in turns while it is reserved
+        ok &= over(a, b, "2002>G5000")
+        ok &= over(b, a, "3003>G5000")
+        ok &= over(a, b, "2002>G5000")
+        ok &= over(b, a, "3003>G5000")
+        requests = [radio.station()["call"] for radio in (a, b)]
+        ok &= check("pair", [
+            (f"requests for the talk sent: a {requests[0]}, b {requests[1]}",
+             requests[0] >= 1 and requests[1] >= 2),
+        ])
+
+        # A text to the other unit, which acknowledges it, once the
+        # reservation is over
+        sent = a.send("Hello from OpenRTX", 3003)
+        ok &= check("pair", [(f"text accepted, {sent}", sent != "?;")])
+        ok &= wait("pair", "text acknowledged",
+                   lambda: a.station()["delivered"] == 1, 90)
+        ok &= wait("pair", "in the inbox of b",
+                   lambda: inbox(cat(b.port, "ZI;")) >= 1, 10)
+
+        # An emergency call takes the channel from the one who talks
+        b.cat("ZZTP 3;")
+        a.cat("TX1;")
+        ok &= wait("pair", "a talks", lambda: a.state(Air.TALKING))
+        ok &= wait("pair", "b hears it", lambda: b.state(Air.LISTENING))
+        b.cat("TX1;")
+        ok &= wait("pair", "b talks in its emergency call",
+                   lambda: b.state(Air.TALKING))
+        ok &= wait("pair", "a gave way and listens",
+                   lambda: a.state(Air.LISTENING)
+                   and a.call() == "3003>G5000")
+        a.cat("TX0;")
+        b.cat("TX0;")
+        ok &= wait("pair", "b keeps the channel reserved",
+                   lambda: b.state(Air.HOLDING))
+
+        for radio in (a, b):
+            slots, bad, played, _, _, _ = radio.audio()
+            ok &= check(f"pair {radio.name}", [
+                (f"traffic slots {slots}", slots >= 60),
+                (f"speech frames with bad parity {bad}", bad == 0),
+                (f"speech frames played {played}", played >= 100),
+            ])
+    finally:
+        air.close()
+
+    stats = air.stats()
+    print(f"  {stats}")
+    ok &= check("pair", [
+        (f"bursts sent {stats['bursts']}", min(stats["bursts"]) >= 100),
+        ("every burst in the slots of the one before",
+         stats["offgrid"] == 0),
+    ])
+    return ok
 
 
 def heard(name, seen):
@@ -225,59 +311,38 @@ def heard(name, seen):
     ])
 
 
-class Cell:
-    """An emulator as a station on the cell of tetra_swmi."""
+class Radio:
+    """An emulator whose TETRA station is polled over CAT."""
 
-    # States of TETRA::Mobile
-    IDLE, RINGING, IN_CALL, TALKING = 3, 5, 7, 9
-
-    def __init__(self, binary, build, work):
-        self.work = work
-        fifo = f"{work}/cell.fifo"
-        if os.path.lexists(fifo):
-            os.remove(fifo)
-        os.mkfifo(fifo)
-        self.commands = f"{work}/cell.cmd"
-        open(self.commands, "w").close()
-        self.log = f"{work}/cell.log"
-        open(self.log, "w").close()
-        self.swmi = subprocess.Popen(
-            [f"{build}/tetra_swmi", "-d", fifo, "-u",
-             f"{work}/cell_tmp/tetra_uplink.raw", "-c", self.commands,
-             "-l", self.log])
-        self.emu, self.pty = start(binary, work, "cell", fifo,
+    def __init__(self, binary, work, name, baseband):
+        self.name = name
+        self.emu, self.pty = start(binary, work, name, baseband,
                                    f"{work}/mic.raw")
         self.port = serial.Serial(self.pty, 115200, timeout=0.2)
 
     def close(self):
         self.port.close()
         stop(self.emu)
-        self.swmi.terminate()
-        try:
-            self.swmi.wait(5)
-        except subprocess.TimeoutExpired:
-            self.swmi.kill()
 
     def cat(self, command):
         answer = cat(self.port, command)
-        print(f"  {command:34s} -> {answer}", flush=True)
+        print(f"  {self.name}: {command:34s} -> {answer}", flush=True)
         return answer
 
-    def tell(self, line):
-        """Give the base station a command."""
-        print(f"  cell: {line}", flush=True)
-        with open(self.commands, "a") as out:
-            out.write(line + "\n")
-
-    def heard(self, text):
-        """Lines of the base station's log with a text in them."""
-        with open(self.log) as log:
-            return [line for line in log if text in line]
+    def ask(self, command):
+        """The fields of a readout. The RTX thread answers between two
+        blocks of baseband, and may be late for it: ask again."""
+        for _ in range(10):
+            answer = cat(self.port, command)
+            if answer not in ("?;", ""):
+                return answer.rstrip(";").split()
+        return []
 
     def station(self):
-        """The station's readout: state, delivery, attached, talking, call,
-        bursts, speech frames, texts delivered."""
-        fields = cat(self.port, "ZZTM;").rstrip(";").split()
+        """The station's readout: state, delivery, attached, talking, call
+        (in direct mode the requests for the channel), bursts, speech
+        frames, texts delivered."""
+        fields = self.ask("ZZTM;")
         if len(fields) != 6:
             return None
         flags = fields[1]
@@ -290,31 +355,149 @@ class Cell:
     def audio(self):
         """Traffic slots, bad frames, played, concealed, messages, carrier
         changes."""
-        fields = cat(self.port, "ZZTA;").rstrip(";").split()[1:]
+        fields = self.ask("ZZTA;")[1:]
         return [int(v, 16) for v in fields] if len(fields) == 6 else [0] * 6
 
-    def wait(self, what, holds, seconds=30):
-        """Poll until a condition holds; print and return whether it did."""
-        deadline = time.time() + seconds
-        ok = False
-        while time.time() < deadline and not ok:
-            time.sleep(POLL_PERIOD)
-            try:
-                ok = bool(holds())
-            except (TypeError, IndexError, ValueError):
-                ok = False
-        print(f"  {'ok  ' if ok else 'FAIL'} cell: {what}", flush=True)
-        return ok
+    def call(self):
+        """The call heard, as 2002>G5000, or nothing."""
+        fields = self.ask("ZZTS;")
+        if len(fields) != 8 or fields[1][2] != "1":
+            return ""
+        return (f"{int(fields[5], 16)}>{'G' if fields[1][3] == '1' else 'U'}"
+                f"{int(fields[6], 16)}")
 
     def state(self, wanted):
         station = self.station()
         return station is not None and station["state"] == wanted
 
+    def send(self, text, dst):
+        """Give a text to send; return the answer."""
+        data = text.encode().hex().upper()
+        cat(self.port, "ZW0;")
+        for at in range(0, len(data), 16):
+            cat(self.port, f"ZW1{data[at:at + 16]};")
+        return self.cat(f"ZS{dst};")
+
+
+def wait(name, what, holds, seconds=30):
+    """Poll until a condition holds; print and return whether it did."""
+    deadline = time.time() + seconds
+    ok = False
+    while time.time() < deadline and not ok:
+        time.sleep(POLL_PERIOD)
+        try:
+            ok = bool(holds())
+        except (TypeError, IndexError, ValueError):
+            ok = False
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}: {what}", flush=True)
+    return ok
+
+
+def make_fifo(path):
+    """Make a FIFO, in place of what was there."""
+    if os.path.lexists(path):
+        os.remove(path)
+    os.mkfifo(path)
+    return path
+
+
+def end(tool):
+    """Stop a tool that feeds emulators."""
+    tool.terminate()
+    try:
+        tool.wait(5)
+    except subprocess.TimeoutExpired:
+        tool.kill()
+
+
+def microphone(work):
+    """The microphone of the emulators: a tone that wanders, 8 kHz."""
+    with open(f"{work}/mic.raw", "wb") as out:
+        out.write(b"".join(
+            int(8000 * math.sin(n * (0.2 + 0.1 * math.sin(n / 900.0))))
+            .to_bytes(2, "little", signed=True) for n in range(16000)))
+
+
+class Air:
+    """Emulators on one direct mode channel, which tetra_air stands for."""
+
+    # States of TETRA::DirectStation
+    IDLE, TALKING, HOLDING, LISTENING = 0, 2, 4, 6
+
+    def __init__(self, binary, build, work, names):
+        self.log = f"{work}/{names[0]}_air.log"
+        open(self.log, "w").close()
+        command = [f"{build}/tetra_air", "-l", self.log]
+        fifos = []
+        for name in names:
+            fifos.append(make_fifo(f"{work}/{name}.fifo"))
+            command += ["-r", fifos[-1], "-u",
+                        f"{work}/{name}_tmp/tetra_uplink.raw"]
+        self.tool = subprocess.Popen(command)
+        self.radios = [Radio(binary, work, name, fifo)
+                       for name, fifo in zip(names, fifos)]
+
+    def close(self):
+        for radio in self.radios:
+            radio.close()
+        end(self.tool)
+
+    def heard(self, text):
+        """Lines of the channel's log with a text in them."""
+        with open(self.log) as log:
+            return [line for line in log if text in line]
+
+    def stats(self):
+        """The last statistics of the channel: the tool writes them when
+        the emulators are gone."""
+        fields = self.heard("stats ")[-1].split()
+        bursts = [int(fields[i + 1]) for i, field in enumerate(fields)
+                  if field == "bursts"]
+        return {"bursts": bursts,
+                "offgrid": int(fields[fields.index("offgrid") + 1]),
+                "collided": int(fields[fields.index("collided") + 1])}
+
+
+class Cell(Radio):
+    """An emulator as a station on the cell of tetra_swmi."""
+
+    # States of TETRA::Mobile
+    IDLE, RINGING, IN_CALL, TALKING = 3, 5, 7, 9
+
+    def __init__(self, binary, build, work):
+        fifo = make_fifo(f"{work}/cell.fifo")
+        self.commands = f"{work}/cell.cmd"
+        open(self.commands, "w").close()
+        self.log = f"{work}/cell.log"
+        open(self.log, "w").close()
+        self.swmi = subprocess.Popen(
+            [f"{build}/tetra_swmi", "-d", fifo, "-u",
+             f"{work}/cell_tmp/tetra_uplink.raw", "-c", self.commands,
+             "-l", self.log])
+        super().__init__(binary, work, "cell", fifo)
+
+    def close(self):
+        super().close()
+        end(self.swmi)
+
+    def tell(self, line):
+        """Give the base station a command."""
+        print(f"  cell: {line}", flush=True)
+        with open(self.commands, "a") as out:
+            out.write(line + "\n")
+
+    def heard(self, text):
+        """Lines of the base station's log with a text in them."""
+        with open(self.log) as log:
+            return [line for line in log if text in line]
+
+    def wait(self, what, holds, seconds=30):
+        return wait("cell", what, holds, seconds)
+
 
 def trunked_station(binary, build, work):
     """A station on a cell, the base station in step with it."""
     cell = Cell(binary, build, work)
-    text = "Hello from OpenRTX".encode().hex().upper()
     ok = True
     try:
         print("cell:", flush=True)
@@ -358,10 +541,7 @@ def trunked_station(binary, build, work):
         ok &= cell.wait("call released", lambda: cell.state(Cell.IDLE))
 
         # A text to 2002, and the report of its delivery
-        cell.cat("ZW0;")
-        for at in range(0, len(text), 16):
-            cat(cell.port, f"ZW1{text[at:at + 16]};")
-        sent = cell.cat("ZS2002;")
+        sent = cell.send("Hello from OpenRTX", 2002)
         ok &= check("cell", [(f"text accepted, {sent}", sent != "?;")])
         ok &= cell.wait("the cell got the text", lambda: cell.heard(
             "text 1001 to 2002 ref 1: Hello from OpenRTX"))
@@ -488,13 +668,14 @@ def main():
 
     # Direct mode transmission, emulator to emulator: the receiver has
     # identity 3003 and the same group
-    sent = transmit(binary, build, work)
-    ok &= check("transmit", [(f"text accepted, {sent}", sent != "?;")])
+    microphone(work)
+    ok &= transmit(binary, build, work)
     for name in ("polar", "keyed"):
         seen = run(binary, work, f"rx_{name}", f"{work}/tx_{name}.raw",
-                   "ZA0000300300005000090109999100;", 14)
+                   "ZA0000300300005000090109999100;", 20)
         ok &= heard(f"heard, {name} transmitter", seen)
 
+    ok &= direct_pair(binary, build, work)
     ok &= trunked_station(binary, build, work)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1

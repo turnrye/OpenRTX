@@ -76,12 +76,17 @@
  * - ZZTB: baseband recording for the calibration. ZZTB <n> starts one of n
  *   samples; ZZTB reads how many are recorded and asked for; ZZTB <offset>
  *   <count> reads up to 10 samples from an offset, 16-bit two's complement.
- * - ZZTM: the station on a trunked cell: its state with the cell (a
- *   TETRA::Mobile::State), what became of the last text (a
+ * - ZZTM: the station that transmits. On a trunked cell: its state with
+ *   the cell (a TETRA::Mobile::State), what became of the last text (a
  *   TETRA::Mobile::Delivery), group attached, talking; then the call
  *   identifier, and the counters of bursts sent, speech frames sent and
- *   texts reported as delivered.
+ *   texts reported as delivered. In direct mode the state is a
+ *   TETRA::DirectStation::State, the delivery a
+ *   TETRA::DirectStation::Delivery, and the requests for the channel sent
+ *   take the place of the call identifier.
  * - ZZTH: leave the call on a trunked cell, or refuse the one that rings.
+ * - ZZTP <n>: priority of the calls made in direct mode, 0 normal to 3
+ *   emergency.
  *
  * The TETRA counters are six digits wide and wrap.
  *
@@ -1439,7 +1444,7 @@ static int catDebugTetraAudio(const CatRequest &req, CatAnswer &answer)
 }
 
 /**
- * ZZTM: the TETRA station on a trunked cell.
+ * ZZTM: the TETRA station that transmits.
  *
  * @param req: request, without parameters.
  * @param answer: answer.
@@ -1485,6 +1490,27 @@ static int catDebugTetraHangUp(const CatRequest &req, CatAnswer &answer)
         return -EINVAL;
 
     return cat_debugOnRtx([]() { return OpMode_TETRA::hangUp(); });
+}
+
+/**
+ * ZZTP: priority of the calls of the TETRA station in direct mode.
+ *
+ * @param req: request: the priority.
+ * @param answer: answer, empty.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugTetraPriority(const CatRequest &req, CatAnswer &answer)
+{
+    uint32_t priority;
+
+    (void)answer;
+
+    if (cat_debugParseHex(req, &priority, 1) != 1)
+        return -EINVAL;
+
+    return cat_debugOnRtx([priority]() {
+        return OpMode_TETRA::setPriority(static_cast<uint8_t>(priority));
+    });
 }
 
 /**
@@ -1591,6 +1617,7 @@ static CatDebugCommand rtxCommands[] = {
     { { 'T', 'B' }, catDebugTetraBaseband, nullptr },
     { { 'T', 'M' }, catDebugTetraMobile, nullptr },
     { { 'T', 'H' }, catDebugTetraHangUp, nullptr },
+    { { 'T', 'P' }, catDebugTetraPriority, nullptr },
 #endif
 };
 

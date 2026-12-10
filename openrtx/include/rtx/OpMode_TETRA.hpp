@@ -48,12 +48,15 @@ public:
         int32_t meanHz;        ///< Mean of the baseband, as a deviation.
         uint32_t txSlots;      ///< Slots sent with a burst in them.
         uint32_t txSpeech;     ///< Speech frames sent to a cell.
-        uint32_t delivered;    ///< Texts a cell reported as delivered.
-        uint16_t callId;       ///< Call of the station on a cell.
-        uint8_t station;       ///< A TETRA::Mobile::State, on a cell.
-        uint8_t delivery;      ///< A TETRA::Mobile::Delivery.
+        uint32_t delivered;    ///< Messages delivered: reported by a cell,
+                               ///< or sent in direct mode and acknowledged.
+        uint16_t callId;       ///< Call of the station on a cell; in direct
+                               ///< mode, the requests for the channel sent.
+        uint8_t station;       ///< A TETRA::Mobile::State on a cell, a
+                               ///< TETRA::DirectStation::State in direct mode.
+        uint8_t delivery;      ///< The Delivery of the same station.
         bool attached;         ///< The cell accepted our group.
-        bool talking;          ///< Speech is being sent to a cell.
+        bool talking;          ///< Speech is being sent.
     };
 
     /**
@@ -109,6 +112,16 @@ public:
      * mode does not transmit on a cell.
      */
     static int hangUp();
+
+    /**
+     * Set the priority of the calls made in direct mode, which the UI has
+     * no setting for yet. To be called from the RTX thread.
+     *
+     * @param priority: 0 normal, 1 high, 2 pre-emptive, 3 emergency.
+     * @return 0 on success, -EINVAL for another value or when the mode is
+     * not enabled, -ENOTSUP if the mode does not transmit.
+     */
+    static int setPriority(const uint8_t priority);
 
     static constexpr size_t CAPTURE_MAX = 96000; ///< Two seconds.
 
@@ -211,36 +224,27 @@ private:
      */
     void offState(rtxStatus_t *const status);
     void rxState(rtxStatus_t *const status);
-    void txState(rtxStatus_t *const status);
 
     /**
-     * Tell whether the radio may transmit now: it can modulate TETRA, it is
-     * in direct mode with an identity, and nobody is heard on the channel.
+     * The part of reception that transmits in direct mode: the PTT, the
+     * time of the channel, the microphone and the messages to send.
      *
-     * @return true if a transmission may start.
+     * @param status: status of the RTX.
      */
-    bool mayTransmit() const;
+    void directMode(rtxStatus_t *const status);
 
     /**
-     * Leave reception and start the transmit chain.
-     *
-     * @return true if the transmitter runs.
+     * Give a message to the station in direct mode, and tell the messaging
+     * layer what became of the one given before.
      */
-    bool startTx();
+    void directPacket();
 
     /**
-     * Stop the transmit chain and go back to reception.
+     * Open or close the microphone path and its encoder.
      *
-     * @param status: radio status.
+     * @param wanted: true while speech is to be sent.
      */
-    void stopTx(rtxStatus_t *const status);
-
-    /**
-     * Transmit the message of the descriptor waiting, whole.
-     *
-     * @param status: radio status.
-     */
-    void sendPacket(rtxStatus_t *const status);
+    void microphone(const bool wanted);
 
     /**
      * @return true if the station registers and transmits on a cell.
@@ -274,20 +278,24 @@ private:
                  const uint8_t *bits, const size_t count,
                  const struct tetra_time &slot, const uint32_t start);
 
+    /**
+     * Modulate a burst and send it at its time.
+     *
+     * @param kind: kind of burst, as the emulator's file tells it.
+     * @param bits: its bits.
+     * @param count: number of bits.
+     * @param slot: slot it goes in.
+     * @param start: sample of the reception that slot starts at.
+     */
+    void sendBurst(const uint8_t kind, const uint8_t *bits, const size_t count,
+                   const struct tetra_time &slot, const uint32_t start);
+
     static void burstHook(void *user, TETRA::MobileTransmitter::Burst kind,
                           const uint8_t *bits, size_t count,
                           const struct tetra_time &slot, uint32_t start);
+    static void directBurstHook(void *user, const uint8_t *bits,
+                                const struct tetra_time &slot, uint32_t start);
     static bool speechHook(void *user, uint8_t *frames, size_t count);
-
-    /**
-     * Modulate a slot of the transmitter and send it to the radio.
-     *
-     * @param bits: the slot, one bit per byte.
-     * @param active: false for a slot in which nothing is sent.
-     */
-    void onSlot(const uint8_t *bits, const bool active);
-
-    static void slotHook(void *user, const uint8_t *bits, bool active);
 
     /**
      * Build the receiver for a configuration, when it changed.
@@ -373,9 +381,10 @@ private:
     pathId txAudioPath;                     ///< Microphone path, or -1.
     uint8_t trafficAge;                     ///< Blocks since a traffic slot.
     uint8_t posSeq;                         ///< Positions received.
+    uint8_t txPriority;                     ///< Of calls in direct mode.
     bool startRx;                           ///< Reception has to start.
-    bool startCall;                         ///< The call set-up is to send.
-    bool pttHeld;                           ///< The PTT as the cell knows it.
+    bool wasBusy;                           ///< Direct mode channel in use.
+    bool pttHeld;                           ///< The PTT as the station has it.
     bool following;                         ///< On a traffic channel.
     bool receiving;                         ///< Speech is being received.
     bool txRefused;                         ///< The PTT held was refused.
