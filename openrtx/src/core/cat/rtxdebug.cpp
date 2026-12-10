@@ -10,6 +10,15 @@
  *
  * - ZZRS: operating mode, RTX state, squelch open, RSSI;
  * - ZZRM: M17 link setup frame valid, source and destination;
+ * - ZZMS: the same, then the channel access number, stream (1) or packet
+ *   (0), data type and encryption type of the last link setup;
+ * - ZZMC: M17 counters since the last ZZCL, 16 bits each: locks acquired and
+ *   lost, link setup frames and those with a bad CRC, stream frames and
+ *   those whose payload was noise, packet frames, end of transmission
+ *   frames;
+ * - ZZRB: the errors of the mode receiving since the last ZZCL: 0 for bits
+ *   or 1 for blocks, then errors and total, 8 digits each; refused in FM and
+ *   DMR;
  * - ZZRD: DMR link control valid, colour code, group call, source and
  *   destination IDs;
  * - ZZRA<n>: chunk n of the DMR talker alias, below;
@@ -58,13 +67,13 @@
  *
  * And D-STAR, received and tuned:
  *
- * - ZZRX: header valid, then MY, its suffix and UR, space padded to 8, 4
+ * - ZZXS: header valid, then MY, its suffix and UR, space padded to 8, 4
  *   and 8 characters;
- * - ZZRY: RPT1 and RPT2, space padded to 8 characters, and the three flag
+ * - ZZXR: RPT1 and RPT2, space padded to 8 characters, and the three flag
  *   bytes of the header;
- * - ZZRT: fast data received, then the text message as 20 bytes of
+ * - ZZXM: fast data received, then the text message as 20 bytes of
  *   hexadecimal ASCII, padded with 00;
- * - ZZRC: reception counters since the last ZZCL, 16 bits each: headers valid and
+ * - ZZXC: reception counters since the last ZZCL, 16 bits each: headers valid and
  *   bad, frames, data syncs, text messages, fast data blocks, ends and
  *   lost locks;
  * - ZZXT: TX level, TX inversion, RX inversion, the inversions on top of
@@ -145,6 +154,9 @@
 #include "interfaces/delays.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
+#ifdef CONFIG_M17
+#include "rtx/OpMode_M17.hpp"
+#endif
 #ifdef CONFIG_DMR
 #include "rtx/OpMode_DMR.hpp"
 #endif
@@ -271,6 +283,7 @@ enum CounterSet : uint8_t {
     COUNTERS_P25_TRUNK,     ///< ZZPG, ZZPF and ZZPE
     COUNTERS_DSTAR,         ///< ZZRC
     COUNTERS_TETRA,         ///< ZZTC, ZZTA and ZZTL
+    COUNTERS_M17,           ///< ZZMC
     COUNTER_SETS,           ///< Number of sets
 };
 
@@ -281,6 +294,9 @@ using Counters = std::array<uint32_t, SET_COUNTERS>;
 
 // Values of each set at the last ZZCL
 static std::array<Counters, COUNTER_SETS> baselines;
+
+// Hexadecimal digits of a 32-bit count
+static constexpr size_t WORD_HEX_DIGITS = 8;
 
 #ifdef CONFIG_P25
 /**
@@ -312,7 +328,8 @@ static void readP25Units(Counters &c)
     OpMode_P25::RxUnitStats rx;
     OpMode_P25::getRxUnitStats(rx);
 
-    c = { rx.units, rx.nacRejected, rx.tsdu, rx.blocks, rx.noBlock };
+    c = { rx.units,   rx.nacRejected, rx.tsdu,     rx.blocks,
+          rx.noBlock, rx.voiceErrors, rx.voiceBits };
 }
 
 /**
@@ -341,8 +358,8 @@ static void readDstar(Counters &c)
     OpMode_DSTAR::Stats s;
     OpMode_DSTAR::getStats(s);
 
-    c = { s.headers, s.badHeaders, s.frames, s.syncs,
-          s.texts,   s.fastData,   s.ends,   s.losses };
+    c = { s.headers,  s.badHeaders, s.frames, s.syncs,     s.texts,
+          s.fastData, s.ends,       s.losses, s.bitErrors, s.bits };
 }
 #endif
 
@@ -367,6 +384,23 @@ static void readTetra(Counters &c)
         c[8 + (2 * i)] = s.channelGood[i];
         c[9 + (2 * i)] = s.channelBad[i];
     }
+}
+#endif
+
+#ifdef CONFIG_M17
+/**
+ * Read the M17 reception counters, ZZMC's, then the bit errors of the
+ * stream frames and their coded bits.
+ *
+ * @param c: counters, filled in.
+ */
+static void readM17(Counters &c)
+{
+    OpMode_M17::Stats s;
+    OpMode_M17::getStats(s);
+
+    c = { s.locks,    s.unlocks, s.lsf,  s.lsfBad,    s.streams,
+          s.rejected, s.packets, s.eots, s.bitErrors, s.bits };
 }
 #endif
 
@@ -400,6 +434,11 @@ static void readCounters(const CounterSet set, Counters &c)
 #ifdef CONFIG_TETRA
         case COUNTERS_TETRA:
             readTetra(c);
+            break;
+#endif
+#ifdef CONFIG_M17
+        case COUNTERS_M17:
+            readM17(c);
             break;
 #endif
         default:
@@ -1444,7 +1483,7 @@ static void appendField(CatAnswer &answer, const char *text, const size_t width)
 }
 
 /**
- * ZZRX: D-STAR header valid, MY, suffix and UR.
+ * ZZXS: D-STAR header valid, MY, suffix and UR.
  *
  * @param req: request, without parameters.
  * @param answer: answer.
@@ -1462,7 +1501,7 @@ static int catDebugDstarCall(const CatRequest &req, CatAnswer &answer)
 
     const bool valid = (snap.status.opMode == OPMODE_DSTAR)
                     && snap.status.lsfOk;
-    answer.append("ZZRX", 4);
+    answer.append("ZZXS", 4);
     appendFlag(answer, valid);
     appendField(answer, snap.status.dstarRxMy, DSTAR_CALL_CHARS);
     appendField(answer, snap.status.dstarRxSuffix, DSTAR_SUFFIX_CHARS);
@@ -1487,7 +1526,7 @@ static int catDebugDstarRoute(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
-    answer.append("ZZRY", 4);
+    answer.append("ZZXR", 4);
     appendField(answer, snap.status.dstarRxRpt1, DSTAR_CALL_CHARS);
     appendField(answer, snap.status.dstarRxRpt2, DSTAR_CALL_CHARS);
     answer.append(' ');
@@ -1516,7 +1555,7 @@ static int catDebugDstarText(const CatRequest &req, CatAnswer &answer)
     const char *text = snap.status.dstarRxText;
     const size_t len = strnlen(text, DSTAR_TEXT_BYTES);
 
-    answer.append("ZZRT", 4);
+    answer.append("ZZXM", 4);
     appendFlag(answer, snap.status.dstarRxFastData != 0);
     answer.append(' ');
     for (size_t i = 0; i < DSTAR_TEXT_BYTES; i++) {
@@ -1543,7 +1582,7 @@ static int catDebugDstarCounters(const CatRequest &req, CatAnswer &answer)
     if (ret < 0)
         return ret;
 
-    answer.append("ZZRC", 4);
+    answer.append("ZZXC", 4);
     for (size_t i = 0; i < DSTAR_COUNTERS; i++)
         appendHex(answer, values[i] & DSTAR_COUNT_MASK, DSTAR_COUNT_DIGITS);
     return 0;
@@ -1917,11 +1956,163 @@ static int catDebugTetraBaseband(const CatRequest &req, CatAnswer &answer)
 }
 #endif
 
+#ifdef CONFIG_M17
+// Counters ZZMC prints, and where the M17 set keeps its bit errors
+static constexpr size_t M17_COUNTERS = 8;
+static constexpr size_t M17_ERRORS_AT = 8;
+
+// Hexadecimal digits of an M17 counter
+static constexpr size_t M17_COUNT_DIGITS = 4;
+
+/**
+ * ZZMS: what M17 receives: link setup valid, source, destination, then the
+ * channel access number, stream (1) or packet (0), data type and encryption
+ * type of the last link setup received.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugM17Heard(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    OpMode_M17::Heard heard;
+    int ret = cat_debugOnRtx([&snap, &heard]() {
+        snap.status = *rtx_getStatus();
+        OpMode_M17::getHeard(heard);
+        return 0;
+    });
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZMS", 4);
+    appendFlag(answer, snap.status.lsfOk);
+    appendCallsign(answer, snap.status.M17_src);
+    appendCallsign(answer, snap.status.M17_dst);
+    appendHex(answer, heard.can, 1);
+    appendHex(answer, heard.stream, 1);
+    appendHex(answer, heard.dataType, 1);
+    appendHex(answer, heard.encrypted, 1);
+    return 0;
+}
+
+/**
+ * ZZMC: the M17 reception counters since the last ZZCL, modulo 65536: locks
+ * acquired and lost, link setup frames and those with a bad CRC, stream
+ * frames and those whose payload was noise, packet frames, end of
+ * transmission frames.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugM17Counters(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    Counters c;
+    int ret = countersSince(COUNTERS_M17, c);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZMC", 4);
+    for (size_t i = 0; i < M17_COUNTERS; i++)
+        appendHex(answer, c[i] & 0xFFFF, M17_COUNT_DIGITS);
+    return 0;
+}
+#endif
+
+/**
+ * ZZRB: the errors of the mode receiving since the last ZZCL: what is
+ * counted (0 bits, 1 blocks), the errors and the total, 8 hexadecimal digits
+ * each. M17 counts the coded bits of its stream frames that differ from the
+ * payload decoded and encoded again, P25 the bits its voice FEC corrected,
+ * D-STAR the bits the FEC of the good headers corrected, TETRA the blocks
+ * with a bad checksum. FM, and DMR, which the radio chip decodes, have no
+ * count.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, -ENOTSUP in a mode without a count, another
+ * negative error code otherwise.
+ */
+static int catDebugBitErrors(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    RtxSnapshot snap;
+    int ret = snapshot(snap);
+    if (ret < 0)
+        return ret;
+
+    Counters c;
+    uint32_t unit = 0;
+    uint32_t errors = 0;
+    uint32_t total = 0;
+
+    switch (snap.status.opMode) {
+#ifdef CONFIG_M17
+        case OPMODE_M17:
+            ret = countersSince(COUNTERS_M17, c);
+            errors = c[M17_ERRORS_AT];
+            total = c[M17_ERRORS_AT + 1];
+            break;
+#endif
+#ifdef CONFIG_P25
+        case OPMODE_P25:
+            ret = countersSince(COUNTERS_P25_UNITS, c);
+            errors = c[P25_UNIT_COUNTERS];
+            total = c[P25_UNIT_COUNTERS + 1];
+            break;
+#endif
+#ifdef CONFIG_DSTAR
+        case OPMODE_DSTAR:
+            ret = countersSince(COUNTERS_DSTAR, c);
+            errors = c[DSTAR_COUNTERS];
+            total = c[DSTAR_COUNTERS + 1];
+            break;
+#endif
+#ifdef CONFIG_TETRA
+        case OPMODE_TETRA:
+            ret = countersSince(COUNTERS_TETRA, c);
+            unit = 1;
+            for (size_t i = 0; i < OpMode_TETRA::CHANNELS; i++) {
+                const uint32_t good = c[TETRA_CHANNELS_AT + (2 * i)];
+                const uint32_t bad = c[TETRA_CHANNELS_AT + (2 * i) + 1];
+                errors += bad;
+                total += good + bad;
+            }
+            break;
+#endif
+        default:
+            return -ENOTSUP;
+    }
+
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZRB", 4);
+    appendHex(answer, unit, 1);
+    appendHex(answer, errors, WORD_HEX_DIGITS);
+    appendHex(answer, total, WORD_HEX_DIGITS);
+    return 0;
+}
+
 static CatDebugCommand rtxCommands[] = {
     { { 'C', 'L' }, catDebugClear, nullptr },
     { { 'S', 'Y' }, catDebugSystem, nullptr },
     { { 'R', 'S' }, catDebugStatus, nullptr },
+    { { 'R', 'B' }, catDebugBitErrors, nullptr },
     { { 'R', 'M' }, catDebugM17, nullptr },
+#ifdef CONFIG_M17
+    { { 'M', 'S' }, catDebugM17Heard, nullptr },
+    { { 'M', 'C' }, catDebugM17Counters, nullptr },
+#endif
     { { 'R', 'D' }, catDebugDmr, nullptr },
 #ifdef CONFIG_DMR
     { { 'R', 'A' }, catDebugDmrAlias, nullptr },
@@ -1950,10 +2141,10 @@ static CatDebugCommand rtxCommands[] = {
     { { 'P', 'E' }, catDebugP25Ends, nullptr },
 #endif
 #ifdef CONFIG_DSTAR
-    { { 'R', 'X' }, catDebugDstarCall, nullptr },
-    { { 'R', 'Y' }, catDebugDstarRoute, nullptr },
-    { { 'R', 'T' }, catDebugDstarText, nullptr },
-    { { 'R', 'C' }, catDebugDstarCounters, nullptr },
+    { { 'X', 'S' }, catDebugDstarCall, nullptr },
+    { { 'X', 'R' }, catDebugDstarRoute, nullptr },
+    { { 'X', 'M' }, catDebugDstarText, nullptr },
+    { { 'X', 'C' }, catDebugDstarCounters, nullptr },
     { { 'X', 'T' }, catDebugDstarTuning, nullptr },
 #endif
 #ifdef CONFIG_TETRA

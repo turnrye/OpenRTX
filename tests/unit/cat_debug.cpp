@@ -649,6 +649,23 @@ TEST_CASE("CAT debug reports the P25 control channel", "[cat][debug]")
     REQUIRE(answers("ZZPE1;", "?;"));
 }
 
+TEST_CASE("CAT debug reports M17 and the bit errors", "[cat][debug][m17]")
+{
+    REQUIRE(cat_init(&loopDev) == 0);
+    cat_debugRtxInit();
+    RtxThread rtx;
+
+    // Nothing received: no link setup, the counters at zero
+    REQUIRE(answers("ZZMS;", "ZZMS 0 - - 0 0 0 0;"));
+    REQUIRE(answers("ZZMC;", "ZZMC 0000 0000 0000 0000 0000 0000 0000 0000;"));
+    REQUIRE(answers("ZZMS1;", "?;"));
+    REQUIRE(answers("ZZMC1;", "?;"));
+
+    // No mode with a count of its errors runs
+    REQUIRE(answers("ZZRB;", "?;"));
+    REQUIRE(answers("ZZRB1;", "?;"));
+}
+
 TEST_CASE("CAT debug reports and tunes D-STAR", "[cat][debug][dstar]")
 {
     REQUIRE(cat_init(&loopDev) == 0);
@@ -656,12 +673,13 @@ TEST_CASE("CAT debug reports and tunes D-STAR", "[cat][debug][dstar]")
     RtxThread rtx;
 
     // No D-STAR transmission: the fields are blank, the counters at zero
-    REQUIRE(answers("ZZRX;", "ZZRX 0                       ;"));
-    REQUIRE(answers("ZZRY;", "ZZRY                   000000;"));
+    REQUIRE(answers("ZZXS;", "ZZXS 0                       ;"));
+    REQUIRE(answers("ZZXR;", "ZZXR                   000000;"));
     REQUIRE(
-        answers("ZZRT;", "ZZRT 0 0000000000000000000000000000000000000000;"));
-    REQUIRE(answers("ZZRC;", "ZZRC 0000 0000 0000 0000 0000 0000 0000 0000;"));
-    REQUIRE(answers("ZZRX1;", "?;"));
+        answers("ZZXM;", "ZZXM 0 0000000000000000000000000000000000000000;"));
+    REQUIRE(answers("ZZXC;", "ZZXC 0000 0000 0000 0000 0000 0000 0000 0000;"));
+    REQUIRE(answers("ZZXS1;", "?;"));
+    REQUIRE(answers("ZZRX;", "?;"));
 
     // The modem tuning, the level within 1 to 7FFF
     REQUIRE(answers("ZZXT;", "ZZXT 2AA8 0 0;"));
