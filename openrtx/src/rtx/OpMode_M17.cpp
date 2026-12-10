@@ -38,6 +38,52 @@ extern mod17Calib_t mod17CalData;
 using namespace std;
 using namespace M17;
 
+static OpMode_M17::Stats rxStats;
+static OpMode_M17::Heard rxHeard;
+
+#ifdef CONFIG_CAT_DEBUG
+/**
+ * Count a frame received.
+ *
+ * @param type: its type.
+ * @param decoder: the decoder that took it.
+ * @param lsfValid: the last link setup frame decoded passed its CRC.
+ */
+static void countFrame(const FrameType type, const FrameDecoder &decoder,
+                       const bool lsfValid)
+{
+    switch (type) {
+        case FrameType::LINK_SETUP:
+            rxStats.lsf += 1;
+            if (lsfValid == false)
+                rxStats.lsfBad += 1;
+            break;
+
+        case FrameType::STREAM:
+            rxStats.streams += 1;
+            if (decoder.streamAccepted() == false) {
+                rxStats.rejected += 1;
+                break;
+            }
+
+            rxStats.bitErrors += decoder.getStreamErrors();
+            rxStats.bits += FrameDecoder::STREAM_CODED_BITS;
+            break;
+
+        case FrameType::PACKET:
+            rxStats.packets += 1;
+            break;
+
+        case FrameType::EOT:
+            rxStats.eots += 1;
+            break;
+
+        default:
+            break;
+    }
+}
+#endif
+
 static inline void setPktError(struct pktDesc *pkt, int error)
 {
     if (!pkt)
@@ -57,6 +103,16 @@ OpMode_M17::OpMode_M17() :
 OpMode_M17::~OpMode_M17()
 {
     disable();
+}
+
+void OpMode_M17::getStats(Stats &stats)
+{
+    stats = rxStats;
+}
+
+void OpMode_M17::getHeard(Heard &heard)
+{
+    heard = rxHeard;
 }
 
 void OpMode_M17::enable()
@@ -242,8 +298,17 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     bool newData = demodulator.update(invertRxPhase);
     bool lock = demodulator.isLocked();
 
+#ifdef CONFIG_CAT_DEBUG
+    if ((lock == false) && locked)
+        rxStats.unlocks += 1;
+#endif
+
     // Reset frame decoder when transitioning from unlocked to locked state.
     if ((lock == true) && (locked == false)) {
+#ifdef CONFIG_CAT_DEBUG
+        rxStats.locks += 1;
+#endif
+
         // A new transmission opens its own audio path: end a held one
         codec_stop(rxAudioPath);
         audioPath_release(rxAudioPath);
@@ -258,6 +323,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             auto type = decoder.decodeFrame(demodulator.getSoftFrame());
             auto lsf = decoder.getLsf();
             status->lsfOk = lsf.valid();
+#ifdef CONFIG_CAT_DEBUG
+            countFrame(type, decoder, status->lsfOk);
+#endif
 
             if (status->lsfOk) {
                 dataValid = true;
@@ -272,6 +340,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
                 // Retrieve extended callsign data
                 streamType_t streamType = lsf.getType();
+#ifdef CONFIG_CAT_DEBUG
+                rxHeard.can = streamType.fields.CAN;
+                rxHeard.stream = streamType.fields.dataMode;
+                rxHeard.dataType = streamType.fields.dataType;
+                rxHeard.encrypted = streamType.fields.encType;
+#endif
 
                 if (streamType.fields.encType == ENCRYPTION_NONE) {
                     meta_t &meta = lsf.metadata();
