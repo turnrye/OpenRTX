@@ -1627,6 +1627,7 @@ dqpsk_modulator_test = executable('dqpsk_modulator_test',
 
 tetra_signal_src = ['tests/platform/TetraSignal.cpp']
 tetra_records_src = ['tests/platform/TetraRecords.cpp']
+tetra_voice_src = ['tests/platform/TetraVoice.cpp']
 tetra_test_opts  = unit_test_opts + {
     'include_directories' : m17_signal_inc,
     'dependencies'        : unit_test_opts['dependencies'] + [dmo_scenario_dep]}
@@ -1638,9 +1639,9 @@ tetra_receiver_test = executable('tetra_receiver_test',
 # Host tool that writes the baseband of a synthetic TETRA signal for the
 # emulator, see scripts/tetra_emu_check.py
 tetra_baseband = executable('tetra_baseband',
-                            sources : ['tests/platform/tetra_baseband.cpp'] + dqpsk_channel_src + tetra_signal_src + tetra_records_src,
+                            sources : ['tests/platform/tetra_baseband.cpp'] + dqpsk_channel_src + tetra_signal_src + tetra_records_src + tetra_voice_src,
                             include_directories : [openrtx_inc, 'tests/platform'],
-                            dependencies : [libtetra_dep, dmo_scenario_dep],
+                            dependencies : [libtetra_dep, openacelp_dep, dmo_scenario_dep],
                             build_by_default : false)
 
 # Host tool that plays the base station of a trunked cell for the emulator,
@@ -1708,6 +1709,12 @@ foreach s : unit_test_src
 endforeach
 tetra_replay = executable('tetra_replay',
                           sources : tetra_replay_src,
+                          kwargs : unit_test_opts + {'build_by_default' : false})
+
+# The same with the model of the receive path the emulator runs, for the
+# basebands of tetra_baseband and of the emulator's own recordings
+tetra_replay_model = executable('tetra_replay_model',
+                          sources : unit_test_src + ['tests/platform/tetra_replay.cpp'],
                           kwargs : unit_test_opts + {'build_by_default' : false})
 
 # Host tool that makes the pi/4-DQPSK calibration of a receiver out of a

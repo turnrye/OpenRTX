@@ -8,9 +8,12 @@
  * Host tool that gives a recording of a radio's baseband, as
  * scripts/tetra_capture.py reads it back, to the TETRA receiver of the
  * firmware, and prints what the receiver makes of it: the same code, table
- * and gain the radio runs, on what the radio was given.
+ * and gain the radio runs, on what the radio was given. With -o the speech
+ * of the traffic it heard is written as OpenACELP decodes it, the frames
+ * with bad parity concealed, as the radio plays them once they all came.
  */
 
+#include <openacelp.h>
 #include <tetra/tetra.h>
 #include <tetra/tetra_speech.h>
 #include <unistd.h>
@@ -31,6 +34,8 @@ static constexpr uint32_t BLOCKS_PER_SECOND = TETRA::Receiver::SAMPLE_RATE
 
 struct replay {
     struct tetra_speech_ws speech; ///< Speech channel decoder.
+    oa_dec_t decoder;              ///< Speech decoder, for -o.
+    FILE *pcm;                     ///< Speech decoded, or nullptr.
     uint32_t events[16];           ///< Events of each type.
     uint32_t frames;               ///< Speech frames.
     uint32_t badFrames;            ///< Of which with bad parity.
@@ -57,6 +62,7 @@ static void printHelp()
     puts("  -d       direct mode");
     puts("  -v       print every event");
     puts("  -s       print the counters after every second of the capture");
+    puts("  -o file  write the speech heard, 16 bit mono at 8 kHz");
 }
 
 static void onEvent(void *user, const struct tetra_event *ev)
@@ -86,6 +92,12 @@ static void onEvent(void *user, const struct tetra_event *ev)
                 r->frames += 1;
                 if (out.bfi[i])
                     r->badFrames += 1;
+                if (r->pcm != nullptr) {
+                    int16_t pcm[OA_FRAME_SAMPLES];
+                    oa_dec_frame(&r->decoder, out.bits[i], out.bfi[i] ? 1 : 0,
+                                 pcm);
+                    fwrite(pcm, sizeof(int16_t), OA_FRAME_SAMPLES, r->pcm);
+                }
             }
             break;
         }
@@ -156,9 +168,10 @@ int main(int argc, char *argv[])
     bool direct = false;
     bool verbose = false;
     bool seconds = false;
+    const char *pcmPath = nullptr;
 
     int opt;
-    while ((opt = getopt(argc, argv, "t:B:A:g:n:i:G:m:c:advsh")) != -1) {
+    while ((opt = getopt(argc, argv, "t:B:A:g:n:i:G:m:c:advso:h")) != -1) {
         switch (opt) {
             case 't':
                 tablePath = optarg;
@@ -198,6 +211,9 @@ int main(int argc, char *argv[])
                 break;
             case 's':
                 seconds = true;
+                break;
+            case 'o':
+                pcmPath = optarg;
                 break;
             case 'h':
                 printHelp();
@@ -249,6 +265,14 @@ int main(int argc, char *argv[])
     auto r = std::make_unique<struct replay>();
     memset(r.get(), 0, sizeof(struct replay));
     r->verbose = verbose;
+    oa_dec_init(&r->decoder, &oa_tables_tetra);
+    if (pcmPath != nullptr) {
+        r->pcm = fopen(pcmPath, "wb");
+        if (r->pcm == nullptr) {
+            puts("Error: cannot open the speech file");
+            return -1;
+        }
+    }
 
     struct tetra_rx_config config = {};
     config.cb = onEvent;
@@ -314,6 +338,8 @@ int main(int argc, char *argv[])
            r->badFrames, r->events[TETRA_EV_SDS], r->retunes);
 
     rx->terminate();
+    if (r->pcm != nullptr)
+        fclose(r->pcm);
 
     return 0;
 }

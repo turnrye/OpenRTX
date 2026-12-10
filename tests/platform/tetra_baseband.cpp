@@ -12,6 +12,9 @@
  * direct mode scenario. With -B the bits of the trunked signal are written
  * in place of the baseband, for a signal generator to modulate on the main
  * carrier and on the one of the call at once: scripts/tetra_hackrf_signal.py.
+ * The speech of the trunked call is a voice made by TetraVoice, or a file
+ * given with -a; -P writes it as OpenACELP decodes the frames sent, the
+ * audio a receiver that heard every frame plays.
  */
 
 #include <getopt.h>
@@ -26,6 +29,7 @@
 #include "DqpskChannel.hpp"
 #include "TetraRecords.hpp"
 #include "TetraSignal.hpp"
+#include "TetraVoice.hpp"
 
 static constexpr uint16_t MCC = 901;
 static constexpr uint16_t MNC = 9999;
@@ -53,6 +57,8 @@ struct options {
     uint32_t frequency;   ///< Main carrier of the cell, Hz, or zero.
     uint16_t distance;    ///< Carriers from the main one to the call's.
     bool repeat;          ///< The set-up is repeated during the call.
+    const char *speech;   ///< Audio of the call, or the voice made here.
+    const char *decoded;  ///< File for the decode of the frames sent.
 };
 
 static constexpr uint32_t BAND_HZ = 100000000;
@@ -76,6 +82,12 @@ static void printHelp()
     puts("               call, default 5");
     puts("  -l           repeat the set-up in every multiframe of the call,");
     puts("               for a station that comes late");
+    puts("  -a <file>    speech of the trunked call: 16 bit mono at 8 kHz,");
+    puts("               raw or WAV, looped (default: a voice made here)");
+    puts("  -P <file>    write the speech frames of the call as OpenACELP");
+    puts("               decodes them, 16 bit mono at 8 kHz");
+    puts("  -I <file>    take the bits of a trunked signal that -B wrote,");
+    puts("               instead of making one");
     puts("  -t <file>    take the signal the emulator transmitted, from its");
     puts("               /tmp/tetra_output.raw, instead of making one");
     puts("  -k           with -t: a keyed transmitter, which does not");
@@ -83,17 +95,33 @@ static void printHelp()
     puts("  -h           this help");
 }
 
-static void speechFrame(uint8_t *frame, uint32_t seed)
+/**
+ * Write what OpenACELP decodes of the frames, all of them good.
+ *
+ * @param path: file to write.
+ * @param frames: the frames one after the other, one bit per element.
+ * @return true if the file was written.
+ */
+static bool decode(const char *path, const std::vector<uint8_t> &frames)
 {
-    for (size_t i = 0; i < TetraDownlink::SPEECH_BITS; i++) {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        frame[i] = seed & 1;
+    FILE *out = fopen(path, "wb");
+    if (out == nullptr)
+        return false;
+
+    oa_dec_t decoder;
+    oa_dec_init(&decoder, &oa_tables_tetra);
+    int16_t pcm[TetraVoice::FRAME_SAMPLES];
+    for (size_t at = 0; at < frames.size(); at += TetraVoice::FRAME_BITS) {
+        oa_dec_frame(&decoder, &frames[at], 0, pcm);
+        fwrite(pcm, sizeof(int16_t), TetraVoice::FRAME_SAMPLES, out);
     }
+    fclose(out);
+
+    return true;
 }
 
-static std::vector<uint8_t> trunked(const struct options &opts)
+static std::vector<uint8_t> trunked(const struct options &opts,
+                                    TetraVoice &voice)
 {
     const unsigned multiframes = opts.multiframes;
     uint16_t mainCarrier = MAIN_CARRIER;
@@ -114,10 +142,14 @@ static std::vector<uint8_t> trunked(const struct options &opts)
     cell.run(4 * 2);
 
     uint8_t frame[TetraDownlink::SPEECH_BITS];
+    std::vector<uint8_t> sent;
     for (uint32_t i = 0; i < (multiframes * 34); i++) {
-        speechFrame(frame, 1000 + i);
+        voice.encode(frame);
         cell.speech(frame);
+        sent.insert(sent.end(), frame, frame + sizeof(frame));
     }
+    if ((opts.decoded != nullptr) && (decode(opts.decoded, sent) == false))
+        puts("Error: cannot write the decoded speech");
     cell.traffic(2, MARKER);
     for (unsigned i = 0; i < multiframes; i++) {
         if (opts.repeat && (i != 0))
@@ -201,18 +233,41 @@ static bool transmitted(DqpskChannel &channel, const char *path,
     return true;
 }
 
+/**
+ * Read the bits of a signal, one in a byte, as -B writes them.
+ *
+ * @param path: file to read.
+ * @param bits: the bits.
+ * @return true if the file held whole symbols.
+ */
+static bool readBits(const char *path, std::vector<uint8_t> &bits)
+{
+    FILE *in = fopen(path, "rb");
+    if (in == nullptr)
+        return false;
+
+    uint8_t block[4096];
+    size_t n;
+    while ((n = fread(block, 1, sizeof(block), in)) > 0)
+        bits.insert(bits.end(), block, block + n);
+    fclose(in);
+
+    return (bits.empty() == false) && ((bits.size() % 2) == 0);
+}
+
 int main(int argc, char *argv[])
 {
-    struct options opts = {
-        nullptr, 20.0, 0.0, 0.0, 4, false, 0, CALL_CARRIER - MAIN_CARRIER,
-        false,
-    };
+    struct options opts = {};
+    opts.esN0 = 20.0;
+    opts.multiframes = 4;
+    opts.distance = CALL_CARRIER - MAIN_CARRIER;
     bool bits = false;
     const char *sent = nullptr;
+    const char *given = nullptr;
     bool keyed = false;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:lh")) != -1) {
+    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:la:P:I:h")) != -1) {
         switch (opt) {
             case 't':
                 sent = optarg;
@@ -231,6 +286,15 @@ int main(int argc, char *argv[])
                 break;
             case 'l':
                 opts.repeat = true;
+                break;
+            case 'a':
+                opts.speech = optarg;
+                break;
+            case 'P':
+                opts.decoded = optarg;
+                break;
+            case 'I':
+                given = optarg;
                 break;
             case 'm':
                 opts.direct = (strcmp(optarg, "dmo") == 0);
@@ -267,13 +331,28 @@ int main(int argc, char *argv[])
         return -1;
     }
 
+    TetraVoice voice;
+    if ((opts.speech != nullptr) && (voice.load(opts.speech) != 0)) {
+        puts("Error: the speech is not 16 bit mono at 8 kHz");
+        return -1;
+    }
+
+    std::vector<uint8_t> signal;
+    if (given != nullptr) {
+        if (readBits(given, signal) == false) {
+            puts("Error: cannot read the bits");
+            return -1;
+        }
+    } else if ((opts.direct == false) && (sent == nullptr)) {
+        signal = trunked(opts, voice);
+    }
+
     if (bits) {
         if (opts.direct || (sent != nullptr)) {
             puts("Error: only the trunked signal is written as bits");
             return -1;
         }
 
-        const std::vector<uint8_t> signal = trunked(opts);
         FILE *out = fopen(opts.output, "wb");
         if (out == nullptr) {
             puts("Error: cannot open the output file");
@@ -302,7 +381,7 @@ int main(int argc, char *argv[])
     } else if (opts.direct)
         direct(channel);
     else
-        channel.transmit(trunked(opts));
+        channel.transmit(signal);
 
     std::vector<int16_t> samples = channel.samples();
     FILE *out = fopen(opts.output, "wb");

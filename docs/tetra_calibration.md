@@ -31,6 +31,13 @@ meson compile -C build_linux tetra_replay
 build_linux/tetra_replay -a -v centre.s16
 ```
 
+`-o speech.raw` writes the speech it heard, decoded, 16 bit mono at 8 kHz.
+`tetra_replay_model` is the same tool with the model of the receive path
+that the emulator runs, for the basebands of `tetra_baseband`: with
+`tetra_baseband -I bits.bin out.raw` the bits of a bench signal (`-B`, or
+what `tetra_hackrf_signal.py` used) become such a baseband, and the speech
+a radio should have played can be read back from it.
+
 **The signal goes from the HackRF to the radio through a cable and
 attenuators, never to an antenna.** Use a frequency you may use, in a band
 the radio covers; the examples take 433.500 MHz.
@@ -78,7 +85,8 @@ call to 5000 from 2002 on the carrier 125 kHz above, with ten multiframes
 of speech there, and releases it; `--late` repeats the set-up in every
 multiframe of the call, for a radio that comes to the cell while it runs.
 Both carriers are in the file and carry the same bits, as the tests of
-the emulator have them. It does not loop without a jump: played with `-R`
+the emulator have them. The speech of the call is a voice made by
+`tetra_baseband`, vowels on a falling pitch, 3 s long and repeated. It does not loop without a jump: played with `-R`
 the cell starts again every time, and the radio finds it again within two
 or three seconds.
 
@@ -101,7 +109,8 @@ should be set within a second or two, the cell should read `385 270F` (901
 and 9999 in hexadecimal), and its last field is the carrier offset in Hz.
 `ZZTC` counts the blocks with a good checksum first: it should climb
 steadily. `ZZTA` counts traffic slots and speech frames; the
-speech in this signal is a test pattern, not a voice.
+speech of the `tmo` signal is a test pattern, not a voice, while the `call`
+signal carries a voice.
 
 For direct mode, set the third digit from the end of the `ZA` record to 1
 (`...09999101;`) and play the direct mode file.
