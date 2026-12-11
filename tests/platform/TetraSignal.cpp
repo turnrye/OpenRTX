@@ -18,6 +18,7 @@ constexpr size_t TetraDownlink::SLOT_BITS;
 constexpr size_t TetraDownlink::SPEECH_BITS;
 constexpr size_t TetraDownlink::SCHF_BITS;
 constexpr size_t TetraDownlink::SCHH_BITS;
+constexpr size_t TetraDownlink::END_GAP;
 constexpr size_t TetraDirect::REFERENCE_TRAFFIC;
 constexpr size_t TetraDirect::BURST_BITS;
 constexpr size_t TetraDirect::GUARD_BITS;
@@ -478,6 +479,20 @@ void TetraDownlink::release(const uint32_t dst, const uint16_t callId)
     pdu.put(0, 1);
 
     resource(dst, pdu, TetraBits(), 0);
+}
+
+void TetraDownlink::endCall(const uint32_t dst, const uint16_t callId,
+                            const uint8_t times)
+{
+    for (uint8_t i = 0; i < times; i++) {
+        if (i != 0) {
+            while (idle() == false)
+                run(1);
+            run(END_GAP);
+        }
+        txCeased(dst, callId);
+        release(dst, callId);
+    }
 }
 
 void TetraDownlink::traffic(const uint8_t slot, const uint8_t marker)

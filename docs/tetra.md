@@ -400,6 +400,7 @@ where `CONFIG_TETRA_TX` is set.
 | Direct mode: hear calls | proven on the host | receiver test, emulator check |
 | Clear speech played | proven on the host | emulator check |
 | Late entry into a call | built | libtetra reports it, the mode takes it; no test of its own |
+| End of a call sent again (a base station may repeat what it sends a group: EN 300 392-2 V3.8.1, clause 22.2.1.2, up to N.253 = 5 repeats in annex A; the basic link does not suppress duplicates, clause 22.3.2.4.2) taken as one end | proven on the host | receiver test |
 | Status and text received, into the inbox | proven on the host | receiver test, emulator check |
 | Positions (LIP short reports) into the station list | proven on the host | receiver test |
 | Encrypted and data calls shown, silent | proven on the host | receiver test |
@@ -433,7 +434,7 @@ where `CONFIG_TETRA_TX` is set.
 |---|---|
 | Demodulator behind the model of the receive path: sensitivity, carrier offsets, bias, bursts | `meson test -C build_linux "DQPSK Demodulator Test"` |
 | Modulator: symbols recovered, adjacent channel power, frequency output, burst edges | `"DQPSK Modulator Test"` |
-| Receiver: cell, calls, traffic channel changes, speech frames, messages, direct mode; a call of a voice made by `tests/platform/TetraVoice.cpp`, received in real time and played through the speech decoder, is what OpenACELP makes of the frames heard, with nothing missing or repeated | `"TETRA Receiver Test"` |
+| Receiver: cell, calls, traffic channel changes, speech frames, messages, direct mode; a call of a voice made by `tests/platform/TetraVoice.cpp`, received in real time and played through the speech decoder, is what OpenACELP makes of the frames heard, with nothing missing or repeated; the end of a call sent three times is one end | `"TETRA Receiver Test"` |
 | Direct mode slots sent are received, as bits and through the modulator in three forms | `"TETRA Direct Mode Transmitter Test"` |
 | Stations of a direct mode channel: overs, late entry, pre-emption, presence, acknowledged data | `"TETRA Direct Mode Station Test"` |
 | The speech encoder gives the bits of the unpatched one | `"TETRA Speech Encoder Test"` |

@@ -294,6 +294,21 @@ public:
     void release(const uint32_t dst, const uint16_t callId);
 
     /**
+     * Queue the end of a call, the end of the transmission then the
+     * release, as many times as given. As the unacknowledged basic link of
+     * a base station may (EN 300 392-2 V3.8.1, clause 22.2.1.2; N.253 of
+     * annex A allows up to 5 repetitions), each repetition goes out once
+     * the previous one was sent and some frames later, in blocks of its
+     * own. Once, it is txCeased() then release().
+     *
+     * @param dst: called identity.
+     * @param callId: call identifier.
+     * @param times: times the end is sent, at least 1.
+     */
+    void endCall(const uint32_t dst, const uint16_t callId,
+                 const uint8_t times);
+
+    /**
      * Send traffic in a time slot from now on, or stop.
      *
      * @param slot: time slot, 1 to 4, or 0 for no traffic.
@@ -374,6 +389,7 @@ private:
     static constexpr uint8_t FIRST_REFERENCE = 7; ///< Of the first text.
     static constexpr size_t SCHF_BITS = 268;      ///< Bits of a full block.
     static constexpr size_t SCHH_BITS = 124;      ///< Bits of a half block.
+    static constexpr size_t END_GAP = 4 * 4;      ///< Slots between ends.
 
     std::deque<std::vector<uint8_t>> blocks;      ///< Blocks waiting.
     std::deque<std::vector<uint8_t>> frames;      ///< Speech frames waiting.

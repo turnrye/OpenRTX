@@ -46,6 +46,7 @@ static constexpr size_t MULTIFRAME_SLOTS = 4 * 18;
 static constexpr size_t SLOT_SYMBOLS = 255;
 static constexpr size_t BURST_START = 17;
 static constexpr size_t LEAD_SYMBOLS = 18000;
+static constexpr int MAX_ENDINGS = 6; // N.253 of EN 300 392-2: 5 repeats
 
 struct options {
     const char *output;   ///< File to write.
@@ -58,6 +59,7 @@ struct options {
     uint16_t distance;    ///< Carriers from the main one to the call's.
     bool repeat;          ///< The set-up is repeated during the call.
     bool noStatus;        ///< The cell sends the text without the status.
+    uint8_t endings;      ///< Times the end of the call is sent.
     const char *speech;   ///< Audio of the call, or the voice made here.
     const char *decoded;  ///< File for the decode of the frames sent.
 };
@@ -85,6 +87,8 @@ static void printHelp()
     puts("               for a station that comes late");
     puts("  -S           the trunked cell sends no status, only the text:");
     puts("               a status sent again is a new one, a text is not");
+    puts("  -r <count>   send the end of the trunked call, D-TX CEASED and");
+    puts("               D-RELEASE, this many times, 1 (default) to 6");
     puts("  -a <file>    speech of the trunked call: 16 bit mono at 8 kHz,");
     puts("               raw or WAV, looped (default: a voice made here)");
     puts("  -P <file>    write the speech frames of the call as OpenACELP");
@@ -162,8 +166,7 @@ static std::vector<uint8_t> trunked(const struct options &opts,
         cell.run(MULTIFRAME_SLOTS);
     }
     cell.traffic(0, 0);
-    cell.txCeased(OUR_GROUP, CALL_ID);
-    cell.release(OUR_GROUP, CALL_ID);
+    cell.endCall(OUR_GROUP, CALL_ID, opts.endings);
     cell.run(MULTIFRAME_SLOTS * 3);
 
     return cell.take();
@@ -264,6 +267,7 @@ int main(int argc, char *argv[])
     struct options opts = {};
     opts.esN0 = 20.0;
     opts.multiframes = 4;
+    opts.endings = 1;
     opts.distance = CALL_CARRIER - MAIN_CARRIER;
     bool bits = false;
     const char *sent = nullptr;
@@ -271,7 +275,7 @@ int main(int argc, char *argv[])
     bool keyed = false;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:lSa:P:I:h")) != -1) {
+    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:lSr:a:P:I:h")) != -1) {
         switch (opt) {
             case 't':
                 sent = optarg;
@@ -294,6 +298,15 @@ int main(int argc, char *argv[])
             case 'S':
                 opts.noStatus = true;
                 break;
+            case 'r': {
+                const int endings = atoi(optarg);
+                if ((endings < 1) || (endings > MAX_ENDINGS)) {
+                    puts("Error: the end of the call is sent 1 to 6 times");
+                    return -1;
+                }
+                opts.endings = static_cast<uint8_t>(endings);
+                break;
+            }
             case 'a':
                 opts.speech = optarg;
                 break;

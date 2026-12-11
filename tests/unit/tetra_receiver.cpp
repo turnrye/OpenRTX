@@ -404,6 +404,49 @@ TEST_CASE("TETRA receiver follows a trunked cell behind the radio's front end",
     REQUIRE(matched >= (2 * TRAFFIC_SLOTS) - 6);
 }
 
+TEST_CASE("TETRA receiver takes the end of a call sent again as one end",
+          "[tetra][receiver]")
+{
+    static constexpr uint8_t ENDINGS = 3;
+    static constexpr size_t BLOCK = 960;
+    auto h = std::make_unique<struct heard>();
+    TetraDownlink cell(MCC, MNC, COLOUR, MAIN_CARRIER);
+
+    cell.run(4 * 18 * 2);
+    cell.setup(OUR_GROUP, CALLER, true, CALL_ID, CALL_CARRIER, 2, MARKER);
+    cell.run(4 * 4);
+    cell.traffic(2, MARKER);
+    cell.run(4 * 18);
+    cell.traffic(0, 0);
+    cell.endCall(OUR_GROUP, CALL_ID, ENDINGS);
+    cell.run(4 * 18 * 2);
+    REQUIRE(cell.idle());
+
+    DqpskChannel channel(noisy());
+    channel.transmit(cell.take());
+    TETRA::Receiver rx;
+    rx.init(TETRA::Mode::TMO, config(*h), dqpskCal_AK2365A_model);
+    const std::vector<int16_t> baseband = channel.samples();
+    for (size_t pos = 0; pos < baseband.size(); pos += BLOCK) {
+        const size_t len = std::min(baseband.size() - pos, BLOCK);
+        rx.process(&baseband[pos], len);
+    }
+
+    // One set-up, one end and one release: the repeats are no new call
+    REQUIRE(h->calls.size() == 3);
+    REQUIRE(h->calls[0].what == TETRA_CALL_SETUP);
+    REQUIRE(h->calls[1].what == TETRA_CALL_TX_CEASED);
+    REQUIRE(h->calls[2].what == TETRA_CALL_RELEASE);
+    REQUIRE(h->calls[2].call_id == CALL_ID);
+
+    // Back on the main carrier, where it stays
+    REQUIRE(h->retunes.size() == 2);
+    REQUIRE(h->retunes[1].reason == TETRA_RETUNE_MAIN);
+    REQUIRE(h->retunes[1].freq_hz == MAIN_HZ);
+    REQUIRE(h->locks == 1);
+    REQUIRE(rx.locked());
+}
+
 TEST_CASE("TETRA receiver hears a direct mode call and its messages",
           "[tetra][receiver]")
 {
