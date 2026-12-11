@@ -73,6 +73,7 @@ subprojects/XPowersLib
 subprojects/catch2
 subprojects/libtetra
 subprojects/openacelp
+subprojects/mbelib_fx
 
 # ignore log files
 *.log

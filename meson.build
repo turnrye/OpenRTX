@@ -71,7 +71,6 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/core/call_session.c',
                'openrtx/src/core/vocoder.c',
-               'openrtx/src/core/vocoder_none.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -142,6 +141,11 @@ openrtx_src += dstar_src + dstar_modem_src
 # Operating mode and its station list, on the targets with D-STAR
 dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp',
                  'openrtx/src/core/dstar_stations.c']
+
+# Voice receive, on the targets with D-STAR and the processor for the AMBE
+# decoder: see docs/dstar.md
+dstar_voice_src = ['openrtx/src/core/vocoder_dstar.c']
+dstar_voice_def = {'CONFIG_DSTAR_VOICE': ''}
 
 ##
 ## P25 (TIA-102 Phase 1) sources
@@ -347,6 +351,11 @@ openacelp_dep  = openacelp_proj.get_variable('openacelp_dep')
 dmo_scenario_dep = libtetra_proj.get_variable('dmo_scenario_dep')
 libtetra_internal_dep = libtetra_proj.get_variable('libtetra_internal_dep')
 tetra_dep      = [libtetra_dep, openacelp_dep, dmo_scenario_dep]
+
+# mbelib-fx, the AMBE 3600x2400 decoder of D-STAR voice, a subproject like
+# codec2. Only its decoder is built, see its meson.build
+mbelib_fx_proj = subproject('mbelib_fx')
+mbelib_fx_dep  = mbelib_fx_proj.get_variable('mbelib_fx_dep')
 
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
@@ -621,9 +630,10 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
-linux_src  += dstar_rtx_src + tetra_src
+linux_src  += dstar_rtx_src + dstar_voice_src + tetra_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': '', 'CONFIG_TETRA': ''}
+linux_def  += dstar_voice_def
 # TETRA transmission needs a modulator for pi/4-DQPSK, which no radio has
 # yet: see docs/tetra.md
 linux_def  += {'CONFIG_TETRA_TX': ''}
@@ -885,9 +895,9 @@ cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime', 'CONFIG_P25': '',
                'CONFIG_TETRA': ''}
 
 cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src + p25_src_com + p25_modem_src
-cs7000p_src += dstar_rtx_src + tetra_src
+cs7000p_src += dstar_rtx_src + dstar_voice_src + tetra_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
-cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
+cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def + dstar_voice_def
 cs7000p_src += cat_src
 cs7000p_def += cat_def
 
@@ -1096,7 +1106,7 @@ endforeach
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
-  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
   'c_args'             : linux_c_args,
   'cpp_args'           : linux_cpp_args,
   'link_args'          : linux_l_args
@@ -1105,7 +1115,7 @@ linux_opts = {
 linux_small_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
     'c_args'             : linux_small_c_args,
     'cpp_args'           : linux_small_cpp_args,
     'link_args'          : linux_l_args
@@ -1114,7 +1124,7 @@ linux_small_opts = {
 linux_uv3x0_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
     'c_args'             : linux_uv3x0_c_args,
     'cpp_args'           : linux_uv3x0_cpp_args,
     'link_args'          : linux_l_args
@@ -1123,7 +1133,7 @@ linux_uv3x0_opts = {
 linux_mod17_opts = {
     'sources'            : linux_mod17_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
     'link_args'          : linux_l_args
@@ -1132,7 +1142,7 @@ linux_mod17_opts = {
 linux_rt950pro_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
     'c_args'             : linux_rt950pro_c_args,
     'cpp_args'           : linux_rt950pro_cpp_args,
     'link_args'          : linux_l_args
@@ -1232,7 +1242,7 @@ cs7000_opts = {
 cs7000p_opts = {
   'sources'            : cs7000p_src,
   'include_directories': cs7000p_inc,
-  'dependencies'       : [codec2_dep, imbe_vocoder_dep, stm32h743_tinyusb_dep] + tetra_dep,
+  'dependencies'       : [codec2_dep, imbe_vocoder_dep, mbelib_fx_dep, stm32h743_tinyusb_dep] + tetra_dep,
   'c_args'             : cs7000p_args,
   'cpp_args'           : cs7000p_args,
   'link_args'          : ['-Wl,-T../platform/mcu/STM32H7xx/linker_script_cs7000p.ld',
@@ -1562,7 +1572,7 @@ linux = alias_target('linux', linux_targets)
 unit_test_opts = {'c_args'             : linux_c_args,
                   'cpp_args'           : linux_cpp_args,
                   'include_directories': linux_inc,
-                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep, imbe_vocoder_dep] + tetra_dep,
+                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
                   'link_args'          : linux_l_args}
 
 unit_test_src = linux_src + ui_src
@@ -2025,7 +2035,6 @@ rtttl_test = executable('rtttl_test',
 tones_test = executable('tones_test',
                         sources : ['tests/unit/tones_test.cpp',
                                    'openrtx/src/core/tones.c',
-               'openrtx/src/core/vocoder_none.c',
                                    'openrtx/src/core/rtttl.c'],
                         c_args  : linux_c_args,
                         cpp_args: linux_cpp_args,
@@ -2345,7 +2354,7 @@ modem_digest = executable('modem_digest',
                           cpp_args            : linux_cpp_args +
       ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
                           include_directories : m17_signal_inc,
-                          dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep] + tetra_dep,
+                          dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep] + tetra_dep,
                           link_args           : linux_l_args)
 
 crc_test = executable('crc_test',

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -16,6 +17,8 @@
 #include <unistd.h>
 
 #include "core/vocoder.h"
+#include "protocols/DSTAR/Constants.hpp"
+#include "protocols/DSTAR/VoiceFrame.hpp"
 #include "protocols/P25/modem/Vocoder.hpp"
 
 /// Frames of the synthetic speech: two seconds.
@@ -120,3 +123,118 @@ TEST_CASE("IMBE through the vocoder interface plays as the IMBE vocoder",
     REQUIRE(peak > 1000);
     REQUIRE(hash == expected);
 }
+
+#ifdef CONFIG_DSTAR_VOICE
+using fields_t = std::array<uint16_t, DStar::VoiceFrame::FIELDS>;
+using voice_t = std::array<uint8_t, DStar::VOICE_SIZE>;
+
+/// FNV-1a of the PCM the D-STAR vocoder makes of dstarFrames(): it decodes
+/// in fixed point, the same on every machine.
+static constexpr uint32_t DSTAR_DIGEST = 0xDFDD8D3Cu;
+
+/**
+ * Frames of made-up speech whose fields walk through their ranges, with a
+ * silence frame every tenth one: the frames dstar_signal sends without a
+ * voice file.
+ */
+static std::vector<voice_t> dstarFrames()
+{
+    std::vector<voice_t> frames(FRAMES);
+    for (size_t i = 0; i < FRAMES; i++) {
+        if ((i % 10) == 9) {
+            std::copy(DStar::SILENCE.begin(), DStar::SILENCE.end(),
+                      frames[i].begin());
+            continue;
+        }
+
+        const fields_t fields = {
+            static_cast<uint16_t>(40 + (i % 40)),
+            static_cast<uint16_t>(i % 16),
+            static_cast<uint16_t>(32 + (i % 24)),
+            static_cast<uint16_t>((i * 7) % 512),
+            static_cast<uint16_t>((i * 3) % 128),
+            static_cast<uint16_t>(i % 16),
+            static_cast<uint16_t>((i + 5) % 16),
+            static_cast<uint16_t>((i + 9) % 16),
+            static_cast<uint16_t>((i * 2) % 16),
+        };
+        DStar::VoiceFrame::pack(fields, frames[i].data());
+    }
+
+    return frames;
+}
+
+/**
+ * Peak of a frame decoded.
+ */
+static int32_t peak(const pcm_t &pcm)
+{
+    int32_t p = 0;
+    for (const int16_t s : pcm)
+        p = std::max(p, std::abs(static_cast<int32_t>(s)));
+
+    return p;
+}
+
+TEST_CASE("D-STAR vocoder decodes and does not encode", "[vocoder][dstar]")
+{
+    REQUIRE(dstar_vocoder_ambe.encode == nullptr);
+    REQUIRE(dstar_vocoder_ambe.frameBytes == DStar::VOICE_SIZE);
+    REQUIRE(dstar_vocoder_ambe.pcmSamples == VOCODER_FRAME_SAMPLES);
+
+    // Without an encoder the codec thread refuses to encode
+    REQUIRE(vocoder_init(&dstar_vocoder_ambe) == 0);
+    REQUIRE(vocoder_startEncode(1) == -ENOTSUP);
+    vocoder_terminate();
+}
+
+TEST_CASE("D-STAR silence frames decode to silence", "[vocoder][dstar]")
+{
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    for (size_t i = 0; i < FRAMES; i++) {
+        pcm_t pcm;
+        REQUIRE(dstar_vocoder_ambe.decode(DStar::SILENCE.data(), pcm.data())
+                == 0);
+        REQUIRE(peak(pcm) < 64);
+    }
+    dstar_vocoder_ambe.terminate();
+}
+
+TEST_CASE("D-STAR tone frames are muted", "[vocoder][dstar]")
+{
+    // A tone frame is no speech: the mode plays it at gain 0
+    const fields_t tone = { 126, 3, 20, 140, 70, 5, 1, 2, 4 };
+    voice_t frame;
+    DStar::VoiceFrame::pack(tone, frame.data());
+
+    DStar::VoiceFrame voice;
+    REQUIRE(voice.unpack(frame.data()) == DStar::VoiceFrame::Kind::TONE);
+    REQUIRE(voice.muted());
+    REQUIRE(voice.unpack(DStar::SILENCE.data())
+            == DStar::VoiceFrame::Kind::SILENCE);
+    REQUIRE(voice.muted());
+
+    const auto frames = dstarFrames();
+    REQUIRE(voice.unpack(frames[0].data()) == DStar::VoiceFrame::Kind::SPEECH);
+    REQUIRE(voice.muted() == false);
+}
+
+TEST_CASE("D-STAR vocoder output is stable", "[vocoder][dstar]")
+{
+    const auto frames = dstarFrames();
+
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    uint32_t hash = FNV_OFFSET;
+    int32_t loudest = 0;
+    for (const auto &f : frames) {
+        pcm_t pcm;
+        REQUIRE(dstar_vocoder_ambe.decode(f.data(), pcm.data()) == 0);
+        hash = digest(hash, pcm.data(), pcm.size());
+        loudest = std::max(loudest, peak(pcm));
+    }
+    dstar_vocoder_ambe.terminate();
+
+    REQUIRE(loudest > 1000);
+    REQUIRE(hash == DSTAR_DIGEST);
+}
+#endif

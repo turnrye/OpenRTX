@@ -85,10 +85,10 @@ struct vocoder_ops {
 };
 
 /**
- * The D-STAR vocoder of a build without one: every call fails with
- * -ENOTSUP, so the mode sends silence and plays nothing.
+ * The D-STAR vocoder of a build with CONFIG_DSTAR_VOICE: the AMBE 3600x2400
+ * decoder of mbelib-fx. It decodes only: its encode is NULL.
  */
-extern const struct vocoder_ops dstar_vocoder_none;
+extern const struct vocoder_ops dstar_vocoder_ambe;
 
 /**
  * Counters of the decode side since boot, for bench diagnostics.
