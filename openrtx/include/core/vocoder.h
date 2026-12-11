@@ -7,6 +7,8 @@
 #ifndef VOCODER_H
 #define VOCODER_H
 
+#include "core/audio_path.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -15,13 +17,35 @@ extern "C" {
 #endif
 
 /**
+ * Samples of a speech frame: 20 ms at 8 kHz, the frame of every codec the
+ * codec thread runs.
+ */
+#define VOCODER_FRAME_SAMPLES 160
+
+/**
+ * Bytes of the largest coded frame the codec thread queues: an IMBE frame.
+ */
+#define VOCODER_MAX_FRAME_BYTES 11
+
+/**
+ * Frames the codec thread queues. The depth absorbs scheduling jitter
+ * between the 20 ms codec thread and the baseband-paced operating mode,
+ * shared by both directions. Bench tuning of P25 on the CS7000 family found
+ * 9 the minimum clean value (4 fails TX outright, 8 pops on RX); 10 keeps
+ * one frame of margin while holding a third less memory than 16.
+ */
+#define VOCODER_QUEUE_DEPTH 10
+
+/**
  * A speech codec a digital mode plays and records voice through: the seam
  * that keeps a mode independent of which codec provides its voice, and of
  * whether one does at all. A mode picks its provider at build time.
  *
- * Only D-STAR uses it so far, with a provider that has no codec: D-STAR
- * runs without voice until a codec is chosen. Codec2 and IMBE are to move
- * onto it, so that the modes share one codec thread.
+ * The codec thread below runs a provider for the mode: it decodes the frames
+ * the mode queues to a speaker path, or encodes a microphone path into
+ * frames the mode takes. The provider owns its state, set up by init() and
+ * released by terminate(); the thread calls encode() or decode() once per
+ * frame.
  */
 struct vocoder_ops {
     const char *name; ///< Codec name, for a debug readout.
@@ -39,7 +63,7 @@ struct vocoder_ops {
     void (*terminate)(void);
 
     /**
-     * Encode a frame of speech.
+     * Encode a frame of speech; NULL for a codec that only decodes.
      *
      * @param pcm: pcmSamples samples at 8 kHz.
      * @param frame: frameBytes bytes of coded speech.
@@ -65,6 +89,110 @@ struct vocoder_ops {
  * -ENOTSUP, so the mode sends silence and plays nothing.
  */
 extern const struct vocoder_ops dstar_vocoder_none;
+
+/**
+ * Counters of the decode side since boot, for bench diagnostics.
+ */
+struct vocoderStats {
+    uint32_t pushed;     ///< Frames queued by the operating mode.
+    uint32_t pushFull;   ///< Frames refused, the queue being full.
+    uint32_t played;     ///< Frames decoded to the speaker.
+    uint32_t silence;    ///< Silent buffers played, the queue being empty.
+    uint32_t syncFail;   ///< Output stream syncs that failed.
+    uint32_t starts;     ///< Decode threads started.
+    uint32_t exitPath;   ///< Decode threads ended by a closed path.
+    uint32_t exitBuffer; ///< Decode threads ended without a buffer.
+};
+
+/**
+ * Set up the codec thread for a codec, to be called before any other
+ * function below and balanced by one vocoder_terminate(). One codec is set
+ * up at a time: the operating mode in use sets up its own.
+ *
+ * @param ops: the codec, its frames VOCODER_FRAME_SAMPLES long and at most
+ * VOCODER_MAX_FRAME_BYTES.
+ * @return 0 on success, or the error of the codec's init().
+ */
+int vocoder_init(const struct vocoder_ops *ops);
+
+/**
+ * Release the codec thread: stop it, if running, and release the codec.
+ */
+void vocoder_terminate(void);
+
+/**
+ * Start encoding audio from a microphone path.
+ *
+ * @param path: audio path, must be open.
+ * @return 0 on success, -ENOTSUP for a codec that does not encode, -EINVAL
+ * for a path not open, -EBUSY if a path of higher priority holds the codec,
+ * -EAGAIN if the thread could not start.
+ */
+int vocoder_startEncode(const pathId path);
+
+/**
+ * Start decoding frames to a speaker path.
+ *
+ * @param path: audio path, must be open.
+ * @return 0 on success, -EINVAL for a path not open, -EBUSY if a path of
+ * higher priority holds the codec, -EAGAIN if the thread could not start.
+ */
+int vocoder_startDecode(const pathId path);
+
+/**
+ * Stop the codec, if running on the given path.
+ *
+ * @param path: audio path the codec was started on.
+ */
+void vocoder_stop(const pathId path);
+
+/**
+ * Get the state of the codec thread.
+ *
+ * @return true if the codec thread is running.
+ */
+bool vocoder_running(void);
+
+/**
+ * Check if the codec has no frames queued for a given audio path.
+ *
+ * @param path: audio path on which the operation was started.
+ * @return true if the codec is not running on that path or its queue is
+ * empty.
+ */
+bool vocoder_queueEmpty(const pathId path);
+
+/**
+ * Get an encoded frame.
+ *
+ * @param frame: destination, the codec's frameBytes.
+ * @param blocking: wait for a frame when the queue is empty.
+ * @return 0 on success, -EAGAIN if no frame is available and not blocking,
+ * -EPERM if the codec is not running.
+ */
+int vocoder_popFrame(uint8_t *frame, const bool blocking);
+
+/**
+ * Queue a frame for decoding. The gain, in percent, scales the decoded
+ * audio: values below 100 fade the frame down without stopping the stream,
+ * which avoids speaker pops on erased frames; at 0 the frame is still
+ * decoded, so that the codec follows the stream, and played as silence.
+ *
+ * @param frame: the codec's frameBytes.
+ * @param blocking: wait for space when the queue is full.
+ * @param gainPercent: output scaling of the decoded frame, 0 to 100.
+ * @return 0 on success, -EAGAIN if the queue is full and not blocking,
+ * -EPERM if the codec is not running.
+ */
+int vocoder_pushFrame(const uint8_t *frame, const bool blocking,
+                      const uint8_t gainPercent);
+
+/**
+ * Read the decode counters.
+ *
+ * @param stats: counters, filled in.
+ */
+void vocoder_getStats(struct vocoderStats *stats);
 
 #ifdef __cplusplus
 }
