@@ -251,6 +251,10 @@ static int startThread(const pathId path, void *(*func)(void *))
         }
     }
 
+    // A new stream to decode, the thread stopped
+    if ((func == decodeFunc) && (codec->reset != NULL))
+        codec->reset();
+
     isRunning = true;
     audioPath = path;
     pthread_mutex_unlock(&init_mutex);

@@ -75,6 +75,7 @@ const struct vocoder_ops imbe_ops = {
     imbeDecode,            // decode
     Vocoder::FRAME_BYTES,  // frameBytes
     VOCODER_FRAME_SAMPLES, // pcmSamples
+    nullptr,               // reset
 };
 
 } /* P25 */

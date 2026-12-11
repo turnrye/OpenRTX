@@ -337,6 +337,39 @@ TEST_CASE("D-STAR voice back within the hold plays again", "[vocoder][dstar]")
     REQUIRE(loudest > 1000);
 }
 
+/// Peak of a frame the decoder makes from nothing heard: quiet.
+static constexpr int32_t QUIET_PEAK = 64;
+
+/// Peak of a frame played at speech level.
+static constexpr int32_t LOUD_PEAK = 1000;
+
+TEST_CASE("D-STAR decoder repeats nothing of a stream before a reset",
+          "[vocoder][dstar]")
+{
+    const auto frames = dstarFrames();
+    voice_t lost;
+    DStar::VoiceFrame::packLost(lost.data());
+    pcm_t pcm;
+
+    // A lost frame repeats the speech before it
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    for (size_t i = 0; i < 8; i++)
+        dstar_vocoder_ambe.decode(frames[i].data(), pcm.data());
+    dstar_vocoder_ambe.decode(lost.data(), pcm.data());
+    REQUIRE(peak(pcm) > LOUD_PEAK);
+
+    // Not across a reset, which the codec thread does on each new stream
+    REQUIRE(dstar_vocoder_ambe.reset != nullptr);
+    for (size_t i = 0; i < 8; i++)
+        dstar_vocoder_ambe.decode(frames[i].data(), pcm.data());
+    dstar_vocoder_ambe.reset();
+    for (size_t i = 0; i < (REPEATED_FRAMES + 1); i++) {
+        dstar_vocoder_ambe.decode(lost.data(), pcm.data());
+        REQUIRE(peak(pcm) < QUIET_PEAK);
+    }
+    dstar_vocoder_ambe.terminate();
+}
+
 TEST_CASE("D-STAR vocoder output is stable", "[vocoder][dstar]")
 {
     const auto frames = dstarFrames();

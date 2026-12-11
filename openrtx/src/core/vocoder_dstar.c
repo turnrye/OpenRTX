@@ -34,6 +34,11 @@ static void ambeTerminate(void)
     decoder = NULL;
 }
 
+static void ambeReset(void)
+{
+    ambe_decoderInit(decoder);
+}
+
 static int ambeDecode(const uint8_t *frame, int16_t *pcm)
 {
     ambe_decode(decoder, frame, pcm);
@@ -48,4 +53,5 @@ const struct vocoder_ops dstar_vocoder_ambe = {
     .decode = ambeDecode,
     .frameBytes = AMBE_FRAME_BYTES,
     .pcmSamples = MBEFX_FRAME_SAMPLES,
+    .reset = ambeReset,
 };

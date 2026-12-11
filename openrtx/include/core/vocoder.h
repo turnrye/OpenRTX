@@ -82,6 +82,13 @@ struct vocoder_ops {
 
     size_t frameBytes; ///< Bytes of a coded frame.
     size_t pcmSamples; ///< Samples of speech in a frame, at 8 kHz.
+
+    /**
+     * Forget the frames decoded before, for a new stream: a decoder that
+     * conceals a lost frame by repeating the one before must not repeat a
+     * frame of an earlier stream. NULL for a codec without that memory.
+     */
+    void (*reset)(void);
 };
 
 /**
@@ -131,7 +138,7 @@ void vocoder_terminate(void);
 int vocoder_startEncode(const pathId path);
 
 /**
- * Start decoding frames to a speaker path.
+ * Start decoding frames to a speaker path, the codec reset: a new stream.
  *
  * @param path: audio path, must be open.
  * @return 0 on success, -EINVAL for a path not open, -EBUSY if a path of
