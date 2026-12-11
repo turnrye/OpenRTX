@@ -42,6 +42,41 @@ void Vocoder::decode(const uint8_t *bits, int16_t *speech)
     imbe2_decode(decState, speech, bits);
 }
 
+static Vocoder imbe;
+
+static int imbeInit(void)
+{
+    imbe.init();
+    return 0;
+}
+
+static void imbeTerminate(void)
+{
+    imbe.terminate();
+}
+
+static int imbeEncode(const int16_t *pcm, uint8_t *frame)
+{
+    imbe.encode(pcm, frame);
+    return 0;
+}
+
+static int imbeDecode(const uint8_t *frame, int16_t *pcm)
+{
+    imbe.decode(frame, pcm);
+    return 0;
+}
+
+const struct vocoder_ops imbe_ops = {
+    "IMBE",                // name
+    imbeInit,              // init
+    imbeTerminate,         // terminate
+    imbeEncode,            // encode
+    imbeDecode,            // decode
+    Vocoder::FRAME_BYTES,  // frameBytes
+    VOCODER_FRAME_SAMPLES, // pcmSamples
+};
+
 } /* P25 */
 
 #endif /* CONFIG_P25 */

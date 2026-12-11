@@ -178,7 +178,7 @@
 #include "rtx/OpMode_DMR.hpp"
 #endif
 #ifdef CONFIG_P25
-#include "protocols/P25/modem/AudioCodec.hpp"
+#include "core/vocoder.h"
 #include "rtx/OpMode_P25.hpp"
 #endif
 #ifdef CONFIG_DSTAR
@@ -329,8 +329,8 @@ static void readP25Audio(Counters &c)
 {
     OpMode_P25::RxAudioStats rx;
     OpMode_P25::getRxAudioStats(rx);
-    P25::AudioCodec::Stats codec;
-    P25::AudioCodec::getStats(codec);
+    struct vocoderStats codec;
+    vocoder_getStats(&codec);
 
     c = { rx.locks,        rx.unlocks,     rx.stopLock,    rx.stopUnlock,
           rx.stopNotUs,    rx.stopNotClr,  rx.stopEnd,     rx.lduPlayed,

@@ -182,7 +182,6 @@ if(C62_P25)
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Nid.cpp
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/Trellis.cpp
         ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/DataUnit.cpp
-        ${OPENRTX_ROOT}/openrtx/src/protocols/P25/modem/AudioCodec.cpp
     )
 endif()
 

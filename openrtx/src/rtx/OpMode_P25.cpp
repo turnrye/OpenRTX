@@ -20,7 +20,8 @@
 #include "rtx/rtx.h"
 #include "core/settings.h"
 #include "core/tones.h"
-#include "protocols/P25/modem/AudioCodec.hpp"
+#include "protocols/P25/modem/Vocoder.hpp"
+#include "core/vocoder.h"
 #include "protocols/P25/modem/Nid.hpp"
 #include "protocols/P25/modem/DataUnit.hpp"
 #include "protocols/P25/modem/Trellis.hpp"
@@ -70,7 +71,7 @@ namespace
 
 static_assert(ImbeConcealment::CODEWORDS == CAMBEFEC::IMBE_CODEWORDS,
               "IMBE codeword count mismatch");
-static_assert(ImbeConcealment::FRAME_BYTES == AudioCodec::FRAME_BYTES,
+static_assert(ImbeConcealment::FRAME_BYTES == Vocoder::FRAME_BYTES,
               "IMBE frame size mismatch");
 
 OpMode_P25::RxAudioStats rxStats;
@@ -97,7 +98,7 @@ static void countVoiceErrors(const uint8_t (*errors)[CAMBEFEC::IMBE_CODEWORDS])
 #endif
 
 /// A low-level IMBE frame, sent or played when there is no voice.
-constexpr uint8_t QUIET_FRAME[AudioCodec::FRAME_BYTES] = {
+constexpr uint8_t QUIET_FRAME[Vocoder::FRAME_BYTES] = {
     0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45,
 };
 
@@ -149,7 +150,8 @@ OpMode_P25::OpMode_P25() :
 
 OpMode_P25::~OpMode_P25()
 {
-    disable();
+    // Not disable(): the rtx disables the mode in use, and the codec this
+    // mode sets up must be released once only
 }
 
 const OpMode_P25::Tuning &OpMode_P25::tuning()
@@ -175,7 +177,7 @@ struct rxPath OpMode_P25::rxPath()
 
 void OpMode_P25::enable()
 {
-    AudioCodec::init();
+    vocoder_init(&imbe_ops);
     modulator.init();
     demodulator.init();
 
@@ -211,13 +213,13 @@ void OpMode_P25::disable()
 
     cancelPackets();
     stopRxAudio();
-    AudioCodec::stop(txAudioPath);
+    vocoder_stop(txAudioPath);
     audioPath_release(txAudioPath);
     txAudioPath = -1;
 
     modulator.terminate();
     demodulator.terminate();
-    AudioCodec::terminate();
+    vocoder_terminate();
 
     platform_ledOff(GREEN);
     platform_ledOff(RED);
@@ -376,7 +378,7 @@ void OpMode_P25::rxState(rtxStatus_t *const status)
     // unless leaving RX: the last frames of the transmission are usually
     // still in the queue when the lock drops.
     if (locked == false) {
-        if ((status->opStatus != RX) || AudioCodec::queueEmpty(rxAudioPath)) {
+        if ((status->opStatus != RX) || vocoder_queueEmpty(rxAudioPath)) {
             if (rxAudioPath >= 0)
                 rxStats.stopUnlock += 1;
             stopRxAudio();
@@ -590,8 +592,8 @@ void OpMode_P25::handleUnit(rtxStatus_t *const status)
             }
 
             if (pthSts == PATH_OPEN) {
-                if (AudioCodec::running() == false) {
-                    AudioCodec::startDecode(rxAudioPath);
+                if (vocoder_running() == false) {
+                    vocoder_startDecode(rxAudioPath);
                     concealment.reset();
                 }
 
@@ -854,34 +856,34 @@ void OpMode_P25::stopRxAudio()
     if (rxAudioPath < 0)
         return;
 
-    AudioCodec::stop(rxAudioPath);
+    vocoder_stop(rxAudioPath);
     audioPath_release(rxAudioPath);
     rxAudioPath = -1;
 }
 
 void OpMode_P25::playVoiceFrame(const size_t n, const uint8_t *errors)
 {
-    uint8_t imbe[AudioCodec::FRAME_BYTES];
+    uint8_t imbe[Vocoder::FRAME_BYTES];
     audio.decode(txUnit, imbe, n);
 
     switch (concealment.update(imbe, errors)) {
         case ImbeConcealment::Action::PLAY:
             rxStats.lduPlayed += 1;
             memcpy(lastVoiceFrame, imbe, sizeof(lastVoiceFrame));
-            AudioCodec::pushFrame(imbe, false);
+            vocoder_pushFrame(imbe, false, 100);
             break;
 
         case ImbeConcealment::Action::REPEAT:
             rxStats.lduErased += 1;
             // Resending the last played bits repeats its model parameters
             // the way the vocoder's own repeat on an invalid b0 does.
-            AudioCodec::pushFrame(lastVoiceFrame, false);
+            vocoder_pushFrame(lastVoiceFrame, false, 100);
             break;
 
         case ImbeConcealment::Action::MUTE:
             rxStats.lduErased += 1;
             // A quiet frame rather than none keeps the playback timing.
-            AudioCodec::pushFrame(QUIET_FRAME, false);
+            vocoder_pushFrame(QUIET_FRAME, false, 100);
             break;
     }
 }
@@ -898,8 +900,8 @@ void OpMode_P25::sendVoiceUnit(const bool ldu2)
 
     // Nine 20 ms IMBE frames; quiet if the codec has nothing (path lost)
     for (unsigned n = 0; n < CP25Audio::IMBE_FRAMES; n++) {
-        uint8_t imbe[AudioCodec::FRAME_BYTES];
-        if (AudioCodec::popFrame(imbe, true) != 0)
+        uint8_t imbe[Vocoder::FRAME_BYTES];
+        if (vocoder_popFrame(imbe, true) != 0)
             memcpy(imbe, QUIET_FRAME, sizeof(imbe));
         audio.encode(txUnit, imbe, n);
     }
@@ -959,7 +961,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         startTx = false;
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
-        AudioCodec::startEncode(txAudioPath);
+        vocoder_startEncode(txAudioPath);
         radio_enableTx();
 
         setTxChannel(status);
@@ -980,7 +982,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         modulator.setLevel(modemTuning.txLevel * LEVEL_COUNTS_PER_STEP);
         if (modulator.start() == false) {
             // Baseband output not available: do not key a dead carrier.
-            AudioCodec::stop(txAudioPath);
+            vocoder_stop(txAudioPath);
             audioPath_release(txAudioPath);
             txAudioPath = -1;
             startRx = true;
@@ -1018,7 +1020,7 @@ void OpMode_P25::txState(rtxStatus_t *const status)
         modulator.sendFrame(txUnit, P25_TERM_FRAME_LENGTH_BYTES);
         modulator.stop();
 
-        AudioCodec::stop(txAudioPath);
+        vocoder_stop(txAudioPath);
         audioPath_release(txAudioPath);
         txAudioPath = -1;
 

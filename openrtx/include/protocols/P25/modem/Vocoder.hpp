@@ -16,6 +16,8 @@
 
 #include <imbe2.h>
 
+#include "core/vocoder.h"
+
 namespace P25
 {
 
@@ -30,6 +32,8 @@ namespace P25
 class Vocoder
 {
 public:
+    static constexpr size_t FRAME_BYTES = 11; ///< One 88-bit IMBE frame.
+
     /**
      * Constructor.
      */
@@ -77,6 +81,12 @@ private:
     alignas(8) uint8_t decState[DEC_STATE_SIZE];
     bool initialised;
 };
+
+/**
+ * The IMBE vocoder as a provider of the codec thread (core/vocoder.h), on
+ * one Vocoder of its own.
+ */
+extern const struct vocoder_ops imbe_ops;
 
 } /* P25 */
 

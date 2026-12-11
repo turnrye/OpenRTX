@@ -173,14 +173,13 @@ p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
 p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
            'openrtx/src/rtx/P25Squelch.cpp']
 
-# C4FM modem, IMBE codec glue
+# C4FM modem, IMBE vocoder provider
 p25_modem_src = ['openrtx/src/protocols/P25/modem/Modulator.cpp',
                  'openrtx/src/protocols/P25/modem/Demodulator.cpp',
                  'openrtx/src/protocols/P25/modem/Vocoder.cpp',
                  'openrtx/src/protocols/P25/modem/Nid.cpp',
                  'openrtx/src/protocols/P25/modem/Trellis.cpp',
-                 'openrtx/src/protocols/P25/modem/DataUnit.cpp',
-                 'openrtx/src/protocols/P25/modem/AudioCodec.cpp']
+                 'openrtx/src/protocols/P25/modem/DataUnit.cpp']
 
 # TETRA: the receiver that joins the pi/4-DQPSK modem to libtetra
 tetra_src = ['openrtx/src/protocols/TETRA/Receiver.cpp',
@@ -1747,6 +1746,11 @@ p25_audio_queue_test = executable('p25_audio_queue_test',
                               sources : unit_test_src + ['tests/unit/P25_audio_queue.cpp'],
                               kwargs  : unit_test_opts)
 
+# The codecs of the vocoder interface, and the frames each one plays
+vocoder_test = executable('vocoder_test',
+                          sources : unit_test_src + ['tests/unit/vocoder.cpp'],
+                          kwargs  : unit_test_opts)
+
 p25_o25_loopback_test = executable('p25_o25_loopback_test',
                                    sources : unit_test_src + ['tests/unit/P25_o25_loopback.cpp'],
                                    kwargs  : unit_test_opts)
@@ -2532,6 +2536,7 @@ test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
 test('P25 CQPSK Receive Test', p25_cqpsk_test)
 test('Modem Gardner TED Unit Test', modem_gardner_test)
 test('P25 Audio Queue Test', p25_audio_queue_test)
+test('Vocoder Test', vocoder_test)
 test('P25 o25 NID Unit Test', p25_o25_nid_test)
 test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
 test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
