@@ -25,6 +25,10 @@ extern mod17Calib_t mod17CalData;
 
 using namespace DStar;
 
+#if defined(CONFIG_DSTAR_VOICE_TX) && !defined(CONFIG_DSTAR_VOICE)
+#error CONFIG_DSTAR_VOICE_TX needs CONFIG_DSTAR_VOICE
+#endif
+
 // A target's modem tuning comes from its hwconfig.h. Without one the level
 // is the modulator's default and the polarity M17's.
 #ifndef CONFIG_DSTAR_TX_LEVEL
@@ -51,12 +55,16 @@ static OpMode_DSTAR::Stats rxStats;
 static OpMode_DSTAR::VoiceStats voiceStats;
 #endif
 
+#ifdef CONFIG_DSTAR_VOICE_TX
+static OpMode_DSTAR::TxVoiceStats txVoiceStats;
+#endif
+
 // Departure repeater of a transmission that goes through none
 static constexpr char DIRECT[] = "DIRECT";
 
 OpMode_DSTAR::OpMode_DSTAR() :
-    rxAudioPath(-1), voice(false), startRx(false), startTx(false),
-    locked(false), invertTxPhase(false), invertRxPhase(false)
+    rxAudioPath(-1), txAudioPath(-1), voice(false), startRx(false),
+    startTx(false), locked(false), invertTxPhase(false), invertRxPhase(false)
 {
 }
 
@@ -117,6 +125,7 @@ void OpMode_DSTAR::disable()
 
 #ifdef CONFIG_DSTAR_VOICE
     stopVoice();
+    stopTxVoice();
     if (voice)
         vocoder_terminate();
 #endif
@@ -228,6 +237,7 @@ void OpMode_DSTAR::txState(rtxStatus_t *const status)
 
     // PTT released, the timeout expired or the transmit lockout came on
     if ((rtx_pttActive() == false) || (status->txDisable != 0)) {
+        stopTxVoice();
         modulator.sendEnd();
         modulator.stop();
         startRx = true;
@@ -235,9 +245,10 @@ void OpMode_DSTAR::txState(rtxStatus_t *const status)
         return;
     }
 
-    // No vocoder yet: the voice is silence, the slow data the message
+    // One frame a call: the voice encoded, or silence when none is ready,
+    // with the slow data
     frame_t frame;
-    encoder.encodeFrame(SILENCE.data(), frame);
+    encoder.encodeFrame(nextTxVoice(), frame);
     modulator.sendFrame(frame);
 }
 
@@ -260,6 +271,7 @@ void OpMode_DSTAR::startTransmission(const rtxStatus_t *const status)
     encoder.setMessage(status->dstarMessage);
     encoder.encodeHeader(header, coded);
 
+    startTxVoice();
     radio_enableTx();
 
     modulator.setLevel(modemTuning.txLevel);
@@ -418,7 +430,67 @@ void OpMode_DSTAR::stopVoice()
     audioPath_release(rxAudioPath);
     rxAudioPath = -1;
 }
+#endif
+
+#ifdef CONFIG_DSTAR_VOICE_TX
+void OpMode_DSTAR::getTxVoiceStats(TxVoiceStats &stats)
+{
+    stats = txVoiceStats;
+}
+
+void OpMode_DSTAR::startTxVoice()
+{
+    if (voice == false)
+        return;
+
+    txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
+    if (audioPath_getStatus(txAudioPath) != PATH_OPEN) {
+        stopTxVoice();
+        return;
+    }
+
+    if (vocoder_startEncode(txAudioPath) < 0)
+        stopTxVoice();
+}
+
+const uint8_t *OpMode_DSTAR::nextTxVoice()
+{
+    txVoiceStats.frames += 1;
+
+    if ((txAudioPath >= 0) && (vocoder_popFrame(txVoice.data(), false) == 0)) {
+        txVoiceStats.speech += 1;
+        return txVoice.data();
+    }
+
+    txVoiceStats.silence += 1;
+    return SILENCE.data();
+}
+
+void OpMode_DSTAR::stopTxVoice()
+{
+    if (txAudioPath < 0)
+        return;
+
+    vocoder_stop(txAudioPath);
+    audioPath_release(txAudioPath);
+    txAudioPath = -1;
+}
 #else
+void OpMode_DSTAR::startTxVoice()
+{
+}
+
+const uint8_t *OpMode_DSTAR::nextTxVoice()
+{
+    return SILENCE.data();
+}
+
+void OpMode_DSTAR::stopTxVoice()
+{
+}
+#endif
+
+#ifndef CONFIG_DSTAR_VOICE
 void OpMode_DSTAR::playVoice(const uint8_t *voiceField)
 {
     (void)voiceField;

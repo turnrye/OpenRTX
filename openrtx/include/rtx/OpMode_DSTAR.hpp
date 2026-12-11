@@ -72,6 +72,15 @@ public:
     };
 
     /**
+     * Counters of the voice transmitted since boot, for bench diagnostics.
+     */
+    struct TxVoiceStats {
+        uint32_t frames;  ///< Voice frames transmitted.
+        uint32_t speech;  ///< Of which encoded from the microphone.
+        uint32_t silence; ///< Of which the silence frame, none being ready.
+    };
+
+    /**
      * Constructor.
      */
     OpMode_DSTAR();
@@ -111,6 +120,14 @@ public:
      * @param stats: counters, filled in.
      */
     static void getVoiceStats(VoiceStats &stats);
+
+    /**
+     * Read the voice transmit counters. Call it on the RTX thread; only a
+     * build with CONFIG_DSTAR_VOICE_TX has them.
+     *
+     * @param stats: counters, filled in.
+     */
+    static void getTxVoiceStats(TxVoiceStats &stats);
 
     /**
      * Enable the operating mode.
@@ -224,6 +241,25 @@ private:
     void stopVoice();
 
     /**
+     * Start encoding the microphone, on a path of its own. Without
+     * CONFIG_DSTAR_VOICE_TX, nothing.
+     */
+    void startTxVoice();
+
+    /**
+     * Take the voice field of the next frame to transmit, without waiting:
+     * the next one encoded, or the silence frame when none is ready.
+     *
+     * @return VOICE_SIZE bytes, valid until the next call.
+     */
+    const uint8_t *nextTxVoice();
+
+    /**
+     * Stop encoding and release the microphone path, if held.
+     */
+    void stopTxVoice();
+
+    /**
      * Publish the routing of a header received.
      *
      * @param header: header, with a valid CRC.
@@ -250,12 +286,16 @@ private:
     DStar::FrameDecoder decoder;    ///< Layer 2 decoder.
     DStar::VoiceGate voiceGate;     ///< Plays the voice of a signal only.
     pathId rxAudioPath;             ///< Speaker path of the voice.
+    pathId txAudioPath;             ///< Microphone path of the voice.
     bool voice;                     ///< The codec is set up.
     bool startRx;                   ///< Start the receiver.
     bool startTx;                   ///< Start a transmission.
     bool locked;                    ///< A transmission is received.
     bool invertTxPhase;             ///< Invert the TX baseband.
     bool invertRxPhase;             ///< Invert the RX baseband.
+
+    /// Voice field of the frame being transmitted.
+    std::array<uint8_t, DStar::VOICE_SIZE> txVoice;
 };
 
 #endif /* OPMODE_DSTAR_H */
