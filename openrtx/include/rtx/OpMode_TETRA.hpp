@@ -393,9 +393,15 @@ private:
     static void eventHook(void *user, const struct tetra_event *ev);
     static bool retuneHook(void *user, const struct tetra_retune *retune);
 
-    static constexpr size_t BLOCK_SAMPLES = 1440;   ///< 30 ms of baseband.
-    static constexpr uint16_t IF_BANDWIDTH = 15000; ///< Whole channel, Hz.
-    static constexpr uint16_t DEVIATION = 6000;     ///< Wide level, in Hz.
+    static constexpr size_t BLOCK_SAMPLES = 1440; ///< 30 ms of baseband.
+
+    /*
+     * The receive path TETRA needs: the 25 kHz channel, and the frequency
+     * of the largest phase step, 3pi/4 in a symbol of 1/18000 s (EN 300
+     * 392-2, clause 5). A radio receives with what it has nearest to it.
+     */
+    static constexpr uint16_t IF_BANDWIDTH = 25000;
+    static constexpr uint16_t DEVIATION = (18000 * 3) / 8;
 
     /*
      * The groups whose calls are ours: the one of the settings, those of
