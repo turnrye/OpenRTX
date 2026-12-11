@@ -69,7 +69,7 @@ static constexpr uint8_t MM_LOCATION = 2;  // U-LOCATION UPDATE DEMAND
 static constexpr uint8_t MM_ATTACH = 7;    // U-ATTACH/DETACH GROUP IDENTITY
 static constexpr uint8_t MM_GROUP_ACK = 8; // its acknowledgement
 
-// Slots the uplink of a call stays the mobile's after the call ended
+// Slots of the uplink, on the air, that stay the call's after it ended
 static constexpr size_t CALL_TAIL = 2 * SLOTS;
 
 static constexpr uint8_t LLC_BL_DATA = 1;
@@ -194,6 +194,7 @@ static void endCall(struct swmi &s)
     s.speechSlots = 0;
     s.callId = 0;
     s.callEnded = s.slot;
+    say(s, "call ended in slot %zu", s.callEnded);
 }
 
 /**
@@ -426,9 +427,13 @@ static void hearBurst(struct swmi &s, const TetraRecords::Burst &burst)
     }
 
     const double timing = static_cast<double>(error) + best;
-    // The mobile may answer the end of a call before it leaves its uplink
-    const bool inCall = (s.callId != 0)
-                     || ((s.slot - s.callEnded) <= CALL_TAIL);
+    /*
+     * The mobile may answer in the call until the release reaches it, as
+     * when its own disconnect crossed a message it acknowledges. That is
+     * counted at the slot the burst was sent in: when the burst arrives
+     * depends on how far ahead of the emulator the downlink is.
+     */
+    const bool inCall = (s.callId != 0) || (index <= s.callEnded + CALL_TAIL);
     const uint32_t wanted = tetra_uplink_hz(
         tetra_carrier_hz(BAND,
                          (burst.tn == CALL_SLOT) && inCall ? CALL_CARRIER :
@@ -446,10 +451,10 @@ static void hearBurst(struct swmi &s, const TetraRecords::Burst &burst)
 
     say(s,
         "burst kind %u slot %u/%u/%u at %u (%+ld) timing %+.2f fit %.2f "
-        "on %u Hz%s",
+        "on %u Hz, sent in slot %zu heard in %zu%s",
         burst.kind, burst.mn, burst.fn, burst.tn, burst.start,
-        static_cast<long>(error), timing, bestFit, burst.frequency,
-        (burst.frequency != wanted) ? " WRONG" : "");
+        static_cast<long>(error), timing, bestFit, burst.frequency, index,
+        s.slot, (burst.frequency != wanted) ? " WRONG" : "");
 
     // The bits in their place in a slot, for libtetra's uplink receiver
     std::vector<uint8_t> bits(GUARD_BITS, 0);
