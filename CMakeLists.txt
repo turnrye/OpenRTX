@@ -180,6 +180,7 @@ target_sources(app
     openrtx/src/protocols/DSTAR/HeaderFec.cpp
     openrtx/src/protocols/DSTAR/FrameEncoder.cpp
     openrtx/src/protocols/DSTAR/FrameDecoder.cpp
+    openrtx/src/protocols/DSTAR/VoiceFrame.cpp
     openrtx/src/protocols/DSTAR/Modulator.cpp
     openrtx/src/protocols/DSTAR/Demodulator.cpp
 

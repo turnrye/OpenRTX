@@ -130,7 +130,8 @@ dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp',
              'openrtx/src/protocols/DSTAR/SlowDataDecoder.cpp',
              'openrtx/src/protocols/DSTAR/HeaderFec.cpp',
              'openrtx/src/protocols/DSTAR/FrameEncoder.cpp',
-             'openrtx/src/protocols/DSTAR/FrameDecoder.cpp']
+             'openrtx/src/protocols/DSTAR/FrameDecoder.cpp',
+             'openrtx/src/protocols/DSTAR/VoiceFrame.cpp']
 
 # GMSK modem, on the baseband streams
 dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',
@@ -2492,19 +2493,29 @@ gmsk_test = executable('gmsk_test',
 
 dstar_header_test = executable('dstar_header_test',
                                sources : ['openrtx/src/core/crc.c',
+                                          'openrtx/src/core/golay.c',
                                           'tests/unit/DSTAR_header.cpp']
                                          + dstar_src,
                                kwargs  : unit_test_opts)
 
 dstar_slowdata_test = executable('dstar_slowdata_test',
                                  sources : ['openrtx/src/core/crc.c',
+                                            'openrtx/src/core/golay.c',
                                             'tests/unit/DSTAR_slowdata.cpp']
                                            + dstar_src,
                                  kwargs  : unit_test_opts)
 
 dstar_frame_test = executable('dstar_frame_test',
                               sources : ['openrtx/src/core/crc.c',
+                                         'openrtx/src/core/golay.c',
                                          'tests/unit/DSTAR_frame.cpp']
+                                        + dstar_src,
+                              kwargs  : unit_test_opts)
+
+dstar_voice_test = executable('dstar_voice_test',
+                              sources : ['openrtx/src/core/crc.c',
+                                         'openrtx/src/core/golay.c',
+                                         'tests/unit/DSTAR_voice.cpp']
                                         + dstar_src,
                               kwargs  : unit_test_opts)
 
@@ -2666,4 +2677,5 @@ test('GMSK Unit Test', gmsk_test)
 test('D-STAR Header Unit Test', dstar_header_test)
 test('D-STAR Slow Data Unit Test', dstar_slowdata_test)
 test('D-STAR Frame Unit Test', dstar_frame_test)
+test('D-STAR Voice Frame Unit Test', dstar_voice_test)
 test('D-STAR Modem Loopback Test', dstar_modem_test)
