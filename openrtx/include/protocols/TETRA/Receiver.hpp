@@ -208,9 +208,6 @@ private:
      */
     void startStack();
 
-    /// Samples the signal takes through the receiver ahead of the
-    /// demodulator: with the model of the CS7000-PLUS front end.
-    static constexpr int32_t FRONT_DELAY = 15;
     static constexpr size_t SOFT_MAX =
         Modem::DqpskDemodulator::softCapacity(BLOCK_MAX);
 
@@ -222,6 +219,8 @@ private:
     std::array<uint32_t, MAX_GROUPS> groups;  ///< Our group identities.
     uint32_t seenBlocks;                      ///< Count the demodulator
                                               ///< was told of.
+    int32_t frontDelay;                       ///< Samples from the antenna
+                                              ///< to the demodulator.
     Mode mode;                                ///< Mode received.
 };
 

@@ -55,6 +55,14 @@ struct dqpskCalibration {
      * neighbours. The watch for bursts uses it.
      */
     int16_t burstTaps[6];
+
+    /**
+     * Samples at 48 kHz the signal takes from the antenna to the baseband
+     * the demodulator reads: the IF filter and what follows the detector.
+     * A slot is told to have started that much earlier than the
+     * demodulator sees it, which keeps a transmitter in time with it.
+     */
+    int16_t frontDelay;
 };
 
 #ifdef __cplusplus

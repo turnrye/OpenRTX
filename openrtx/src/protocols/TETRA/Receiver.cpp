@@ -15,7 +15,8 @@ constexpr size_t Receiver::BLOCK_MAX;
 constexpr uint8_t Receiver::MAX_GROUPS;
 constexpr size_t Receiver::SOFT_MAX;
 
-Receiver::Receiver() : config(), groups(), seenBlocks(0), mode(Mode::TMO)
+Receiver::Receiver() :
+    config(), groups(), seenBlocks(0), frontDelay(0), mode(Mode::TMO)
 {
 }
 
@@ -29,6 +30,7 @@ void Receiver::init(const Mode mode, const struct tetra_rx_config &config,
 {
     this->mode = mode;
     this->config = config;
+    frontDelay = calibration.frontDelay;
     this->config.ngroups = std::min(config.ngroups, MAX_GROUPS);
     for (uint8_t i = 0; i < this->config.ngroups; i++)
         groups[i] = config.groups[i];
@@ -137,14 +139,14 @@ bool Receiver::slotTime(struct tetra_time &time, int32_t &ago) const
         if (tetra_tmo_slot_time(tmo.get(), &time, &bits) == false)
             return false;
 
-        ago = demodulator.lag(bits) + FRONT_DELAY;
+        ago = demodulator.lag(bits) + frontDelay;
         return true;
     }
 
     if (tetra_dmo_slot_time(dmo.get(), &time, &bits) == false)
         return false;
 
-    ago = demodulator.lag(bits) + FRONT_DELAY;
+    ago = demodulator.lag(bits) + frontDelay;
     return true;
 }
 

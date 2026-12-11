@@ -728,4 +728,5 @@ const struct dqpskCalibration dqpskCal_AK2365A_model = {
     .offsetGainQ8 = 256,
     .biasHz = 0,
     .burstTaps = { 2504, 5519, 1367, -1971, -315, 522, },
+    .frontDelay = 15,
 };
