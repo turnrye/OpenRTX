@@ -9,6 +9,7 @@
 
 #if defined(PLATFORM_LINUX)
 #include <stdio.h>
+#include <time.h>
 #endif
 
 using namespace DStar;
@@ -18,8 +19,41 @@ constexpr size_t Modulator::PREAMBLE_BITS;
 constexpr size_t Modulator::END_REPEAT;
 
 #if defined(PLATFORM_LINUX)
+/// Nanoseconds in a second.
+static constexpr int64_t NS_PER_S = 1000000000;
+
+/// Lag behind the real time after which the pace starts again from now: a
+/// new transmission.
+static constexpr int64_t PACE_RESTART_NS = NS_PER_S / 10;
+
 /**
- * Append the emulator's baseband to a file, in place of a transmitter.
+ * Take as long as a transmitter takes to send samples, as the voice
+ * encoded meanwhile comes in real time: wait until the time they end at.
+ *
+ * @param count: number of samples.
+ */
+static void pace(const size_t count)
+{
+    static int64_t deadline = 0;
+
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const int64_t nowNs = (now.tv_sec * NS_PER_S) + now.tv_nsec;
+    if ((nowNs - deadline) > PACE_RESTART_NS)
+        deadline = nowNs;
+
+    deadline += (static_cast<int64_t>(count) * NS_PER_S)
+              / Modulator::TX_SAMPLE_RATE;
+
+    struct timespec until;
+    until.tv_sec = static_cast<time_t>(deadline / NS_PER_S);
+    until.tv_nsec = static_cast<long>(deadline % NS_PER_S);
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, nullptr);
+}
+
+/**
+ * Append the emulator's baseband to a file, in place of a transmitter, at
+ * a transmitter's pace.
  *
  * @param samples: baseband samples.
  * @param count: number of samples.
@@ -30,11 +64,12 @@ static void writeBaseband(const int16_t *samples, size_t count, void *context)
     (void)context;
 
     FILE *outfile = fopen("/tmp/dstar_output.raw", "ab");
-    if (outfile == NULL)
-        return;
+    if (outfile != NULL) {
+        fwrite(samples, sizeof(samples[0]), count, outfile);
+        fclose(outfile);
+    }
 
-    fwrite(samples, sizeof(samples[0]), count, outfile);
-    fclose(outfile);
+    pace(count);
 }
 #endif
 
