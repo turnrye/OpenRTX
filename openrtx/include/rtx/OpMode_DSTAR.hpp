@@ -16,13 +16,15 @@
 #include "protocols/DSTAR/FrameEncoder.hpp"
 #include "protocols/DSTAR/Header.hpp"
 #include "protocols/DSTAR/Modulator.hpp"
+#include "protocols/DSTAR/VoiceFrame.hpp"
+#include "core/audio_path.h"
 #include "rtx/OpMode.hpp"
 #include <cstdint>
 
 /**
- * D-STAR digital voice (DV) operating mode, without voice so far: it
- * receives the header and the slow data of a transmission, and sends a
- * header and frames of silence carrying the text message.
+ * D-STAR digital voice (DV) operating mode: it receives the header, the
+ * slow data and, with CONFIG_DSTAR_VOICE, the voice of a transmission; it
+ * sends a header and frames of silence carrying the text message.
  */
 class OpMode_DSTAR : public OpMode
 {
@@ -53,6 +55,19 @@ public:
         uint32_t losses;     ///< Transmissions ended by a lost lock.
         uint32_t bitErrors;  ///< Bits the FEC corrected in the good headers.
         uint32_t bits;       ///< Coded bits of those headers.
+    };
+
+    /**
+     * Counters of the voice received since boot, for bench diagnostics:
+     * each voice frame counts as one kind, by its pitch field and FEC.
+     */
+    struct VoiceStats {
+        uint32_t frames;  ///< Voice frames received, fast data excluded.
+        uint32_t speech;  ///< Frames of speech, played.
+        uint32_t silence; ///< Silence frames, played muted.
+        uint32_t tones;   ///< Tone frames, played muted.
+        uint32_t bad;     ///< Frames past correction, concealed.
+        uint32_t refused; ///< Frames the full codec queue refused.
     };
 
     /**
@@ -87,6 +102,14 @@ public:
      * @param stats: counters, filled in.
      */
     static void getStats(Stats &stats);
+
+    /**
+     * Read the voice counters. Call it on the RTX thread; only a build with
+     * CONFIG_DSTAR_VOICE has them.
+     *
+     * @param stats: counters, filled in.
+     */
+    static void getVoiceStats(VoiceStats &stats);
 
     /**
      * Enable the operating mode.
@@ -177,6 +200,27 @@ private:
     void receiveFrame(rtxStatus_t *const status);
 
     /**
+     * Play the voice of a frame received: open the speaker path and start
+     * the codec on the first one, then queue each frame, muted when it is
+     * a silence or a tone. Without CONFIG_DSTAR_VOICE, nothing.
+     *
+     * @param voiceField: the voice field of the frame.
+     */
+    void playVoice(const uint8_t *voiceField);
+
+    /**
+     * Check if voice received is still queued for the speaker.
+     *
+     * @return true while the codec has frames to play.
+     */
+    bool voiceQueued();
+
+    /**
+     * Stop the codec and release the speaker path, if held.
+     */
+    void stopVoice();
+
+    /**
      * Publish the routing of a header received.
      *
      * @param header: header, with a valid CRC.
@@ -201,6 +245,9 @@ private:
     DStar::Demodulator demodulator; ///< GMSK demodulator.
     DStar::FrameEncoder encoder;    ///< Layer 2 encoder.
     DStar::FrameDecoder decoder;    ///< Layer 2 decoder.
+    DStar::VoiceFrame voiceFrame;   ///< Voice field of the last frame.
+    pathId rxAudioPath;             ///< Speaker path of the voice.
+    bool voice;                     ///< The codec is set up.
     bool startRx;                   ///< Start the receiver.
     bool startTx;                   ///< Start a transmission.
     bool locked;                    ///< A transmission is received.

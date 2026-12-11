@@ -5,6 +5,7 @@
  */
 
 #include "rtx/OpMode_DSTAR.hpp"
+#include "core/vocoder.h"
 #include "interfaces/delays.h"
 #include "interfaces/platform.h"
 #include "interfaces/radio.h"
@@ -46,12 +47,16 @@ static OpMode_DSTAR::Tuning modemTuning = {
 
 static OpMode_DSTAR::Stats rxStats;
 
+#ifdef CONFIG_DSTAR_VOICE
+static OpMode_DSTAR::VoiceStats voiceStats;
+#endif
+
 // Departure repeater of a transmission that goes through none
 static constexpr char DIRECT[] = "DIRECT";
 
 OpMode_DSTAR::OpMode_DSTAR() :
-    startRx(false), startTx(false), locked(false), invertTxPhase(false),
-    invertRxPhase(false)
+    rxAudioPath(-1), voice(false), startRx(false), startTx(false),
+    locked(false), invertTxPhase(false), invertRxPhase(false)
 {
 }
 
@@ -90,6 +95,10 @@ struct rxPath OpMode_DSTAR::rxPath()
 
 void OpMode_DSTAR::enable()
 {
+#ifdef CONFIG_DSTAR_VOICE
+    // Without its decoder the mode still receives, mute
+    voice = (vocoder_init(&dstar_vocoder_ambe) == 0);
+#endif
     modulator.init();
     demodulator.init();
     decoder.reset();
@@ -105,6 +114,13 @@ void OpMode_DSTAR::disable()
     radio_disableRtx();
     modulator.terminate();
     demodulator.terminate();
+
+#ifdef CONFIG_DSTAR_VOICE
+    stopVoice();
+    if (voice)
+        vocoder_terminate();
+#endif
+    voice = false;
 }
 
 void OpMode_DSTAR::update(rtxStatus_t *const status, const bool newCfg)
@@ -160,8 +176,9 @@ void OpMode_DSTAR::rxState(rtxStatus_t *const status)
 
     demodulator.update(invertRxPhase);
 
-    // A new transmission
+    // A new transmission: it opens its own speaker path, ending a held one
     if (demodulator.isLocked() && (locked == false)) {
+        stopVoice();
         decoder.reset();
         clearReception(status);
     }
@@ -182,11 +199,17 @@ void OpMode_DSTAR::rxState(rtxStatus_t *const status)
 
     if (rtx_pttActive() && (status->pttDisable == 0)) {
         demodulator.stopBasebandSampling();
+        stopVoice();
         locked = false;
         status->opStatus = OFF;
     }
 
+    // Lock lost: keep the speaker path until the queued voice played out,
+    // the last frames of the transmission being in the queue still
     if (locked == false) {
+        if (voiceQueued() == false)
+            stopVoice();
+
         status->lsfOk = false;
         status->dstarRxFastData = 0;
     }
@@ -294,10 +317,93 @@ void OpMode_DSTAR::receiveFrame(rtxStatus_t *const status)
             break;
     }
 
-    // Fast data frames carry no voice: they stay muted once there is a
-    // vocoder
+    // Fast data frames carry no voice: the codec plays silence meanwhile
     status->dstarRxFastData = decoder.fastData() ? 1 : 0;
+    if (decoder.fastData() == false)
+        playVoice(demodulator.getFrame().data());
 }
+
+#ifdef CONFIG_DSTAR_VOICE
+void OpMode_DSTAR::getVoiceStats(VoiceStats &stats)
+{
+    stats = voiceStats;
+}
+
+void OpMode_DSTAR::playVoice(const uint8_t *voiceField)
+{
+    if (voice == false)
+        return;
+
+    voiceStats.frames += 1;
+
+    switch (voiceFrame.unpack(voiceField)) {
+        case VoiceFrame::Kind::SPEECH:
+            voiceStats.speech += 1;
+            break;
+
+        case VoiceFrame::Kind::SILENCE:
+            voiceStats.silence += 1;
+            break;
+
+        case VoiceFrame::Kind::TONE:
+            voiceStats.tones += 1;
+            break;
+
+        case VoiceFrame::Kind::BAD:
+            voiceStats.bad += 1;
+            break;
+    }
+
+    // Silence and tones are decoded, for the decoder to follow the stream,
+    // and played muted. The decoder conceals a frame past correction
+    // itself: it repeats the frame before, and mutes after three of them.
+    const uint8_t gain = voiceFrame.muted() ? 0 : 100;
+
+    uint8_t pathStatus = audioPath_getStatus(rxAudioPath);
+    if (pathStatus == PATH_CLOSED) {
+        rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+        pathStatus = audioPath_getStatus(rxAudioPath);
+    }
+
+    if (pathStatus != PATH_OPEN)
+        return;
+
+    if (vocoder_running() == false)
+        vocoder_startDecode(rxAudioPath);
+
+    if (vocoder_pushFrame(voiceField, false, gain) < 0)
+        voiceStats.refused += 1;
+}
+
+bool OpMode_DSTAR::voiceQueued()
+{
+    return vocoder_queueEmpty(rxAudioPath) == false;
+}
+
+void OpMode_DSTAR::stopVoice()
+{
+    if (rxAudioPath < 0)
+        return;
+
+    vocoder_stop(rxAudioPath);
+    audioPath_release(rxAudioPath);
+    rxAudioPath = -1;
+}
+#else
+void OpMode_DSTAR::playVoice(const uint8_t *voiceField)
+{
+    (void)voiceField;
+}
+
+bool OpMode_DSTAR::voiceQueued()
+{
+    return false;
+}
+
+void OpMode_DSTAR::stopVoice()
+{
+}
+#endif
 
 void OpMode_DSTAR::publishHeader(const Header &header,
                                  rtxStatus_t *const status)
