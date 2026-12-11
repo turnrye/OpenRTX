@@ -92,7 +92,10 @@
  *   bad, frames, data syncs, text messages, fast data blocks, ends and
  *   lost locks;
  * - ZZXT: TX level, TX inversion, RX inversion, the inversions on top of
- *   M17's; with the three values, sets them.
+ *   M17's; with the three values, sets them;
+ * - ZZXE: voice transmit counters since the last ZZCL, 16 bits each: voice
+ *   frames sent, of which encoded speech and silence, frames the codec
+ *   encoded and frames it lost to a full queue.
  *
  * And those of TETRA:
  *
@@ -309,6 +312,7 @@ enum CounterSet : uint8_t {
     COUNTERS_M17,           ///< ZZMC
     COUNTERS_DMR_VOICE,     ///< ZZRV
     COUNTERS_DSTAR_VOICE,   ///< ZZXV
+    COUNTERS_DSTAR_TX,      ///< ZZXE
     COUNTER_SETS,           ///< Number of sets
 };
 
@@ -407,6 +411,23 @@ static void readDstarVoice(Counters &c)
 }
 #endif
 
+#ifdef CONFIG_DSTAR_VOICE_TX
+/**
+ * Read the D-STAR voice transmit counters, ZZXE's.
+ *
+ * @param c: counters, filled in.
+ */
+static void readDstarTx(Counters &c)
+{
+    OpMode_DSTAR::TxVoiceStats s;
+    OpMode_DSTAR::getTxVoiceStats(s);
+    struct vocoderStats codec;
+    vocoder_getStats(&codec);
+
+    c = { s.frames, s.speech, s.silence, codec.encoded, codec.overruns };
+}
+#endif
+
 #ifdef CONFIG_TETRA
 /**
  * Read the TETRA counters: the receiver's, ZZTC's; the speech and message
@@ -493,6 +514,11 @@ static void readCounters(const CounterSet set, Counters &c)
 #ifdef CONFIG_DSTAR_VOICE
         case COUNTERS_DSTAR_VOICE:
             readDstarVoice(c);
+            break;
+#endif
+#ifdef CONFIG_DSTAR_VOICE_TX
+        case COUNTERS_DSTAR_TX:
+            readDstarTx(c);
             break;
 #endif
 #ifdef CONFIG_TETRA
@@ -1658,6 +1684,9 @@ static constexpr size_t DSTAR_COUNTERS = 8;
 // Counters ZZXV prints
 static constexpr size_t DSTAR_VOICE_COUNTERS = 7;
 
+// Counters ZZXE prints
+static constexpr size_t DSTAR_TX_COUNTERS = 5;
+
 // Hexadecimal digits of the D-STAR TX level, and its range
 static constexpr size_t DSTAR_LEVEL_DIGITS = 4;
 static constexpr uint32_t DSTAR_LEVEL_MIN = 1;
@@ -1806,6 +1835,31 @@ static int catDebugDstarVoice(const CatRequest &req, CatAnswer &answer)
 
     answer.append("ZZXV", 4);
     for (size_t i = 0; i < DSTAR_VOICE_COUNTERS; i++)
+        appendHex(answer, values[i] & DSTAR_COUNT_MASK, DSTAR_COUNT_DIGITS);
+    return 0;
+}
+#endif
+
+#ifdef CONFIG_DSTAR_VOICE_TX
+/**
+ * ZZXE: D-STAR voice transmit counters.
+ *
+ * @param req: request, without parameters.
+ * @param answer: answer.
+ * @return 0 on success, a negative error code otherwise.
+ */
+static int catDebugDstarTx(const CatRequest &req, CatAnswer &answer)
+{
+    if (req.len != 0)
+        return -EINVAL;
+
+    Counters values;
+    int ret = countersSince(COUNTERS_DSTAR_TX, values);
+    if (ret < 0)
+        return ret;
+
+    answer.append("ZZXE", 4);
+    for (size_t i = 0; i < DSTAR_TX_COUNTERS; i++)
         appendHex(answer, values[i] & DSTAR_COUNT_MASK, DSTAR_COUNT_DIGITS);
     return 0;
 }
@@ -2363,6 +2417,9 @@ static CatDebugCommand rtxCommands[] = {
 #endif
 #ifdef CONFIG_DSTAR_VOICE
     { { 'X', 'V' }, catDebugDstarVoice, nullptr },
+#endif
+#ifdef CONFIG_DSTAR_VOICE_TX
+    { { 'X', 'E' }, catDebugDstarTx, nullptr },
 #endif
 #ifdef CONFIG_TETRA
     { { 'T', 'S' }, catDebugTetra, nullptr },

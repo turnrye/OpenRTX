@@ -67,6 +67,7 @@ The D-STAR readouts moved from `ZZR*` to `ZZX*`, beside `ZZXT`.
 | `ZZXC;` | `ZZRC` | 8 counters of 4 digits: headers good and bad, frames, data syncs, texts, fast data superframes, ends, lost locks |
 | `ZZXT;` | | TX level, TX inversion, RX inversion |
 | `ZZXV;` | | `ZZXV received:4 speech:4 silence:4 tones:4 bad:4 refused:4 decoded:4` since the last `ZZCL`: voice frames received (fast data excluded), of which speech, silence frames, tone frames and frames past correction, then frames the full codec queue refused and frames the codec decoded. Silence and tone frames are decoded and played muted; a frame past correction is concealed by the decoder. Only an image with the D-STAR vocoder (`CONFIG_DSTAR_VOICE`) has it: one without answers `?;` |
+| `ZZXE;` | | `ZZXE sent:4 speech:4 silence:4 encoded:4 overruns:4` since the last `ZZCL`: voice frames transmitted, of which frames encoded from the microphone and silence frames sent because none was ready, then frames the codec encoded and frames it lost because the queue was full. Only an image with D-STAR voice transmit (`CONFIG_DSTAR_VOICE_TX`) has it: one without answers `?;` |
 
 ## TETRA
 
