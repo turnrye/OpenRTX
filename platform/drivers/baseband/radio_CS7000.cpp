@@ -279,32 +279,23 @@ void radio_terminate()
 /**
  * IF filter and detector level of a receive path. The default filter is the
  * +/-6kHz one every mode but DMR received with, the default level is the
- * narrow one.
+ * narrow one. A mode that needs more than the widest gets the widest.
  */
-static int receivePath(const struct rxPath *path, uint8_t *filter,
-                       uint8_t *level)
+static void receivePath(const struct rxPath *path, uint8_t *filter,
+                        uint8_t *level)
 {
-    int f = AK2365A_BPF_6;
-    int l = AK2365A_BAND_NARROW;
+    *filter = AK2365A_BPF_6;
+    *level  = AK2365A_BAND_NARROW;
 
     if(path->ifBandwidth != 0)
-        f = AK2365A_filterFor(path->ifBandwidth);
+        *filter = AK2365A_filterFor(path->ifBandwidth);
     if(path->deviation != 0)
-        l = AK2365A_levelFor(path->deviation);
-
-    if((f < 0) || (l < 0))
-        return -ENOTSUP;
-
-    *filter = f;
-    *level  = l;
-    return 0;
+        *level = AK2365A_levelFor(path->deviation);
 }
 
 int radio_setOpmode(const enum opmode mode)
 {
-    // A mode the radio cannot receive changes nothing
-    if(receivePath(&config->rxPath, &rxFilter, &rxLevel) < 0)
-        return -ENOTSUP;
+    receivePath(&config->rxPath, &rxFilter, &rxLevel);
 
     currentMode = mode;
 
@@ -668,8 +659,7 @@ int radio_rxCalibration(const struct rxPath *path,
     uint8_t level;
 
     // Measured with the widest filter at the wide level only
-    if(receivePath(path, &filter, &level) < 0)
-        return -ENOTSUP;
+    receivePath(path, &filter, &level);
     if((filter != AK2365A_BPF_7p5) || (level != AK2365A_BAND_WIDE))
         return -ENOTSUP;
 

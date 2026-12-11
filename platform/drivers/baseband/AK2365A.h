@@ -104,25 +104,24 @@ void AK2365A_setDemodLevel(const struct ak2365a *dev, const uint8_t bw,
 
 /**
  * Narrowest IF filter that passes a signal: the filter's bandwidth, twice
- * the half bandwidths of enum AK2365A_BPF, is at least the one asked.
+ * the half bandwidths of enum AK2365A_BPF, is at least the one asked. A
+ * signal wider than the widest filter gets the widest.
  *
  * @param bandwidth: IF bandwidth the signal needs, in Hz.
- * @return the filter, an enum AK2365A_BPF, or -ENOTSUP if it is wider than
- * the widest filter.
+ * @return the filter.
  */
-int AK2365A_filterFor(const uint32_t bandwidth);
+enum AK2365A_BPF AK2365A_filterFor(const uint32_t bandwidth);
 
 /**
  * Level of the demodulated signal for a peak deviation: the narrow level
- * up to twice its nominal deviation, +/-3kHz, the wide one up to twice
- * its own, +/-6kHz. On a CS7000-PLUS the narrow level was measured to clip
- * the ADC at +/-4.75kHz and the wide one to be clean at +/-6kHz.
+ * up to twice its nominal deviation, +/-3kHz, the wide one above. On a
+ * CS7000-PLUS the narrow level was measured to clip the ADC at +/-4.75kHz
+ * and the wide one to be clean at +/-6kHz.
  *
  * @param deviation: peak deviation of the signal, in Hz.
- * @return the level, an enum AK2365A_BAND, or -ENOTSUP if the deviation is
- * beyond the wide level.
+ * @return the level.
  */
-int AK2365A_levelFor(const uint32_t deviation);
+enum AK2365A_BAND AK2365A_levelFor(const uint32_t deviation);
 
 #ifdef __cplusplus
 }
