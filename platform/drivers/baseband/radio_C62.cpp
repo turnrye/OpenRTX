@@ -15,6 +15,9 @@
 #include "calibration/calib_C62.h"
 #include "drivers/baseband/BK4819.h"
 #include "radioUtils.h"
+#ifdef CONFIG_TETRA
+#include "drivers/baseband/dqpsk_cal_BK4819.h"
+#endif
 
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/kernel.h>
@@ -76,6 +79,33 @@ static constexpr uint32_t M17_TX_DEV_REF = 1250;
 // REG_40 deviation tuning range
 static constexpr uint32_t TX_DEV_MAX = 4095;
 
+#ifdef CONFIG_TETRA
+/*
+ * Wide receive path, for a mode that needs more IF bandwidth than a 12.5 kHz
+ * channel: the 25 kHz mode, both RF filters at their widest, 4.5 kHz doubled
+ * by the mode (REG_43 = 0x7e28), and the RX IF DC filter on. These are the
+ * settings of the TETRA receive path of Wojciech Kaczmarski SP5WWP on the C62,
+ * branch c62/tetra of https://github.com/sp5wwp/OpenRTX, commits 76b6184
+ * (REG_43) and f0d1b45 (DC filter):
+ * https://github.com/sp5wwp/OpenRTX/blob/0fbbe83/platform/drivers/baseband/radio_C62.cpp#L64-L82
+ * The RF filter values are those of the BK4819 V3 register list, linked in
+ * BK4819_priv.h.
+ */
+static constexpr uint16_t NARROW_IF_MAX = 12500; // Hz, the 12.5 kHz mode
+static constexpr uint8_t WIDE_RF_BW = 7;         // 4.5 kHz, the widest
+
+/**
+ * Whether a receive path needs the wide path.
+ *
+ * @param path: receive path, as the mode states it.
+ * @return true for the wide path.
+ */
+static bool widePath(const struct rxPath *path)
+{
+    return path->ifBandwidth > NARROW_IF_MAX;
+}
+#endif
+
 static struct C62Calib calData;  // TX calibration
 static struct C62CalPoint txCal; // TX calibration at the TX frequency
 
@@ -89,6 +119,12 @@ static struct C62CalPoint txCal; // TX calibration at the TX frequency
  */
 static bool basebandMode(const uint8_t mode)
 {
+#ifdef CONFIG_TETRA
+    // Receive only
+    if (mode == OPMODE_TETRA)
+        return true;
+#endif
+
     return (mode == OPMODE_M17) || (mode == OPMODE_DMR) || (mode == OPMODE_P25)
         || (mode == OPMODE_DSTAR);
 }
@@ -192,6 +228,13 @@ int radio_setOpmode(const enum opmode mode)
         bk4819_setRxAudioGain(&c62_bk4819, M17_RX_AUDIO_GAIN1,
                               M17_RX_AUDIO_GAIN2);
         bk4819_setMicGain(&c62_bk4819, M17_MIC_GAIN);
+#ifdef CONFIG_TETRA
+        if (widePath(&config->rxPath)) {
+            bk4819_setBandwidth(&c62_bk4819, BK4819_BW_25K);
+            bk4819_setRfFilter(&c62_bk4819, WIDE_RF_BW, WIDE_RF_BW);
+            bk4819_setRxIfDcFilter(&c62_bk4819, true);
+        }
+#endif
     } else {
         bk4819_setAudioMode(&c62_bk4819, BK4819_AUDIO_VOICE);
     }
@@ -284,6 +327,12 @@ void radio_enableTx()
 {
     if (config->txDisable == 1)
         return;
+
+#ifdef CONFIG_TETRA
+    // TETRA is received only: never key the PA in this mode
+    if (config->opMode == OPMODE_TETRA)
+        return;
+#endif
 
     const enum Band band = getBandFromFrequency(config->txFrequency);
     if (band == BND_NONE) {
@@ -413,8 +462,17 @@ enum opstatus radio_getStatus()
 int radio_rxCalibration(const struct rxPath *path,
                         const struct dqpskCalibration **calibration)
 {
+#ifdef CONFIG_TETRA
+    // Only the wide path has one, and it is a model: see dqpsk_cal_BK4819.c
+    if (!widePath(path))
+        return -ENOTSUP;
+
+    *calibration = &dqpskCal_BK4819;
+    return 0;
+#else
     (void)path;
     (void)calibration;
 
     return -ENOTSUP;
+#endif
 }
