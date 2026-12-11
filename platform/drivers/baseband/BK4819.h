@@ -239,6 +239,18 @@ void bk4819_setTxDeviation(const struct BK4819 *dev, bool enable,
 void bk4819_setRfFilter(const struct BK4819 *dev, uint8_t bw, uint8_t weakBw);
 
 /**
+ * Turn the DC filter of the RX IF input (REG_7E) on, at the bandwidth
+ * bk4819_init() sets, or off. The bypass audio mode turns it off, as the
+ * application note's RF_EnterBypass() does. A digital mode whose signal
+ * fills the IF wants it on: without it the DC offset of the low IF reaches
+ * the FM demodulator as a tone at the IF.
+ *
+ * @param dev: pointer to device data.
+ * @param enable: true to turn the filter on.
+ */
+void bk4819_setRxIfDcFilter(const struct BK4819 *dev, bool enable);
+
+/**
  * Set the TX audio low-pass filter bandwidth (REG_43 AF TX LPF2).
  *
  * @param dev: pointer to device data.

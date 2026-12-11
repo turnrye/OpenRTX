@@ -239,6 +239,25 @@ TEST_CASE("BK4819 filter and gain setters change only their fields", "[bk4819]")
     REQUIRE(chip.regs[0x7d] == 0xffea);
 }
 
+TEST_CASE("BK4819 RX IF DC filter changes only its field", "[bk4819]")
+{
+    resetChip(0xffff);
+    bk4819_setRxIfDcFilter(&dev, false);
+    REQUIRE(chip.regs[0x7e] == 0xfff8);
+
+    bk4819_setRxIfDcFilter(&dev, true);
+    REQUIRE(chip.regs[0x7e] == 0xfffe);
+}
+
+TEST_CASE("BK4819 widest RF filters in 25 kHz mode", "[bk4819]")
+{
+    // REG_43 0x7e28 of SP5WWP's TETRA receive path on the C62
+    resetChip();
+    bk4819_setBandwidth(&dev, BK4819_BW_25K);
+    bk4819_setRfFilter(&dev, 7, 7);
+    REQUIRE(chip.regs[0x43] == 0x7e28);
+}
+
 TEST_CASE("BK4819 AF output selects only the output field", "[bk4819]")
 {
     resetChip(0x6040);

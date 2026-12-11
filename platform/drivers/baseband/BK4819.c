@@ -463,6 +463,16 @@ void bk4819_setRfFilter(const struct BK4819 *dev, uint8_t bw, uint8_t weakBw)
     bk4819_maskSetRegister(dev, 0x43, mask, value);
 }
 
+void bk4819_setRxIfDcFilter(const struct BK4819 *dev, bool enable)
+{
+    uint16_t value = 0;
+
+    if (enable)
+        value = BK4819_REG7E_RX_DCF_BW(BK4819_DEFAULT_RX_DCF_BW);
+
+    bk4819_maskSetRegister(dev, 0x7E, BK4819_REG7E_RX_DCF_BW_MASK, value);
+}
+
 void bk4819_setTxAudioFilter(const struct BK4819 *dev, uint8_t bw)
 {
     bk4819_maskSetRegister(dev, 0x43, BK4819_REG43_AF_TX_LPF2_BW_MASK,

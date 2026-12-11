@@ -228,7 +228,11 @@ enum {
 
 #define BK4819_REG7D_MIC_GAIN(x) ((x) & BK4819_REG7D_MIC_GAIN_MASK)
 
-/* REG_7E: DC filters */
+/*
+ * REG_7E: DC filters, <5:3> of the TX input (microphone) and <2:0> of the RX
+ * IF input, 0 bypassing each, as the UV-K5 firmware's register header names
+ * them (linked at the top of this file).
+ */
 enum {
     BK4819_REG7E_TX_DCF_BW_MASK = 0x0038,
     BK4819_REG7E_RX_DCF_BW_MASK = 0x0007,
