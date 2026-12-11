@@ -1,11 +1,13 @@
 # TETRA
 
 OpenRTX receives TETRA voice and short data, in trunked mode (TMO, the
-downlink of a cell) and in direct mode (DMO), on the Linux emulator and on
-the CS7000-PLUS. The Linux emulator also transmits: in direct mode by the
-rules of the channel, and in trunked mode as a mobile that registers,
-attaches its group, calls, talks and sends short data. No radio transmits
-TETRA: the reasons are in [Transmitting](#transmitting).
+downlink of a cell) and in direct mode (DMO), on the Linux emulator, on
+the CS7000-PLUS and, built with `-DC62_TETRA=ON`, on the Retevis C62
+([TETRA on the C62](#tetra-on-the-c62)). The Linux emulator also
+transmits: in direct mode by the rules of the channel, and in trunked
+mode as a mobile that registers, attaches its group, calls, talks and
+sends short data. No radio transmits TETRA: the reasons are in
+[Transmitting](#transmitting).
 
 Everything below was proven on the host only, with synthetic signals taken
 through a model of the CS7000-PLUS receive path, against other emulators
@@ -27,7 +29,7 @@ built.
 | Piece | Where |
 |---|---|
 | pi/4-DQPSK demodulator behind an FM detector | `openrtx/src/protocols/modem/DqpskDemodulator.cpp`, `MlseDetector.cpp`, `DiffPhaseFrontEnd.cpp` |
-| Calibration of a receive path | `openrtx/include/calibration/calibInfo_DQPSK.h`, `platform/drivers/baseband/dqpsk_cal_AK2365A.c` (measured on a CS7000-PLUS), `dqpsk_cal_AK2365A_model.c` (emulator and tests) |
+| Calibration of a receive path | `openrtx/include/calibration/calibInfo_DQPSK.h`, `platform/drivers/baseband/dqpsk_cal_AK2365A.c` (measured on a CS7000-PLUS), `dqpsk_cal_AK2365A_model.c` (emulator and tests), `dqpsk_cal_BK4819.c` and `dqpsk_cal_BK4819_model.c` (C62, both a model) |
 | Receiver: demodulator and libtetra | `openrtx/src/protocols/TETRA/Receiver.cpp` |
 | Speech: OpenACELP and the audio streams | `openrtx/src/protocols/TETRA/Speech.cpp` |
 | Messages for the inbox | `openrtx/src/protocols/TETRA/MessageSource.c` |
@@ -391,6 +393,171 @@ of a row of this table. Flash: the CS7000-PLUS firmware is 501 KB of
 text with the mode in it; the station code that transmits is only linked
 where `CONFIG_TETRA_TX` is set.
 
+## TETRA on the C62
+
+The Retevis C62 receives TETRA in a build with `-DC62_TETRA=ON` (off by
+default): trunked and direct mode, speech, texts and status, as on the
+CS7000-PLUS. It never transmits TETRA: the option builds no modulator, no
+station and no speech encoder, and `radio_enableTx()` does nothing in the
+mode. **No C62 has run it yet**, and everything about its receive path
+below is a model until one is measured.
+
+```bash
+west build -b c62 -d build/c62 . -- -DC62_TETRA=ON
+```
+
+The C62 build compiles libtetra and OpenACELP from `subprojects/`, as
+it does codec2: fetch them with `meson subprojects download libtetra
+openacelp` first.
+
+### What exists
+
+| Piece | Where | State |
+|---|---|---|
+| Wide receive path: BK4819 in 25 kHz mode, both RF filters at 4.5 kHz (`REG_43` = `0x7e28`), RX IF DC filter on, for a mode that asks for more than 12.5 kHz | `radio_C62.cpp`, `bk4819_setRxIfDcFilter()` | as Wojciech Kaczmarski SP5WWP set it on his C62 TETRA receiver (branch `c62/tetra` of `github.com/sp5wwp/OpenRTX`, commits 76b6184 and f0d1b45); untried with this firmware |
+| Calibration the radio uses, `dqpskCal_BK4819` | `platform/drivers/baseband/dqpsk_cal_BK4819.c` | **the model's**, until a C62 is measured |
+| Model of the receive path | `DqpskChannel::FRONT_BK4819` in `tests/platform/DqpskChannel.cpp` | Butterworth IF of order 6, 6 dB down at +-9 kHz, 4th order low-pass at 20 kHz after the detector, 16 bit codec at 0.4355 Hz per LSB; each value and its source is in the file |
+| Its calibration | `dqpsk_cal_BK4819_model.c` | made from the model, as `dqpsk_cal_AK2365A_model.c` is |
+| Host tests and tools | `"TETRA C62 Model Test"`, `tetra_baseband -R c62`, `tetra_replay -R c62`, `TETRA_RX_PATH=c62` for the emulator and `scripts/tetra_emu_check.py` | pass |
+
+A mode states the receive path it needs (`OpMode::rxPath()`); TETRA
+asks for the 25 kHz channel, and each driver gives it what its chip has
+nearest. The AK2365A of the CS7000-PLUS clamps that to its widest filter
+and level, as before. The delay of the front end, which places the slots
+in time, is part of the calibration (`frontDelay`): 15 samples in the
+CS7000-PLUS model, 14 in the C62 model, where 13 to 15 keep the slot
+timing of the test to a sample.
+
+### The model against the CS7000-PLUS model
+
+On the host, the same signals through each model, each received with its
+own model calibration. The C62 path is wider than the signal, so it
+smears the symbols less and the errors are fewer, until the noise it lets
+in breaks the FM detector: below about 13 dB Es/N0 it loses the signal
+where the narrower CS7000-PLUS path still holds it. Bit errors of a
+continuous signal (`tetra_c62_test "[margin]"`, 18000 symbols, one noise
+seed; 1.0: not locked):
+
+| Es/N0 | C62 model | CS7000-PLUS model |
+|---|---|---|
+| 11 dB | 0.93 | 6.6e-2 |
+| 12 dB | 0.50 | 5.1e-2 |
+| 13 dB | 1.5e-2 | 3.8e-2 |
+| 15 dB | 7.3e-3 | 1.9e-2 |
+| 17 dB | 3.9e-3 | 8.9e-3 |
+| 20 dB | 1.3e-3 | 3.8e-3 |
+
+A trunked call (`tetra_baseband -l -r 3 -n 2`, the end of the call sent
+three times) and the direct mode scenario, replayed by
+`tetra_replay_model`, one run each:
+
+| | C62 model | CS7000-PLUS model |
+|---|---|---|
+| Trunked: cell, the set-up and both changes of carrier, every speech frame good | from 12 dB | from 16 dB; the cell and traffic from 10 dB |
+| Trunked at 10 dB | nothing | the cell and traffic, not the call's signalling |
+| Direct: both calls, all 29 traffic slots | from 13 dB | from 16 dB |
+
+So the model gains about 3 to 4 dB on a signal it can hold, and has the
+sharper edge. How much of this a C62 shows depends on the filters of its
+BK4819, which nobody has measured: the comparison is of two models.
+
+### Memory
+
+Measured on the build, `-DC62_TETRA=ON` against off: flash 576056 B
+against 506744 B, 69312 B more, of which 12288 B are the three tables;
+static RAM 104928 B against 104568 B of 256 KB.
+
+While the mode runs it takes from the heap, by the sizes of its
+structures for a 32 bit ARM (compiled for a Cortex-M4; the C62's
+Cortex-M33 lays them out the same):
+
+| Allocation | Bytes |
+|---|---|
+| Mode context: receiver, speech queue, baseband input, speech channel decoder, message | 4544 |
+| Phase ring of the demodulator | 32768 |
+| Table of the sequence detector | 4096 |
+| Soft bits | 4246 |
+| Trunked receiver of libtetra (direct mode: 7688) | 6976 |
+| Burst watch, direct mode only | 6424 |
+| Baseband input, two blocks of 1440 samples | 5760 |
+| Stack of the speech thread, while a call plays (holds the OpenACELP decoder) | 8192 |
+| **Total**, trunked / direct | **66582 / 74742** |
+
+The heap of the C62 is newlib's, the RAM above the static data: about
+157 KB with TETRA in (256 KB less 104928 B), less what the rest of the
+firmware holds when the mode starts, which was not measured. The mode
+needs under half of that; if it does not fit on the radio,
+the phase ring is the place to look first, or the PSRAM (`CONFIG_CSK_HEAP`,
+300 KB, `csk_malloc()`), which the firmware does not use for this yet.
+
+### On the bench
+
+What a C62 has to show, in order. The C62 has no CAT, so its readouts
+are the screen only, and its baseband cannot be recorded by this
+firmware: the recordings come from SP5WWP's firmware, whose TETRA mode
+uses the same receive path (`REG_43` = `0x7e28`, AF bypass, RX IF DC
+filter on) and the same BK4819 and codec gains as this one.
+
+**The signal**, as for the CS7000-PLUS
+([tetra_calibration.md](tetra_calibration.md), section 1): a HackRF
+through a cable and 60 dB or more of attenuators, never an antenna,
+
+```bash
+scripts/tetra_hackrf_signal.py build_linux tmo tmo.cs8 \
+    --frequency 433500000 --multiframes 1 --bits tmo.bits
+```
+
+**1. A recording.** Build SP5WWP's branch with `-DC62_BASEBAND_DUMP=ON`
+(`scripts/c62/README.md` of that branch, section 3), put the radio in its
+T mode on the frequency, and record:
+
+```bash
+python3 scripts/c62_bbdump.py -p /dev/ttyUSB0 -t 200 -o centre
+```
+
+A burst is 10.4 s without gaps at 48 kHz; at 115200 baud it takes about
+91 s to send. Check that the `.csv` reads `REG_43` = `7e28` throughout
+and that the summary counts no clipped samples. Turn the `.wav` into the
+raw samples the tools read:
+
+```bash
+python3 -c "import sys,wave; w=wave.open(sys.argv[1]); \
+open(sys.argv[2],'wb').write(w.readframes(w.getnframes()))" \
+    centre_burst001.wav centre.s16
+```
+
+One multiframe played in a loop repeats after 48960 samples; a
+recording that does not has lost samples.
+
+**2. Does this receiver take it.** On the host, with the model's
+calibration:
+
+```bash
+build_linux/tetra_replay -R c62 -a -v centre.s16
+```
+
+It should synchronise and show cell 901/9999. If it does not, the
+model is far from the radio; go on to the table all the same.
+
+**3. The table**, as in [tetra_calibration.md](tetra_calibration.md),
+section 4: `dqpsk_caltable` on `centre.s16` and `tmo.bits`, then the
+recordings with the HackRF 500 Hz below and above, against the centre
+table. The arrays, `hzPerLsbQ16`, `biasHz`, `burstTaps` and, from the
+carrier offset the replay reports against the one played,
+`offsetGainQ8`, go into `dqpsk_cal_BK4819.c` in place of the model's;
+nothing else changes. `frontDelay` cannot be measured without a
+transmitter and stays the model's. Then `tetra_replay -R c62` on each
+recording should hold the cell from the first second.
+
+**4. Reception on the radio.** Flash this firmware built with
+`-DC62_TETRA=ON` and the new table, select the TETRA mode and set the
+identity, group and network in Menu > Settings > TETRA. With the `call` signal of
+tetra_calibration.md the tuner should show the cell, the call to 5000
+and its end, the speaker play it, and the inbox get the text and the
+status. Lower the level until the cell goes, and compare with the
+CS7000-PLUS at the same level: by the models the C62 holds a call to a
+lower level and then drops it sooner.
+
 ## What is done, and how far
 
 | Feature | State | Proven by, or why not |
@@ -426,7 +593,8 @@ where `CONFIG_TETRA_TX` is set.
 | Call priority, hang-up and the assigned group on the screen | not done | over CAT only |
 | Circuit data, packet data | not done | |
 | Trimming the PLL from the carrier offset | not done | |
-| Targets other than the emulator and the CS7000-PLUS | not done | |
+| Reception on a C62 (`-DC62_TETRA=ON`) | built | never run on a radio; its calibration is a model, see [TETRA on the C62](#tetra-on-the-c62) |
+| Targets other than the emulator, the CS7000-PLUS and the C62 | not done | |
 
 ## Tests
 
@@ -442,6 +610,7 @@ where `CONFIG_TETRA_TX` is set.
 | Procedures of a trunked mobile against a scripted base station | `"TETRA Mobile Test"` |
 | CAT commands and settings | `"CAT Test"`, `"CAT Debug Test"`, `"Settings Layout Test"` |
 | The whole mode in the emulator: reception, audio, inbox, recording, a cell of one carrier, a lone transmitter, two emulators on a direct mode channel (`tetra_air`), a mobile on a scripted cell (`tetra_swmi`), with a call whose release is lost | `scripts/tetra_emu_check.py build_linux <work dir>` (emulator built with `-Dcat_debug=true`; the work dir outside `/tmp`, which the sandbox of each emulator hides) |
+| The receiver through the model of the C62: cell, call, speech, slot timing, a weak cell, direct mode, bit errors | `"TETRA C62 Model Test"`; the emulator check with `TETRA_RX_PATH=c62` (reception only) |
 | Screens | `tests/e2e/settings_tetra.txt`, `tests/e2e/tuner_dmr_p25.txt` |
 
 The signals are synthetic. Recordings of TETRA networks are not used and
