@@ -144,9 +144,11 @@ if(C62_P25)
         ${C62_IMBE}/src/v_synt.cc
         ${C62_IMBE}/src/v_uv_det.cc
     )
-    # As in its meson.build: no warnings, and no printf on a radio
-    set_source_files_properties(${C62_IMBE_SRC} PROPERTIES COMPILE_OPTIONS
-        "-w;-include;${C62_IMBE}/no_printf.h")
+    # As in its meson.build: no warnings, and no printf on a radio. The
+    # sources are added to the app target, which the root CMakeLists.txt
+    # makes: their properties go to its directory
+    set_source_files_properties(${C62_IMBE_SRC} TARGET_DIRECTORY app
+        PROPERTIES COMPILE_OPTIONS "-w;-include;${C62_IMBE}/no_printf.h")
 
     target_compile_definitions(app PRIVATE CONFIG_P25)
     target_include_directories(app PRIVATE ${C62_IMBE}/inc)
