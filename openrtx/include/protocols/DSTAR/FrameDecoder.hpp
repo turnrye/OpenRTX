@@ -15,6 +15,7 @@
 #include "protocols/DSTAR/FrameEncoder.hpp"
 #include "protocols/DSTAR/Header.hpp"
 #include "protocols/DSTAR/SlowDataDecoder.hpp"
+#include "protocols/DSTAR/VoiceFrame.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,8 +29,15 @@ using softHeader_t = std::array<uint8_t, HEADER_CODED_BITS>;
 
 /**
  * D-STAR layer 2 decoder: the radio header's FEC and CRC, the superframe
- * position of each voice frame and its slow data. The demodulator before it
- * knows only the syncs.
+ * position of each voice frame, its voice field's FEC and its slow data.
+ * The demodulator before it knows only the syncs.
+ *
+ * The demodulator holds its lock for seconds after a signal is cut, and the
+ * noise it cuts into frames makes slow data blocks of every type. Slow data
+ * is taken only from frames whose voice field holds voice, fast data
+ * excepted: it holds fast data instead. Fast data counts once the data sync
+ * or the end pattern that ends its superframe is received, which noise does
+ * not give, and only its blocks after the last voice frame count.
  */
 class FrameDecoder
 {
@@ -61,13 +69,22 @@ public:
     int decodeHeader(const softHeader_t &in, Header &out);
 
     /**
-     * Decode a voice frame: its slow data, or the data sync that starts a
-     * superframe.
+     * Decode a voice frame: its voice field, its slow data, or the data
+     * sync that starts a superframe.
      *
      * @param frame: frame received.
-     * @return what its slow data completed.
+     * @return what its slow data completed; FAST_DATA on the data sync
+     * that ends a superframe of fast data.
      */
     SlowDataEvent decodeFrame(const frame_t &frame);
+
+    /**
+     * Take the end of the transmission, which ends its last superframe.
+     *
+     * @return FAST_DATA if that superframe carried fast data, NONE
+     * otherwise.
+     */
+    SlowDataEvent decodeEnd();
 
     /**
      * Tell whether the last frame carried the data sync.
@@ -80,14 +97,24 @@ public:
     }
 
     /**
-     * Tell whether the frames carry fast data instead of voice: a fast
-     * data block came in this superframe or the one before.
+     * Get the voice field of the last frame, its FEC applied.
+     *
+     * @return the voice frame.
+     */
+    const VoiceFrame &voice() const
+    {
+        return voiceFrame;
+    }
+
+    /**
+     * Tell whether the frames carry fast data instead of voice: one of the
+     * last two superframes ended was fast data.
      *
      * @return true for fast data.
      */
     bool fastData() const
     {
-        return (fastBlocks != 0) || (fastBlocksBefore != 0);
+        return fastLast || fastBefore;
     }
 
     /**
@@ -101,14 +128,35 @@ public:
     }
 
 private:
+    /**
+     * End the superframe: it was fast data if enough fast data blocks came
+     * since its last voice frame.
+     *
+     * @param received: a data sync or the end pattern was received.
+     * @return FAST_DATA for a superframe of fast data, NONE otherwise.
+     */
+    SlowDataEvent endSuperframe(const bool received);
+
     /// Bits of the data sync that may be wrong.
     static constexpr uint8_t SYNC_ERRORS = 2;
 
-    SlowDataDecoder slow;     ///< Slow data of the transmission.
-    uint8_t frameIndex;       ///< Position of the next frame.
-    uint8_t fastBlocks;       ///< Fast data blocks in this superframe.
-    uint8_t fastBlocksBefore; ///< Fast data blocks in the one before.
-    bool lastSync;            ///< The last frame carried the data sync.
+    /// Bits the FEC corrected in a voice field that holds voice: the most
+    /// the voice gate plays. A noise frame or a fast data frame has more in
+    /// all but about one in ten thousand.
+    static constexpr uint8_t VOICE_ERRORS = 2;
+
+    /// Fast data blocks that make a superframe of fast data: fast data puts
+    /// a mini-header in nine of its ten blocks (chapter 7), noise in about
+    /// one block in nine.
+    static constexpr uint8_t FAST_BLOCKS = 3;
+
+    SlowDataDecoder slow;  ///< Slow data of the transmission.
+    VoiceFrame voiceFrame; ///< Voice field of the last frame.
+    uint8_t frameIndex;    ///< Position of the next frame.
+    uint8_t fastBlocks;    ///< Fast data blocks since the last voice frame.
+    bool fastLast;         ///< The last superframe ended was fast data.
+    bool fastBefore;       ///< The one before it was.
+    bool lastSync;         ///< The last frame carried the data sync.
 };
 
 } /* DStar */

@@ -36,6 +36,8 @@ static uint8_t bitErrors(const uint8_t *a, const uint8_t *b, const size_t len)
 }
 
 constexpr uint8_t FrameDecoder::SYNC_ERRORS;
+constexpr uint8_t FrameDecoder::VOICE_ERRORS;
+constexpr uint8_t FrameDecoder::FAST_BLOCKS;
 
 FrameDecoder::FrameDecoder()
 {
@@ -51,7 +53,8 @@ void FrameDecoder::reset()
     slow.reset();
     frameIndex = NOT_SYNCED;
     fastBlocks = 0;
-    fastBlocksBefore = 0;
+    fastLast = false;
+    fastBefore = false;
     lastSync = false;
 }
 
@@ -96,23 +99,50 @@ SlowDataEvent FrameDecoder::decodeFrame(const frame_t &frame)
 
     // A sync too damaged to match still comes every SUPERFRAME_FRAMES
     lastSync = syncMatch || (frameIndex == SUPERFRAME_FRAMES);
+
+    SlowDataEvent event = SlowDataEvent::NONE;
     if (lastSync) {
+        event = endSuperframe(syncMatch);
         slow.sync();
         frameIndex = 1;
-        fastBlocksBefore = fastBlocks;
-        fastBlocks = 0;
-        return SlowDataEvent::NONE;
     }
 
+    voiceFrame.unpack(frame.data());
+    const bool voice = voiceFrame.bitErrors() <= VOICE_ERRORS;
+
+    // Fast data blocks before voice in a superframe were noise
+    if (voice)
+        fastBlocks = 0;
+
     // Slow data has no block boundary before the first sync
-    if (frameIndex == NOT_SYNCED)
-        return SlowDataEvent::NONE;
+    if (lastSync || (frameIndex == NOT_SYNCED))
+        return event;
 
     frameIndex++;
 
-    const SlowDataEvent event = slow.push(data);
-    if ((event == SlowDataEvent::FAST_DATA) && (fastBlocks < UINT8_MAX))
+    event = slow.push(data, voice);
+    if (event != SlowDataEvent::FAST_DATA)
+        return event;
+
+    if (fastBlocks < UINT8_MAX)
         fastBlocks++;
 
-    return event;
+    return SlowDataEvent::NONE;
+}
+
+SlowDataEvent FrameDecoder::decodeEnd()
+{
+    return endSuperframe(true);
+}
+
+SlowDataEvent FrameDecoder::endSuperframe(const bool received)
+{
+    // Noise after a signal cut ends its superframes on the flywheel only
+    const bool fast = received && (fastBlocks >= FAST_BLOCKS);
+
+    fastBefore = fastLast;
+    fastLast = fast;
+    fastBlocks = 0;
+
+    return fast ? SlowDataEvent::FAST_DATA : SlowDataEvent::NONE;
 }

@@ -31,6 +31,10 @@ static constexpr uint8_t LOW_NIBBLE = 0x0F;
 /// Mini-header of a code squelch block.
 static constexpr uint8_t CODE_SQUELCH = 0xC2;
 
+/// Last fast data mini-header: 28 bytes, the most a block holds (chapter 7,
+/// as MMDVMHost's CDStarControl checks it).
+static constexpr uint8_t FAST_DATA_LAST = 0x9C;
+
 SlowDataDecoder::SlowDataDecoder()
 {
     reset();
@@ -52,6 +56,7 @@ void SlowDataDecoder::reset()
     headerBytes = 0;
     squelchCode = 0;
     headerValid = false;
+    blockVoice = true;
 }
 
 void SlowDataDecoder::sync()
@@ -59,8 +64,10 @@ void SlowDataDecoder::sync()
     blockBytes = 0;
 }
 
-SlowDataEvent SlowDataDecoder::push(const uint8_t *in)
+SlowDataEvent SlowDataDecoder::push(const uint8_t *in, const bool voice)
 {
+    blockVoice = (blockBytes == 0) ? voice : (blockVoice && voice);
+
     for (size_t i = 0; i < DATA_SIZE; i++)
         block[blockBytes + i] = in[i] ^ SLOW_DATA_SCRAMBLER[i];
 
@@ -82,21 +89,30 @@ bool SlowDataDecoder::header(Header &out) const
 
 SlowDataEvent SlowDataDecoder::decodeBlock()
 {
+    const uint8_t type = block[0] & SLOW_DATA_TYPE_MASK;
+    const bool fast = ((type == SLOW_DATA_FAST)
+                       || (type == SLOW_DATA_FAST_HIGH))
+                   && (block[0] <= FAST_DATA_LAST);
+    if (fast)
+        return SlowDataEvent::FAST_DATA;
+
+    // Noise: a header resend in progress is lost with it
+    if (blockVoice == false) {
+        headerBytes = 0;
+        return SlowDataEvent::NONE;
+    }
+
     if (block[0] == CODE_SQUELCH) {
         squelchCode = block[1];
         return SlowDataEvent::CODE_SQUELCH;
     }
 
-    switch (block[0] & SLOW_DATA_TYPE_MASK) {
+    switch (type) {
         case SLOW_DATA_TEXT:
             return decodeText();
 
         case SLOW_DATA_HEADER:
             return decodeHeader();
-
-        case SLOW_DATA_FAST:
-        case SLOW_DATA_FAST_HIGH:
-            return SlowDataEvent::FAST_DATA;
 
         case SLOW_DATA_SIMPLE:
             return SlowDataEvent::SIMPLE_DATA;

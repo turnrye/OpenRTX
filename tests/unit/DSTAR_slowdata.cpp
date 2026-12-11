@@ -85,7 +85,7 @@ TEST_CASE("D-STAR slow data message and header round trip", "[dstar]")
         for (size_t i = 0; i < DATA_FRAMES; i++) {
             uint8_t out[DATA_SIZE];
             enc.next(out);
-            const SlowDataEvent ev = dec.push(out);
+            const SlowDataEvent ev = dec.push(out, true);
             gotText |= (ev == SlowDataEvent::TEXT);
             gotHeader |= (ev == SlowDataEvent::HEADER);
         }
@@ -112,7 +112,7 @@ TEST_CASE("D-STAR slow data joined in the middle of a stream", "[dstar]")
         enc.next(out);
     for (size_t i = 5; i < DATA_FRAMES; i++) {
         enc.next(out);
-        dec.push(out);
+        dec.push(out, true);
     }
     REQUIRE(dec.message()[0] == '\0');
 
@@ -120,7 +120,7 @@ TEST_CASE("D-STAR slow data joined in the middle of a stream", "[dstar]")
     SlowDataEvent last = SlowDataEvent::NONE;
     for (size_t i = 0; i < DATA_FRAMES; i++) {
         enc.next(out);
-        const SlowDataEvent ev = dec.push(out);
+        const SlowDataEvent ev = dec.push(out, true);
         if (ev != SlowDataEvent::NONE)
             last = ev;
     }
@@ -135,25 +135,60 @@ TEST_CASE("D-STAR slow data code squelch, fast data and simple data", "[dstar]")
     uint8_t air[6];
 
     whiten({ 0xC2, 0x19, 0x19, 0x66, 0x66, 0x66 }, air);
-    REQUIRE(dec.push(air) == SlowDataEvent::NONE);
-    REQUIRE(dec.push(air + 3) == SlowDataEvent::CODE_SQUELCH);
+    REQUIRE(dec.push(air, true) == SlowDataEvent::NONE);
+    REQUIRE(dec.push(air + 3, true) == SlowDataEvent::CODE_SQUELCH);
     REQUIRE(dec.codeSquelch() == 0x19);
 
     whiten({ 0x85, 1, 2, 3, 4, 5 }, air);
-    dec.push(air);
-    REQUIRE(dec.push(air + 3) == SlowDataEvent::FAST_DATA);
+    dec.push(air, true);
+    REQUIRE(dec.push(air + 3, true) == SlowDataEvent::FAST_DATA);
 
     whiten({ 0x9C, 1, 2, 3, 4, 5 }, air);
-    dec.push(air);
-    REQUIRE(dec.push(air + 3) == SlowDataEvent::FAST_DATA);
+    dec.push(air, true);
+    REQUIRE(dec.push(air + 3, true) == SlowDataEvent::FAST_DATA);
 
     whiten({ 0x35, '$', 'G', 'P', 'G', 'G' }, air);
-    dec.push(air);
-    REQUIRE(dec.push(air + 3) == SlowDataEvent::SIMPLE_DATA);
+    dec.push(air, true);
+    REQUIRE(dec.push(air + 3, true) == SlowDataEvent::SIMPLE_DATA);
 
     whiten({ 0x66, 0x66, 0x66, 0x66, 0x66, 0x66 }, air);
-    dec.push(air);
-    REQUIRE(dec.push(air + 3) == SlowDataEvent::NONE);
+    dec.push(air, true);
+    REQUIRE(dec.push(air + 3, true) == SlowDataEvent::NONE);
+}
+
+TEST_CASE("D-STAR slow data takes only fast data from frames without voice",
+          "[dstar]")
+{
+    SlowDataEncoder enc;
+    SlowDataDecoder dec;
+    enc.setMessage("Hello from OpenRTX!!");
+    enc.setHeader(makeHeader());
+
+    /* One frame in five without voice: no text and no header complete. */
+    for (size_t sf = 0; sf < 2; sf++) {
+        dec.sync();
+        for (size_t i = 0; i < DATA_FRAMES; i++) {
+            uint8_t out[DATA_SIZE];
+            enc.next(out);
+            REQUIRE(dec.push(out, (i % 5) != 4) == SlowDataEvent::NONE);
+        }
+    }
+
+    REQUIRE(dec.message()[0] == '\0');
+    Header got;
+    REQUIRE(dec.header(got) == false);
+
+    /* Fast data holds the voice field: its blocks are taken without. */
+    uint8_t air[6];
+    dec.sync();
+    whiten({ 0x9C, 1, 2, 3, 4, 5 }, air);
+    dec.push(air, false);
+    REQUIRE(dec.push(air + 3, false) == SlowDataEvent::FAST_DATA);
+
+    /* Past 28 bytes, a mini-header is no fast data. */
+    whiten({ 0x9D, 1, 2, 3, 4, 5 }, air);
+    dec.push(air, true);
+    REQUIRE(dec.push(air + 3, true) == SlowDataEvent::NONE);
 }
 
 TEST_CASE("D-STAR slow data drops a header with a bad CRC", "[dstar]")
@@ -168,7 +203,7 @@ TEST_CASE("D-STAR slow data drops a header with a bad CRC", "[dstar]")
     for (size_t i = 0; i < DATA_FRAMES; i++) {
         uint8_t out[DATA_SIZE];
         enc.next(out);
-        REQUIRE(dec.push(out) != SlowDataEvent::HEADER);
+        REQUIRE(dec.push(out, true) != SlowDataEvent::HEADER);
     }
 
     Header got;

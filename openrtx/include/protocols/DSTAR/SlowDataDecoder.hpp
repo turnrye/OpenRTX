@@ -31,7 +31,7 @@ enum class SlowDataEvent : uint8_t {
     TEXT,         ///< A whole text message.
     HEADER,       ///< A header resend with a valid CRC.
     CODE_SQUELCH, ///< A code squelch block.
-    FAST_DATA,    ///< A fast data block: its frames carry no voice.
+    FAST_DATA,    ///< Fast data: its frames carry no voice.
     SIMPLE_DATA,  ///< A simple data block (GPS, D-PRS), not decoded yet.
 };
 
@@ -68,10 +68,17 @@ public:
     /**
      * Take the slow data of a frame.
      *
+     * Slow data has no FEC, and the bytes of noise make blocks of every
+     * type. A block other than fast data rides on voice frames, so one from
+     * a frame whose voice field held no voice is taken as noise and
+     * dropped. Fast data takes the voice field of its frames, so its blocks
+     * are taken whatever that field holds.
+     *
      * @param in: the frame's DATA_SIZE bytes of slow data, still whitened.
+     * @param voice: the frame's voice field held voice, by its FEC.
      * @return what the block it completes held.
      */
-    SlowDataEvent push(const uint8_t *in);
+    SlowDataEvent push(const uint8_t *in, const bool voice);
 
     /**
      * Get the last whole text message.
@@ -134,6 +141,7 @@ private:
     uint8_t headerBytes; ///< Header bytes received.
     uint8_t squelchCode; ///< Last code squelch, 0 for none.
     bool headerValid;    ///< lastHeader holds a header.
+    bool blockVoice;     ///< The frames of the block held voice.
 };
 
 } /* DStar */

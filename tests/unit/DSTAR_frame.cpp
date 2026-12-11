@@ -14,6 +14,8 @@
 #include "protocols/DSTAR/FrameDecoder.hpp"
 #include "protocols/DSTAR/FrameEncoder.hpp"
 #include "protocols/DSTAR/Header.hpp"
+#include "protocols/DSTAR/VoiceFrame.hpp"
+#include "protocols/DSTAR/VoiceGate.hpp"
 
 using namespace DStar;
 
@@ -65,6 +67,84 @@ static uint32_t nextRandom(uint32_t &seed)
 {
     seed = (seed * 1103515245u) + 12345u;
     return seed >> 16;
+}
+
+/* Message the transmissions below send. */
+static constexpr char MESSAGE[] = "OpenRTX D-STAR test";
+
+/* Frames of noise the demodulator cuts in the 3 s it holds its lock. */
+static constexpr size_t NOISE_FRAMES = 150;
+
+/* Transmissions drawn by the tests of noise. */
+static constexpr size_t DRAWS = 2000;
+
+/* Mini-header of a fast data block of 20 bytes, blocks 2 to 10 (chapter 7). */
+static constexpr uint8_t FAST_MINI_HEADER = 0x94;
+
+/**
+ * Fill bytes with random bits.
+ */
+static void randomBytes(uint32_t &seed, uint8_t *out, const size_t len)
+{
+    for (size_t i = 0; i < len; i++)
+        out[i] = static_cast<uint8_t>(nextRandom(seed));
+}
+
+/**
+ * A voice field of speech of random parameters, without errors.
+ */
+static void speechField(uint32_t &seed, uint8_t *voice)
+{
+    std::array<uint16_t, VoiceFrame::FIELDS> fields;
+    for (uint16_t &field : fields)
+        field = static_cast<uint16_t>(nextRandom(seed) % 64);
+
+    VoiceFrame::pack(fields, voice);
+}
+
+/**
+ * A frame of a fast data superframe, built as chapter 7 lays it out: the
+ * data sync stays in frame 0, data fills the voice fields, and blocks 2 to
+ * 10 start on the slow data of frames 3, 5, ..., 19 with a mini-header.
+ * Frames 1 and 2 carry the middle of block 1, which starts in frame 0.
+ */
+static void fastFrame(uint32_t &seed, const size_t index, frame_t &f)
+{
+    randomBytes(seed, f.data(), f.size());
+    if (index == 0) {
+        memcpy(&f[VOICE_SIZE], DATA_SYNC.data(), DATA_SIZE);
+        return;
+    }
+
+    if ((index >= 3) && ((index % 2) == 1))
+        f[VOICE_SIZE] = FAST_MINI_HEADER ^ SLOW_DATA_SCRAMBLER[0];
+}
+
+/**
+ * Start a transmission of speech carrying MESSAGE.
+ */
+static void startSpeech(FrameEncoder &enc)
+{
+    codedHeader_t coded;
+    enc.setMessage(MESSAGE);
+    enc.encodeHeader(goldenHeader(), coded);
+}
+
+/**
+ * Check what the slow data of a frame of a signal completed: what was sent.
+ */
+static void requireSent(const FrameDecoder &dec, const SlowDataEvent ev)
+{
+    if (ev == SlowDataEvent::TEXT)
+        REQUIRE(strcmp(dec.slowData().message(), MESSAGE) == 0);
+
+    if (ev == SlowDataEvent::HEADER) {
+        Header got;
+        dec.slowData().header(got);
+        REQUIRE(memcmp(got.data(), goldenHeader().data(), HEADER_SIZE) == 0);
+    }
+
+    REQUIRE(ev != SlowDataEvent::FAST_DATA);
 }
 
 TEST_CASE("D-STAR header FEC matches MMDVM's encoding", "[dstar]")
@@ -208,35 +288,125 @@ TEST_CASE("D-STAR frames joined late wait for the data sync", "[dstar]")
     REQUIRE(strcmp(dec.slowData().message(), "late entry") == 0);
 }
 
-TEST_CASE("D-STAR fast data blocks mark the frames", "[dstar]")
+TEST_CASE("D-STAR voice after a fade plays as the voice gate plays it",
+          "[dstar]")
 {
-    FrameDecoder dec;
-    frame_t f;
+    uint32_t seed = 1;
 
-    memcpy(f.data(), SILENCE.data(), VOICE_SIZE);
-    memcpy(&f[VOICE_SIZE], DATA_SYNC.data(), DATA_SIZE);
-    dec.decodeFrame(f);
+    for (size_t draw = 0; draw < DRAWS; draw++) {
+        FrameEncoder enc;
+        FrameDecoder dec;
+        VoiceGate gate;
+        startSpeech(enc);
 
-    /* A fast data block: mini-header 0x8A. */
-    const uint8_t block[6] = { 0x8A, 1, 2, 3, 4, 5 };
-    for (size_t half = 0; half < 2; half++) {
-        for (size_t i = 0; i < DATA_SIZE; i++)
-            f[VOICE_SIZE + i] = block[(half * DATA_SIZE) + i]
-                              ^ SLOW_DATA_SCRAMBLER[i];
-        dec.decodeFrame(f);
-    }
-    REQUIRE(dec.fastData());
+        /* Speech, a fade shorter than the gate's hold, speech again. */
+        const size_t lead = 22 + (nextRandom(seed) % 100);
+        const size_t maxFade = VoiceGate::HOLD_FRAMES - 1;
+        const size_t fade = 1 + (nextRandom(seed) % maxFade);
+        for (size_t i = 0; i < (lead + fade + 50); i++) {
+            uint8_t voice[VOICE_SIZE];
+            frame_t f;
+            speechField(seed, voice);
+            enc.encodeFrame(voice, f);
 
-    /* Two superframes without fast data clear it. */
-    for (size_t sf = 0; sf < 2; sf++) {
-        memcpy(&f[VOICE_SIZE], DATA_SYNC.data(), DATA_SIZE);
-        dec.decodeFrame(f);
-        for (size_t i = 0; i < DATA_FRAMES; i++) {
-            for (size_t j = 0; j < DATA_SIZE; j++)
-                f[VOICE_SIZE + j] = SLOW_DATA_FILL_BYTE
-                                  ^ SLOW_DATA_SCRAMBLER[j];
-            dec.decodeFrame(f);
+            const bool noise = (i >= lead) && (i < (lead + fade));
+            if (noise)
+                randomBytes(seed, f.data(), f.size());
+
+            const SlowDataEvent ev = dec.decodeFrame(f);
+            const uint8_t errors = dec.voice().bitErrors();
+            const VoiceGate::Action action = gate.update(errors);
+
+            requireSent(dec, ev);
+            REQUIRE(dec.fastData() == false);
+
+            /* Within the hold, the first frame of speech plays again. */
+            if (i == (lead + fade))
+                REQUIRE(action == VoiceGate::Action::PLAY);
         }
     }
-    REQUIRE(dec.fastData() == false);
+}
+
+TEST_CASE("D-STAR noise after a signal is cut gives no slow data", "[dstar]")
+{
+    uint32_t seed = 2;
+
+    for (size_t draw = 0; draw < DRAWS; draw++) {
+        FrameEncoder enc;
+        FrameDecoder dec;
+        startSpeech(enc);
+
+        /* Cut anywhere in the message, the header resend or after them. */
+        const size_t lead = 1 + (nextRandom(seed) % 200);
+        for (size_t i = 0; i < lead; i++) {
+            uint8_t voice[VOICE_SIZE];
+            frame_t f;
+            speechField(seed, voice);
+            enc.encodeFrame(voice, f);
+            requireSent(dec, dec.decodeFrame(f));
+        }
+
+        for (size_t i = 0; i < NOISE_FRAMES; i++) {
+            frame_t f;
+            randomBytes(seed, f.data(), f.size());
+            REQUIRE(dec.decodeFrame(f) == SlowDataEvent::NONE);
+            REQUIRE(dec.fastData() == false);
+        }
+    }
+}
+
+TEST_CASE("D-STAR fast data is told from voice and not played", "[dstar]")
+{
+    uint32_t seed = 3;
+
+    for (size_t draw = 0; draw < (DRAWS / 10); draw++) {
+        FrameEncoder enc;
+        FrameDecoder dec;
+        VoiceGate gate;
+        startSpeech(enc);
+
+        /* Speech, fast data, then speech or the end of the transmission. */
+        const size_t speech = 1 + (nextRandom(seed) % 3);
+        const size_t fast = 1 + (nextRandom(seed) % 3);
+        const bool speechAfter = (nextRandom(seed) % 2) == 0;
+        const size_t superframes = speech + fast + (speechAfter ? 3 : 0);
+
+        size_t fastEvents = 0;
+        for (size_t sf = 0; sf < superframes; sf++) {
+            const bool fastSf = (sf >= speech) && (sf < (speech + fast));
+            for (size_t i = 0; i < SUPERFRAME_FRAMES; i++) {
+                uint8_t voice[VOICE_SIZE];
+                frame_t f;
+                speechField(seed, voice);
+                enc.encodeFrame(voice, f);
+                if (fastSf)
+                    fastFrame(seed, i, f);
+
+                const SlowDataEvent ev = dec.decodeFrame(f);
+                const uint8_t errors = dec.voice().bitErrors();
+                const VoiceGate::Action action = gate.update(errors);
+                if (ev == SlowDataEvent::FAST_DATA)
+                    fastEvents++;
+
+                /* Flagged from the superframe after the first one. */
+                if (fastSf && (sf > speech))
+                    REQUIRE(dec.fastData());
+                if (sf < speech)
+                    REQUIRE(dec.fastData() == false);
+
+                /* Data is never played as voice; speech plays again once
+                 * the gate starts on it. */
+                if (fastSf)
+                    REQUIRE(action != VoiceGate::Action::PLAY);
+                if ((sf == (speech + fast)) && (i > 0))
+                    REQUIRE(action == VoiceGate::Action::PLAY);
+            }
+        }
+
+        if (speechAfter == false)
+            fastEvents += (dec.decodeEnd() == SlowDataEvent::FAST_DATA);
+
+        /* Each fast data superframe counts once it ends. */
+        REQUIRE(fastEvents == fast);
+    }
 }
