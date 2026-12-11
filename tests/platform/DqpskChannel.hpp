@@ -32,13 +32,18 @@ struct dqpskDelayPoint {
  */
 struct dqpskFrontEnd {
     const struct dqpskDelayPoint *groupDelay; ///< Of the IF filter, from the
-                                              ///< lowest offset up.
+                                              ///< lowest offset up; null
+                                              ///< for that of a Butterworth
+                                              ///< filter.
     size_t delayPoints;                       ///< Points of groupDelay.
     double ifHalfWidth; ///< Offset where the IF filter is 6 dB down, Hz.
     double rcPoles[2];  ///< One-pole low-passes after the detector, in the
                         ///< order the signal meets them, Hz; 0 for none.
+    double afCorner;    ///< Butterworth low-pass after the RC poles, 3 dB
+                        ///< down here, Hz; 0 for none.
     double fullScaleHz; ///< Deviation at the full scale of the ADC.
     uint8_t ifOrder;    ///< Order of the Butterworth magnitude of the IF.
+    uint8_t afOrder;    ///< Order of the low-pass after the poles, even.
     uint8_t adcBits;    ///< Resolution of the ADC.
 };
 
@@ -143,6 +148,14 @@ public:
      * and the ADC, at 100 and 22 kHz; the 12 bit ADC of the MCU.
      */
     static const struct dqpskFrontEnd FRONT_AK2365A;
+
+    /**
+     * MODEL of the receive path of the Retevis C62 in the wide path of its
+     * BK4819, the one platform/drivers/baseband/dqpsk_cal_BK4819_model.c
+     * was made with. Nothing of it was measured on a C62; see
+     * DqpskChannel.cpp for where each value comes from.
+     */
+    static const struct dqpskFrontEnd FRONT_BK4819;
 
 private:
     /**

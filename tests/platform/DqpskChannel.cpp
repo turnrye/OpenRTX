@@ -36,9 +36,43 @@ const struct dqpskFrontEnd DqpskChannel::FRONT_AK2365A = {
     sizeof(AK2365A_DELAY) / sizeof(AK2365A_DELAY[0]), // delayPoints
     7526.0,                                           // ifHalfWidth
     { 100000.0, 22000.0 },                            // rcPoles
+    0.0,                                              // afCorner
     20000.0,                                          // fullScaleHz
     8,                                                // ifOrder
+    0,                                                // afOrder
     12,                                               // adcBits
+};
+
+/*
+ * A MODEL of the C62, not a measurement: the BK4819 publishes no filter
+ * response. The receive path is the 25 kHz mode with both RF filters at
+ * their widest, as radio_C62.cpp sets it for TETRA.
+ *  - IF filter: 4.5 kHz in the BK4819 V3 register list (REG_43 <14:12> = 7),
+ *    doubled in 25 kHz mode, as Wojciech Kaczmarski SP5WWP reads it in the
+ *    README of his C62 TETRA receiver, branch c62/tetra of
+ *    https://github.com/sp5wwp/OpenRTX, commit 0fbbe83, scripts/c62/README.md
+ *    section 4. The list does not say at what level: +-9 kHz is taken as
+ *    the 6 dB point of a Butterworth filter of order 6, the order of the
+ *    channel filter of his model, scripts/c62_tetra_sim.py, with the group
+ *    delay of that Butterworth filter.
+ *  - After the detector: the 4th order low-pass at 20 kHz of the same
+ *    model, standing for the AF DAC of the BK4819 and the codec's ADC.
+ *  - The codec's 16 bit ADC at full scale for 14270 Hz: 0.4355 Hz per LSB,
+ *    from the gain of the direct mode demodulator of the same branch,
+ *    CONFIG_TETRA_BURST_GAIN = 1.9e-5 rad per LSB summed over the 8
+ *    samples of a symbol at 144 kHz (platform/targets/c62/hwconfig.h there),
+ *    with the BK4819 RX gains and the codec RX gains this tree also uses.
+ */
+const struct dqpskFrontEnd DqpskChannel::FRONT_BK4819 = {
+    nullptr,      // groupDelay
+    0,            // delayPoints
+    9000.0,       // ifHalfWidth
+    { 0.0, 0.0 }, // rcPoles
+    20000.0,      // afCorner
+    14270.0,      // fullScaleHz
+    6,            // ifOrder
+    4,            // afOrder
+    16,           // adcBits
 };
 
 /* Phase step of a symbol, in units of pi/4, by its two bits */
@@ -55,6 +89,29 @@ constexpr size_t DqpskChannel::IF_TAPS;
 constexpr int8_t DqpskChannel::NO_CARRIER;
 
 /**
+ * Group delay of a Butterworth low-pass filter, the IF filter seen from its
+ * centre, at a frequency: the sum of what each of its poles adds.
+ */
+static double butterworthDelay(const struct dqpskFrontEnd &front,
+                               const double hz)
+{
+    const int order = front.ifOrder;
+    const double corner = 2.0 * PI * front.ifHalfWidth
+                        / std::pow(3.0, 0.5 / order);
+    const double w = 2.0 * PI * hz;
+    double delay = 0.0;
+
+    for (int k = 0; k < order; k++) {
+        const double angle = PI * (2 * k + order + 1) / (2.0 * order);
+        const double sigma = -corner * std::cos(angle);
+        const double centre = corner * std::sin(angle);
+        delay += sigma / (sigma * sigma + (w - centre) * (w - centre));
+    }
+
+    return delay;
+}
+
+/**
  * Group delay of the IF filter at a frequency, between the points of its
  * table.
  */
@@ -62,6 +119,9 @@ static double groupDelay(const struct dqpskFrontEnd &front, const double hz)
 {
     const struct dqpskDelayPoint *delay = front.groupDelay;
     const size_t points = front.delayPoints;
+
+    if (delay == nullptr)
+        return butterworthDelay(front, hz);
 
     if (hz <= delay[0].hz)
         return delay[0].s;
@@ -136,6 +196,59 @@ static double runPole(struct onePole &pole, const double input)
     pole.out = pole.b * (input + pole.input) + pole.a * pole.out;
     pole.input = input;
     return pole.out;
+}
+
+/**
+ * Second order low-pass section, the bilinear transform of an analog one:
+ * the low-pass of the "Audio EQ Cookbook" by Robert Bristow-Johnson.
+ */
+struct biquad {
+    double b0;     ///< Gain of the input.
+    double b1;     ///< Gain of the input before.
+    double b2;     ///< Gain of the input two before.
+    double a1;     ///< Gain of the output before, negated.
+    double a2;     ///< Gain of the output two before, negated.
+    double in[2];  ///< Inputs before.
+    double out[2]; ///< Outputs before.
+};
+
+/**
+ * The sections of a Butterworth low-pass filter of even order.
+ */
+static std::vector<struct biquad>
+makeButterworth(const double hz, const uint8_t order, const double rate)
+{
+    std::vector<struct biquad> sections;
+    const double w = 2.0 * PI * hz / rate;
+
+    for (uint8_t k = 0; k < (order / 2); k++) {
+        const double q = 1.0 / (2.0 * std::cos(PI * (2 * k + 1) / (2 * order)));
+        const double alpha = std::sin(w) / (2.0 * q);
+        const double a0 = 1.0 + alpha;
+        struct biquad section = {};
+        section.b0 = (1.0 - std::cos(w)) / (2.0 * a0);
+        section.b1 = (1.0 - std::cos(w)) / a0;
+        section.b2 = section.b0;
+        section.a1 = -2.0 * std::cos(w) / a0;
+        section.a2 = (1.0 - alpha) / a0;
+        sections.push_back(section);
+    }
+
+    return sections;
+}
+
+/**
+ * Run a second order section on a sample.
+ */
+static double runBiquad(struct biquad &s, const double input)
+{
+    const double output = s.b0 * input + s.b1 * s.in[0] + s.b2 * s.in[1]
+                        - s.a1 * s.out[0] - s.a2 * s.out[1];
+    s.in[1] = s.in[0];
+    s.in[0] = input;
+    s.out[1] = s.out[0];
+    s.out[0] = output;
+    return output;
 }
 
 DqpskChannel::DqpskChannel(const struct dqpskChannelSetup &setup) :
@@ -258,6 +371,10 @@ std::vector<int16_t> DqpskChannel::samples()
             poles.push_back(makePole(pole, MODEL_RATE));
     }
 
+    std::vector<struct biquad> af;
+    if (front.afCorner > 0.0)
+        af = makeButterworth(front.afCorner, front.afOrder, MODEL_RATE);
+
     const double halfRange = std::ldexp(1.0, front.adcBits - 1);
     const double toInt16 = std::ldexp(1.0, INT16_BITS - front.adcBits);
     std::vector<int16_t> out;
@@ -269,6 +386,8 @@ std::vector<int16_t> DqpskChannel::samples()
             hz = std::arg(turn) * MODEL_RATE / (2.0 * PI) + setup.carrierHz;
         for (auto &pole : poles)
             hz = runPole(pole, hz);
+        for (auto &section : af)
+            hz = runBiquad(section, hz);
         if ((n % ADC_STEP) != 0)
             continue;
 

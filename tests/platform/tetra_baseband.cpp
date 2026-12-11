@@ -6,7 +6,8 @@
 
 /*
  * Write the baseband a CS7000-PLUS would give the TETRA receiver for a
- * synthetic signal, as the Linux emulator reads it from /tmp/baseband.raw:
+ * synthetic signal, or with -R c62 a model of a C62, as the Linux emulator
+ * reads it from /tmp/baseband.raw:
  * 48 kHz, 16 bit. The signals are those of the unit tests: a trunked cell
  * with two messages and a group call on a traffic channel, or libtetra's
  * direct mode scenario. With -B the bits of the trunked signal are written
@@ -49,7 +50,8 @@ static constexpr size_t LEAD_SYMBOLS = 18000;
 static constexpr int MAX_ENDINGS = 6; // N.253 of EN 300 392-2: 5 repeats
 
 struct options {
-    const char *output;   ///< File to write.
+    const struct dqpskFrontEnd *frontEnd; ///< Receive path of the radio.
+    const char *output;                   ///< File to write.
     double esN0;          ///< Symbol energy over noise density, dB.
     double carrierHz;     ///< Carrier offset.
     double biasHz;        ///< Discriminator bias.
@@ -74,6 +76,8 @@ static void printHelp()
     puts("  -e <dB>      Es/N0, default 20");
     puts("  -c <Hz>      carrier offset, default 0");
     puts("  -b <Hz>      discriminator bias, default 0");
+    puts("  -R <radio>   receive path: cs7000p (default), or c62, a model");
+    puts("               of the BK4819's wide path");
     puts("  -n <count>   multiframes of traffic in the trunked call, "
          "default 4");
     puts("  -B           write the bits of the trunked signal, one in a byte,");
@@ -266,6 +270,7 @@ int main(int argc, char *argv[])
 {
     struct options opts = {};
     opts.esN0 = 20.0;
+    opts.frontEnd = &DqpskChannel::FRONT_AK2365A;
     opts.multiframes = 4;
     opts.endings = 1;
     opts.distance = CALL_CARRIER - MAIN_CARRIER;
@@ -275,7 +280,8 @@ int main(int argc, char *argv[])
     bool keyed = false;
     int opt;
 
-    while ((opt = getopt(argc, argv, "m:e:c:b:n:t:kBf:d:lSr:a:P:I:h")) != -1) {
+    while ((opt = getopt(argc, argv, "m:e:c:b:R:n:t:kBf:d:lSr:a:P:I:h"))
+           != -1) {
         switch (opt) {
             case 't':
                 sent = optarg;
@@ -324,6 +330,14 @@ int main(int argc, char *argv[])
                 break;
             case 'c':
                 opts.carrierHz = atof(optarg);
+                break;
+            case 'R':
+                if (strcmp(optarg, "c62") == 0) {
+                    opts.frontEnd = &DqpskChannel::FRONT_BK4819;
+                } else if (strcmp(optarg, "cs7000p") != 0) {
+                    puts("Error: the receive path is cs7000p or c62");
+                    return -1;
+                }
                 break;
             case 'b':
                 opts.biasHz = atof(optarg);
@@ -386,7 +400,7 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    struct dqpskChannelSetup setup = DqpskChannel::clean();
+    struct dqpskChannelSetup setup = DqpskChannel::clean(*opts.frontEnd);
     setup.esN0 = opts.esN0;
     setup.noise = true;
     setup.carrierHz = opts.carrierHz;
