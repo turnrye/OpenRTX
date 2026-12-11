@@ -98,7 +98,7 @@ struct vocoder_ops {
 extern const struct vocoder_ops dstar_vocoder_ambe;
 
 /**
- * Counters of the decode side since boot, for bench diagnostics.
+ * Counters of the codec thread since boot, for bench diagnostics.
  */
 struct vocoderStats {
     uint32_t pushed;     ///< Frames queued by the operating mode.
@@ -109,6 +109,8 @@ struct vocoderStats {
     uint32_t starts;     ///< Decode threads started.
     uint32_t exitPath;   ///< Decode threads ended by a closed path.
     uint32_t exitBuffer; ///< Decode threads ended without a buffer.
+    uint32_t encoded;    ///< Frames encoded from the microphone.
+    uint32_t overruns;   ///< Frames encoded and lost, the queue being full.
 };
 
 /**

@@ -86,12 +86,15 @@ static void *encodeFunc(void *arg)
         struct queuedFrame frame;
         codec->encode(audio.data, frame.bytes);
         frame.gainPercent = 100;
+        stats.encoded += 1;
 
         pthread_mutex_lock(&data_mutex);
 
         // If the queue is full discard the oldest frame
-        if (numElements >= VOCODER_QUEUE_DEPTH)
+        if (numElements >= VOCODER_QUEUE_DEPTH) {
             readPos = (readPos + 1) % VOCODER_QUEUE_DEPTH;
+            stats.overruns += 1;
+        }
 
         queue[writePos] = frame;
         writePos = (writePos + 1) % VOCODER_QUEUE_DEPTH;
