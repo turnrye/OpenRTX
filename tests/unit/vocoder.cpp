@@ -180,16 +180,19 @@ static int32_t peak(const pcm_t &pcm)
     return p;
 }
 
-TEST_CASE("D-STAR vocoder decodes and does not encode", "[vocoder][dstar]")
+TEST_CASE("D-STAR vocoder encodes only with voice transmit", "[vocoder][dstar]")
 {
-    REQUIRE(dstar_vocoder_ambe.encode == nullptr);
     REQUIRE(dstar_vocoder_ambe.frameBytes == DStar::VOICE_SIZE);
     REQUIRE(dstar_vocoder_ambe.pcmSamples == VOCODER_FRAME_SAMPLES);
-
+#ifdef CONFIG_DSTAR_VOICE_TX
+    REQUIRE(dstar_vocoder_ambe.encode != nullptr);
+#else
     // Without an encoder the codec thread refuses to encode
+    REQUIRE(dstar_vocoder_ambe.encode == nullptr);
     REQUIRE(vocoder_init(&dstar_vocoder_ambe) == 0);
     REQUIRE(vocoder_startEncode(1) == -ENOTSUP);
     vocoder_terminate();
+#endif
 }
 
 TEST_CASE("D-STAR silence frames decode to silence", "[vocoder][dstar]")
@@ -533,6 +536,126 @@ TEST_CASE("D-STAR fast data flagged on noise after a cut plays nothing late",
     // The test sees the burst the v0.5.0-920 chain played
     REQUIRE(bursts920 > 0);
 }
+
+#ifdef CONFIG_DSTAR_VOICE_TX
+/// Frames the encoder and decoder take to settle, left out of the measures.
+static constexpr size_t SETTLE_FRAMES = 10;
+
+/// Shortest and longest pitch period looked for, in samples: 400 and 50 Hz.
+static constexpr size_t MIN_LAG = 20;
+static constexpr size_t MAX_LAG = 160;
+
+/// Root mean square of quiet output.
+static constexpr double QUIET_RMS = 100.0;
+
+/**
+ * Root mean square of a run of samples.
+ */
+static double rms(const std::vector<int16_t> &pcm)
+{
+    double sum = 0.0;
+    for (const int16_t s : pcm)
+        sum += static_cast<double>(s) * s;
+
+    return std::sqrt(sum / pcm.size());
+}
+
+/// Samples of each window the periodicity is measured on: 60 ms.
+static constexpr size_t WINDOW = 3 * VOCODER_FRAME_SAMPLES;
+
+/**
+ * Strength of the periodicity of a run of samples: the mean, over windows
+ * of WINDOW samples, of the highest normalised autocorrelation over the
+ * pitch lags; near 1 for voiced speech and near 0 for noise.
+ */
+static double periodicity(const std::vector<int16_t> &pcm)
+{
+    double total = 0.0;
+    size_t windows = 0;
+
+    for (size_t start = 0; (start + WINDOW) <= pcm.size(); start += WINDOW) {
+        const int16_t *w = &pcm[start];
+        double energy = 0.0;
+        for (size_t i = 0; i < WINDOW; i++)
+            energy += static_cast<double>(w[i]) * w[i];
+
+        double best = 0.0;
+        for (size_t lag = MIN_LAG; lag <= MAX_LAG; lag++) {
+            double sum = 0.0;
+            for (size_t i = lag; i < WINDOW; i++)
+                sum += static_cast<double>(w[i]) * w[i - lag];
+            best = std::max(best, sum / energy);
+        }
+
+        total += best;
+        windows += 1;
+    }
+
+    return total / windows;
+}
+
+/**
+ * Encode frames of PCM with the D-STAR vocoder and decode them again: the
+ * frames coded, and the PCM decoded after the first SETTLE_FRAMES.
+ */
+static std::vector<int16_t> roundTrip(const std::vector<pcm_t> &in,
+                                      std::vector<voice_t> &coded)
+{
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    std::vector<int16_t> out;
+    coded.resize(in.size());
+    for (size_t i = 0; i < in.size(); i++) {
+        pcm_t pcm = in[i];
+        REQUIRE(dstar_vocoder_ambe.encode(pcm.data(), coded[i].data()) == 0);
+        REQUIRE(dstar_vocoder_ambe.decode(coded[i].data(), pcm.data()) == 0);
+        if (i >= SETTLE_FRAMES)
+            out.insert(out.end(), pcm.begin(), pcm.end());
+    }
+    dstar_vocoder_ambe.terminate();
+
+    return out;
+}
+
+TEST_CASE("D-STAR speech encoded and decoded is speech", "[vocoder][dstar]")
+{
+    std::vector<pcm_t> in(FRAMES);
+    std::vector<int16_t> input;
+    for (size_t i = 0; i < FRAMES; i++) {
+        voicedFrame(i, in[i]);
+        if (i >= SETTLE_FRAMES)
+            input.insert(input.end(), in[i].begin(), in[i].end());
+    }
+
+    std::vector<voice_t> coded;
+    const std::vector<int16_t> out = roundTrip(in, coded);
+
+    // Every frame is clean speech on the air
+    DStar::VoiceFrame voice;
+    for (const voice_t &frame : coded) {
+        REQUIRE(voice.unpack(frame.data()) == DStar::VoiceFrame::Kind::SPEECH);
+        REQUIRE(voice.bitErrors() == 0);
+    }
+
+    // As loud as the input within 6 dB, and voiced: periodic at a pitch
+    const double ratio = rms(out) / rms(input);
+    REQUIRE(ratio > 0.5);
+    REQUIRE(ratio < 2.0);
+    REQUIRE(periodicity(input) > 0.5);
+    REQUIRE(periodicity(out) > 0.5);
+}
+
+TEST_CASE("D-STAR silence encoded and decoded is quiet", "[vocoder][dstar]")
+{
+    std::vector<pcm_t> in(FRAMES);
+    for (pcm_t &pcm : in)
+        pcm.fill(0);
+
+    std::vector<voice_t> coded;
+    const std::vector<int16_t> out = roundTrip(in, coded);
+
+    REQUIRE(rms(out) < QUIET_RMS);
+}
+#endif
 
 TEST_CASE("D-STAR vocoder output is stable", "[vocoder][dstar]")
 {

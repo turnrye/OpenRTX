@@ -148,6 +148,10 @@ dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp',
 dstar_voice_src = ['openrtx/src/core/vocoder_dstar.c']
 dstar_voice_def = {'CONFIG_DSTAR_VOICE': ''}
 
+# Voice transmit, on top of voice receive: the AMBE encoder, for now on the
+# emulator and the CS7000-PLUS only
+dstar_voice_tx_def = {'CONFIG_DSTAR_VOICE_TX': ''}
+
 ##
 ## P25 (TIA-102 Phase 1) sources
 ##
@@ -353,10 +357,18 @@ dmo_scenario_dep = libtetra_proj.get_variable('dmo_scenario_dep')
 libtetra_internal_dep = libtetra_proj.get_variable('libtetra_internal_dep')
 tetra_dep      = [libtetra_dep, openacelp_dep, dmo_scenario_dep]
 
-# mbelib-fx, the AMBE 3600x2400 decoder of D-STAR voice, a subproject like
-# codec2. Only its decoder is built, see its meson.build
+# mbelib-fx, the AMBE 3600x2400 vocoder of D-STAR voice, a subproject like
+# codec2, built by the overlay in subprojects/packagefiles/mbelib_fx. Meson
+# applies the overlay only when it fetches the subproject: a directory
+# fetched with an older overlay must be fetched again.
 mbelib_fx_proj = subproject('mbelib_fx')
 mbelib_fx_dep  = mbelib_fx_proj.get_variable('mbelib_fx_dep')
+if mbelib_fx_proj.get_variable('mbelib_fx_overlay', 1) < 2
+    error('subprojects/mbelib_fx was fetched with an older overlay and '
+          + 'does not build the AMBE encoder. Run '
+          + '"meson subprojects update --reset mbelib_fx" (or delete '
+          + 'subprojects/mbelib_fx), then reconfigure.')
+endif
 
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
@@ -634,7 +646,7 @@ linux_src  += openrtx_src + p25_src + p25_src_com + p25_modem_src
 linux_src  += dstar_rtx_src + dstar_voice_src + tetra_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': '', 'CONFIG_TETRA': ''}
-linux_def  += dstar_voice_def
+linux_def  += dstar_voice_def + dstar_voice_tx_def
 # TETRA transmission needs a modulator for pi/4-DQPSK, which no radio has
 # yet: see docs/tetra.md
 linux_def  += {'CONFIG_TETRA_TX': ''}
@@ -899,6 +911,7 @@ cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src + p25_src +
 cs7000p_src += dstar_rtx_src + dstar_voice_src + tetra_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
 cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def + dstar_voice_def
+cs7000p_def += dstar_voice_tx_def
 cs7000p_src += cat_src
 cs7000p_def += cat_def
 

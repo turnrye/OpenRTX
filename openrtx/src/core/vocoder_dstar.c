@@ -10,12 +10,27 @@
 #include <stdlib.h>
 
 /*
- * The D-STAR vocoder: the AMBE 3600x2400 decoder of mbelib-fx. It decodes
- * and does not encode. The decoder corrects the frame's FEC itself, plays
- * a frame it cannot use as the one before, and mutes after three of them.
+ * The D-STAR vocoder: the AMBE 3600x2400 decoder of mbelib-fx, and with
+ * CONFIG_DSTAR_VOICE_TX its encoder. The decoder corrects the frame's FEC
+ * itself, plays a frame it cannot use as the one before, and mutes after
+ * three of them.
  */
 
 static struct ambe_decoder *decoder;
+
+#ifdef CONFIG_DSTAR_VOICE_TX
+static struct ambe_encoder *encoder;
+
+static int ambeEncode(const int16_t *pcm, uint8_t *frame)
+{
+    ambe_encode(encoder, pcm, frame);
+    return 0;
+}
+
+#define AMBE_ENCODE ambeEncode
+#else
+#define AMBE_ENCODE NULL
+#endif
 
 static int ambeInit(void)
 {
@@ -25,6 +40,18 @@ static int ambeInit(void)
         return -ENOMEM;
 
     ambe_decoderInit(decoder);
+
+#ifdef CONFIG_DSTAR_VOICE_TX
+    encoder = malloc(sizeof(struct ambe_encoder));
+    if (encoder == NULL) {
+        free(decoder);
+        decoder = NULL;
+        return -ENOMEM;
+    }
+
+    ambe_encoderInit(encoder);
+#endif
+
     return 0;
 }
 
@@ -32,6 +59,11 @@ static void ambeTerminate(void)
 {
     free(decoder);
     decoder = NULL;
+
+#ifdef CONFIG_DSTAR_VOICE_TX
+    free(encoder);
+    encoder = NULL;
+#endif
 }
 
 static void ambeReset(void)
@@ -49,7 +81,7 @@ const struct vocoder_ops dstar_vocoder_ambe = {
     .name = "AMBE",
     .init = ambeInit,
     .terminate = ambeTerminate,
-    .encode = NULL,
+    .encode = AMBE_ENCODE,
     .decode = ambeDecode,
     .frameBytes = AMBE_FRAME_BYTES,
     .pcmSamples = MBEFX_FRAME_SAMPLES,
