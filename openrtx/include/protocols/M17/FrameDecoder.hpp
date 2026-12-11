@@ -86,6 +86,9 @@ public:
 
     /**
      * Check whether the payload of the last stream frame was accepted. A
+     * payload is accepted when it decodes and its frame number follows the
+     * previous one; the first frame after a reset(), a Link Setup Frame or an
+     * End Of Transmission frame may carry any number. A
      * rejected payload leaves getStreamFrame() returning the previous frame,
      * or a cleared one if none was accepted since the last reset().
      *
@@ -170,7 +173,9 @@ private:
     static constexpr size_t STREAM_BITS = PAYLOAD_BITS - LICH_BITS;
     static constexpr uint8_t MAX_SYNC_HAMM_DISTANCE = 4;
     static constexpr uint16_t MAX_STREAM_BIT_ERRORS = 20;
+    static constexpr uint16_t FN_NONE = 0xFFFF;
 
+    uint16_t expectedFn;        ///< Next frame number, FN_NONE if unknown.
     uint8_t lsfSegmentMap;      ///< Bitmap for LSF reassembly from LICH
     LinkSetupFrame lsf;         ///< Latest LSF received.
     LinkSetupFrame lsfFromLich; ///< LSF assembled from LICH segments.

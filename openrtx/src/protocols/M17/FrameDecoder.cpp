@@ -15,7 +15,7 @@
 
 using namespace M17;
 
-FrameDecoder::FrameDecoder() : streamValid(false)
+FrameDecoder::FrameDecoder() : expectedFn(FN_NONE), streamValid(false)
 {
 }
 
@@ -25,6 +25,7 @@ FrameDecoder::~FrameDecoder()
 
 void FrameDecoder::reset()
 {
+    expectedFn = FN_NONE;
     lsfSegmentMap = 0;
     lsf.clear();
     lsfFromLich.clear();
@@ -39,6 +40,8 @@ FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
 
     switch (type) {
         case FrameType::LINK_SETUP:
+            // A new transmission numbers its frames from zero
+            expectedFn = FN_NONE;
             decodeLSF(soft);
             break;
 
@@ -51,7 +54,9 @@ FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
             break;
 
         case FrameType::EOT:
-            break; // EOT conveys termination only; no payload to decode.
+            // EOT conveys termination only; no payload to decode.
+            expectedFn = FN_NONE;
+            break;
 
         default:
             break;
@@ -214,8 +219,24 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
             errors++;
     }
 
+    // An undecodable frame still takes its place in the sequence.
+    if (errors >= MAX_STREAM_BIT_ERRORS) {
+        if (expectedFn != FN_NONE)
+            expectedFn = (expectedFn + 1) & StreamFrame::FN_MASK;
+
+        streamValid = false;
+        return;
+    }
+
+    // Frame numbers count up by one. A frame out of sequence is most likely
+    // a false decode, or a stream with broken numbering. Restart the count
+    // from it, so that a single missing frame costs one frame, not the rest
+    // of the transmission.
+    uint16_t fn = decoded.getFrameNumber() & StreamFrame::FN_MASK;
+    streamValid = (expectedFn == FN_NONE) || (fn == expectedFn);
+    expectedFn = (fn + 1) & StreamFrame::FN_MASK;
+
     // A rejected payload is not copied, so the previous stream frame is kept.
-    streamValid = (errors < MAX_STREAM_BIT_ERRORS);
     if (streamValid)
         streamFrame = decoded;
 }

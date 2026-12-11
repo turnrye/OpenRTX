@@ -351,3 +351,137 @@ TEST_CASE("Soft decoder assembles the LSF from the LICH through noise",
     CAPTURE(assembled);
     REQUIRE(assembled >= TRIALS * 60 / 100);
 }
+
+/**
+ * Encode stream frames until the one numbered fn, and return its soft bits.
+ *
+ * @param enc: encoder, whose frame counter advances.
+ * @param fn: frame number wanted, between 0 and 0x7FFF.
+ * @param last: mark the frame as the last of the transmission.
+ * @return the soft bits of the frame.
+ */
+static softFrame_t numberedStreamFrame(FrameEncoder &enc, uint16_t fn,
+                                       bool last = false)
+{
+    payload_t payload = {};
+    frame_t frame;
+    uint16_t sent;
+
+    do {
+        sent = enc.encodeStreamFrame(payload, frame, last) & 0x7FFF;
+    } while (sent != fn);
+
+    return softBits(frame);
+}
+
+TEST_CASE("Decoder accepts stream frames in frame number succession",
+          "[m17][decoder][fn]")
+{
+    FrameEncoder enc;
+    FrameDecoder dec;
+    dec.reset();
+
+    for (uint16_t fn = 0; fn < 6; fn++) {
+        dec.decodeFrame(numberedStreamFrame(enc, fn));
+        REQUIRE(dec.streamFrameValid() == true);
+    }
+
+    // The frame number wraps after 0x7FFF, and the last frame of the
+    // transmission carries the end of stream bit on top of it
+    dec.reset();
+    dec.decodeFrame(numberedStreamFrame(enc, 0x7FFE));
+    REQUIRE(dec.streamFrameValid() == true);
+    dec.decodeFrame(numberedStreamFrame(enc, 0x7FFF));
+    REQUIRE(dec.streamFrameValid() == true);
+    dec.decodeFrame(numberedStreamFrame(enc, 0x0000, true));
+    REQUIRE(dec.streamFrameValid() == true);
+}
+
+TEST_CASE("Decoder rejects stream frames out of frame number succession",
+          "[m17][decoder][fn]")
+{
+    // Frame numbers sent with the wrong endianness: 0x0000, 0x0100, 0x0200
+    FrameEncoder enc;
+    FrameDecoder dec;
+    dec.reset();
+
+    dec.decodeFrame(numberedStreamFrame(enc, 0x0000));
+    REQUIRE(dec.streamFrameValid() == true);
+
+    for (uint16_t fn = 0x0100; fn < 0x0400; fn += 0x0100) {
+        dec.decodeFrame(numberedStreamFrame(enc, fn));
+        REQUIRE(dec.streamFrameValid() == false);
+    }
+
+    // After a loss of sync any frame number starts a new succession
+    dec.reset();
+    dec.decodeFrame(numberedStreamFrame(enc, 0x0400));
+    REQUIRE(dec.streamFrameValid() == true);
+}
+
+TEST_CASE("Decoder resumes after a frame missing from the succession",
+          "[m17][decoder][fn]")
+{
+    FrameEncoder enc;
+    FrameDecoder dec;
+    dec.reset();
+
+    dec.decodeFrame(numberedStreamFrame(enc, 0));
+    REQUIRE(dec.streamFrameValid() == true);
+    dec.decodeFrame(numberedStreamFrame(enc, 1));
+    REQUIRE(dec.streamFrameValid() == true);
+    dec.decodeFrame(numberedStreamFrame(enc, 3));
+    REQUIRE(dec.streamFrameValid() == false);
+    dec.decodeFrame(numberedStreamFrame(enc, 4));
+    REQUIRE(dec.streamFrameValid() == true);
+}
+
+TEST_CASE("Decoder keeps the succession across an undecodable frame",
+          "[m17][decoder][fn]")
+{
+    std::mt19937 rng(5);
+    FrameEncoder enc;
+    FrameDecoder dec;
+    dec.reset();
+
+    dec.decodeFrame(numberedStreamFrame(enc, 0));
+    REQUIRE(dec.streamFrameValid() == true);
+
+    softFrame_t bad = numberedStreamFrame(enc, 1);
+    for (size_t i = 2 * SYNCWORD_SYMBOLS; i < bad.size(); i++)
+        bad[i] = static_cast<uint16_t>(rng());
+    REQUIRE(dec.decodeFrame(bad) == FrameType::STREAM);
+    REQUIRE(dec.streamFrameValid() == false);
+
+    dec.decodeFrame(numberedStreamFrame(enc, 2));
+    REQUIRE(dec.streamFrameValid() == true);
+}
+
+TEST_CASE("Decoder restarts the succession on a new transmission",
+          "[m17][decoder][fn]")
+{
+    FrameEncoder enc;
+    FrameDecoder dec;
+    dec.reset();
+
+    dec.decodeFrame(numberedStreamFrame(enc, 0));
+    dec.decodeFrame(numberedStreamFrame(enc, 1));
+    REQUIRE(dec.streamFrameValid() == true);
+
+    frame_t frame;
+    enc.encodeEotFrame(frame);
+    REQUIRE(dec.decodeFrame(softBits(frame)) == FrameType::EOT);
+
+    // Next transmission, received without losing lock
+    FrameEncoder next;
+    dec.decodeFrame(numberedStreamFrame(next, 0));
+    REQUIRE(dec.streamFrameValid() == true);
+
+    dec.decodeFrame(numberedStreamFrame(next, 1));
+    LinkSetupFrame lsf;
+    lsf.clear();
+    next.encodeLsf(lsf, frame);
+    REQUIRE(dec.decodeFrame(softBits(frame)) == FrameType::LINK_SETUP);
+    dec.decodeFrame(numberedStreamFrame(enc, 5));
+    REQUIRE(dec.streamFrameValid() == true);
+}
