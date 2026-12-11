@@ -1677,6 +1677,12 @@ tetra_air = executable('tetra_air',
                        include_directories : [openrtx_inc, 'tests/platform'],
                        build_by_default : false)
 
+# Host tool that writes the baseband of a D-STAR transmission carrying voice
+# frames read from a file, see scripts/dstar_emu_check.py
+dstar_signal = executable('dstar_signal',
+                          sources : unit_test_src + ['tests/platform/dstar_signal.cpp'],
+                          kwargs  : unit_test_opts + {'build_by_default' : false})
+
 # Direct mode slots, modulated and through the model of the receiver
 tetra_direct_tx_test = executable('tetra_direct_tx_test',
                             sources: unit_test_src + dqpsk_channel_src + ['tests/unit/tetra_direct_tx.cpp'],
