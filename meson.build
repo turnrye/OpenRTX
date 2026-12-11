@@ -1744,10 +1744,11 @@ tetra_acelp_test = executable('tetra_acelp_test',
 
 # Host tool that gives a recording of a radio's baseband to the receiver of
 # the firmware, see docs/tetra_calibration.md. It runs the calibration of the
-# CS7000-PLUS, not the model of it the emulator runs.
+# CS7000-PLUS, or with -R c62 of the C62, not the model of it the emulator runs.
 tetra_replay = executable('tetra_replay',
                           sources : unit_test_src +
                                     ['platform/drivers/baseband/dqpsk_cal_AK2365A.c',
+                                     'platform/drivers/baseband/dqpsk_cal_BK4819.c',
                                      'tests/platform/tetra_replay.cpp'],
                           kwargs : unit_test_opts + {'build_by_default' : false})
 

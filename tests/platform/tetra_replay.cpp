@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "drivers/baseband/dqpsk_cal_AK2365A.h"
+#include "drivers/baseband/dqpsk_cal_BK4819.h"
 #include "protocols/TETRA/Receiver.hpp"
 
 static constexpr uint32_t MNI_MCC_SHIFT = 14;
@@ -48,6 +49,7 @@ static void printHelp()
     puts("Usage: tetra_replay [options] capture.s16");
     puts("  capture.s16  baseband of the receiver, 48 kHz, 16 bit");
     puts("Options:");
+    puts("  -R radio receive path: cs7000p (default) or c62");
     puts("  -t file  table of the receive path, as dqpsk_caltable -o writes");
     puts("           it, in place of the one of the firmware");
     puts("  -B file  table for a carrier below the centre (default: -t)");
@@ -168,11 +170,20 @@ int main(int argc, char *argv[])
     bool direct = false;
     bool verbose = false;
     bool seconds = false;
+    bool c62 = false;
     const char *pcmPath = nullptr;
 
     int opt;
-    while ((opt = getopt(argc, argv, "t:B:A:g:n:i:G:m:c:advso:h")) != -1) {
+    while ((opt = getopt(argc, argv, "R:t:B:A:g:n:i:G:m:c:advso:h")) != -1) {
         switch (opt) {
+            case 'R':
+                if (strcmp(optarg, "c62") == 0) {
+                    c62 = true;
+                } else if (strcmp(optarg, "cs7000p") != 0) {
+                    puts("Error: the receive path is cs7000p or c62");
+                    return -1;
+                }
+                break;
             case 't':
                 tablePath = optarg;
                 break;
@@ -236,9 +247,11 @@ int main(int argc, char *argv[])
     }
 
 #ifdef TETRA_REPLAY_MODEL
-    struct dqpskCalibration calibration = dqpskCal_AK2365A_model;
+    struct dqpskCalibration calibration = c62 ? dqpskCal_BK4819_model :
+                                                dqpskCal_AK2365A_model;
 #else
-    struct dqpskCalibration calibration = dqpskCal_AK2365A;
+    struct dqpskCalibration calibration = c62 ? dqpskCal_BK4819 :
+                                                dqpskCal_AK2365A;
 #endif
     std::vector<int16_t> table;
     std::vector<int16_t> below;
