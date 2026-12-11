@@ -14,17 +14,8 @@ using cplx = std::complex<double>;
 static constexpr double PI = 3.14159265358979323846;
 static constexpr double ROLL_OFF = 0.35;
 
-/* IF filter: Butterworth, order 8, 6 dB down at this offset from centre */
-static constexpr double IF_HALF_WIDTH = 7526.0;
-static constexpr int IF_ORDER = 8;
 static constexpr size_t IF_GRID = 2048;
-
-/* The RC poles between the detector output and the ADC, Hz */
-static constexpr double RC_POLE_1 = 100000.0;
-static constexpr double RC_POLE_2 = 22000.0;
-
-static constexpr double ADC_HALF_RANGE = 2048.0;
-static constexpr double ADC_TO_INT16 = 16.0;
+static constexpr int INT16_BITS = 16;
 
 /**
  * Group delay of the AK2365A's IF filter at its widest setting, read off
@@ -32,12 +23,7 @@ static constexpr double ADC_TO_INT16 = 16.0;
  * https://datasheet.chipsmall.com/AK2365A/123777.pdf. Beyond the plot the
  * delay is taken to fall back to that of the centre at +-15 kHz.
  */
-struct delayPoint {
-    double hz; ///< Offset from the centre of the filter.
-    double s;  ///< Group delay.
-};
-
-static constexpr struct delayPoint GROUP_DELAY[] = {
+static constexpr struct dqpskDelayPoint AK2365A_DELAY[] = {
     { -15000.0, 87e-6 }, { -9300.0, 150e-6 }, { -7900.0, 190e-6 },
     { -6600.0, 150e-6 }, { -4700.0, 100e-6 }, { -2000.0, 89e-6 },
     { 0.0, 87e-6 },      { 2000.0, 89e-6 },   { 4300.0, 95e-6 },
@@ -45,8 +31,15 @@ static constexpr struct delayPoint GROUP_DELAY[] = {
     { 9000.0, 165e-6 },  { 10600.0, 100e-6 }, { 15000.0, 87e-6 },
 };
 
-static constexpr size_t DELAY_POINTS = sizeof(GROUP_DELAY)
-                                     / sizeof(GROUP_DELAY[0]);
+const struct dqpskFrontEnd DqpskChannel::FRONT_AK2365A = {
+    AK2365A_DELAY,                                    // groupDelay
+    sizeof(AK2365A_DELAY) / sizeof(AK2365A_DELAY[0]), // delayPoints
+    7526.0,                                           // ifHalfWidth
+    { 100000.0, 22000.0 },                            // rcPoles
+    20000.0,                                          // fullScaleHz
+    8,                                                // ifOrder
+    12,                                               // adcBits
+};
 
 /* Phase step of a symbol, in units of pi/4, by its two bits */
 static constexpr int8_t PHASE_STEP[4] = { 1, 3, -1, -3 };
@@ -62,31 +55,36 @@ constexpr size_t DqpskChannel::IF_TAPS;
 constexpr int8_t DqpskChannel::NO_CARRIER;
 
 /**
- * Group delay at a frequency, between the points of the table.
+ * Group delay of the IF filter at a frequency, between the points of its
+ * table.
  */
-static double groupDelay(const double hz)
+static double groupDelay(const struct dqpskFrontEnd &front, const double hz)
 {
-    if (hz <= GROUP_DELAY[0].hz)
-        return GROUP_DELAY[0].s;
+    const struct dqpskDelayPoint *delay = front.groupDelay;
+    const size_t points = front.delayPoints;
 
-    for (size_t i = 1; i < DELAY_POINTS; i++) {
-        const struct delayPoint &a = GROUP_DELAY[i - 1];
-        const struct delayPoint &b = GROUP_DELAY[i];
+    if (hz <= delay[0].hz)
+        return delay[0].s;
+
+    for (size_t i = 1; i < points; i++) {
+        const struct dqpskDelayPoint &a = delay[i - 1];
+        const struct dqpskDelayPoint &b = delay[i];
         if (hz <= b.hz)
             return a.s + (b.s - a.s) * (hz - a.hz) / (b.hz - a.hz);
     }
 
-    return GROUP_DELAY[DELAY_POINTS - 1].s;
+    return delay[points - 1].s;
 }
 
 /**
  * Gain of the IF filter at an offset from its centre.
  */
-static double ifGain(const double hz)
+static double ifGain(const struct dqpskFrontEnd &front, const double hz)
 {
-    const double corner = IF_HALF_WIDTH / std::pow(3.0, 0.5 / IF_ORDER);
+    const int order = front.ifOrder;
+    const double corner = front.ifHalfWidth / std::pow(3.0, 0.5 / order);
 
-    return 1.0 / std::sqrt(1.0 + std::pow(hz / corner, 2 * IF_ORDER));
+    return 1.0 / std::sqrt(1.0 + std::pow(hz / corner, 2 * order));
 }
 
 /**
@@ -150,13 +148,15 @@ DqpskChannel::~DqpskChannel()
 {
 }
 
-struct dqpskChannelSetup DqpskChannel::clean()
+struct dqpskChannelSetup
+DqpskChannel::clean(const struct dqpskFrontEnd &frontEnd)
 {
     struct dqpskChannelSetup setup;
+    setup.frontEnd = &frontEnd;
     setup.carrierHz = 0.0;
     setup.esN0 = 0.0;
     setup.biasHz = 0.0;
-    setup.fullScaleHz = 20000.0;
+    setup.fullScaleHz = frontEnd.fullScaleHz;
     setup.seed = 1;
     setup.noise = false;
 
@@ -250,9 +250,16 @@ std::vector<int16_t> DqpskChannel::samples()
         }
     }
 
-    /* Limiter, discriminator, the RC network and the ADC */
-    struct onePole first = makePole(RC_POLE_1, MODEL_RATE);
-    struct onePole second = makePole(RC_POLE_2, MODEL_RATE);
+    /* Limiter, discriminator, the filters after it and the ADC */
+    const struct dqpskFrontEnd &front = *setup.frontEnd;
+    std::vector<struct onePole> poles;
+    for (const double pole : front.rcPoles) {
+        if (pole > 0.0)
+            poles.push_back(makePole(pole, MODEL_RATE));
+    }
+
+    const double halfRange = std::ldexp(1.0, front.adcBits - 1);
+    const double toInt16 = std::ldexp(1.0, INT16_BITS - front.adcBits);
     std::vector<int16_t> out;
     out.reserve(length / ADC_STEP);
     for (size_t n = 0; n < length; n++) {
@@ -260,14 +267,15 @@ std::vector<int16_t> DqpskChannel::samples()
         double hz = 0.0;
         if (std::norm(turn) > 0.0)
             hz = std::arg(turn) * MODEL_RATE / (2.0 * PI) + setup.carrierHz;
-        hz = runPole(second, runPole(first, hz));
+        for (auto &pole : poles)
+            hz = runPole(pole, hz);
         if ((n % ADC_STEP) != 0)
             continue;
 
-        double code = std::round((hz + setup.biasHz) / setup.fullScaleHz
-                                 * ADC_HALF_RANGE);
-        code = std::max(-ADC_HALF_RANGE, std::min(ADC_HALF_RANGE - 1, code));
-        out.push_back(static_cast<int16_t>(code * ADC_TO_INT16));
+        double code =
+            std::round((hz + setup.biasHz) / setup.fullScaleHz * halfRange);
+        code = std::max(-halfRange, std::min(halfRange - 1, code));
+        out.push_back(static_cast<int16_t>(code * toInt16));
     }
 
     return out;
@@ -279,19 +287,22 @@ void DqpskChannel::makeFilters()
      * Response of the IF filter on a grid. Its phase is minus the integral
      * of the group delay from the centre.
      */
+    const struct dqpskFrontEnd &front = *setup.frontEnd;
     const double step = static_cast<double>(MODEL_RATE) / IF_GRID;
     std::vector<cplx> response(IF_GRID);
     double phase = 0.0;
     for (size_t k = 0; k <= IF_GRID / 2; k++) {
         double hz = k * step;
-        response[k] = std::polar(ifGain(hz), phase);
-        phase -= PI * step * (groupDelay(hz) + groupDelay(hz + step));
+        response[k] = std::polar(ifGain(front, hz), phase);
+        phase -= PI * step
+               * (groupDelay(front, hz) + groupDelay(front, hz + step));
     }
     phase = 0.0;
     for (size_t k = 1; k < IF_GRID / 2; k++) {
         double hz = -(k * step);
-        phase += PI * step * (groupDelay(hz) + groupDelay(hz + step));
-        response[IF_GRID - k] = std::polar(ifGain(hz), phase);
+        phase += PI * step
+               * (groupDelay(front, hz) + groupDelay(front, hz + step));
+        response[IF_GRID - k] = std::polar(ifGain(front, hz), phase);
     }
 
     /*

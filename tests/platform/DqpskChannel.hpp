@@ -18,9 +18,35 @@
 #include <vector>
 
 /**
+ * Group delay of an IF filter at an offset from its centre.
+ */
+struct dqpskDelayPoint {
+    double hz; ///< Offset from the centre of the filter.
+    double s;  ///< Group delay.
+};
+
+/**
+ * Model of the receive path of a radio, behind which DqpskChannel puts the
+ * signal: its IF filter, the low-pass filters between the FM detector and
+ * the ADC, and the ADC.
+ */
+struct dqpskFrontEnd {
+    const struct dqpskDelayPoint *groupDelay; ///< Of the IF filter, from the
+                                              ///< lowest offset up.
+    size_t delayPoints;                       ///< Points of groupDelay.
+    double ifHalfWidth; ///< Offset where the IF filter is 6 dB down, Hz.
+    double rcPoles[2];  ///< One-pole low-passes after the detector, in the
+                        ///< order the signal meets them, Hz; 0 for none.
+    double fullScaleHz; ///< Deviation at the full scale of the ADC.
+    uint8_t ifOrder;    ///< Order of the Butterworth magnitude of the IF.
+    uint8_t adcBits;    ///< Resolution of the ADC.
+};
+
+/**
  * What the channel and the receiver do to the signal.
  */
 struct dqpskChannelSetup {
+    const struct dqpskFrontEnd *frontEnd; ///< The receive path.
     double carrierHz;   ///< Carrier offset of the transmitter.
     double esN0;        ///< Symbol energy over noise density, dB.
     double biasHz;      ///< What the discriminator reads on a centred carrier.
@@ -32,18 +58,19 @@ struct dqpskChannelSetup {
 /**
  * Receiver input for tests of pi/4-DQPSK at 18000 symbols per second: the
  * symbols of a transmitter, root raised cosine of roll-off 0.35, through a
- * model of the receive path of the CS7000-PLUS, as the baseband samples its
- * firmware reads at 48 kHz.
+ * model of the receive path of a radio, struct dqpskFrontEnd, as the
+ * baseband samples its firmware reads at 48 kHz.
  *
- * The model works at 432 kHz and is the one the calibration in
- * platform/drivers/baseband/dqpsk_cal_AK2365A.c was made with:
+ * The model works at 432 kHz:
  *  - noise, white, at a given Es/N0
- *  - the IF filter of the AK2365A at its widest setting: the magnitude of
- *    a Butterworth filter of order 8 that is 6 dB down at +-7526 Hz, which
- *    fits a sweep of a radio, with the group delay of the datasheet
+ *  - the IF filter: a Butterworth magnitude with the group delay given
  *  - an ideal limiter and FM discriminator
- *  - the two RC poles between the detector and the ADC, at 100 and 22 kHz
- *  - the 12 bit ADC taking every ninth sample, without any other filter.
+ *  - the low-pass filters between the detector and the ADC
+ *  - the ADC taking every ninth sample, without any other filter.
+ *
+ * FRONT_AK2365A is the receive path of the CS7000-PLUS, the one the
+ * calibration in platform/drivers/baseband/dqpsk_cal_AK2365A_model.c was
+ * made with.
  */
 class DqpskChannel
 {
@@ -64,9 +91,11 @@ public:
      * Setup of a centred transmitter and a receiver as the calibration
      * takes it to be, without noise.
      *
+     * @param frontEnd: the receive path.
      * @return the setup.
      */
-    static struct dqpskChannelSetup clean();
+    static struct dqpskChannelSetup
+    clean(const struct dqpskFrontEnd &frontEnd = FRONT_AK2365A);
 
     /**
      * Append a time without a carrier.
@@ -105,6 +134,15 @@ public:
 
     static constexpr uint32_t SYMBOL_RATE = 18000; ///< Symbols per second.
     static constexpr uint32_t OUTPUT_RATE = 48000; ///< Of samples().
+
+    /**
+     * Receive path of the CS7000-PLUS: the IF filter of the AK2365A at its
+     * widest setting, the magnitude of a Butterworth filter of order 8 that
+     * is 6 dB down at +-7526 Hz, which fits a sweep of a radio, with the
+     * group delay of the datasheet; the two RC poles between the detector
+     * and the ADC, at 100 and 22 kHz; the 12 bit ADC of the MCU.
+     */
+    static const struct dqpskFrontEnd FRONT_AK2365A;
 
 private:
     /**
