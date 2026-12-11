@@ -21,9 +21,19 @@
 #define CONFIG_MESSAGES_POOL_BYTES 3200
 #endif
 
-/* Maximum number of protocol sources that can be registered. */
+/*
+ * Maximum number of protocol sources that can be registered: by default one
+ * per message protocol the target enables, and never fewer than two.
+ */
 #ifndef CONFIG_MESSAGES_MAX_SOURCES
+#if defined(CONFIG_TETRA)
+#define CONFIG_MESSAGES_MAX_SOURCES 4
+#elif defined(CONFIG_M17_SMS) && defined(CONFIG_DMR_TEXT) \
+    && defined(CONFIG_P25_SMS)
+#define CONFIG_MESSAGES_MAX_SOURCES 3
+#else
 #define CONFIG_MESSAGES_MAX_SOURCES 2
+#endif
 #endif
 
 /* Number of receive descriptors kept submitted to the rtx stage. */
@@ -496,6 +506,15 @@ const char *messages_broadcastAddr(uint8_t mode)
     const struct messageSrc *src = findSource(sources, numSources, mode);
 
     return (src != NULL) ? src->broadcastAddr : NULL;
+}
+
+bool messages_isBroadcast(const struct message *msg)
+{
+    if (msg->recipient[0] == '\0')
+        return true;
+
+    const char *addr = messages_broadcastAddr(msg->mode);
+    return (addr != NULL) && (strcmp(msg->recipient, addr) == 0);
 }
 
 int messages_send(const struct message *msg)

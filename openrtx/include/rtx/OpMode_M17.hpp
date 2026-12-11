@@ -26,9 +26,52 @@ class OpMode_M17 : public OpMode
 {
 public:
     /**
+     * Counters of the reception since boot, for bench diagnostics: counted
+     * in builds with CONFIG_CAT_DEBUG only, zero otherwise.
+     */
+    struct Stats {
+        uint32_t locks;     ///< Demodulator locks acquired.
+        uint32_t unlocks;   ///< Demodulator locks lost.
+        uint32_t lsf;       ///< Link setup frames received.
+        uint32_t lsfBad;    ///< Link setup frames with a bad CRC.
+        uint32_t streams;   ///< Stream frames received.
+        uint32_t rejected;  ///< Stream frames whose payload was noise.
+        uint32_t packets;   ///< Packet frames received.
+        uint32_t eots;      ///< End of transmission frames received.
+        uint32_t bitErrors; ///< Bit errors in the stream frames accepted.
+        uint32_t bits;      ///< Coded bits of those frames.
+    };
+
+    /**
+     * What the last link setup received tells beyond its callsigns, kept in
+     * builds with CONFIG_CAT_DEBUG only.
+     */
+    struct Heard {
+        uint8_t can;       ///< Channel access number.
+        uint8_t stream;    ///< 1 for a stream, 0 for packet data.
+        uint8_t dataType;  ///< Data type of the stream type field.
+        uint8_t encrypted; ///< Encryption type, 0 for none.
+    };
+
+    /**
      * Constructor.
      */
     OpMode_M17();
+
+    /**
+     * Read the reception counters. Call it on the RTX thread.
+     *
+     * @param stats: counters, filled in.
+     */
+    static void getStats(Stats &stats);
+
+    /**
+     * Read what the last link setup received tells. Call it on the RTX
+     * thread.
+     *
+     * @param heard: fields, filled in; zero before any.
+     */
+    static void getHeard(Heard &heard);
 
     /**
      * Destructor.
@@ -87,6 +130,8 @@ public:
     {
         return dataValid;
     }
+
+    virtual struct rxPath rxPath() override;
 
     /**
      * Submit a packet reception request.

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <errno.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include "core/state.h"
@@ -17,6 +18,27 @@ Uint32 SDL_Backlight_Event;  // Shared custom SDL event to change backlight
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *displayTexture;
+
+/** Id of the last synchronous screenshot request served by the SDL thread. */
+static int32_t screenshotDoneId;
+
+/** Outcome of that request: zero, or -EIO if saving failed. */
+static int screenshotResult;
+
+/** Lock of frameHash and frameCount. */
+static SDL_mutex *frameLock;
+
+/** Hash of the last frame received from the display driver. */
+static uint64_t frameHash;
+
+/** Frames received from the display driver so far. */
+static uint32_t frameCount;
+
+#define FNV_OFFSET_BASIS 0xcbf29ce484222325ULL ///< 64-bit FNV-1a basis
+#define FNV_PRIME 0x100000001b3ULL             ///< 64-bit FNV-1a prime
+
+/** Window pixels per screen pixel: a tall screen still fits a laptop. */
+#define WINDOW_SCALE ((CONFIG_SCREEN_HEIGHT > 128) ? 2 : 3)
 
 static bool ready = false;  // Signal if the main loop is ready
 static keyboard_t sdl_keys; // Store the keyboard status
@@ -90,6 +112,14 @@ static bool sdk_key_code_to_key(SDL_Keycode sym, keyboard_t *key)
 
         case SDLK_n:
             *key = KEY_F1;
+            return true;
+
+        case SDLK_F2:
+            *key = KEY_F2;
+            return true;
+
+        case SDLK_F3:
+            *key = KEY_F3;
             return true;
 
         case SDLK_m:
@@ -227,6 +257,31 @@ cleanup:
     return err;
 }
 
+/**
+ * \internal
+ * Compute the 64-bit FNV-1a hash of a frame in the display texture.
+ *
+ * @param pixels: frame data, as returned by SDL_LockTexture().
+ * @param pitch: length of a texture row in bytes, padding included.
+ * @return the hash of the visible part of the frame.
+ */
+static uint64_t hashFrame(const uint8_t *pixels, int pitch)
+{
+    const size_t rowSize = CONFIG_SCREEN_WIDTH * sizeof(PIXEL_SIZE);
+    uint64_t hash = FNV_OFFSET_BASIS;
+
+    for (size_t y = 0; y < CONFIG_SCREEN_HEIGHT; y++) {
+        const uint8_t *row = pixels + (y * pitch);
+
+        for (size_t i = 0; i < rowSize; i++) {
+            hash ^= row[i];
+            hash *= FNV_PRIME;
+        }
+    }
+
+    return hash;
+}
+
 static bool set_brightness(uint8_t brightness)
 {
     /*
@@ -265,11 +320,20 @@ void sdlEngine_init()
     SDL_Screenshot_Event = SDL_RegisterEvents(2);
     SDL_Backlight_Event = SDL_Screenshot_Event + 1;
 
+    // Never destroyed: other threads may still use it while the process ends
+    frameLock = SDL_CreateMutex();
+    if (frameLock == NULL) {
+        printf("SDL mutex creation error: %s\n", SDL_GetError());
+        exit(1);
+    }
+
     chan_init(&fb_sync);
 
     window = SDL_CreateWindow("OpenRTX", SDL_WINDOWPOS_UNDEFINED,
-                              SDL_WINDOWPOS_UNDEFINED, CONFIG_SCREEN_WIDTH * 3,
-                              CONFIG_SCREEN_HEIGHT * 3, SDL_WINDOW_SHOWN);
+                              SDL_WINDOWPOS_UNDEFINED,
+                              CONFIG_SCREEN_WIDTH * WINDOW_SCALE,
+                              CONFIG_SCREEN_HEIGHT * WINDOW_SCALE,
+                              SDL_WINDOW_SHOWN);
 
     renderer = SDL_CreateRenderer(window, -1, 0);
     SDL_RenderSetLogicalSize(renderer, CONFIG_SCREEN_WIDTH,
@@ -316,16 +380,27 @@ void sdlEngine_run()
 
             if (ev.type == SDL_Screenshot_Event) {
                 char *filename = (char *)ev.user.data1;
-                screenshot_display(filename);
+                int err = screenshot_display(filename);
                 free(ev.user.data1);
+
+                // A synchronous request is waiting for its outcome
+                if (ev.user.code != 0) {
+                    __atomic_store_n(&screenshotResult, (err == 0) ? 0 : -EIO,
+                                     __ATOMIC_RELAXED);
+                    __atomic_store_n(&screenshotDoneId, ev.user.code,
+                                     __ATOMIC_RELEASE);
+                }
             } else if (ev.type == SDL_Backlight_Event) {
                 set_brightness(*((uint8_t *)ev.user.data1));
                 free(ev.user.data1);
             }
         }
 
-        // we update the window only if there is a something ready to render
-        if (chan_can_send(&fb_sync)) {
+        // we update the window only if there is a something ready to render:
+        // a frame the display driver waits to hand over, or bands it was given
+        // short of a whole frame
+        const bool frame = chan_can_send(&fb_sync);
+        if (frame || sdlDisplay_bandsPending()) {
             PIXEL_SIZE *pixels;
             int pitch = 0;
 
@@ -334,8 +409,18 @@ void sdlEngine_run()
                 SDL_Log("SDL_lock failed: %s", SDL_GetError());
             }
 
-            chan_send(&fb_sync, pixels);
-            chan_recv(&fb_sync, NULL);
+            if (frame) {
+                chan_send(&fb_sync, pixels);
+                chan_recv(&fb_sync, NULL);
+            } else {
+                sdlDisplay_takeBands(pixels);
+            }
+
+            uint64_t hash = hashFrame((const uint8_t *)pixels, pitch);
+            SDL_LockMutex(frameLock);
+            frameHash = hash;
+            frameCount++;
+            SDL_UnlockMutex(frameLock);
 
             SDL_UnlockTexture(displayTexture);
             SDL_RenderCopy(renderer, displayTexture, NULL, NULL);
@@ -349,6 +434,34 @@ void sdlEngine_run()
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
+}
+
+int sdlEngine_waitScreenshot(int32_t id, uint32_t timeout)
+{
+    /*
+     * Poll instead of waiting on a semaphore with a timeout: such waits have
+     * a wall clock deadline, which expires early when the emulator runs with
+     * the wall clock frozen, for example under faketime.
+     */
+    for (uint32_t waited = 0; waited < timeout; waited++) {
+        if (__atomic_load_n(&screenshotDoneId, __ATOMIC_ACQUIRE) == id) {
+            return __atomic_load_n(&screenshotResult, __ATOMIC_RELAXED);
+        }
+
+        SDL_Delay(1);
+    }
+
+    return -ETIMEDOUT;
+}
+
+uint64_t sdlEngine_getFrameHash(uint32_t *count)
+{
+    SDL_LockMutex(frameLock);
+    uint64_t hash = frameHash;
+    *count = frameCount;
+    SDL_UnlockMutex(frameLock);
+
+    return hash;
 }
 
 bool sdlEngine_ready()

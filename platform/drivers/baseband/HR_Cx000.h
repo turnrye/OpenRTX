@@ -19,11 +19,12 @@
  */
 enum class FmConfig : uint8_t
 {
-    BPF_EN     = 1 << 7,    ///< Enable band-pass filter.
-    COMP_EN    = 1 << 6,    ///< Enable compression.
-    PREEMPH_EN = 1 << 5,    ///< Enable preemphasis.
-    BW_25kHz   = 1 << 4,    ///< 25kHz TX bandwidth.
-    BW_12p5kHz = 0          ///< 12.5kHz TX bandwidth.
+    BPF_EN      = 1 << 7,   ///< Enable band-pass filter.
+    COMP_EN     = 1 << 6,   ///< Enable compression.
+    PREEMPH_EN  = 1 << 5,   ///< Enable preemphasis on TX, de-emphasis on RX.
+    BW_25kHz    = 1 << 4,   ///< 25kHz TX bandwidth.
+    RX_BW_25kHz = 1 << 2,   ///< 25kHz RX bandwidth (HR_C6000), else 12.5kHz.
+    BW_12p5kHz  = 0,        ///< 12.5kHz TX bandwidth.
 };
 
 /**
@@ -35,7 +36,43 @@ enum class TxAudioSource
     LINE_IN     ///< Audio source is "line in", e.g. tone generator.
 };
 
-class ScopedChipSelect;
+/**
+ * \internal
+ * RAII class for chip select management.
+ */
+class ScopedChipSelect
+{
+public:
+
+    /**
+     * Constructor.
+     * When called it acquires exclusive ownership on the "user" SPI bus and
+     * brings the  HR_C5000/HR_C6000 chip select to logical low.
+     *
+     * @param dev: pointer to device interface.
+     */
+    ScopedChipSelect(const struct spiDevice *spi, const struct gpioPin& cs);
+
+    /**
+     * Destructor.
+     * When called it brings the  HR_C5000/HR_C6000 chip select to logical high,
+     * and releases exclusive ownership on the "user" SPI bus.
+     */
+    ~ScopedChipSelect();
+
+    /**
+     * Tell whether a thread currently holds the "user" SPI bus. Interrupt
+     * handlers accessing the chip directly, which cannot take the bus mutex,
+     * must stay off the bus while this is true.
+     *
+     * @return true if a transaction is in progress.
+     */
+    static bool busActive();
+
+private:
+    const struct spiDevice *spi;
+    const struct gpioPin& cs;
+};
 
 /**
  * Generic driver for HR_C5000/HR_C6000 "baseband" chip.
@@ -154,6 +191,21 @@ public:
     void stopAnalogTx();
 
     /**
+     * Set the FM TX soft limiter, which caps the peak deviation, for the
+     * channel bandwidth.
+     *
+     * @param bandwidth: FmConfig::BW_12p5kHz or FmConfig::BW_25kHz.
+     */
+    void setModLimit(const FmConfig bandwidth);
+
+    /**
+     * Configure analog FM reception.
+     *
+     * @param cfg: RX configuration parameters, e.g. bandwidth.
+     */
+    void setAnalogRxConfig(const FmConfig cfg);
+
+    /**
      * Set the value of a configuration register.
      *
      * @param reg: register number.
@@ -176,6 +228,31 @@ public:
     }
 
     /**
+     * Set the value of a register of any page.
+     *
+     * @param page: register page.
+     * @param reg: register number.
+     * @param value: new register value.
+     */
+    inline void writeRegister(const M page, const uint8_t reg,
+                              const uint8_t value)
+    {
+        writeReg(page, reg, value);
+    }
+
+    /**
+     * Get the current value of a register of any page.
+     *
+     * @param page: register page.
+     * @param reg: register number.
+     * \return current value of the register.
+     */
+    inline uint8_t readRegister(const M page, const uint8_t reg)
+    {
+        return readReg(page, reg);
+    }
+
+    /**
      * Send audio to the DAC FIFO for playback via the "OpenMusic" mode.
      * This function assumes that audio chunk is composed of 64 bytes.
      *
@@ -193,7 +270,7 @@ public:
         spi_send(uSpi, audio, 64);
     }
 
-private:
+protected:
 
     /**
      * Helper function for register writing.
@@ -268,33 +345,5 @@ protected:
  */
 FmConfig operator |(FmConfig lhs, FmConfig rhs);
 
-/**
- * \internal
- * RAII class for chip select management.
- */
-class ScopedChipSelect
-{
-public:
-
-    /**
-     * Constructor.
-     * When called it acquires exclusive ownership on the "user" SPI bus and
-     * brings the  HR_C5000/HR_C6000 chip select to logical low.
-     *
-     * @param dev: pointer to device interface.
-     */
-    ScopedChipSelect(const struct spiDevice *spi, const struct gpioPin& cs);
-
-    /**
-     * Destructor.
-     * When called it brings the  HR_C5000/HR_C6000 chip select to logical high,
-     * and releases exclusive ownership on the "user" SPI bus.
-     */
-    ~ScopedChipSelect();
-
-private:
-    const struct spiDevice *spi;
-    const struct gpioPin& cs;
-};
 
 #endif // HRCx000_H

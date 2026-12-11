@@ -46,6 +46,12 @@ extern const struct Adc adc1;
 /* Screen pixel format */
 #define CONFIG_PIX_FMT_RGB565
 
+/* Draw the screen 16 rows at a time instead of keeping a framebuffer */
+#define CONFIG_GFX_BAND_ROWS 16
+
+/* Draw text with the anti-aliased fonts */
+#define CONFIG_FONT_AA
+
 /* Screen has adjustable brightness */
 #define CONFIG_SCREEN_BRIGHTNESS
 
@@ -56,9 +62,19 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8
+#define CONFIG_MIC_AGC
+
+/* Decoded voice gain, as M17 audio is quite low on this radio */
+#define CONFIG_CODEC_DECODE_GAIN 2
 
 #ifdef __cplusplus
 }
@@ -67,5 +83,8 @@ extern const struct Adc adc1;
 /* Message inbox and M17 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
+
+/* Keypad keys */
+#define CONFIG_KBD_HAS_NUMERIC
 
 #endif /* HWCONFIG_H */

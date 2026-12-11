@@ -21,6 +21,7 @@ enum AdcChannel {
 
 extern const struct i2cDevice i2c1;
 extern const struct i2cDevice i2c2;
+extern int nvm_writeCalibData(void *cal);
 
 enum Mod17HwVersion {
     MOD17_HW_V01_D = 0, /* Hardware version 0.1d */
@@ -58,7 +59,16 @@ enum Mod17Flags {
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 12
+
+/* Keypad keys */
+#define CONFIG_KBD_HAS_ARROWS
 
 #endif

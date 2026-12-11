@@ -35,4 +35,7 @@ extern const struct Adc adc1;
 #define CONFIG_BAT_LIION
 #define CONFIG_BAT_NCELLS 2
 
+/* Keypad keys */
+#define CONFIG_KBD_HAS_NUMERIC
+
 #endif

@@ -1,6 +1,6 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -12,6 +12,7 @@
 #include "protocols/M17/PacketFrame.hpp"
 #include "rtx/OpMode_M17.hpp"
 #include "core/audio_codec.h"
+#include "hwconfig.h"
 #include <errno.h>
 #include "core/gps.h"
 #include "core/state.h"
@@ -26,8 +27,62 @@
 extern mod17Calib_t mod17CalData;
 #endif
 
+/*
+ * Gain on the decoded voice of received M17 calls. Voice prompts play at unity
+ * gain, as they are recorded close to full scale.
+ */
+#ifndef CONFIG_CODEC_DECODE_GAIN
+#define CONFIG_CODEC_DECODE_GAIN 1
+#endif
+
 using namespace std;
 using namespace M17;
+
+static OpMode_M17::Stats rxStats;
+static OpMode_M17::Heard rxHeard;
+
+#ifdef CONFIG_CAT_DEBUG
+/**
+ * Count a frame received.
+ *
+ * @param type: its type.
+ * @param decoder: the decoder that took it.
+ * @param lsfValid: the last link setup frame decoded passed its CRC.
+ */
+static void countFrame(const FrameType type, const FrameDecoder &decoder,
+                       const bool lsfValid)
+{
+    switch (type) {
+        case FrameType::LINK_SETUP:
+            rxStats.lsf += 1;
+            if (lsfValid == false)
+                rxStats.lsfBad += 1;
+            break;
+
+        case FrameType::STREAM:
+            rxStats.streams += 1;
+            if (decoder.streamAccepted() == false) {
+                rxStats.rejected += 1;
+                break;
+            }
+
+            rxStats.bitErrors += decoder.getStreamErrors();
+            rxStats.bits += FrameDecoder::STREAM_CODED_BITS;
+            break;
+
+        case FrameType::PACKET:
+            rxStats.packets += 1;
+            break;
+
+        case FrameType::EOT:
+            rxStats.eots += 1;
+            break;
+
+        default:
+            break;
+    }
+}
+#endif
 
 static inline void setPktError(struct pktDesc *pkt, int error)
 {
@@ -50,6 +105,27 @@ OpMode_M17::~OpMode_M17()
     disable();
 }
 
+void OpMode_M17::getStats(Stats &stats)
+{
+    stats = rxStats;
+}
+
+void OpMode_M17::getHeard(Heard &heard)
+{
+    heard = rxHeard;
+}
+
+struct rxPath OpMode_M17::rxPath()
+{
+    const struct Modem::modemProfile &profile = M17::Demodulator::profile();
+    struct rxPath path;
+
+    path.ifBandwidth = static_cast<uint16_t>(profile.ifBandwidth);
+    path.deviation = static_cast<uint16_t>(profile.deviation);
+
+    return path;
+}
+
 void OpMode_M17::enable()
 {
     codec_init();
@@ -70,8 +146,17 @@ void OpMode_M17::disable()
     startTx = false;
     platform_ledOff(GREEN);
     platform_ledOff(RED);
+
+    /*
+     * Stop the codec before its path goes: the voice prompts keep the codec
+     * initialised, so codec_terminate() leaves a running codec thread alone.
+     */
+    codec_stop(rxAudioPath);
+    codec_stop(txAudioPath);
     audioPath_release(rxAudioPath);
     audioPath_release(txAudioPath);
+    rxAudioPath = -1;
+    txAudioPath = -1;
     codec_terminate();
     radio_disableRtx();
     modulator.terminate();
@@ -99,7 +184,8 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
     //
     invertTxPhase = (mod17CalData.bb_tx_invert == 1) ? true : false;
     invertRxPhase = (mod17CalData.bb_rx_invert == 1) ? true : false;
-#elif defined(PLATFORM_CS7000) || defined(PLATFORM_CS7000P)
+#elif defined(PLATFORM_CS7000) || defined(PLATFORM_CS7000P) \
+    || defined(PLATFORM_C62)
     invertTxPhase = true;
 #elif defined(PLATFORM_DM1701)
     invertTxPhase = true;
@@ -185,7 +271,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (platform_getPttStatus() && (status->pttDisable == 0)) {
+    if (rtx_pttActive() && (status->pttDisable == 0)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -223,8 +309,17 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     bool newData = demodulator.update(invertRxPhase);
     bool lock = demodulator.isLocked();
 
+#ifdef CONFIG_CAT_DEBUG
+    if ((lock == false) && locked)
+        rxStats.unlocks += 1;
+#endif
+
     // Reset frame decoder when transitioning from unlocked to locked state.
     if ((lock == true) && (locked == false)) {
+#ifdef CONFIG_CAT_DEBUG
+        rxStats.locks += 1;
+#endif
+
         // A new transmission opens its own audio path: end a held one
         codec_stop(rxAudioPath);
         audioPath_release(rxAudioPath);
@@ -239,6 +334,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             auto type = decoder.decodeFrame(demodulator.getSoftFrame());
             auto lsf = decoder.getLsf();
             status->lsfOk = lsf.valid();
+#ifdef CONFIG_CAT_DEBUG
+            countFrame(type, decoder, status->lsfOk);
+#endif
 
             if (status->lsfOk) {
                 dataValid = true;
@@ -253,6 +351,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
                 // Retrieve extended callsign data
                 streamType_t streamType = lsf.getType();
+#ifdef CONFIG_CAT_DEBUG
+                rxHeard.can = streamType.fields.CAN;
+                rxHeard.stream = streamType.fields.dataMode;
+                rxHeard.dataType = streamType.fields.dataType;
+                rxHeard.encrypted = streamType.fields.encType;
+#endif
 
                 if (streamType.fields.encType == ENCRYPTION_NONE) {
                     meta_t &meta = lsf.metadata();
@@ -279,6 +383,22 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                                         sizeof(status->M17_meta_text) - 1);
                             break;
                         }
+                        case META_GNSS: {
+                            // Published for the UI thread's station table
+                            struct gnssPosition pos;
+                            if (lsf.getGnssData(&pos)) {
+                                status->M17_gnss.latitude = pos.latitude;
+                                status->M17_gnss.longitude = pos.longitude;
+                                status->M17_gnss.altitude = pos.altitude;
+                                status->M17_gnss.speed = pos.speed;
+                                status->M17_gnss.bearing = pos.bearing;
+                                status->M17_gnss.valid =
+                                    1 | (pos.altValid ? 2 : 0)
+                                    | (pos.velocityValid ? 4 : 0);
+                                status->M17_gnss.seq++;
+                            }
+                            break;
+                        }
                         default:
                             // M17_src already set above
                             break;
@@ -288,7 +408,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
                 // Check CAN on RX, if enabled.
                 // If check is disabled, force match to true.
-                bool canMatch = (streamType.fields.CAN == status->can)
+                bool canMatch = (streamType.fields.CAN == status->m17_can)
                              || (status->canRxEn == false);
 
                 // Check if the destination callsign of the incoming transmission
@@ -309,7 +429,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
                     // (re)start codec2 module if not already up
                     if (codec_running() == false)
-                        codec_startDecode(rxAudioPath);
+                        codec_startDecode(rxAudioPath,
+                                          CONFIG_CODEC_DECODE_GAIN);
 
                     StreamFrame sf = decoder.getStreamFrame();
                     codec_pushFrame(sf.data(), false);
@@ -364,7 +485,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     locked = lock;
 
-    bool shouldExit = platform_getPttStatus() || (currTxPkt != nullptr);
+    bool shouldExit = rtx_pttActive() || (currTxPkt != nullptr);
     if (shouldExit) {
         demodulator.stopBasebandSampling();
         locked = false;
@@ -415,12 +536,12 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         streamType_t type;
         type.fields.dataMode = DATAMODE_STREAM; // Stream
         type.fields.dataType = DATATYPE_VOICE;  // Voice data
-        type.fields.CAN = status->can;          // Channel access number
+        type.fields.CAN = status->m17_can;      // Channel access number
 
         lsf.setType(type);
 
-        if (strlen(state.settings.M17_meta_text) > 0) {
-            metaText.setText(state.settings.M17_meta_text);
+        if (strlen(state.channel.M17_meta_text) > 0) {
+            metaText.setText(state.channel.M17_meta_text);
             metaText.getNextBlock(lsf.metadata());
         }
 
@@ -448,7 +569,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data(), true);
     codec_popFrame(dataFrame.data() + 8, true);
 
-    if (platform_getPttStatus() == false) {
+    if (rtx_pttActive() == false) {
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;
@@ -463,7 +584,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     // GPS update at this boundary so the new data is transmitted during
     // the upcoming superframe.
     if (encoder.superframeBoundary()) {
-        if (strlen(state.settings.M17_meta_text) > 0) {
+        if (strlen(state.channel.M17_meta_text) > 0) {
             auto lsf = encoder.getCurrentLsf();
             metaText.getNextBlock(lsf.metadata());
             encoder.updateLsfData(lsf);
@@ -518,7 +639,7 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         streamType_t type;
         type.fields.dataMode = DATAMODE_PACKET;
         type.fields.dataType = DATATYPE_DATA;
-        type.fields.CAN = status->can;
+        type.fields.CAN = status->m17_can;
         lsf.setType(type);
 
         encoder.reset();

@@ -25,4 +25,10 @@
 
 #define CONFIG_M17
 
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 #endif /* HWCONFIG_H */

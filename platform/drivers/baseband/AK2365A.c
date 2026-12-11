@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/delays.h"
+#include "core/utils.h"
 #include "drivers/baseband/AK2365A.h"
 
 static inline void writeReg(const struct ak2365a *dev, uint8_t reg, uint8_t value)
@@ -44,10 +45,30 @@ void AK2365A_terminate(const struct ak2365a *dev)
     gpioPin_clear(&dev->res);
 }
 
+/**
+ * Value of register 0x01 in operation: mode 7, local oscillator at 50.4MHz.
+ * The values of BS and LOFREQ are those the driver always wrote.
+ */
+static uint8_t controlReg1(const uint8_t bw, const enum AK2365A_BAND band)
+{
+    uint8_t reg01 = AK2365A_REG01_BS(7) | AK2365A_REG01_BPF_BW(bw)
+                  | AK2365A_REG01_LOFREQ(1);
+    if(band == AK2365A_BAND_WIDE)
+        reg01 |= AK2365A_REG01_BAND;
+
+    return reg01;
+}
+
+void AK2365A_setDemodLevel(const struct ak2365a *dev, const uint8_t bw,
+                           const enum AK2365A_BAND band)
+{
+    writeReg(dev, 0x01, controlReg1(bw, band));
+}
+
 void AK2365A_setFilterBandwidth(const struct ak2365a *dev, const uint8_t bw)
 {
     // BPF_BW[1:0] in register 0x01, BPF_BW[2] (F0 select) in register 0x0B.
-    uint8_t reg01 = 0xE1 | ((bw & 0x03) << 2);
+    uint8_t reg01 = controlReg1(bw, AK2365A_BAND_NARROW);
     uint8_t reg0B = 0x01 | ((bw & 0x04) << 5);
 
     writeReg(dev, 0x01, reg01);  // Operating mode 7, LO freq. 50.4MHz
@@ -57,4 +78,32 @@ void AK2365A_setFilterBandwidth(const struct ak2365a *dev, const uint8_t bw)
     writeReg(dev, 0x03, 0x00);   // IF buffer gain 5dB
     writeReg(dev, 0x0B, reg0B);  // BPF_BW[2], AGC auto
     writeReg(dev, 0x0C, 0x80);   // AGC2 gain 12dB
+}
+
+enum AK2365A_BPF AK2365A_filterFor(const uint32_t bandwidth)
+{
+    // Narrowest first, half bandwidths in Hz
+    static const uint16_t HALF_BW[] = { 2000, 3000, 4500, 6000, 7500 };
+    static const uint8_t FILTER[] = {
+        AK2365A_BPF_2, AK2365A_BPF_3,   AK2365A_BPF_4p5,
+        AK2365A_BPF_6, AK2365A_BPF_7p5,
+    };
+
+    for (size_t i = 0; i < ARRAY_SIZE(HALF_BW); i++) {
+        if (bandwidth <= (2U * HALF_BW[i]))
+            return FILTER[i];
+    }
+
+    return AK2365A_BPF_7p5;
+}
+
+enum AK2365A_BAND AK2365A_levelFor(const uint32_t deviation)
+{
+    // Twice the nominal deviation of the narrow level
+    static const uint32_t NARROW_MAX = 3000;
+
+    if (deviation <= NARROW_MAX)
+        return AK2365A_BAND_NARROW;
+
+    return AK2365A_BAND_WIDE;
 }

@@ -96,6 +96,20 @@ typedef struct __attribute__((packed))
 gnssData_t;
 
 /**
+ * GNSS metadata as received, in the units of gps_t.
+ */
+struct gnssPosition {
+    int32_t latitude;   ///< Millionths of a degree, positive north.
+    int32_t longitude;  ///< Millionths of a degree, positive east.
+    int16_t altitude;   ///< Metres.
+    uint16_t speed;     ///< km/h.
+    uint16_t bearing;   ///< Degrees.
+    bool coordsValid;   ///< The sender marked the coordinates valid.
+    bool altValid;      ///< The sender marked the altitude valid.
+    bool velocityValid; ///< The sender marked speed and bearing valid.
+};
+
+/**
  * Data structure for M17 extended callsign metadata field.
  */
 typedef struct __attribute__((packed))

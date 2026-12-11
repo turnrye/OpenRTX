@@ -1,18 +1,25 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #ifndef UI_STRINGS_H
 #define UI_STRINGS_H
 
-#define NUM_LANGUAGES 2
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * Mark a string for translation: xgettext extracts it into the
+ * template (scripts/update_pot.sh), and it compiles to the string.
+ */
+#define N_(s) s
 
 /*
  * NOTE: This string table's order must not be altered as voice prompts will be
- * indexed in the same order as these strings.
- * Also, menus may be printed using string table offsets.
+ * indexed in the same order as these strings. Append new strings at the end.
  */
 typedef struct
 {
@@ -107,10 +114,125 @@ typedef struct
     const char* send;
     const char* to;
     const char* message;
+    const char* squelch;
+    const char* vox;
+    const char* battery;
+    const char* icon;
+    const char* percent;
+    const char* theme;
+    const char* standard;
+    const char* highContrast;
+    const char* textStyle;
+    const char* smooth;
+    const char* crisp;
+    const char* hwVersion;
+    const char* noChannels;
+    const char* noContacts;
+    const char* resetSettings;
+    const char* areYouSure;
+    const char* hintOkCancel;
+    const char* hintConfirmReset;
+    const char* hintSet;
+    const char* pickCharacter;
+    const char* hintKeypadClear;
+    const char* hintKeypadClearShort;
+    const char* hintKeypadSpace;
+    const char* hintKeypadSpaceShort;
+    const char* hintArrows;
+    const char* volume;
+    const char* mode;
+    const char* outOfBand;
+    const char* enterRx;
+    const char* enterTx;
+    const char* hintArrowsShort;
+    const char* hintKnob;
+    const char* hintDateTime;
+    const char* timer5s;
+    const char* timer10s;
+    const char* timer15s;
+    const char* timer20s;
+    const char* timer25s;
+    const char* timer30s;
+    const char* timer1min;
+    const char* timer2min;
+    const char* timer3min;
+    const char* timer4min;
+    const char* timer5min;
+    const char* timer15min;
+    const char* timer30min;
+    const char* timer45min;
+    const char* timer1hour;
+    const char* locator;
+    const char* altitudeShort;
+    const char* speedShort;
+    const char* metres;
+    const char* kmPerHour;
+    const char* deleteChar;
+    const char* VFO;
+    const char* RX;
+    const char* TX;
+    const char* CTCSS;
+    const char* timeFields;
+    const char* nfm;
+    const char* north;
+    const char* east;
+    const char* south;
+    const char* west;
+    const char* p25;
+    const char* talkgroupShort;
+    const char* idShort;
+    const char* timeslotShort;
+    const char* colorCodeShort;
+    const char* NAC;
+    const char* radioId;
+    const char* talkgroup;
+    const char* colorCode;
+    const char* timeslot;
+    const char* callType;
+    const char* groupCall;
+    const char* privateCall;
+    const char* allCalls;
+    const char* tgRxCheck;
+    const char* allShort;
+    const char* ownShort;
+    const char* txTimeout;
+    const char* callAlertShort;
+    const char* alarmShort;
+    const char* encryptedShort;
+    const char* talkerAlias;
+    const char* emergencyShort;
+    const char* emergency;
+    const char* trunkSystemShort;
+    const char* trunking;
+    const char* trunkWatch;
+    const char* trunkFollow;
+    const char* networkTime;
+    const char* privateCallTitle;
+    const char* privateCallEnded;
+    const char* privateShort;
+    const char* callHang;
+    const char* autoAnswer;
+    const char* modulation;
+    const char* c4fm;
+    const char* cqpsk;
+    const char* dstar;
+    const char* tetra;
+    const char* directMode;
+    const char* directShort;
+    const char* trunkedShort;
+    const char* countryCode;
+    const char* networkCode;
+    const char* scanGroup1;
+    const char* scanGroup2;
+    const char* scanGroup3;
+    const char* scanGroup4;
 }
 stringsTable_t;
 
-extern const stringsTable_t languages[];
+/** Built-in English table. */
+extern const stringsTable_t englishStrings;
+
+/** Table of the current language. */
 extern const stringsTable_t* currentLanguage;
 
 /**
@@ -122,5 +244,9 @@ extern const stringsTable_t* currentLanguage;
  * present.
  */
 int GetEnglishStringTableOffset(const char* text);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

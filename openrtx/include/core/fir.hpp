@@ -71,22 +71,37 @@ public:
      */
     T operator()() const
     {
+        return scale(dot(&hist[pos], taps.data()), std::is_integral< T >());
+    }
+
+    /**
+     * Dot product of N history values and the N taps, accumulated from the
+     * first to the last. For a filter whose history lives elsewhere: the
+     * length is a constant, so the loop is built for it.
+     *
+     * @param hist: N history values, newest first.
+     * @param taps: N filter coefficients.
+     * @return the unscaled accumulator.
+     */
+    __attribute__((always_inline)) static inline A dot(const T *hist,
+                                                       const C *taps)
+    {
         A acc = 0;
         size_t i;
 
         // Unroll loop by 4
         for (i = 0; i < (N & ~size_t(3)); i += 4) {
-            acc += static_cast< A >(hist[pos + i]) * taps[i];
-            acc += static_cast< A >(hist[pos + i + 1]) * taps[i + 1];
-            acc += static_cast< A >(hist[pos + i + 2]) * taps[i + 2];
-            acc += static_cast< A >(hist[pos + i + 3]) * taps[i + 3];
+            acc += static_cast< A >(hist[i]) * taps[i];
+            acc += static_cast< A >(hist[i + 1]) * taps[i + 1];
+            acc += static_cast< A >(hist[i + 2]) * taps[i + 2];
+            acc += static_cast< A >(hist[i + 3]) * taps[i + 3];
         }
 
         // Remaining taps
         for (; i < N; i++)
-            acc += static_cast< A >(hist[pos + i]) * taps[i];
+            acc += static_cast< A >(hist[i]) * taps[i];
 
-        return scale(acc, std::is_integral< T >());
+        return acc;
     }
 
     /**

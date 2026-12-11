@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+
+# Menu > Settings > DMR: the radio ID typed in place, then the colour code
+# stepped up by one, then the talker alias turned off.
+wait_stable 5000 3
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+# DMR is Settings row idx 5.
+key DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+screenshot_sync dmr_settings.bmp
+# Radio ID: type 3106123 over the unset 0.
+key ENTER
+wait_stable
+key 3 1 0 6 1 2 3
+wait_stable
+screenshot_sync dmr_id_edit.bmp
+key ENTER
+wait_stable
+screenshot_sync dmr_id.bmp
+# Colour code: 1 -> 2.
+key DOWN DOWN ENTER
+wait_stable
+key UP
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync dmr_cc.bmp
+# Talker Alias, on by default: ENTER turns it off.
+key DOWN DOWN DOWN DOWN ENTER
+wait_stable
+screenshot_sync dmr_alias_off.bmp
+quit

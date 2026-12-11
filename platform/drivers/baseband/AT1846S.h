@@ -133,6 +133,34 @@ public:
     }
 
     /**
+     * Select the transmitter modulation source. DMR is modulated by the
+     * external HR_C6000, which injects its 4FSK straight into the synthesizer,
+     * and needs bit 7 of register 0x30 set so the transmitter takes that
+     * digital source instead of the internal analog modulator the other modes
+     * use. It also needs the band mode bit (13) that the 12.5kHz bandwidth
+     * setting wrongly leaves clear: the reference firmware keeps that bit set
+     * for both bandwidths and only toggles bit 12 for the wide setting. Both
+     * are cleared again for reception and the analog modes.
+     *
+     * @param digital: true to take the external digital modulation.
+     */
+    inline void setDigitalModulation(const bool digital)
+    {
+        maskSetRegister(0x30, 0x2080, digital ? 0x2080 : 0x0000);
+    }
+
+    /**
+     * Read back a register, for bring-up diagnostics.
+     *
+     * @param reg: register number.
+     * @return the register value.
+     */
+    inline uint16_t getRegister(const uint8_t reg)
+    {
+        return i2c_readReg16(reg);
+    }
+
+    /**
      * Setup and enable tone output
      * @param freq frequency in 1/10 Hz
      */
@@ -343,6 +371,28 @@ public:
     {
         // Clearing bit 7 of register 0x30 unmutes the RX audio output
         maskSetRegister(0x30, 0x0080, 0x0000);
+    }
+
+    /**
+     * Set the value of a register.
+     *
+     * @param reg: register number.
+     * @param value: new register value.
+     */
+    inline void writeRegister(const uint8_t reg, const uint16_t value)
+    {
+        i2c_writeReg16(reg, value);
+    }
+
+    /**
+     * Get the current value of a register.
+     *
+     * @param reg: register number.
+     * \return current value of the register.
+     */
+    inline uint16_t readRegister(const uint8_t reg)
+    {
+        return i2c_readReg16(reg);
     }
 
 private:

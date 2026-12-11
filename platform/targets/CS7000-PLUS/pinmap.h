@@ -107,7 +107,7 @@
 #define I2S_TX        GPIOC,12
 
 #define DMR_TS_INT    GPIOC,0
-#define DMR_SYS_INT   GPIOC,1
+#define DMR_SYS_INT   GPIOC,3
 #define DMR_TX_INT    GPIOC,2
 
 /* AK2365 */
@@ -161,5 +161,9 @@
 
 /* Vibration motor */
 #define VIBR_MOTOR    &extGpio,2
+
+/* USB OTG FS */
+#define USB_DN        GPIOA,11
+#define USB_DP        GPIOA,12
 
 #endif /* PINMAP_H */

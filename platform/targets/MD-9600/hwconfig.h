@@ -54,12 +54,22 @@ extern const struct Adc adc1;
 /* Battery type */
 #define CONFIG_BAT_NONE
 
+/* Restart into the TYT bootloader from software */
+#define CONFIG_BOOTLOADER_ENTRY
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8
 
+/* CAT control over the USB virtual COM port */
+#define CONFIG_CAT
+extern const struct chardev_ops cat_chardev;
+
 #ifdef __cplusplus
 }
 #endif
+
+/* Keypad keys */
+#define CONFIG_KBD_HAS_ARROWS
 
 #endif /* HWCONFIG_H */

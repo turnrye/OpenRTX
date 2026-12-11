@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include "protocols/M17/Golay.hpp"
+#include "core/golay.h"
 #include "protocols/M17/FrameDecoder.hpp"
 #include "protocols/M17/FrameEncoder.hpp"
 #include "protocols/M17/Interleaver.hpp"
@@ -30,6 +30,7 @@ void FrameDecoder::reset()
     lsfFromLich.clear();
     streamFrame.clear();
     packetFrame.clear();
+    streamErrors = 0;
 }
 
 FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
@@ -214,8 +215,14 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
     }
 
     // A rejected payload is not copied, so the previous stream frame is kept.
-    if (errors < MAX_STREAM_BIT_ERRORS)
+    streamErrors = errors;
+    if (streamAccepted())
         streamFrame = decoded;
+}
+
+bool FrameDecoder::streamAccepted() const
+{
+    return streamErrors < MAX_STREAM_BIT_ERRORS;
 }
 
 bool FrameDecoder::decodeLich(std::array<uint8_t, 6> &segment,
@@ -238,7 +245,7 @@ bool FrameDecoder::decodeLich(std::array<uint8_t, 6> &segment,
         for (size_t j = 0; j < block.size(); j++)
             block[j] = payloadBit(soft, block.size() * i + j);
 
-        uint16_t decoded = golay24_softDecode(block);
+        uint16_t decoded = golay24_softDecode(block.data());
 
         // Unrecoverable error, abort decoding
         if (decoded == 0xFFFF) {

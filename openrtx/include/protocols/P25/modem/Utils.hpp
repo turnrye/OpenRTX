@@ -1,0 +1,112 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef P25_MODEM_UTILS_H
+#define P25_MODEM_UTILS_H
+
+#ifndef __cplusplus
+#error This header is C++ only!
+#endif
+
+#include <cstddef>
+#include <cstdint>
+#include <array>
+#include <assert.h>
+
+namespace P25
+{
+
+/**
+ * Utility function allowing to retrieve the value of a single bit from an
+ * array of bytes. Bits are counted scanning from left to right, thus bit
+ * number zero is the leftmost bit of array[0].
+ */
+template <size_t N>
+inline bool getBit(const std::array<uint8_t, N> &array, const size_t pos)
+{
+    size_t i = pos / 8;
+    size_t j = pos % 8;
+    return (array[i] >> (7 - j)) & 0x01;
+}
+
+/**
+ * Utility function allowing to set the value of a single bit from an array
+ * of bytes. Bits are counted scanning from left to right, thus bit number
+ * zero is the leftmost bit of array[0].
+ */
+template <size_t N>
+inline void setBit(std::array<uint8_t, N> &array, const size_t pos,
+                   const bool bit)
+{
+    size_t i = pos / 8;
+    size_t j = pos % 8;
+    uint8_t mask = 1 << (7 - j);
+    array[i] = (array[i] & ~mask) | (bit ? mask : 0x00);
+}
+
+/**
+ * Compute the hamming distance between two bytes.
+ */
+static inline uint8_t hammingDistance(const uint8_t x, const uint8_t y)
+{
+    return __builtin_popcount(x ^ y);
+}
+
+/**
+ * Compare the 48-bit frame sync at the beginning of a frame against the
+ * expected FS bytes, based on total hamming distance over the six bytes.
+ *
+ * @param frame: byte array whose first six bytes are checked.
+ * @param maxDist: maximum allowed hamming distance, in bits.
+ * @return true if the frame starts with a valid FS.
+ */
+template <size_t N>
+static bool checkFrameSync(const uint8_t *frame,
+                           const std::array<uint8_t, N> &target,
+                           const uint8_t maxDist)
+{
+    static_assert(N == 6, "P25 FS is 48 bits");
+    uint16_t hd = 0;
+    for (size_t i = 0; i < N; i++)
+        hd += hammingDistance(frame[i], target[i]);
+
+    return (hd <= maxDist);
+}
+
+/**
+ * Utility function allowing to set the value of a symbol on an array
+ * of bytes. TIA-102 dibit-to-deviation map: 01 = +3, 00 = +1, 10 = -1,
+ * 11 = -3 (spec polarity; hardware inversion is a platform concern).
+ */
+template <size_t N>
+inline void setSymbol(std::array<uint8_t, N> &array, const size_t pos,
+                      const int8_t symbol)
+{
+    switch (symbol) {
+        case +3:
+            setBit<N>(array, 2 * pos, 0);
+            setBit<N>(array, 2 * pos + 1, 1);
+            break;
+        case +1:
+            setBit<N>(array, 2 * pos, 0);
+            setBit<N>(array, 2 * pos + 1, 0);
+            break;
+        case -1:
+            setBit<N>(array, 2 * pos, 1);
+            setBit<N>(array, 2 * pos + 1, 0);
+            break;
+        case -3:
+            setBit<N>(array, 2 * pos, 1);
+            setBit<N>(array, 2 * pos + 1, 1);
+            break;
+        default:
+            assert("Error: unknown P25 symbol!");
+    }
+}
+
+} /* P25 */
+
+#endif /* P25_MODEM_UTILS_H */

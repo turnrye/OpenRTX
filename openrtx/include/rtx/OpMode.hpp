@@ -84,6 +84,16 @@ public:
     }
 
     /**
+     * Tell what the mode needs from the receive path.
+     *
+     * @return the receive path, the driver's default for a zero field.
+     */
+    virtual struct rxPath rxPath()
+    {
+        return { 0, 0 };
+    }
+
+    /**
      * Check if RX squelch is open.
      *
      * @return true if RX squelch is open.

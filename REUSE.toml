@@ -12,10 +12,34 @@ SPDX-License-Identifier = "GPL-2.0-or-later"
 SPDX-FileCopyrightText = "Terraneo Federico"
 precedence = "override"
 
+# The text font blobs embed Ubuntu glyphs (text) and FontAwesome glyphs (icons).
 [[annotations]]
-path = "openrtx/include/fonts/adafruit/**/*"
-SPDX-License-Identifier = "Ubuntu-font-1.0"
-SPDX-FileCopyrightText = "2012 Adafruit Industries"
+path = "openrtx/fonts/ubuntu_*.bin"
+SPDX-License-Identifier = "Ubuntu-font-1.0 AND OFL-1.1"
+SPDX-FileCopyrightText = [
+    "2010-2011 Canonical Ltd.",
+    "Fonticons, Inc.",
+]
+precedence = "override"
+
+# The icon font blobs embed the M17 project logo, Ubuntu's Latin-1 supplement
+# and ellipsis, and the FontAwesome backspace glyph (scripts/gen_fonts.sh).
+[[annotations]]
+path = "openrtx/fonts/icons_*.bin"
+SPDX-License-Identifier = "GPL-3.0-only AND Ubuntu-font-1.0 AND OFL-1.1"
+SPDX-FileCopyrightText = [
+    "M17 Project",
+    "2010-2011 Canonical Ltd.",
+    "Fonticons, Inc.",
+]
+precedence = "override"
+
+# The M17 project logo, as distributed in M17-Project/ref-dash
+# (images/m17_logo.svg) under GPL-3.0.
+[[annotations]]
+path = "openrtx/fonts/m17_logo.svg"
+SPDX-License-Identifier = "GPL-3.0-only"
+SPDX-FileCopyrightText = "M17 Project"
 precedence = "override"
 
 # This section is for OpenRTX sources that cannot have comments in them, like `json` files
@@ -27,8 +51,12 @@ path = [
     "voiceprompts.vpc",
     "osx.txt",
     "tests/unit/assets/**/*",
+    "tests/e2e/golden/**/*",
+    "tests/e2e/*.rtxc",
     "README.md",
     "CONTRIBUTING.md",
+    "openrtx/src/locale/**/*",
+    "docs/**/*",
     "99-openrtx.rules",
     ".github/**/*",
     ".devcontainer/**/*",
@@ -38,37 +66,16 @@ path = [
     "subprojects/catch2.wrap",
     "subprojects/radio_tool.wrap",
     "subprojects/codec2.wrap",
+    "subprojects/imbe_vocoder.wrap",
+    "subprojects/libtetra.wrap",
+    "subprojects/mbelib_fx.wrap",
+    "subprojects/openacelp.wrap",
     "subprojects/XPowersLib.wrap",
     "scripts/uf2families.json",
-    "scripts/generate_symbols.py",
 ]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 SPDX-FileCopyrightText = "OpenRTX Contributors"
 
-# This section is for font glyph sources that were taken from Pictogrammers
-[[annotations]]
-path = [
-    "openrtx/include/fonts/symbols/sources/access-point.svg",
-    "openrtx/include/fonts/symbols/sources/access-point.svg",
-    "openrtx/include/fonts/symbols/sources/alpha-m-box-outline.svg",
-    "openrtx/include/fonts/symbols/sources/call-made.svg",
-    "openrtx/include/fonts/symbols/sources/call-received.svg",
-    "openrtx/include/fonts/symbols/sources/cog.svg",
-    "openrtx/include/fonts/symbols/sources/crosshairs-gps.svg",
-    "openrtx/include/fonts/symbols/sources/crosshairs.svg",
-    "openrtx/include/fonts/symbols/sources/lock.svg",
-    "openrtx/include/fonts/symbols/sources/network.svg",
-    "openrtx/include/fonts/symbols/sources/transmission-tower.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-1.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-2.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-3.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-4.svg",
-    "openrtx/include/fonts/symbols/sources/mail.svg"
-]
-SPDX-License-Identifier = "Apache-2.0"
-SPDX-FileCopyrightText = "Pictogrammers"
-
-# This section is for font glyph sources that were taken from Pictogrammers
 [[annotations]]
 path = "lib/qdec/**/*"
 SPDX-License-Identifier = "MIT"
@@ -147,8 +154,3 @@ path = [
 ]
 SPDX-License-Identifier = "GPL-2.0-or-later"
 SPDX-FileCopyrightText = "Roger VK3KYY"
-
-[[annotations]]
-path = "lib/QRCode/**/*"
-SPDX-License-Identifier = "MIT"
-SPDX-FileCopyrightText = "Richard Moore"

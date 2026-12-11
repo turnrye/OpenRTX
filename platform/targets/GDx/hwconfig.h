@@ -47,4 +47,8 @@ extern const struct spiDevice c6000_spi;
 }
 #endif
 
+/* Keypad keys */
+#define CONFIG_KBD_HAS_ARROWS
+#define CONFIG_KBD_HAS_NUMERIC
+
 #endif /* HWCONFIG_H */

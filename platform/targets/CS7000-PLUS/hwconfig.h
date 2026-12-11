@@ -36,6 +36,7 @@ extern const struct spiCustomDevice det_spi;
 extern const struct spiCustomDevice pll_spi;
 extern const struct spiDevice flash_spi;
 extern const struct spiDevice c6000_spi;
+extern const struct spiDevice voc_spi;
 extern const struct gpioDev extGpio;
 extern const struct ak2365a detector;
 extern const struct sky73210 pll;
@@ -48,6 +49,12 @@ extern const struct gpsDevice gps;
 /* Screen pixel format */
 #define CONFIG_PIX_FMT_RGB565
 
+/* Draw the screen 16 rows at a time instead of keeping a framebuffer */
+#define CONFIG_GFX_BAND_ROWS 16
+
+/* Draw text with the anti-aliased fonts */
+#define CONFIG_FONT_AA
+
 /* Screen has adjustable brightness */
 #define CONFIG_SCREEN_BRIGHTNESS
 
@@ -57,6 +64,21 @@ extern const struct gpsDevice gps;
 
 /* Device supports M17 mode */
 #define CONFIG_M17
+
+/* Device supports D-STAR mode, on the M17 baseband path */
+#define CONFIG_DSTAR
+
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
+/* P25 modem tuning, measured on the bench */
+#define CONFIG_P25_TX_PREAMBLE OpMode_P25::PREAMBLE_KENWOOD_SHORT
+#define CONFIG_P25_TX_LEVEL 162
+#define CONFIG_P25_TX_INVERT true
+#define CONFIG_P25_RX_INVERT false
+
+/* Device supports DMR mode */
+#define CONFIG_DMR
 
 /* Device has a GPS chip */
 #define CONFIG_GPS
@@ -70,17 +92,40 @@ extern const struct gpsDevice gps;
 #define CONFIG_VIBRATION
 
 /* Microphone audio input */
-#define CONFIG_MIC_GAIN 32
+#define CONFIG_MIC_GAIN 45
 #define CONFIG_MIC_OVERSAMPLE 6
+#define CONFIG_MIC_AGC
+/* Its usual talker arrives about 15 dB under the AGC's target at gain 32 */
+#define CONFIG_MIC_AGC_START_DB 12.0f
+
+/* CAT control over the USB virtual COM port */
+#define CONFIG_CAT
+
+/* TEST ONLY: software entry into the Connect Systems bootloader's robot mode */
+#define CONFIG_BOOTLOADER_ENTRY
+extern const struct chardev_ops cat_chardev;
+
+/* Decoded voice gain, so M17 plays as loud as FM */
+#define CONFIG_CODEC_DECODE_GAIN 2
 
 #ifdef __cplusplus
 }
 #endif
 
-/* Message inbox and M17 SMS. */
+/* Message inbox, M17 SMS, DMR text messages and P25 SMS. */
 #define CONFIG_MESSAGES
 #define CONFIG_MESSAGES_MAX_ENTRIES 64
 #define CONFIG_MESSAGES_POOL_BYTES 6400
 #define CONFIG_M17_SMS
+#define CONFIG_DMR_TEXT
+#define CONFIG_P25_SMS
+
+/* Station list: stations heard on any carrier, in RAM. */
+#define CONFIG_STATIONS
+#define CONFIG_STATIONS_MAX 64
+
+/* Keypad keys */
+#define CONFIG_KBD_HAS_NUMERIC
+#define CONFIG_KBD_SPACE_ON_HASH
 
 #endif /* HWCONFIG_H */

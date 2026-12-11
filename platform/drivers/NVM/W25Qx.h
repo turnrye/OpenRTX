@@ -89,6 +89,15 @@ void W25Qx_terminate(const struct nvmDevice *dev);
 void W25Qx_wakeup(const struct nvmDevice *dev);
 
 /**
+ * Reset the flash chip to its power-on state with the Enable Reset (66h) and
+ * Reset Device (99h) commands: 3-byte addressing, not powered down. A write or
+ * erase in progress is aborted. The chip takes up to 30us (tRST) before it
+ * accepts another command. Winbond W25Q256JV datasheet, "Enable Reset (66h)
+ * and Reset Device (99h)" and the AC characteristics table (tRST).
+ */
+void W25Qx_reset(const struct nvmDevice *dev);
+
+/**
  * Put flash chip in low power mode.
  */
 void W25Qx_sleep(const struct nvmDevice *dev);

@@ -1,34 +1,32 @@
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
- * 
+ *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef MODULATOR_H
-#define MODULATOR_H
+#ifndef M17_MODULATOR_H
+#define M17_MODULATOR_H
 
 #ifndef __cplusplus
 #error This header is C++ only!
 #endif
 
-#include "core/audio_stream.h"
-#include "protocols/M17/PwmCompensator.hpp"
 #include "protocols/M17/Constants.hpp"
-#include "core/audio_path.h"
+#include "protocols/M17/Datatypes.hpp"
+#include "protocols/modem/FskModulator.hpp"
+#include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <array>
 
 namespace M17
 {
 
 /**
- * Modulator device for M17 protocol.
+ * Modulator device for M17 protocol: the FSK modulator with the M17 root
+ * raised cosine, a frame at a time.
  */
 class Modulator
 {
 public:
-
     /**
      * Constructor.
      */
@@ -57,7 +55,7 @@ public:
     bool start();
 
     /**
-     * Send an 80ms long transmission preamble.
+     * Send a 160ms long transmission preamble.
      */
     void sendPreamble();
 
@@ -66,10 +64,8 @@ public:
      * a given block of data.
      *
      * @param frame: M17 frame to be sent.
-     * @param isLast: flag signalling that current block is the last one being
-     * transmitted.
      */
-    void sendFrame(const frame_t& frame);
+    void sendFrame(const frame_t &frame);
 
     /**
      * Terminate baseband transmission.
@@ -83,38 +79,26 @@ public:
      */
     void invertPhase(const bool status);
 
+    /**
+     * Give the baseband to a function as well, a frame at a time, for a host
+     * to see it.
+     *
+     * @param sink: the function, or nullptr for none.
+     * @param context: pointer handed to the function.
+     */
+    void setSampleSink(Modem::BasebandOutput::SampleSink sink, void *context);
+
 private:
-
-    /**
-     * Generate baseband stream from symbol stream.
-     */
-    void symbolsToBaseband();
-
-    /**
-     * Emit the baseband stream towards the output stage, platform dependent.
-     */
-    void sendBaseband();
-
-    static constexpr size_t TX_SAMPLE_RATE     = 48000;
+    static constexpr size_t TX_SAMPLE_RATE = 48000;
     static constexpr size_t SAMPLES_PER_SYMBOL = TX_SAMPLE_RATE / SYMBOL_RATE;
-    static constexpr size_t FRAME_SAMPLES      = FRAME_SYMBOLS * SAMPLES_PER_SYMBOL;
+    static constexpr size_t PREAMBLE_SYMBOLS = 4 * FRAME_SYMBOLS;
+    static constexpr size_t RRC_TAPS = 81;
+    static constexpr float RRC_GAIN = 23000.0f;
 
-    static constexpr float  RRC_GAIN          = 23000.0f;
-    static constexpr float  RRC_OFFSET        = 0.0f;
-
-    std::array< int8_t, FRAME_SYMBOLS > symbols;
-    std::unique_ptr< int16_t[] > baseband_buffer;  ///< Buffer for baseband audio handling.
-    stream_sample_t              *idleBuffer;      ///< Half baseband buffer, free for processing.
-    streamId                     outStream;        ///< Baseband output stream ID.
-    pathId                       outPath;          ///< Baseband output path ID.
-    bool                         txRunning;        ///< Transmission running.
-    bool                         invPhase;        ///< Invert signal phase
-
-    #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
-    PwmCompensator pwmComp;
-    #endif
+    /// A frame is a chunk: one goes out for every frame sent.
+    Modem::FskModulator<FRAME_SYMBOLS, SAMPLES_PER_SYMBOL, RRC_TAPS> modulator;
 };
 
 } /* M17 */
 
-#endif /* MODULATOR_H */
+#endif /* M17_MODULATOR_H */

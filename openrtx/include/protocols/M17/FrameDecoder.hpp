@@ -94,6 +94,29 @@ public:
         return packetFrame;
     }
 
+    /**
+     * Get the coded bits of the last stream frame that differ from its
+     * payload encoded again: the bit errors of the channel, out of
+     * STREAM_CODED_BITS.
+     *
+     * @return the bit errors of the last stream frame.
+     */
+    uint16_t getStreamErrors() const
+    {
+        return streamErrors;
+    }
+
+    /**
+     * Check whether the payload of the last stream frame was accepted: one
+     * with too many bit errors is a decode of noise, and dropped.
+     *
+     * @return true if it was accepted.
+     */
+    bool streamAccepted() const;
+
+    /// Coded bits of the payload of a stream frame, the LICH excluded.
+    static constexpr size_t STREAM_CODED_BITS = 272;
+
 private:
     /**
      * Determine frame type by searching which syncword among the standard M17
@@ -156,6 +179,8 @@ private:
     static constexpr size_t LICH_BLOCKS = 4;
     static constexpr size_t PAYLOAD_BITS = (2 * FRAME_SYMBOLS) - SYNC_BITS;
     static constexpr size_t STREAM_BITS = PAYLOAD_BITS - LICH_BITS;
+    static_assert(STREAM_BITS == STREAM_CODED_BITS,
+                  "a stream frame carries 272 coded payload bits");
     static constexpr uint8_t MAX_SYNC_HAMM_DISTANCE = 4;
     static constexpr uint16_t MAX_STREAM_BIT_ERRORS = 20;
 
@@ -165,6 +190,7 @@ private:
     StreamFrame streamFrame;    ///< Latest stream dat frame received.
     PacketFrame packetFrame;    ///< Latest packet data frame received.
     SoftViterbi viterbi;        ///< Soft-decision Viterbi decoder.
+    uint16_t streamErrors = 0;  ///< Bit errors of the last stream frame.
 };
 
 } // namespace M17

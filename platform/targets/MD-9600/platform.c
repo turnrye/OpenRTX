@@ -20,6 +20,7 @@
 #include "drivers/GPS/gps_stm32.h"
 #include "drivers/chSelector/chSelector.h"
 #include "core/gps.h"
+#include "flash.h"
 
 static hwInfo_t hwInfo;
 static bool pwrBtnPressed = true;   // Power button status at the previous call
@@ -78,6 +79,30 @@ void platform_terminate()
      * MD-9600 does not have a proper power on/off mechanism and the MCU is
      * always powered. Thus, for turn off, perform a system reset.
      */
+    NVIC_SystemReset();
+    while(1) ;
+}
+
+void platform_enterBootloader()
+{
+    /*
+     * The TYT bootloader has no software entry: it stays in DFU only when the
+     * keys are held at power on or when the application's initial stack
+     * pointer fails (SP & 0x2FFE0000) == 0x20000000. Clear the stack pointer's
+     * top byte at 0x0800C003 (programming only clears bits, no erase needed)
+     * and reset. The next firmware write restores it. The bootloader in
+     * sectors 0-2 is never touched.
+     *
+     * Approach from RadioFoundry, docs/spec/hardware-dm1701.md section 15.4.
+     */
+    static const uint32_t SP_TOP_ADDR = 0x0800C003;
+    static const uint8_t  spTop       = 0x00;
+
+    gpio_clearPin(PWR_SW);
+    __disable_irq();
+
+    flash_write(SP_TOP_ADDR, &spTop, 1);
+
     NVIC_SystemReset();
     while(1) ;
 }

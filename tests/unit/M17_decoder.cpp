@@ -20,6 +20,7 @@
 #include "protocols/M17/Datatypes.hpp"
 #include "protocols/M17/LinkSetupFrame.hpp"
 #include "protocols/M17/Utils.hpp"
+#include "protocols/modem/Fsk4.hpp"
 
 using namespace M17;
 
@@ -120,7 +121,7 @@ static void demodulate(std::mt19937 &rng, const double sigma,
     static constexpr int32_t UNIT = 1000;
 
     for (size_t i = 0; i < FRAME_SYMBOLS; i++) {
-        float level = byteToSymbols(frame[i / 4])[i % 4];
+        float level = Modem::byteToSymbols(frame[i / 4])[i % 4];
         if ((i >= SYNCWORD_SYMBOLS) && (sigma > 0.0))
             level += static_cast<float>(sigma * gaussian(rng));
         float x = std::max(-32768.0f, std::min(32767.0f, level * UNIT));
@@ -165,6 +166,8 @@ TEST_CASE("Soft decoder accepts a noisy but decodable stream frame",
         REQUIRE(
             memcmp(dec.getStreamFrame().data(), payload.data(), payload.size())
             == 0);
+        REQUIRE(dec.streamAccepted());
+        REQUIRE(dec.getStreamErrors() < FrameDecoder::STREAM_CODED_BITS);
     }
 }
 
@@ -183,6 +186,7 @@ TEST_CASE("Soft decoder rejects a stream payload decoded from noise",
         payload_t before;
         memcpy(before.data(), dec.getStreamFrame().data(), before.size());
         REQUIRE(dec.decodeFrame(soft) == FrameType::STREAM);
+        REQUIRE(dec.streamAccepted() == false);
         REQUIRE(
             memcmp(dec.getStreamFrame().data(), before.data(), before.size())
             == 0);
@@ -211,6 +215,7 @@ TEST_CASE("Clean symbols slice to fully confident soft bits and decode",
         REQUIRE(
             memcmp(dec.getStreamFrame().data(), payload.data(), payload.size())
             == 0);
+        REQUIRE(dec.getStreamErrors() == 0);
     }
 }
 

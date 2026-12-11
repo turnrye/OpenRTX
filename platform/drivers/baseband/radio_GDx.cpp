@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/radio.h"
+#include <errno.h>
 #include "interfaces/nvmem.h"
 #include "peripherals/gpio.h"
 #include "calibration/calibInfo_GDx.h"
@@ -90,7 +91,7 @@ void radio_terminate()
     SIM->SCGC6 &= ~SIM_SCGC6_DAC0_MASK;
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     switch(mode)
     {
@@ -111,6 +112,8 @@ void radio_setOpmode(const enum opmode mode)
         default:
             break;
     }
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()
@@ -360,4 +363,13 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return radioStatus;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    (void) path;
+    (void) calibration;
+
+    return -ENOTSUP;
 }

@@ -10,6 +10,22 @@
 #include "rtx/rtx.h"
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
+#include "rtx/OpMode_DMR.hpp"
+#include "rtx/TxTimeout.hpp"
+#include "core/baseband_capture.h"
+#ifdef CONFIG_P25
+#include "rtx/OpMode_P25.hpp"
+#endif
+#ifdef CONFIG_DSTAR
+#include "rtx/OpMode_DSTAR.hpp"
+#endif
+#ifdef CONFIG_TETRA
+#include "rtx/OpMode_TETRA.hpp"
+#endif
+
+#include <atomic>
+#include "interfaces/platform.h"
+#include "interfaces/delays.h"
 
 static pthread_mutex_t *cfgMutex; // Mutex for incoming config messages
 static const rtxStatus_t *newCnf; // Pointer for incoming config messages
@@ -17,12 +33,39 @@ static rtxStatus_t rtxStatus;     // RTX driver status
 static rssi_t rssi;               // Current RSSI in dBm
 static bool reinitFilter;         // Flag for RSSI filter re-initialisation
 
-static OpMode *currMode;          // Pointer to currently active opMode handler
 static OpMode noMode;             // Empty opMode handler for opmode::NONE
 static OpMode_FM fmMode;          // FM mode handler
 #ifdef CONFIG_M17
 static OpMode_M17 m17Mode;        // M17 mode handler
 #endif
+#ifdef CONFIG_DMR
+static OpMode_DMR dmrMode; // DMR mode handler
+#endif
+#ifdef CONFIG_P25
+static OpMode_P25 p25Mode; // P25 mode handler
+#endif
+#ifdef CONFIG_DSTAR
+static OpMode_DSTAR dstarMode; // D-STAR mode handler
+#endif
+#ifdef CONFIG_TETRA
+static OpMode_TETRA tetraMode; // TETRA mode handler
+#endif
+
+/* Currently active opMode handler, valid before rtx_init(): the UI thread
+ * may read the squelch before the rtx thread has started. */
+static OpMode *currMode = &noMode;
+
+static std::atomic<bool> pttHeld(false);      // PTT held by a remote controller
+static std::atomic<uint32_t> pttHeldUntil(0); // End of the hold, from getTick()
+
+static TxTimeout txTimeout;                   // Transmit timeout of every mode
+
+// Milliseconds in a second, the unit of the transmit timeout
+static constexpr uint32_t MS_PER_S = 1000;
+static std::atomic<bool> txTimedOut(false); // The timeout withdrew the PTT
+static std::atomic<bool> monitor(false);    // Monitor squelch asked for
+
+static bool pttHoldRunning();
 
 void rtx_init(pthread_mutex_t *m)
 {
@@ -41,6 +84,7 @@ void rtx_init(pthread_mutex_t *m)
     rtxStatus.txFrequency = 430000000;
     rtxStatus.txPower = 0.0f;
     rtxStatus.sqlLevel = 1;
+    rtxStatus.txTimeout = 0;
     rtxStatus.rxToneEn = 0;
     rtxStatus.rxTone = 0;
     rtxStatus.txToneEn = 0;
@@ -93,16 +137,44 @@ const rtxStatus_t *rtx_getStatus()
     return &rtxStatus;
 }
 
+/**
+ * Time the transmission against the transmit timeout. Once it runs into it
+ * the PTT is withdrawn, so the operating mode ends the transmission as on a
+ * release, and a remote controller's hold is dropped.
+ */
+static void updateTxTimeout()
+{
+    bool ptt = pttHoldRunning() || platform_getPttStatus();
+    bool transmitting = (rtxStatus.opStatus == TX);
+    uint32_t limit = rtxStatus.txTimeout * MS_PER_S;
+
+    if (txTimeout.update(getTick(), ptt, transmitting, limit))
+        pttHeld = false;
+
+    txTimedOut = txTimeout.expired();
+}
+
+uint32_t rtx_txTimeLeft()
+{
+    return txTimeout.remaining(getTick(), rtxStatus.txTimeout * MS_PER_S);
+}
+
 void rtx_task()
 {
     // Check if there is a pending new configuration and, in case, read it.
     bool reconfigure = false;
     if (pthread_mutex_trylock(cfgMutex) == 0) {
         if (newCnf != NULL) {
-            // Copy new configuration and override opStatus flags
+            // Copy new configuration and override opStatus flags, the
+            // directed call heard (the UI tells a new call by its sequence)
+            // and the receive path, which the opMode sets
             uint8_t tmp = rtxStatus.opStatus;
+            const struct callRx heard = rtxStatus.callRx;
+            struct rxPath path = rtxStatus.rxPath;
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
+            rtxStatus.callRx = heard;
+            rtxStatus.rxPath = path;
 
             reconfigure = true;
             newCnf = NULL;
@@ -130,27 +202,67 @@ void rtx_task()
          * - enable the new mode handler
          */
         if (currMode->getID() != rtxStatus.opMode) {
-            // Forward opMode change also to radio driver
-            radio_setOpmode(static_cast<enum opmode>(rtxStatus.opMode));
+            OpMode *newMode;
+
+            switch (rtxStatus.opMode) {
+                case OPMODE_NONE:
+                    newMode = &noMode;
+                    break;
+                case OPMODE_FM:
+                    newMode = &fmMode;
+                    break;
+#ifdef CONFIG_M17
+                case OPMODE_M17:
+                    newMode = &m17Mode;
+                    break;
+#endif
+#ifdef CONFIG_DMR
+                case OPMODE_DMR:
+                    newMode = &dmrMode;
+                    break;
+#endif
+#ifdef CONFIG_P25
+                case OPMODE_P25:
+                    newMode = &p25Mode;
+                    break;
+#endif
+#ifdef CONFIG_DSTAR
+                case OPMODE_DSTAR:
+                    newMode = &dstarMode;
+                    break;
+#endif
+#ifdef CONFIG_TETRA
+                case OPMODE_TETRA:
+                    newMode = &tetraMode;
+                    break;
+#endif
+                default:
+                    newMode = &noMode;
+            }
+
+            // Forward opMode change also to radio driver. A mode without
+            // handler in this build (e.g. a DMR channel from a vendor
+            // codeplug without DMR support) must not switch the radio to
+            // its signal path: the radio would be deaf.
+            // The radio refuses a mode whose receive path it cannot set
+            // up: run no mode rather than one that cannot receive.
+            rtxStatus.rxPath = newMode->rxPath();
+            if (radio_setOpmode(newMode->getID()) < 0) {
+                newMode = &noMode;
+                rtxStatus.rxPath = newMode->rxPath();
+                radio_setOpmode(OPMODE_NONE);
+            }
 
             currMode->disable();
             rtxStatus.opStatus = OFF;
 
-            switch (rtxStatus.opMode) {
-                case OPMODE_NONE:
-                    currMode = &noMode;
-                    break;
-                case OPMODE_FM:
-                    currMode = &fmMode;
-                    break;
-#ifdef CONFIG_M17
-                case OPMODE_M17:
-                    currMode = &m17Mode;
-                    break;
+#ifdef CONFIG_CAT_DEBUG
+            // A baseband recording belongs to the mode left
+            basebandCapture_free();
 #endif
-                default:
-                    currMode = &noMode;
-            }
+
+            rtxStatus.callRx.active = 0;
+            currMode = newMode;
 
             currMode->enable();
         }
@@ -194,6 +306,8 @@ void rtx_task()
         reinitFilter = true;
     }
 
+    updateTxTimeout();
+
     /*
      * Forward the periodic update step to the currently active opMode handler.
      * Call is placed after RSSI update to allow handler's code have a fresh
@@ -210,6 +324,73 @@ rssi_t rtx_getRssi()
 bool rtx_rxSquelchOpen()
 {
     return currMode->rxSquelchOpen();
+}
+
+/**
+ * Check whether a remote controller holds the PTT, ending a hold whose time
+ * limit has passed.
+ *
+ * @return true while the hold runs.
+ */
+static bool pttHoldRunning()
+{
+    if (pttHeld == false)
+        return false;
+
+    // Wrap-safe: the end of the hold is close ahead of now
+    uint32_t now = static_cast<uint32_t>(getTick());
+    int32_t left = static_cast<int32_t>(pttHeldUntil - now);
+    if (left > 0)
+        return true;
+
+    pttHeld = false;
+    return false;
+}
+
+bool rtx_pttActive()
+{
+    if (txTimedOut)
+        return false;
+
+    if (pttHoldRunning())
+        return true;
+
+    return platform_getPttStatus();
+}
+
+bool rtx_txTimedOut()
+{
+    return txTimedOut;
+}
+
+int rtx_holdPtt(const long long until)
+{
+    // The PTT gate of release-v0.5.0: RX-only channels and the UI's menus
+    if (rtxStatus.pttDisable != 0)
+        return -EPERM;
+
+    // The time limit counts from the first hold
+    if (pttHoldRunning() == false) {
+        pttHeldUntil = static_cast<uint32_t>(until);
+        pttHeld = true;
+    }
+
+    return 0;
+}
+
+void rtx_releasePtt()
+{
+    pttHeld = false;
+}
+
+void rtx_setMonitor(const bool on)
+{
+    monitor = on;
+}
+
+bool rtx_monitorActive()
+{
+    return monitor;
 }
 
 int rtx_addPacketRx(struct pktDesc *packet)

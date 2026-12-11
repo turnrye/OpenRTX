@@ -42,11 +42,30 @@ void radio_init(const rtxStatus_t *rtxState);
 void radio_terminate();
 
 /**
- * Set current operating mode.
+ * Set current operating mode. The rtx thread sets the receive path the mode
+ * needs, rxPath in the configuration, before calling it; the driver picks
+ * its IF filter and detector level from it, never from the mode itself.
  *
  * @param mode: new operating mode.
+ * @return 0 on success, -ENOTSUP if the radio cannot receive with the
+ * receive path the mode needs.
  */
-void radio_setOpmode(const enum opmode mode);
+int radio_setOpmode(const enum opmode mode);
+
+struct dqpskCalibration;
+
+/**
+ * Calibration of a receive path, for a demodulator that needs to know the
+ * radio's IF filter and FM detector: see struct dqpskCalibration. It is
+ * data the radio measured, not a property of a mode.
+ *
+ * @param path: the receive path, as the mode states it.
+ * @param calibration: the calibration, valid while the firmware runs.
+ * @return 0 on success, -ENOTSUP if the radio has no calibration for the
+ * receive path.
+ */
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration);
 
 /**
  * Check if digital squelch is opened, that is if a CTC/DCS code is being
@@ -82,6 +101,17 @@ void radio_enableTx();
  * and digital squelch.
  */
 void radio_disableRtx();
+
+/**
+ * Switch the transmitter power amplifier off and back on while transmitting,
+ * leaving the synthesiser and the modulation path running, for protocols
+ * transmitting in a timeslot. Provided by the targets defining
+ * CONFIG_RADIO_PA_KEYING. Call only between radio_enableTx() and
+ * radio_disableRtx().
+ *
+ * @param enable: true to switch the amplifier on.
+ */
+void radio_setPa(bool enable);
 
 /**
  * Update configuration of the radio module to match the one currently described

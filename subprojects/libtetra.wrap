@@ -1,0 +1,8 @@
+[wrap-git]
+url = https://github.com/sp5wwp/libtetra.git
+revision = 34944fd5f10e47710aa4bd347846e28c36464b42
+patch_directory = libtetra
+diff_files = libtetra/openrtx_events.patch
+
+[provide]
+dependency_names = libtetra

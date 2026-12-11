@@ -1,0 +1,496 @@
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Make the receiver report what a mobile station needs to transmit: the
+basic link headers that number or acknowledge, the broadcasts with the
+random access parameters, the slot granting element and the slot being
+received. For the base station side of the tests, the uplink receiver
+reports the capacity a mobile asks for. The direct mode receiver
+reports every message with its source and frame countdown. Both
+receivers count the blocks of each logical channel.
+
+--- a/include/tetra/tetra_common.h
++++ b/include/tetra/tetra_common.h
+@@ -335,6 +335,8 @@
+     enum tetra_proto proto;
+     uint8_t type;        /**< Protocol specific PDU type. */
+     uint32_t addr;       /**< MAC layer address (destination). */
++    uint32_t src;        /**< OpenRTX: DMO source address, else 0. */
++    uint8_t countdown;   /**< OpenRTX: DMO frame countdown element. */
+     bool encrypted;      /**< Content is encrypted, not parsed. */
+     const uint8_t *data; /**< Packed PDU, starting at the PDU type. */
+     uint16_t nbits;
+--- a/include/tetra/tetra_dmo.h
++++ b/include/tetra/tetra_dmo.h
+@@ -63,6 +63,10 @@
+     bool cand;
+     uint16_t idle_slots;
+     uint32_t crc_ok; /* blocks that passed their CRC */
++    /* OpenRTX: blocks of each logical channel that decoded and that did
++     * not, indexed by enum tetra_dmo_channel. Wrap. */
++    uint32_t ch_ok[3];
++    uint32_t ch_bad[3];
+     uint32_t slot_start;
+     uint32_t cand_start;
+     struct tetra_time t;
+@@ -194,6 +198,18 @@
+ bool tetra_dmo_locked(const struct tetra_dmo_rx *rx);
+ 
+ /**
++ * \brief OpenRTX: the slot being received, for a station that transmits
++ * in step with the master it hears.
++ *
++ * @param rx: receiver context.
++ * @param time: slot and frame of the slot coming in.
++ * @param bits: bits received since that slot started.
++ * @return false while no DM timing reference is held.
++ */
++bool tetra_dmo_slot_time(const struct tetra_dmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits);
++
++/**
+  * \brief Number of blocks that passed their CRC since initialisation.
+  *
+  * @param rx: receiver context.
+@@ -201,6 +217,25 @@
+  */
+ uint32_t tetra_dmo_crc_ok(const struct tetra_dmo_rx *rx);
+ 
++/** OpenRTX: logical channels of a direct mode channel counted apart. */
++enum tetra_dmo_channel {
++    TETRA_DMO_CH_SCH_S, /**< Synchronisation block of a sync burst. */
++    TETRA_DMO_CH_SCH_H, /**< Half slot signalling. */
++    TETRA_DMO_CH_SCH_F, /**< Full slot signalling. */
++};
++
++/**
++ * \brief Blocks of a logical channel since tetra_dmo_init() (OpenRTX).
++ *
++ * @param rx: receiver context.
++ * @param ch: the logical channel.
++ * @param ok: blocks whose checksum passed.
++ * @param bad: blocks whose checksum failed.
++ */
++void tetra_dmo_channel_counts(const struct tetra_dmo_rx *rx,
++                              enum tetra_dmo_channel ch, uint32_t *ok,
++                              uint32_t *bad);
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/include/tetra/tetra_tmo.h
++++ b/include/tetra/tetra_tmo.h
+@@ -201,6 +201,10 @@
+      * caller to tell a working lock from one that keeps the burst timing
+      * but decodes nothing. Wraps. */
+     uint32_t crc_ok;
++    /* OpenRTX: blocks of each logical channel that decoded and that did
++     * not, indexed by enum tetra_tmo_channel. Wrap. */
++    uint32_t ch_ok[4];
++    uint32_t ch_bad[4];
+     /* Re-alignment while locked: slots since a block last passed its CRC,
+      * crc_ok then, and the sync burst being checked off the slot grid. */
+     uint32_t crc_seen;
+@@ -326,6 +330,29 @@
+  */
+ uint32_t tetra_tmo_crc_ok(const struct tetra_tmo_rx *rx);
+ 
++/** OpenRTX: logical channels of the downlink counted apart. */
++enum tetra_tmo_channel {
++    TETRA_TMO_CH_BSCH,   /**< Synchronisation block of a sync burst. */
++    TETRA_TMO_CH_SCH_HD, /**< Half slot signalling. */
++    TETRA_TMO_CH_SCH_F,  /**< Full slot signalling. */
++    TETRA_TMO_CH_AACH,   /**< Access assignment of a slot. */
++};
++
++/**
++ * \brief Blocks of a logical channel since tetra_tmo_init() (OpenRTX).
++ *
++ * Tells signalling that fails where the lock holds: a full slot block
++ * lost where half slot blocks pass, for one. Both counts wrap.
++ *
++ * @param rx: receiver context.
++ * @param ch: the logical channel.
++ * @param ok: blocks whose checksum passed.
++ * @param bad: blocks whose checksum failed.
++ */
++void tetra_tmo_channel_counts(const struct tetra_tmo_rx *rx,
++                              enum tetra_tmo_channel ch, uint32_t *ok,
++                              uint32_t *bad);
++
+ /**
+  * \brief Times the slot grid was moved onto a sync burst of the cell found
+  * off the grid, after a jump in the symbol stream. Wraps.
+@@ -361,6 +388,18 @@
+  */
+ bool tetra_tmo_locked(const struct tetra_tmo_rx *rx);
+ 
++/**
++ * \brief The slot being received (OpenRTX): what a mobile station times its
++ * uplink by.
++ *
++ * @param rx: receiver context.
++ * @param time: number of the slot whose bits are coming in.
++ * @param bits: bits received since that slot started.
++ * @return false while not locked.
++ */
++bool tetra_tmo_slot_time(const struct tetra_tmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits);
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/src/dmo_rx.c
++++ b/src/dmo_rx.c
+@@ -68,11 +68,40 @@
+     return rx->locked;
+ }
+ 
++bool tetra_dmo_slot_time(const struct tetra_dmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits)
++{
++    if (!rx->locked)
++        return false;
++    *time = rx->t;
++    time->mn = 0;
++    *bits = (int32_t)(rx->core.wr - rx->slot_start);
++    return true;
++}
++
+ uint32_t tetra_dmo_crc_ok(const struct tetra_dmo_rx *rx)
+ {
+     return rx->crc_ok;
+ }
+ 
++void tetra_dmo_channel_counts(const struct tetra_dmo_rx *rx,
++                              enum tetra_dmo_channel ch, uint32_t *ok,
++                              uint32_t *bad)
++{
++    *ok = rx->ch_ok[ch];
++    *bad = rx->ch_bad[ch];
++}
++
++static bool count_block(struct tetra_dmo_rx *rx, enum tetra_dmo_channel ch,
++                        bool ok)
++{
++    if (ok)
++        rx->ch_ok[ch]++;
++    else
++        rx->ch_bad[ch]++;
++    return ok;
++}
++
+ /*
+  * A block passed its CRC: the channel is there. A training sequence alone
+  * does not tell, a TMO downlink has the same ones.
+@@ -114,7 +143,9 @@
+     int8_t *sb = rx->ws.in;
+ 
+     rxcore_copy(&rx->core, s + DMO_DSB_SB, sb, 120);
+-    if (!lmac_decode(&rx->ws, LMAC_SCH_S, sb, tetra_scramb_init(0), rx->blk[0]))
++    if (!count_block(rx, TETRA_DMO_CH_SCH_S,
++                     lmac_decode(&rx->ws, LMAC_SCH_S, sb, tetra_scramb_init(0),
++                                 rx->blk[0])))
+         return false;
+     /*
+      * A TMO synchronisation burst looks the same: system code 0xxx
+@@ -130,7 +161,9 @@
+     if (!decode_sch_s(rx, s))
+         return;
+     rxcore_copy(&rx->core, s + DMO_DSB_BLK2, b, 216);
+-    if (!lmac_decode(&rx->ws, LMAC_SCH_H, b, tetra_scramb_init(0), rx->blk[1]))
++    if (!count_block(rx, TETRA_DMO_CH_SCH_H,
++                     lmac_decode(&rx->ws, LMAC_SCH_H, b, tetra_scramb_init(0),
++                                 rx->blk[1])))
+         return;
+     alive(rx);
+     /* DMAC-SYNC spans SCH/S (60 bits) and SCH/H (124 bits). */
+@@ -152,7 +185,9 @@
+     int8_t *b = rx->ws.in;
+ 
+     rxcore_copy(&rx->core, pos, b, 216);
+-    if (!lmac_decode(&rx->ws, LMAC_SCH_H, b, dnb_scramb(rx, false), out))
++    if (!count_block(rx, TETRA_DMO_CH_SCH_H,
++                     lmac_decode(&rx->ws, LMAC_SCH_H, b, dnb_scramb(rx, false),
++                                 out)))
+         return false;
+     alive(rx);
+     return true;
+@@ -181,8 +216,9 @@
+ 
+         rxcore_copy(&rx->core, s + DMO_DNB_BLK1, b, 216);
+         rxcore_copy(&rx->core, s + DMO_DNB_BLK2, b + 216, 216);
+-        ok = lmac_decode(&rx->ws, LMAC_SCH_F, b, dnb_scramb(rx, true),
+-                         rx->blk[0]);
++        ok = count_block(rx, TETRA_DMO_CH_SCH_F,
++                         lmac_decode(&rx->ws, LMAC_SCH_F, b,
++                                     dnb_scramb(rx, true), rx->blk[0]));
+         if (ok)
+             alive(rx);
+         if (!ok && dmo_repeated(rx) && rx->frag.active) {
+--- a/src/l2/tmo_mac.c
++++ b/src/l2/tmo_mac.c
+@@ -22,6 +22,33 @@
+     tmo_emit(rx, &ev);
+ }
+ 
++/*
++ * OpenRTX: what the MAC tells a mobile about access, as it is. Type 0 is a
++ * SYSINFO, 1 an ACCESS-DEFINE, 2 the slot granting element of a resource.
++ */
++static void emit_broadcast(struct tetra_tmo_rx *rx, uint8_t type,
++                           uint32_t addr, const uint8_t *blk, unsigned s,
++                           unsigned e)
++{
++    struct tetra_event ev;
++    uint8_t tmp[34];
++    unsigned n = e - s;
++
++    if (n > sizeof(tmp) * 8)
++        n = sizeof(tmp) * 8;
++    memset(tmp, 0, sizeof(tmp));
++    bits_copy(tmp, 0, blk, s, n);
++
++    memset(&ev, 0, sizeof(ev));
++    ev.type = TETRA_EV_PDU;
++    ev.u.pdu.proto = TETRA_PROTO_MGMT;
++    ev.u.pdu.type = type;
++    ev.u.pdu.addr = addr;
++    ev.u.pdu.data = tmp;
++    ev.u.pdu.nbits = (uint16_t)n;
++    tmo_emit(rx, &ev);
++}
++
+ /* State derived from one serving cell must not leak into another. */
+ static void clear_cell_associations(struct tetra_tmo_rx *rx)
+ {
+@@ -523,8 +550,10 @@
+ #endif
+     if (br_get(&b, 1))
+         br_skip(&b, 4); /* power control */
+-    if (br_get(&b, 1))
++    if (br_get(&b, 1)) {
++        emit_broadcast(rx, 2, mi.ssi, blk, b.pos, b.pos + 8);
+         br_skip(&b, 8); /* basic slot granting */
++    }
+     ca_present = br_get(&b, 1);
+     if (ca_present) {
+ #if TETRA_ENABLE_CRYPTO
+@@ -796,9 +825,14 @@
+         case 2: {
+             struct bitrd b;
+ 
++            unsigned btype;
++
+             br_init(&b, blk, pos + 2, nbits);
+-            if (br_get(&b, 2) == 0)
++            btype = br_get(&b, 2);
++            if (btype == 0)
+                 parse_sysinfo(rx, &b);
++            if (btype <= 1)
++                emit_broadcast(rx, (uint8_t)btype, 0, blk, pos, nbits);
+             break;
+         }
+         case 3:
+--- a/src/l2/tmo_ul_mac.c
++++ b/src/l2/tmo_ul_mac.c
+@@ -89,13 +89,34 @@
+     }
+ }
+ 
++/*
++ * OpenRTX: a mobile asks for slots, for the base station side of a test.
++ * A TETRA_PROTO_MGMT PDU of type 3 with the reservation requirement.
++ */
++static void emit_capacity_request(struct tetra_tmo_rx *rx, uint32_t ssi,
++                                  unsigned requirement)
++{
++    struct tetra_event ev;
++    uint8_t data = (uint8_t)(requirement << 4);
++
++    memset(&ev, 0, sizeof(ev));
++    ev.type = TETRA_EV_PDU;
++    ev.uplink = true;
++    ev.u.pdu.proto = TETRA_PROTO_MGMT;
++    ev.u.pdu.type = 3;
++    ev.u.pdu.addr = ssi;
++    ev.u.pdu.data = &data;
++    ev.u.pdu.nbits = 4;
++    tmo_emit(rx, &ev);
++}
++
+ /* MAC-ACCESS on SCH/HU. */
+ static void mac_access(struct tetra_tmo_rx *rx, const uint8_t *blk,
+                        unsigned nbits)
+ {
+     struct bitrd b;
+-    unsigned fill, end = nbits, sdu_end;
+-    bool enc, frag = false;
++    unsigned fill, end = nbits, sdu_end, requirement = 0;
++    bool enc, frag = false, asks = false;
+     uint32_t ssi;
+ 
+     br_init(&b, blk, 1, nbits);
+@@ -112,13 +133,16 @@
+                 end = li * 8;
+         } else {
+             frag = br_get(&b, 1); /* capacity request */
+-            br_skip(&b, 4);       /* reservation requirement */
++            requirement = br_get(&b, 4);
++            asks = true;
+         }
+     }
+     if (b.err || b.pos > end)
+         return;
+     sdu_end = fill ? bits_strip_fill(blk, b.pos, end) : end;
+     ul_sdu(rx, ssi, enc, frag, blk, b.pos, sdu_end);
++    if (asks)
++        emit_capacity_request(rx, ssi, requirement);
+ }
+ 
+ /* MAC-END-HU on SCH/HU. */
+--- a/src/l3/dmo_cc.c
++++ b/src/l3/dmo_cc.c
+@@ -106,6 +106,36 @@
+     ev.u.pdu.proto = TETRA_PROTO_DMCC;
+     ev.u.pdu.type = h->msg_type;
+     ev.u.pdu.addr = h->dst;
++    ev.u.pdu.src = h->src;
++    ev.u.pdu.countdown = h->frame_countdown;
++    ev.u.pdu.encrypted = h->aie != 0;
++    ev.u.pdu.data = tmp;
++    ev.u.pdu.nbits = (uint16_t)n;
++    dmo_emit(rx, &ev);
++}
++
++/*
++ * OpenRTX: every message as it came, with its source and frame countdown,
++ * for a station that answers on the channel. Repeats are not suppressed.
++ */
++static void emit_raw(struct tetra_dmo_rx *rx, const struct tetra_dmo_hdr *h,
++                     const uint8_t *buf, unsigned s, unsigned e)
++{
++    struct tetra_event ev;
++    uint8_t tmp[64];
++    unsigned n = e > s ? e - s : 0;
++
++    if (n > sizeof(tmp) * 8)
++        n = sizeof(tmp) * 8;
++    memset(tmp, 0, sizeof(tmp));
++    bits_copy(tmp, 0, buf, s, n);
++    memset(&ev, 0, sizeof(ev));
++    ev.type = TETRA_EV_PDU;
++    ev.u.pdu.proto = TETRA_PROTO_MGMT;
++    ev.u.pdu.type = h->msg_type;
++    ev.u.pdu.addr = h->dst;
++    ev.u.pdu.src = h->src;
++    ev.u.pdu.countdown = h->frame_countdown;
+     ev.u.pdu.encrypted = h->aie != 0;
+     ev.u.pdu.data = tmp;
+     ev.u.pdu.nbits = (uint16_t)n;
+@@ -428,6 +458,8 @@
+         key = (uint8_t)(32 + br_get(&g, 5));
+     }
+     rx->frames_idle = 0;
++    if (rx->comm == TETRA_DMO_DIRECT)
++        emit_raw(rx, h, buf, start + 5, end);
+ 
+     if (is_copy(rx, h, key))
+         return;
+--- a/src/l3/tmo_l3.c
++++ b/src/l3/tmo_l3.c
+@@ -810,6 +810,9 @@
+         emit_pdu(rx, TETRA_PROTO_LLC, (uint8_t)type, addr, buf, *start, e);
+         return false;
+     }
++    /* OpenRTX: the basic link headers that number or acknowledge */
++    if ((type & 3) != 2 && !b.err)
++        emit_pdu(rx, TETRA_PROTO_LLC, (uint8_t)type, addr, buf, *start, e);
+     if (type & 4) {
+         unsigned fcs_pos;
+         uint32_t fcs = 0;
+--- a/src/tmo_rx.c
++++ b/src/tmo_rx.c
+@@ -101,6 +101,14 @@
+     return rx->crc_ok;
+ }
+ 
++void tetra_tmo_channel_counts(const struct tetra_tmo_rx *rx,
++                              enum tetra_tmo_channel ch, uint32_t *ok,
++                              uint32_t *bad)
++{
++    *ok = rx->ch_ok[ch];
++    *bad = rx->ch_bad[ch];
++}
++
+ uint32_t tetra_tmo_realigned(const struct tetra_tmo_rx *rx, int32_t *last_shift)
+ {
+     if (last_shift)
+@@ -113,6 +121,16 @@
+     return rx->locked;
+ }
+ 
++bool tetra_tmo_slot_time(const struct tetra_tmo_rx *rx,
++                         struct tetra_time *time, int32_t *bits)
++{
++    if (!rx->locked)
++        return false;
++    *time = rx->t;
++    *bits = (int32_t)(rx->core.wr - rx->slot_start);
++    return true;
++}
++
+ /* follow: ask to return to the main carrier when the lock is lost. */
+ static void set_lock(struct tetra_tmo_rx *rx, bool locked, bool follow)
+ {
+@@ -193,8 +211,11 @@
+ 
+ static bool decode_bsch(struct tetra_tmo_rx *rx, uint32_t s)
+ {
+-    if (!bsch_block(rx, s))
++    if (!bsch_block(rx, s)) {
++        rx->ch_bad[TETRA_TMO_CH_BSCH]++;
+         return false;
++    }
++    rx->ch_ok[TETRA_TMO_CH_BSCH]++;
+     rx->crc_ok++;
+     tmo_mac_sync(rx, rx->blk[0]);
+     return true;
+@@ -218,8 +239,11 @@
+     tetra_soft_to_bits(bb, hb, 30);
+     for (unsigned i = 0; i < 30; i++)
+         cw = (cw << 1) | hb[i];
+-    if (tetra_rm3014_decode(cw, &data) < 0)
++    if (tetra_rm3014_decode(cw, &data) < 0) {
++        rx->ch_bad[TETRA_TMO_CH_AACH]++;
+         return 0xff;
++    }
++    rx->ch_ok[TETRA_TMO_CH_AACH]++;
+     /* At most 2 errors in 30 bits: about 0.7% of random words pass, so a
+      * decoded AACH shows the grid is right, also on traffic slots. */
+     rx->aach_ok = true;
+@@ -240,8 +264,11 @@
+     int8_t *b = rx->ws.in;
+ 
+     rxcore_copy(&rx->core, pos, b, 216);
+-    if (!lmac_decode(&rx->ws, LMAC_SCH_H, b, rx->scramb, out))
++    if (!lmac_decode(&rx->ws, LMAC_SCH_H, b, rx->scramb, out)) {
++        rx->ch_bad[TETRA_TMO_CH_SCH_HD]++;
+         return false;
++    }
++    rx->ch_ok[TETRA_TMO_CH_SCH_HD]++;
+     rx->crc_ok++;
+     return true;
+ }
+@@ -350,8 +377,11 @@
+         rxcore_copy(&rx->core, s + TMO_NDB_BLK1, b, 216);
+         rxcore_copy(&rx->core, s + TMO_NDB_BLK2, b + 216, 216);
+         if (lmac_decode(&rx->ws, LMAC_SCH_F, b, rx->scramb, rx->blk[0])) {
++            rx->ch_ok[TETRA_TMO_CH_SCH_F]++;
+             rx->crc_ok++;
+             tmo_mac_block(rx, TMO_SCH_F, rx->blk[0], 268, 0);
++        } else {
++            rx->ch_bad[TETRA_TMO_CH_SCH_F]++;
+         }
+         return;
+     }

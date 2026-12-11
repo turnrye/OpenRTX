@@ -1,0 +1,929 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the OpenRTX package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenRTX\n"
+"Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
+"POT-Creation-Date: 2026-12-10 09:25-0600\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. i18n: This should be the endonym for the language/locale; it is used in the locale selection menu
+#: openrtx/include/ui/EnglishStrings.h
+msgid "English"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "OFF"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ON"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Banks"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Channels"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Contacts"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "GPS"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Settings"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Backup & Restore"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Info"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "About"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Display"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Time & Date"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "FM"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "M17"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "DMR"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Default Settings"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Brightness"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Contrast"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Timer"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "GPS Enabled"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "GPS Set Time"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "UTC Timezone"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Voice"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Level"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Phonetic"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Beep"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Backup"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Restore"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Bat. Voltage"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Bat. Charge"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "RSSI"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Model"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Band"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "VHF"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "UHF"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "LCD Type"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Niccolo' IU2KIN"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Silvano IU2KWO"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Federico IU2NUO"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Fred IU2NRO"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Joseph VK7JS"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "All channels"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Menu"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "GPS OFF"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "No Fix"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Fix Lost"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ERROR"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Flash Backup"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Connect to RTXTool"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "to backup flash and"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "press PTT to start."
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Flash Restore"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "to restore flash and"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "OpenRTX"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "GPS Settings"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "M17 Settings"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Callsign"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Reset to Defaults"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "To reset:"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Press Enter twice"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Macro Menu"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "For emergency use"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "press any button."
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Accessibility"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Used heap"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ALL"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Radio Settings"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Offset"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Macro Latch"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "No GPS"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Battery Icon"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CTCSS Tone"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CTCSS En."
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Encode"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Decode"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Both"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "None"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Direction"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Step"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Radio"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CAN"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CAN RX Check"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Meta Txt"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Messages"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "No messages"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "New Message"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Reply"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Send"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "To"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Message"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Squelch"
+msgstr ""
+
+#. i18n: voice-operated transmit level
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Vox"
+msgstr ""
+
+#. i18n: how the top bar shows the battery, as an icon or a percentage
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Battery"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Icon"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Percent"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Theme"
+msgstr ""
+
+#. i18n: the default colour theme
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Standard"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "High Contrast"
+msgstr ""
+
+#. i18n: how text is drawn, smooth or crisp
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Text"
+msgstr ""
+
+#. i18n: anti-aliased text
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Smooth"
+msgstr ""
+
+#. i18n: text drawn with the pixel font, without anti-aliasing
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Crisp"
+msgstr ""
+
+#. i18n: hardware version, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "HW Ver"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "No channels"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "No contacts"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Reset settings?"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Are you sure?"
+msgstr ""
+
+#. i18n: key hint, keep the key names ENTER and ESC
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER=OK  ESC=cancel"
+msgstr ""
+
+#. i18n: key hint, keep the key names ENTER and ESC
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER=RESET  ESC=back"
+msgstr ""
+
+#. i18n: key hint, keep the key name ENTER
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER=set"
+msgstr ""
+
+#. i18n: spoken only, when the character picker opens
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Pick a character"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 160 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9 *:del 0:sp   #:clear"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9 *:del  #:clr"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 160 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9:type  *:del  #:space"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9 *:del #sp"
+msgstr ""
+
+#. i18n: key hint, keep the key names and the \xEF\x95\x9A backspace glyph
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Up/Dn:char ( del)  L/R:move"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Volume"
+msgstr ""
+
+#. i18n: radio mode, such as FM or M17
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Mode"
+msgstr ""
+
+#. i18n: the typed frequency is outside the radio's bands
+#: openrtx/include/ui/EnglishStrings.h
+msgid "OUT OF BAND"
+msgstr ""
+
+#. i18n: asks for the receive frequency to be typed
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER RX"
+msgstr ""
+
+#. i18n: asks for the transmit frequency to be typed
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER TX"
+msgstr ""
+
+#. i18n: key hint, keep the key names; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Up/Dn L/R"
+msgstr ""
+
+#. i18n: key hint for a radio with only a knob, ENTER and ESC; keep the
+#. key name ENTER; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Knob:char ENTER:next hold:OK"
+msgstr ""
+
+#. i18n: time and date entry fields, in this fixed order
+#: openrtx/include/ui/EnglishStrings.h
+msgid "dd/mm/yy hh:mm"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "5 s"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "10 s"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "15 s"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "20 s"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "25 s"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "30 s"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "1 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "3 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "4 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "5 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "15 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "30 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "45 min"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "1 hour"
+msgstr ""
+
+#. i18n: GPS screen, the Maidenhead locator, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "QTH"
+msgstr ""
+
+#. i18n: GPS screen, altitude, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ALT"
+msgstr ""
+
+#. i18n: GPS screen, speed, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "SPD"
+msgstr ""
+
+#. i18n: unit symbol of the altitude
+#: openrtx/include/ui/EnglishStrings.h
+msgid "m"
+msgstr ""
+
+#. i18n: unit symbol of the speed
+#: openrtx/include/ui/EnglishStrings.h
+msgid "km/h"
+msgstr ""
+
+#. i18n: spoken for the delete slot of a text field
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Delete"
+msgstr ""
+
+#. i18n: home screen, marks the free-tuning mode as opposed to a memory
+#. channel number; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "VFO"
+msgstr ""
+
+#. i18n: receive, on the signal meter and the frequency entry; keep it
+#. short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "RX"
+msgstr ""
+
+#. i18n: transmit, on the signal meter and the frequency entry; keep it
+#. short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TX"
+msgstr ""
+
+#. i18n: home screen, tags the sub-audio tone of the channel; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CTCSS"
+msgstr ""
+
+#. i18n: spoken when the time and date entry reaches the time; the time
+#. fields of the time and date entry hint, in the same letters
+#: openrtx/include/ui/EnglishStrings.h
+msgid "hh:mm"
+msgstr ""
+
+#. i18n: narrow FM, the 12.5 kHz channel bandwidth; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "NFM"
+msgstr ""
+
+#. i18n: compass point and hemisphere on the GPS screen, one letter
+#: openrtx/include/ui/EnglishStrings.h
+msgid "N"
+msgstr ""
+
+#. i18n: compass point and hemisphere on the GPS screen, one letter
+#: openrtx/include/ui/EnglishStrings.h
+msgid "E"
+msgstr ""
+
+#. i18n: compass point and hemisphere on the GPS screen, one letter
+#: openrtx/include/ui/EnglishStrings.h
+msgid "S"
+msgstr ""
+
+#. i18n: compass point and hemisphere on the GPS screen, one letter
+#: openrtx/include/ui/EnglishStrings.h
+msgid "W"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "P25"
+msgstr ""
+
+#. i18n: DMR and P25 talkgroup, prefixes its number; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TG"
+msgstr ""
+
+#. i18n: DMR and P25 radio ID, prefixes its number; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ID"
+msgstr ""
+
+#. i18n: DMR timeslot, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TS"
+msgstr ""
+
+#. i18n: DMR colour code, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CC"
+msgstr ""
+
+#. i18n: P25 network access code
+#: openrtx/include/ui/EnglishStrings.h
+msgid "NAC"
+msgstr ""
+
+#. i18n: this radio's own DMR or P25 ID
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Radio ID"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Talkgroup"
+msgstr ""
+
+#. i18n: DMR colour code
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Color Code"
+msgstr ""
+
+#. i18n: DMR timeslot
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Timeslot"
+msgstr ""
+
+#. i18n: DMR call to a talkgroup or to one radio
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Call Type"
+msgstr ""
+
+#. i18n: a DMR call to a talkgroup
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Group"
+msgstr ""
+
+#. i18n: a DMR call to one radio
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Private"
+msgstr ""
+
+#. i18n: receive calls to any talkgroup, not only ours
+#: openrtx/include/ui/EnglishStrings.h
+msgid "All Calls"
+msgstr ""
+
+#. i18n: play only P25 calls to our talkgroup or ID
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TG RX Check"
+msgstr ""
+
+#. i18n: macro tile: DMR calls to every talkgroup play; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "All"
+msgstr ""
+
+#. i18n: macro tile: only DMR calls to us play; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Own"
+msgstr ""
+
+#. i18n: the longest a transmission lasts before the radio ends it
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TX Timeout"
+msgstr ""
+
+#. i18n: a DMR call alert came, ahead of its sender's ID; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Alert"
+msgstr ""
+
+#. i18n: a DMR emergency alarm came, ahead of its sender's ID; keep it
+#. short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ALARM"
+msgstr ""
+
+#. i18n: a P25 call is encrypted, shown before its algorithm ID; keep
+#. it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENC"
+msgstr ""
+
+#. i18n: send our callsign to DMR receivers as the talker alias
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Talker Alias"
+msgstr ""
+
+#. i18n: a P25 emergency call, shown before its addresses; keep it
+#. short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "EMRG"
+msgstr ""
+
+#. i18n: P25 emergency state: our calls go out as emergency calls
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Emergency"
+msgstr ""
+
+#. i18n: a P25 trunking system is received, shown before its system
+#. and site IDs; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "SYS"
+msgstr ""
+
+#. i18n: P25 trunking: off, watch the control channel, or follow calls
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Trunking"
+msgstr ""
+
+#. i18n: P25 trunking: show the control channel, follow no calls
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Watch"
+msgstr ""
+
+#. i18n: P25 trunking: retune to the calls granted on the control channel
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Follow"
+msgstr ""
+
+#. i18n: set the clock from the time a P25 trunking system broadcasts
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Network Time"
+msgstr ""
+
+#. i18n: a private call session, to one station for a while: title of
+#. the destination picker starting one, and spoken when one begins
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Private Call"
+msgstr ""
+
+#. i18n: spoken when a private call session ends
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Private Call Ended"
+msgstr ""
+
+#. i18n: a private call session is up, shown before the other
+#. station's ID; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "PVT"
+msgstr ""
+
+#. i18n: how long a private call stays up after the last transmission
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Call Hang"
+msgstr ""
+
+#. i18n: a private call to us starts a private call session
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Auto Answer"
+msgstr ""
+
+#. i18n: P25 receive modulation, C4FM or CQPSK
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Modulation"
+msgstr ""
+
+#. i18n: P25 modulation name, constant envelope 4-level FM; usually
+#. kept as is
+#: openrtx/include/ui/EnglishStrings.h
+msgid "C4FM"
+msgstr ""
+
+#. i18n: P25 modulation name, used by simulcast (LSM) systems; usually
+#. kept as is
+#: openrtx/include/ui/EnglishStrings.h
+msgid "CQPSK"
+msgstr ""
+
+#. i18n: the D-STAR digital mode, as JARL names it
+#: openrtx/include/ui/EnglishStrings.h
+msgid "D-STAR"
+msgstr ""
+
+#. i18n: the TETRA operating mode, a name
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TETRA"
+msgstr ""
+
+#. i18n: TETRA direct mode, radio to radio without a base station
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Direct Mode"
+msgstr ""
+
+#. i18n: tag of TETRA direct mode on the main screen; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "DMO"
+msgstr ""
+
+#. i18n: tag of TETRA trunked mode on the main screen; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "TMO"
+msgstr ""
+
+#. i18n: mobile country code of the TETRA network; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "MCC"
+msgstr ""
+
+#. i18n: mobile network code of the TETRA network; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "MNC"
+msgstr ""
+
+#. i18n: first TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 1"
+msgstr ""
+
+#. i18n: second TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 2"
+msgstr ""
+
+#. i18n: third TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 3"
+msgstr ""
+
+#. i18n: fourth TETRA group heard besides the talkgroup; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Scan 4"
+msgstr ""

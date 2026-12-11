@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include "core/settings.h"
+#include "core/call_session.h"
 #include <pthread.h>
 #include <stdbool.h>
 #include "core/cps.h"
@@ -31,7 +32,6 @@ typedef struct {
     rssi_t rssi;
     uint8_t volume;
 
-    uint8_t ui_screen;
     uint8_t tuner_mode;
 
     uint16_t channel_index;
@@ -43,7 +43,7 @@ typedef struct {
     bool tone_enabled;
 
     bool emergency;
-    settings_t settings;
+    struct settings settings;
     gps_t gps_data;
     bool gps_set_time;
     bool gpsDetected;
@@ -51,6 +51,7 @@ typedef struct {
     bool restore_eflash;
     bool pttDisable;
     uint8_t step_index;
+    struct callSession call; ///< Private call session, never stored
 } state_t;
 
 extern const uint32_t freq_steps[];

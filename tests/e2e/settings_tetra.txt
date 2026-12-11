@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# variants: default smallscreen
+
+# Menu > Settings > TETRA: the identity typed in, individual calls, then
+# trunked mode in place of direct mode.
+wait_stable 5000 3
+key ENTER
+wait_stable
+key DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+# TETRA is Settings row idx 7.
+key DOWN DOWN DOWN DOWN DOWN DOWN DOWN ENTER
+wait_stable
+screenshot_sync tetra_settings.bmp
+# Identity: unset -> 1001.
+key ENTER
+wait_stable
+key 1 0 0 1
+wait_stable
+screenshot_sync tetra_id_edit.bmp
+key ENTER
+wait_stable
+# Call type: group -> private.
+key DOWN DOWN ENTER
+wait_stable
+key UP
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync tetra_call_type.bmp
+# Direct mode off: trunked mode.
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync tetra_trunked.bmp
+# The first group of the scan list: unset -> 7000.
+key DOWN DOWN DOWN DOWN
+wait_stable
+key ENTER
+wait_stable
+key 7 0 0 0
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync tetra_scan.bmp
+quit

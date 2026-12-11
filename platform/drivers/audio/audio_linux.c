@@ -9,14 +9,20 @@
 #include "file_source.h"
 #include "audio_sdl.h"
 
+/*
+ * The microphone and the baseband of the emulator are two files, so both can
+ * go to the MCU at once: MIC-MCU and RTX-MCU are compatible here. A TETRA
+ * station on a trunked cell needs it, as it receives the cell between the
+ * slots it talks in.
+ */
 static const uint8_t pathCompatibilityMatrix[9][9] = {
     // MIC-SPK MIC-RTX MIC-MCU RTX-SPK RTX-RTX RTX-MCU MCU-SPK MCU-RTX MCU-MCU
     { 0, 0, 0, 1, 0, 1, 1, 0, 1 }, // MIC-RTX
     { 0, 0, 0, 0, 1, 1, 0, 1, 1 }, // MIC-SPK
-    { 0, 0, 0, 1, 1, 0, 1, 1, 0 }, // MIC-MCU
+    { 0, 0, 0, 1, 1, 1, 1, 1, 0 }, // MIC-MCU
     { 0, 1, 1, 0, 0, 0, 0, 1, 1 }, // RTX-SPK
     { 1, 0, 1, 0, 0, 0, 1, 0, 1 }, // RTX-RTX
-    { 1, 1, 0, 0, 0, 0, 1, 1, 0 }, // RTX-MCU
+    { 1, 1, 1, 0, 0, 0, 1, 1, 0 }, // RTX-MCU
     { 0, 1, 1, 0, 1, 1, 0, 0, 0 }, // MCU-SPK
     { 1, 0, 1, 1, 0, 1, 0, 0, 0 }, // MCU-RTX
     { 1, 1, 0, 1, 1, 0, 0, 0, 0 }  // MCU-MCU
@@ -31,7 +37,7 @@ const struct audioDevice outputDevices[] = {
 const struct audioDevice inputDevices[] = {
     { NULL, 0, 0, SOURCE_MCU },
     { &file_source_audio_driver, "/tmp/baseband.raw", 0, SOURCE_RTX },
-    { NULL, 0, 0, SOURCE_MIC },
+    { &file_source_audio_driver, "/tmp/mic.raw", 0, SOURCE_MIC },
 };
 
 void audio_init()

@@ -7,6 +7,7 @@
 #include "drivers/tones/toneGenerator_MDx.h"
 #include "interfaces/nvmem.h"
 #include "interfaces/radio.h"
+#include <errno.h>
 #include "peripherals/gpio.h"
 #include "calibration/calibInfo_MDx.h"
 #include "drivers/SPI/spi_bitbang.h"
@@ -148,7 +149,7 @@ void radio_terminate()
     RCC->APB1ENR &= ~RCC_APB1ENR_DACEN;
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     switch(mode)
     {
@@ -167,6 +168,7 @@ void radio_setOpmode(const enum opmode mode)
             break;
 
         case OPMODE_M17:
+        case OPMODE_DSTAR:
             gpio_clearPin(DMR_SW);      // Disconnect analog paths for DMR
             gpio_setPin(FM_SW);         // Enable analog RX stage after superhet
             C5000.fmMode();             // HR_C5000 in FM mode
@@ -177,6 +179,8 @@ void radio_setOpmode(const enum opmode mode)
         default:
             break;
     }
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()
@@ -265,6 +269,7 @@ void radio_enableTx()
             break;
 
         case OPMODE_M17:
+        case OPMODE_DSTAR:
             C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 
@@ -377,4 +382,13 @@ rssi_t radio_getRssi()
 enum opstatus radio_getStatus()
 {
     return radioStatus;
+}
+
+int radio_rxCalibration(const struct rxPath *path,
+                        const struct dqpskCalibration **calibration)
+{
+    (void) path;
+    (void) calibration;
+
+    return -ENOTSUP;
 }

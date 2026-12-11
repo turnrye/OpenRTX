@@ -171,30 +171,6 @@ inline bool hardBit(const uint16_t soft)
     return soft >= HALF_SCALE;
 }
 
-
-/**
- * Utility function to encode a given byte of data into 4FSK symbols. Each
- * byte is encoded in four symbols.
- *
- * @param value: value to be encoded in 4FSK symbols.
- * @return std::array containing the four symbols obtained by 4FSK encoding.
- */
-inline std::array< int8_t, 4 > byteToSymbols(uint8_t value)
-{
-    static constexpr int8_t LUT[] = { +1, +3, -1, -3};
-    std::array< int8_t, 4 > symbols;
-
-    symbols[3] = LUT[value & 0x03];
-    value >>= 2;
-    symbols[2] = LUT[value & 0x03];
-    value >>= 2;
-    symbols[1] = LUT[value & 0x03];
-    value >>= 2;
-    symbols[0] = LUT[value & 0x03];
-
-    return symbols;
-}
-
 }      // namespace M17
 
 #endif // M17_UTILS_H

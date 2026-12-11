@@ -1,0 +1,8 @@
+[wrap-git]
+url = https://github.com/sp5wwp/OpenACELP.git
+revision = 54999153be87a99f684c837c376b0fefc2462bda
+patch_directory = openacelp
+diff_files = openacelp/encoder_speed.patch
+
+[provide]
+dependency_names = openacelp

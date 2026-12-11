@@ -66,7 +66,9 @@ void vp_announceChannelSummary(const channel_t *channel,
                                const enum vpSummaryInfoFlags infoFlags);
 
 /**
+ * Speak a character being entered; ASCII DEL (0x7F) speaks "Delete".
  *
+ * @param ch: character.
  */
 void vp_announceInputChar(const char ch);
 
@@ -85,6 +87,15 @@ void vp_replayLastPrompt();
  *
  */
 void vp_announceError(const enum vpQueueFlags flags);
+
+/**
+ * Announce a string table entry by its voice prompt.
+ *
+ * @param entry: pointer to the entry in currentLanguage.
+ * @param flags: voice prompt queue flags.
+ */
+void vp_announceStringTableEntry(const char *const *entry,
+                                 const enum vpQueueFlags flags);
 
 /*
 This function first tries to see if we have a prompt for the text
@@ -130,6 +141,15 @@ bool vp_announceContactWithIndex(const uint16_t index,
  *
  */
 void vp_announceTimeslot(const uint8_t timeslot, const enum vpQueueFlags flags);
+
+/**
+ * Announce a DMR talkgroup, or just say "talkgroup" for 0.
+ *
+ * @param talkgroup: the talkgroup, 0 for none yet.
+ * @param flags: control flags.
+ */
+void vp_announceTalkgroup(const uint32_t talkgroup,
+                          const enum vpQueueFlags flags);
 
 /**
  *
@@ -183,21 +203,23 @@ void vp_announceSettingsTimeDate();
 void vp_announceSettingsVoiceLevel(const enum vpQueueFlags flags);
 
 /**
- * This is called to speak generic settings on/off toggles.
- */
-void vp_announceSettingsOnOffToggle(const char *const *stringTableStringPtr,
-                                    const enum vpQueueFlags flags, bool val);
-
-/**
  * This is called to speak generic settings int values.
  */
 void vp_announceSettingsInt(const char *const *stringTableStringPtr,
                             const enum vpQueueFlags flags, int val);
 
 /**
- * This function is called from  ui_updateFSM to speak informational screens.
+ * Announce a settings value with its unit: the setting's name at the
+ * descriptive level, then the value and the unit.
+ *
+ * @param stringTableStringPtr: setting name, an entry of currentLanguage.
+ * @param value: value as text, e.g. "12.5".
+ * @param unit: voice prompt of the unit, e.g. PROMPT_KILOHERTZ.
+ * @param flags: control flags.
  */
-void vp_announceScreen(uint8_t ui_screen);
+void vp_announceSettingsValue(const char *const *stringTableStringPtr,
+                              const char *value, const uint16_t unit,
+                              const enum vpQueueFlags flags);
 
 /**
  * This function is called from  ui_updateFSM to speak string buffers.

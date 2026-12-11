@@ -1,0 +1,89 @@
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Let a build leave the AMBE encoder, and the speech analysis it needs, out:
+OpenRTX decodes D-STAR voice and does not encode it, so with
+MBEFX_ENABLE_AMBE_ENCODER 0 only the decoder is compiled. The default
+keeps the library as it is upstream.
+
+--- a/src/ambe.c
++++ b/src/ambe.c
+@@ -17,9 +17,19 @@
+  * not sent and are played as lost frames.
+  */
+ 
++/*
++ * The encoder, and the speech analysis it needs, are left out of a build
++ * with MBEFX_ENABLE_AMBE_ENCODER 0.
++ */
++#ifndef MBEFX_ENABLE_AMBE_ENCODER
++#define MBEFX_ENABLE_AMBE_ENCODER 1
++#endif
++
+ #include <string.h>
+ #include "mbefx/ambe.h"
++#if MBEFX_ENABLE_AMBE_ENCODER
+ #include "analysis.h"
++#endif
+ #include "ecc.h"
+ #include "fxmath.h"
+ #include "model.h"
+@@ -122,11 +132,13 @@
+     return v;
+ }
+ 
++#if MBEFX_ENABLE_AMBE_ENCODER
+ static void writeBits(uint8_t *d, const uint8_t *pos, int count, int v)
+ {
+     for (int i = 0; i < count; i++)
+         d[pos[i]] = (v >> (count - 1 - i)) & 1;
+ }
++#endif
+ 
+ /* Positions of the parameters in the 49 bits */
+ static const uint8_t posB0[7] = { 0, 1, 2, 3, 4, 5, 48 };
+@@ -256,6 +268,7 @@
+         fr[dW[i]][dX[i]] = (bytes[i >> 3] >> (i & 7)) & 1;
+ }
+ 
++#if MBEFX_ENABLE_AMBE_ENCODER
+ static void planesToBytes(const uint8_t fr[4][24], uint8_t *bytes)
+ {
+     memset(bytes, 0, AMBE_FRAME_BYTES);
+@@ -264,6 +277,7 @@
+             bytes[i >> 3] |= (uint8_t)(1 << (i & 7));
+     }
+ }
++#endif
+ 
+ static uint16_t c0Seed(const uint8_t fr[4][24])
+ {
+@@ -326,6 +340,7 @@
+     return errors;
+ }
+ 
++#if MBEFX_ENABLE_AMBE_ENCODER
+ static void bitsToFrame(const uint8_t *d, uint8_t fr[4][24])
+ {
+     uint8_t word[23];
+@@ -358,6 +373,7 @@
+         fr[3][j] = d[35 + (13 - j)];
+     fr[2][10] = (uint8_t)(parity ^ pr[24]);
+ }
++#endif
+ 
+ /* ---- Decoder ---- */
+ 
+@@ -409,6 +425,7 @@
+     return errors;
+ }
+ 
++#if MBEFX_ENABLE_AMBE_ENCODER
+ /* ---- Encoder ---- */
+ 
+ void ambe_encoderInit(struct ambe_encoder *enc)
+@@ -605,3 +622,4 @@
+     bitsToFrame(d, fr);
+     planesToBytes(fr, frame);
+ }
++#endif /* MBEFX_ENABLE_AMBE_ENCODER */
