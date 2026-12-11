@@ -77,13 +77,19 @@ with *All Calls* set. A cell that sets a call up is
 
 ```bash
 scripts/tetra_hackrf_signal.py build_linux call call.cs8 \
-    --frequency 433500000 --multiframes 10 --late
+    --frequency 433500000 --multiframes 10 --late --repeat-end 3
 ```
 
 It sends a text and a status to the station 1001, then sets up a group
 call to 5000 from 2002 on the carrier 125 kHz above, with ten multiframes
 of speech there, and releases it; `--late` repeats the set-up in every
-multiframe of the call, for a radio that comes to the cell while it runs.
+multiframe of the call, for a radio that comes to the cell while it runs,
+and `--repeat-end 3` sends the end of the call, D-TX CEASED then
+D-RELEASE, three times, a few frames apart, as a base station may repeat
+its signalling to a group. A block of signalling sent once is lost about
+one time in five at about -109 dBm, where the speech still comes through,
+so a bench test that counts the set-up and the release uses both; the
+radio takes the repeats as one end of the call.
 Both carriers are in the file and carry the same bits, as the tests of
 the emulator have them, the call's only from the set-up to the release: a
 radio that misses the release loses the carrier and goes back to the main

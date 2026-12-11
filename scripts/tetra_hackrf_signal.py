@@ -31,6 +31,11 @@ makes, or the audio of --speech, 16 bit mono at 8 kHz, raw or WAV; with
 --decoded the frames sent are written back as OpenACELP decodes them, the
 audio a radio that heard them all plays.
 
+A block of signalling sent once is lost about one time in five at about
+-109 dBm, where the speech still comes through: for a bench test that
+should not depend on it, use --late and --repeat-end 3, as a base station
+repeats its signalling to a group.
+
 A radio takes a status sent again as a new one, and beeps for it: with
 --status-once the call is written twice, as <out> with the status and as
 <out>_repeat.cs8 without it, to play the first once and repeat the second.
@@ -58,6 +63,8 @@ MULTIFRAME_SLOTS = 72
 # to the traffic, and a multiframe for the release after the speech
 CALL_SETUP_SLOTS = 5 * MULTIFRAME_SLOTS
 CALL_EXTRA_SLOTS = 8 + MULTIFRAME_SLOTS
+# Each repeat of the end of the call comes at most this much later
+CALL_END_SLOTS = 24
 # Phase steps of pi/4-DQPSK for the bit pairs 00, 01, 10, 11, in quarters
 # of pi: EN 300 392-2, 5.5.2
 STEPS = np.array([1, 3, -1, -3])
@@ -120,13 +127,13 @@ def rrc(t):
 
 
 def scenario(build, multiframes, frequency, distance, late, speech, decoded,
-             out, status=True):
+             out, status=True, endings=1):
     """Run tetra_baseband; return the bits of the cell with a call."""
     subprocess.run(["meson", "compile", "-C", build, "tetra_baseband"],
                    check=True, stdout=subprocess.DEVNULL)
     name = out + ".bits"
     cmd = [f"{build}/tetra_baseband", "-B", "-f", str(frequency), "-d",
-           str(distance), "-n", str(multiframes)]
+           str(distance), "-n", str(multiframes), "-r", str(endings)]
     if late:
         cmd.append("-l")
     if not status:
@@ -180,21 +187,23 @@ def modulate(bits, out, rate, carriers):
 def call(args, build):
     """The cell that sets a call up, on two carriers."""
     bits = scenario(build, args.multiframes, args.frequency, args.distance,
-                    args.late, args.speech, args.decoded, args.out)
+                    args.late, args.speech, args.decoded, args.out,
+                    endings=args.repeat_end)
     repeat = None
     if args.status_once:
         repeat = os.path.splitext(args.out)[0] + "_repeat.cs8"
         again = scenario(build, args.multiframes, args.frequency,
                          args.distance, args.late, args.speech, None, repeat,
-                         status=False)
+                         status=False, endings=args.repeat_end)
     # With --distance 0 the call is on the main carrier, sent once. The
     # carrier of the call is on the air only from its set-up to its
     # release, so that a radio that missed the release finds nothing there
     carriers = [(args.offset, 0, np.inf)]
     if args.distance != 0:
         first = CALL_SETUP_SLOTS * SLOT_SYMBOLS
-        last = first + (args.multiframes * MULTIFRAME_SLOTS
-                        + CALL_EXTRA_SLOTS) * SLOT_SYMBOLS
+        slots = (args.multiframes * MULTIFRAME_SLOTS + CALL_EXTRA_SLOTS
+                 + (args.repeat_end - 1) * CALL_END_SLOTS)
+        last = first + slots * SLOT_SYMBOLS
         carriers.append((args.offset + args.distance * CARRIER_HZ, first,
                          last))
     offsets = [carrier[0] for carrier in carriers]
@@ -243,6 +252,12 @@ def main():
     parser.add_argument("--late", action="store_true",
                         help="call: repeat the set-up during the call, for "
                              "a station that comes late")
+    parser.add_argument("--repeat-end", type=int, default=1,
+                        choices=range(1, 7), metavar="N",
+                        help="call: send the end of the call (D-TX CEASED "
+                             "and D-RELEASE) N times, 1 to 6, as a base "
+                             "station may; sent once, a block is lost about "
+                             "one time in five at about -109 dBm")
     parser.add_argument("--speech",
                         help="call: speech of the call, 16 bit mono at 8 kHz, "
                              "raw or WAV (default: a voice made by "
