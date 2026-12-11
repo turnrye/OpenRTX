@@ -2,14 +2,20 @@
 # SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""D-STAR voice reception check on the Linux emulator.
+"""D-STAR voice check on the Linux emulator, receive then transmit.
 
-The dstar_signal tool writes the baseband of a transmission carrying voice
-frames, at the 24 kHz the emulator's receiver reads, and the emulator plays
-it in a loop as its baseband. The emulator is set to D-STAR over CAT and
-its ZZXC and ZZXV readouts are polled while the signal plays: the frames
-must be received as speech, none past correction, and the codec must
-decode them to the speaker.
+Receive: the dstar_signal tool writes the baseband of a transmission
+carrying voice frames, at the 24 kHz the emulator's receiver reads, and the
+emulator plays it in a loop as its baseband. The emulator is set to D-STAR
+over CAT and its ZZXC and ZZXV readouts are polled while the signal plays:
+the frames must be received as speech, none past correction, and the codec
+must decode them to the speaker.
+
+Transmit: an emulator with a voiced sound as its microphone is keyed in
+D-STAR with a callsign and a text message, and its ZZXE readout must show
+the voice encoded and sent. The baseband it wrote is taken to 24 kHz and
+received by a second emulator as above: the header must name the callsign,
+the text must be the message, and the frames must be speech.
 
 The frames are synthetic speech made by the tool, or those of a voice file
 given as a third argument (9-byte AMBE voice fields after an optional
@@ -24,8 +30,10 @@ looks for its baseband, so that runs do not disturb each other.
 
 usage: dstar_emu_check.py <build dir> <work dir> [voice file]
 """
+import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -35,9 +43,24 @@ import serial
 POLL_PERIOD = 0.5
 RUN_SECONDS = 8
 
+# The transmission: its length, callsign and text message
+TX_SECONDS = 4
+TX_CALL = "N0OAT"
+TX_MESSAGE = "OAT VOICE TX"
 
-def start(binary, work, baseband):
-    """Start the emulator with a baseband file; return it and its CAT port."""
+# Microphone sound: a vowel-like tone gliding in pitch, at the 8 kHz the
+# emulator reads its microphone file at
+MIC_RATE = 8000
+MIC_SECONDS = 3
+MIC_LEVEL = 6000
+
+# Idle baseband around the transmission received again, seconds
+IDLE_SECONDS = 0.2
+
+
+def start(binary, work, baseband, mic=None):
+    """Start the emulator with a baseband file, and a microphone file if
+    given; return it and its CAT port."""
     state = f"{work}/state"
     shutil.rmtree(state, ignore_errors=True)
     os.makedirs(state)
@@ -56,8 +79,10 @@ def start(binary, work, baseband):
         "CAT_PTY": pty,
     }
     cmd = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", "/tmp",
-           "--bind", tmp, "/tmp", "--bind", baseband, "/tmp/baseband.raw",
-           binary]
+           "--bind", tmp, "/tmp", "--bind", baseband, "/tmp/baseband.raw"]
+    if mic is not None:
+        cmd += ["--bind", mic, "/tmp/mic.raw"]
+    cmd += [binary]
     emu = subprocess.Popen(cmd, stdin=subprocess.PIPE,
                            stdout=subprocess.DEVNULL,
                            stderr=open(f"{work}/emulator.err", "w"), env=env,
@@ -98,9 +123,12 @@ def counters(answer, name):
 
 
 def run(binary, work, baseband):
-    """Play a baseband into the emulator; return its last readouts."""
+    """Play a baseband into the emulator; return its last readouts: the
+    ZZXC and ZZXV counters, and the ZZXS and ZZXM answers."""
     rx = None
     voice = None
+    header = ""
+    text = ""
     emu, pty = start(binary, work, baseband)
     try:
         with serial.Serial(pty, 115200, timeout=0.2) as port:
@@ -113,9 +141,125 @@ def run(binary, work, baseband):
                 print(f"  {rx_answer} {voice_answer}", flush=True)
                 rx = counters(rx_answer, "ZZXC") or rx
                 voice = counters(voice_answer, "ZZXV") or voice
+            header = cat(port, "ZZXS;")
+            text = cat(port, "ZZXM;")
+            print(f"  {header} {text}", flush=True)
     finally:
         stop(emu)
-    return rx, voice
+    return rx, voice, header, text
+
+
+def write_mic(path):
+    """Write the microphone sound: 16-bit samples at MIC_RATE."""
+    samples = []
+    for n in range(MIC_RATE * MIC_SECONDS):
+        t = n / MIC_RATE
+        f0 = 120.0 + 40.0 * math.sin(2.0 * math.pi * 0.5 * t)
+        v = sum(math.sin(2.0 * math.pi * f0 * h * t) / h for h in (1, 2, 3))
+        samples.append(int(MIC_LEVEL * v))
+    with open(path, "wb") as f:
+        f.write(struct.pack(f"<{len(samples)}h", *samples))
+
+
+def write_silence(path, seconds, rate):
+    """Write a baseband of silence."""
+    with open(path, "wb") as f:
+        f.write(bytes(2 * int(seconds * rate)))
+
+
+def to_receiver(tx_path, rx_path):
+    """Take the 48 kHz baseband transmitted to the receiver's 24 kHz, the
+    average of each pair of samples, with idle baseband around it."""
+    with open(tx_path, "rb") as f:
+        data = f.read()
+    count = len(data) // 2
+    tx = struct.unpack(f"<{count}h", data[:2 * count])
+    rx = [(tx[i] + tx[i + 1]) // 2 for i in range(0, count - 1, 2)]
+    idle = [0] * int(IDLE_SECONDS * 24000)
+    rx = idle + rx + idle
+    with open(rx_path, "wb") as f:
+        f.write(struct.pack(f"<{len(rx)}h", *rx))
+    return count
+
+
+def transmit(binary, work):
+    """Key the emulator in D-STAR with the microphone sound; return its last
+    ZZXE counters. Its baseband is left in work/tmp/dstar_output.raw."""
+    mic = f"{work}/mic.raw"
+    quiet = f"{work}/quiet.raw"
+    write_mic(mic)
+    write_silence(quiet, 1, 24000)
+
+    tx = None
+    emu, pty = start(binary, work, quiet, mic)
+    try:
+        with serial.Serial(pty, 115200, timeout=0.2) as port:
+            for command in ["ZZCL;", "ZM05;", f"ZC{TX_CALL};",
+                            f"ZQ{TX_MESSAGE};", "TX1;"]:
+                print(f"  {command:16s} -> {cat(port, command)}", flush=True)
+            time.sleep(TX_SECONDS)
+            print(f"  {'TX0;':16s} -> {cat(port, 'TX0;')}", flush=True)
+            time.sleep(1.0)
+            answer = cat(port, "ZZXE;")
+            print(f"  {answer}", flush=True)
+            tx = counters(answer, "ZZXE")
+    finally:
+        stop(emu)
+    return tx
+
+
+def check_transmit(binary, work):
+    """Transmit, then receive the transmission; return whether all passed."""
+    tx_work = f"{work}/tx"
+    rx_work = f"{work}/tx_rx"
+    os.makedirs(tx_work, exist_ok=True)
+    os.makedirs(rx_work, exist_ok=True)
+
+    print("transmit:", flush=True)
+    tx = transmit(binary, tx_work)
+    if (tx is None) or (len(tx) != 5):
+        print("FAIL: no ZZXE readout; built with -Dcat_debug=true and D-STAR "
+              "voice transmit?")
+        return False
+
+    sent, speech, silence, encoded, overruns = tx
+    ok = check("transmit", [
+        (f"voice frames sent {sent}", sent >= 100),
+        (f"of which speech {speech}", speech >= sent * 9 // 10),
+        (f"of which silence {silence}", silence <= sent // 10),
+        (f"encoded {encoded}", encoded >= speech),
+        (f"overruns {overruns}", overruns <= encoded // 20),
+    ])
+
+    baseband = f"{rx_work}/baseband.raw"
+    samples = to_receiver(f"{tx_work}/tmp/dstar_output.raw", baseband)
+    print(f"  {samples} samples transmitted", flush=True)
+
+    print("transmission received:", flush=True)
+    rx, voice, header, text = run(binary, rx_work, baseband)
+    if (rx is None) or (voice is None) or (len(voice) != 7):
+        print("FAIL: no ZZXC or ZZXV readout")
+        return False
+
+    message = text[5:-1] if text.startswith("ZZXM ") else ""
+    fields = message.split()
+    received_text = ""
+    if len(fields) == 2:
+        received_text = bytes.fromhex(fields[1]).rstrip(b"\0").decode(
+            errors="replace")
+    headers = rx[0]
+    received, speech_rx, silence_rx, tones, bad, refused, decoded = voice
+    ok &= check("transmission received", [
+        (f"headers {headers}", headers >= 1),
+        (f"header {header.strip()}",
+         header.startswith("ZZXS 1 ") and header[7:].startswith(TX_CALL)),
+        (f"text {received_text!r}", received_text.strip() == TX_MESSAGE),
+        (f"voice frames {received}", received >= 100),
+        (f"speech frames {speech_rx}", speech_rx >= received * 9 // 10),
+        (f"silence {silence_rx}, tones {tones}, bad {bad}",
+         bad <= received // 50),
+    ])
+    return ok
 
 
 def check(name, results):
@@ -144,7 +288,7 @@ def main():
         tool += ["-a", os.path.abspath(sys.argv[3])]
     subprocess.run(tool + [baseband], check=True)
 
-    rx, voice = run(binary, work, baseband)
+    rx, voice, _, _ = run(binary, work, baseband)
     if (rx is None) or (voice is None) or (len(voice) != 7):
         print("FAIL: no ZZXC or ZZXV readout; built with -Dcat_debug=true "
               "and the D-STAR vocoder?")
@@ -162,6 +306,7 @@ def main():
         (f"refused {refused}", refused == 0),
         (f"decoded to the speaker {decoded}", decoded >= speech * 9 // 10),
     ])
+    ok &= check_transmit(binary, work)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
