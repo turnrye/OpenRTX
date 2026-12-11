@@ -18,6 +18,9 @@
 
 #include "core/vocoder.h"
 #include "protocols/DSTAR/Constants.hpp"
+#include "protocols/DSTAR/FrameDecoder.hpp"
+#include "protocols/DSTAR/FrameEncoder.hpp"
+#include "protocols/DSTAR/SlowDataEncoder.hpp"
 #include "protocols/DSTAR/VoiceFrame.hpp"
 #include "protocols/DSTAR/VoiceGate.hpp"
 #include "protocols/P25/modem/Vocoder.hpp"
@@ -368,6 +371,167 @@ TEST_CASE("D-STAR decoder repeats nothing of a stream before a reset",
         REQUIRE(peak(pcm) < QUIET_PEAK);
     }
     dstar_vocoder_ambe.terminate();
+}
+
+/// Frames before the cut in the receive chain test: two superframes, then
+/// the cut at a position of the third.
+static constexpr size_t CUT_LEAD = 2 * DStar::SUPERFRAME_FRAMES;
+
+/// Step between the positions of the cut in a superframe.
+static constexpr size_t CUT_STEP = 4;
+
+/// Frames after the cut the fast data flag is held up for, at most: each
+/// count up to it is tried, past the hold and two superframes.
+static constexpr size_t MAX_FLAGGED = 45;
+
+/// Noise draws for each cut.
+static constexpr size_t CUT_DRAWS = 1;
+
+/// Mini-header of a fast data block of 20 bytes (JARL chapter 7).
+static constexpr uint8_t FAST_MINI_HEADER = 0x94;
+
+/**
+ * The receive chain of the D-STAR mode, as OpMode_DSTAR::receiveFrame() and
+ * playVoice() run it: the frame decoder, the voice gate on every frame, the
+ * codec reset when the voice starts after a stop. skipFastData reproduces
+ * the v0.5.0-920 mode instead, which did not show the gate the frames
+ * flagged as fast data.
+ */
+class ReceiveChain
+{
+public:
+    explicit ReceiveChain(const bool skipFastData) :
+        skipFastData(skipFastData), stopped(true)
+    {
+    }
+
+    /**
+     * Receive a frame.
+     *
+     * @param frame: the frame.
+     * @param flagged: hold the fast data flag up, whatever the decoder says.
+     * @return the peak of the PCM played, 0 for nothing played.
+     */
+    int32_t receive(const DStar::frame_t &frame, const bool flagged)
+    {
+        decoder.decodeFrame(frame);
+        if (skipFastData && (flagged || decoder.fastData()))
+            return 0;
+
+        const DStar::VoiceFrame &voice = decoder.voice();
+        voice_t lost;
+        const uint8_t *field = frame.data();
+        bool muted = voice.muted();
+        switch (gate.update(voice.bitErrors())) {
+            case DStar::VoiceGate::Action::PLAY:
+                break;
+
+            case DStar::VoiceGate::Action::CONCEAL:
+                DStar::VoiceFrame::packLost(lost.data());
+                field = lost.data();
+                muted = false;
+                break;
+
+            case DStar::VoiceGate::Action::STOP:
+                stopped = true;
+                return 0;
+        }
+
+        if (stopped)
+            dstar_vocoder_ambe.reset();
+        stopped = false;
+
+        pcm_t pcm;
+        REQUIRE(dstar_vocoder_ambe.decode(field, pcm.data()) == 0);
+        return muted ? 0 : peak(pcm);
+    }
+
+private:
+    DStar::FrameDecoder decoder;
+    DStar::VoiceGate gate;
+    bool skipFastData;
+    bool stopped;
+};
+
+/**
+ * Cut a signal after CUT_LEAD + offset frames and receive CUT_FRAMES of
+ * noise, no end pattern. The fast data flag is held up for the first
+ * flaggedFrames of it, and the noise until the end of the next superframe
+ * looks like fast data, data syncs and mini-headers, raising the decoder's
+ * own flag after that.
+ *
+ * @return the loudest frame played after the decoder's repeats.
+ */
+static int32_t cutPeak(const bool skipFastData, const size_t offset,
+                       const size_t flaggedFrames, uint32_t &state)
+{
+    const auto speech = dstarFrames();
+    DStar::FrameEncoder enc;
+    DStar::codedHeader_t coded;
+    DStar::Header header;
+    header.updateCrc();
+    enc.setMessage("cut");
+    enc.encodeHeader(header, coded);
+
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    ReceiveChain chain(skipFastData);
+    const size_t lead = CUT_LEAD + offset;
+    for (size_t i = 0; i < lead; i++) {
+        DStar::frame_t f;
+        enc.encodeFrame(speech[i % speech.size()].data(), f);
+        chain.receive(f, false);
+    }
+
+    // The superframe after the cut's is fast data, which the data sync of
+    // the one after it ends
+    const size_t lastFast = (lead / DStar::SUPERFRAME_FRAMES) + 1;
+    int32_t loudest = 0;
+    for (size_t i = 0; i < CUT_FRAMES; i++) {
+        DStar::frame_t f;
+        for (uint8_t &byte : f)
+            byte = static_cast<uint8_t>(nextRandom(state));
+
+        const size_t pos = (lead + i) % DStar::SUPERFRAME_FRAMES;
+        const size_t sf = (lead + i) / DStar::SUPERFRAME_FRAMES;
+        if ((pos == 0) && (sf <= (lastFast + 1))) {
+            std::copy(DStar::DATA_SYNC.begin(), DStar::DATA_SYNC.end(),
+                      &f[DStar::VOICE_SIZE]);
+        } else if (((pos % 2) == 1) && (sf <= lastFast)) {
+            f[DStar::VOICE_SIZE] = FAST_MINI_HEADER
+                                 ^ DStar::SLOW_DATA_SCRAMBLER[0];
+        }
+
+        const int32_t p = chain.receive(f, i < flaggedFrames);
+        if (i >= REPEATED_FRAMES)
+            loudest = std::max(loudest, p);
+    }
+
+    dstar_vocoder_ambe.terminate();
+    return loudest;
+}
+
+TEST_CASE("D-STAR fast data flagged on noise after a cut plays nothing late",
+          "[vocoder][dstar]")
+{
+    uint32_t state = 0xFA57DA7Au;
+    size_t bursts920 = 0;
+
+    for (size_t offset = 0; offset < DStar::SUPERFRAME_FRAMES;
+         offset += CUT_STEP) {
+        for (size_t flagged = 1; flagged <= MAX_FLAGGED; flagged++) {
+            for (size_t draw = 0; draw < CUT_DRAWS; draw++) {
+                uint32_t again = state;
+                REQUIRE(cutPeak(false, offset, flagged, state) <= MUTED_PEAK);
+
+                // The same noise through the v0.5.0-920 chain
+                if (cutPeak(true, offset, flagged, again) > LOUD_PEAK)
+                    bursts920++;
+            }
+        }
+    }
+
+    // The test sees the burst the v0.5.0-920 chain played
+    REQUIRE(bursts920 > 0);
 }
 
 TEST_CASE("D-STAR vocoder output is stable", "[vocoder][dstar]")

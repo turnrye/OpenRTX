@@ -179,6 +179,7 @@ void OpMode_DSTAR::rxState(rtxStatus_t *const status)
     // A new transmission: it opens its own speaker path, ending a held one
     if (demodulator.isLocked() && (locked == false)) {
         stopVoice();
+        voiceGate.reset();
         decoder.reset();
         clearReception(status);
     }
@@ -189,8 +190,11 @@ void OpMode_DSTAR::rxState(rtxStatus_t *const status)
     if (demodulator.frameReady())
         receiveFrame(status);
 
-    if (demodulator.endReceived())
+    if (demodulator.endReceived()) {
         rxStats.ends += 1;
+        if (decoder.decodeEnd() == SlowDataEvent::FAST_DATA)
+            rxStats.fastData += 1;
+    }
 
     if (demodulator.lockLost())
         rxStats.losses += 1;
@@ -267,7 +271,10 @@ void OpMode_DSTAR::startTransmission(const rtxStatus_t *const status)
 
 void OpMode_DSTAR::receiveHeader(rtxStatus_t *const status)
 {
-    // A header starts a transmission, even one already followed
+    // A header starts a transmission, even one already followed: its voice
+    // starts as on a new lock, nothing of the one before held
+    stopVoice();
+    voiceGate.reset();
     decoder.reset();
     clearReception(status);
 
@@ -317,10 +324,10 @@ void OpMode_DSTAR::receiveFrame(rtxStatus_t *const status)
             break;
     }
 
-    // Fast data frames carry no voice: the codec plays silence meanwhile
+    // Every frame goes to the voice gate, fast data and noise too: its hold
+    // counts the frames on the air, never only those it is shown
     status->dstarRxFastData = decoder.fastData() ? 1 : 0;
-    if (decoder.fastData() == false)
-        playVoice(demodulator.getFrame().data());
+    playVoice(demodulator.getFrame().data());
 }
 
 #ifdef CONFIG_DSTAR_VOICE
@@ -334,30 +341,52 @@ void OpMode_DSTAR::playVoice(const uint8_t *voiceField)
     if (voice == false)
         return;
 
-    voiceStats.frames += 1;
+    // Fast data frames are no voice received, and the gate stops them
+    const VoiceFrame &voiceFrame = decoder.voice();
+    if (decoder.fastData() == false) {
+        voiceStats.frames += 1;
 
-    switch (voiceFrame.unpack(voiceField)) {
-        case VoiceFrame::Kind::SPEECH:
-            voiceStats.speech += 1;
-            break;
+        switch (voiceFrame.kind()) {
+            case VoiceFrame::Kind::SPEECH:
+                voiceStats.speech += 1;
+                break;
 
-        case VoiceFrame::Kind::SILENCE:
-            voiceStats.silence += 1;
-            break;
+            case VoiceFrame::Kind::SILENCE:
+                voiceStats.silence += 1;
+                break;
 
-        case VoiceFrame::Kind::TONE:
-            voiceStats.tones += 1;
-            break;
+            case VoiceFrame::Kind::TONE:
+                voiceStats.tones += 1;
+                break;
 
-        case VoiceFrame::Kind::BAD:
-            voiceStats.bad += 1;
-            break;
+            case VoiceFrame::Kind::BAD:
+                voiceStats.bad += 1;
+                break;
+        }
     }
 
     // Silence and tones are decoded, for the decoder to follow the stream,
     // and played muted. The decoder conceals a frame past correction
     // itself: it repeats the frame before, and mutes after three of them.
-    const uint8_t gain = voiceFrame.muted() ? 0 : 100;
+    // A frame the gate holds as noise goes to it as one past correction.
+    std::array<uint8_t, VOICE_SIZE> lost;
+    const uint8_t *field = voiceField;
+    uint8_t gain = voiceFrame.muted() ? 0 : 100;
+
+    switch (voiceGate.update(voiceFrame.bitErrors())) {
+        case VoiceGate::Action::PLAY:
+            break;
+
+        case VoiceGate::Action::CONCEAL:
+            VoiceFrame::packLost(lost.data());
+            field = lost.data();
+            gain = 100;
+            break;
+
+        case VoiceGate::Action::STOP:
+            stopVoice();
+            return;
+    }
 
     uint8_t pathStatus = audioPath_getStatus(rxAudioPath);
     if (pathStatus == PATH_CLOSED) {
@@ -371,7 +400,7 @@ void OpMode_DSTAR::playVoice(const uint8_t *voiceField)
     if (vocoder_running() == false)
         vocoder_startDecode(rxAudioPath);
 
-    if (vocoder_pushFrame(voiceField, false, gain) < 0)
+    if (vocoder_pushFrame(field, false, gain) < 0)
         voiceStats.refused += 1;
 }
 

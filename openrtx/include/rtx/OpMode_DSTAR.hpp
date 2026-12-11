@@ -17,6 +17,7 @@
 #include "protocols/DSTAR/Header.hpp"
 #include "protocols/DSTAR/Modulator.hpp"
 #include "protocols/DSTAR/VoiceFrame.hpp"
+#include "protocols/DSTAR/VoiceGate.hpp"
 #include "core/audio_path.h"
 #include "rtx/OpMode.hpp"
 #include <cstdint>
@@ -50,7 +51,7 @@ public:
         uint32_t frames;     ///< Frames received.
         uint32_t syncs;      ///< Frames carrying the data sync.
         uint32_t texts;      ///< Text messages received.
-        uint32_t fastData;   ///< Fast data blocks received.
+        uint32_t fastData;   ///< Fast data superframes received.
         uint32_t ends;       ///< Transmissions ended by the end pattern.
         uint32_t losses;     ///< Transmissions ended by a lost lock.
         uint32_t bitErrors;  ///< Bits the FEC corrected in the good headers.
@@ -202,7 +203,9 @@ private:
     /**
      * Play the voice of a frame received: open the speaker path and start
      * the codec on the first one, then queue each frame, muted when it is
-     * a silence or a tone. Without CONFIG_DSTAR_VOICE, nothing.
+     * a silence or a tone. The voice gate stops noise and fast data, whose
+     * voice fields fail their FEC alike. Without CONFIG_DSTAR_VOICE,
+     * nothing.
      *
      * @param voiceField: the voice field of the frame.
      */
@@ -245,7 +248,7 @@ private:
     DStar::Demodulator demodulator; ///< GMSK demodulator.
     DStar::FrameEncoder encoder;    ///< Layer 2 encoder.
     DStar::FrameDecoder decoder;    ///< Layer 2 decoder.
-    DStar::VoiceFrame voiceFrame;   ///< Voice field of the last frame.
+    DStar::VoiceGate voiceGate;     ///< Plays the voice of a signal only.
     pathId rxAudioPath;             ///< Speaker path of the voice.
     bool voice;                     ///< The codec is set up.
     bool startRx;                   ///< Start the receiver.
