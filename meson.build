@@ -1669,6 +1669,12 @@ tetra_receiver_test = executable('tetra_receiver_test',
                             sources: unit_test_src + dqpsk_channel_src + tetra_signal_src + tetra_voice_src + ['tests/unit/tetra_receiver.cpp'],
                             kwargs: tetra_test_opts)
 
+# The TETRA receiver through the model of the C62's receive path
+tetra_c62_test = executable('tetra_c62_test',
+                            sources: unit_test_src + dqpsk_channel_src + tetra_signal_src
+                                     + ['tests/unit/tetra_c62.cpp'],
+                            kwargs: tetra_test_opts)
+
 # Host tool that writes the baseband of a synthetic TETRA signal for the
 # emulator, see scripts/tetra_emu_check.py
 tetra_baseband = executable('tetra_baseband',
@@ -2563,6 +2569,7 @@ test('M17 RRC Test',          m17_rrc_test)
 test('Modulator Test',        modulator_test)
 test('DQPSK Demodulator Test', dqpsk_demodulator_test)
 test('TETRA Receiver Test', tetra_receiver_test, timeout : 120)
+test('TETRA C62 Model Test', tetra_c62_test, timeout : 120)
 test('DQPSK Modulator Test', dqpsk_modulator_test)
 test('TETRA Direct Mode Transmitter Test', tetra_direct_tx_test, timeout : 120)
 test('TETRA Direct Mode Station Test', tetra_direct_station_test)
