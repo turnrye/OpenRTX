@@ -40,6 +40,11 @@ The emulator needs to be built with -Dcat_debug=true.
 Each run is in a bubblewrap sandbox with a private /tmp, where the emulator
 looks for its baseband, so that runs do not disturb each other.
 
+With TETRA_RX_PATH=c62 in the environment the signals go through the model
+of the C62's receive path instead, the emulator receives with its
+calibration, and only the reception is checked: the C62 does not transmit
+TETRA.
+
 usage: tetra_emu_check.py <build dir> <work dir>
 """
 import math
@@ -712,13 +717,15 @@ def main():
     work = os.path.abspath(sys.argv[2])
     os.makedirs(work, exist_ok=True)
     binary = f"{build}/openrtx_linux"
+    c62 = os.environ.get("TETRA_RX_PATH") == "c62"
+    radio = ["-R", "c62"] if c62 else []
 
-    subprocess.run([f"{build}/tetra_baseband", "-m", "tmo", "-c", "150",
-                    f"{work}/tmo.raw"], check=True)
-    subprocess.run([f"{build}/tetra_baseband", "-m", "tmo", "-c", "150",
-                    "-d", "0", f"{work}/tmo_single.raw"], check=True)
-    subprocess.run([f"{build}/tetra_baseband", "-m", "dmo", "-c", "-200",
-                    f"{work}/dmo.raw"], check=True)
+    subprocess.run([f"{build}/tetra_baseband", *radio, "-m", "tmo", "-c",
+                    "150", f"{work}/tmo.raw"], check=True)
+    subprocess.run([f"{build}/tetra_baseband", *radio, "-m", "tmo", "-c",
+                    "150", "-d", "0", f"{work}/tmo_single.raw"], check=True)
+    subprocess.run([f"{build}/tetra_baseband", *radio, "-m", "dmo", "-c",
+                    "-200", f"{work}/dmo.raw"], check=True)
 
     # Trunked: identity 1001, group 5000, network 901/9999, own calls only
     tmo = run(binary, work, "tmo", f"{work}/tmo.raw",
@@ -764,6 +771,11 @@ def main():
         ("no change of carrier", retunes == 0),
         (f"inbox {dmo['inbox']}", inbox(dmo["inbox"]) >= 2),
     ])
+
+    if c62:
+        print("  skip transmission: the C62 receives only")
+        print("PASS" if ok else "FAIL")
+        return 0 if ok else 1
 
     # Direct mode transmission, emulator to emulator: the receiver has
     # identity 3003 and the same group

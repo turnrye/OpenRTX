@@ -7,7 +7,10 @@
 #include "emulator/emulator.h"
 #include "interfaces/radio.h"
 #include "drivers/baseband/dqpsk_cal_AK2365A.h"
+#include "drivers/baseband/dqpsk_cal_BK4819.h"
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 
 void radio_init(const rtxStatus_t *rtxState)
@@ -78,9 +81,14 @@ enum opstatus radio_getStatus()
 int radio_rxCalibration(const struct rxPath *path,
                         const struct dqpskCalibration **calibration)
 {
-    // The emulator models the receive path of a CS7000-PLUS
+    // The emulator models the receive path of a CS7000-PLUS, or with
+    // TETRA_RX_PATH=c62 in its environment that of a C62
     (void) path;
-    *calibration = &dqpskCal_AK2365A_model;
+    const char *radio = getenv("TETRA_RX_PATH");
+    if ((radio != NULL) && (strcmp(radio, "c62") == 0))
+        *calibration = &dqpskCal_BK4819_model;
+    else
+        *calibration = &dqpskCal_AK2365A_model;
 
     return 0;
 }
