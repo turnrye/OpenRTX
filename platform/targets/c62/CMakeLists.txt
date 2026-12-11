@@ -186,6 +186,79 @@ if(C62_P25)
 endif()
 
 #
+# TETRA receive, through the wide receive path of the BK4819, with libtetra
+# and the OpenACELP speech decoder built from their subprojects (fetch them
+# with meson subprojects download libtetra openacelp, as codec2). Receive
+# only: neither the transmitting station, nor the modulator, nor the speech
+# encoder is built. The encryption sources of libtetra are never built. The
+# calibration of the receive path is a model until a C62 is measured, see
+# docs/tetra.md. -DC62_TETRA=ON builds it in.
+#
+option(C62_TETRA "TETRA receive" OFF)
+if(C62_TETRA)
+    set(C62_LIBTETRA ${OPENRTX_ROOT}/subprojects/libtetra)
+    set(C62_OPENACELP ${OPENRTX_ROOT}/subprojects/openacelp)
+    # As in their packagefiles/*/meson.build, without the encryption, the
+    # direct mode slot builders and the speech encoder
+    set(C62_LIBTETRA_SRC
+        ${C62_LIBTETRA}/src/common.c
+        ${C62_LIBTETRA}/src/dmo_rx.c
+        ${C62_LIBTETRA}/src/l1/burst.c
+        ${C62_LIBTETRA}/src/l1/l1.c
+        ${C62_LIBTETRA}/src/l2/coding.c
+        ${C62_LIBTETRA}/src/l2/conv.c
+        ${C62_LIBTETRA}/src/l2/dmo_mac.c
+        ${C62_LIBTETRA}/src/l2/lmac.c
+        ${C62_LIBTETRA}/src/l2/speech.c
+        ${C62_LIBTETRA}/src/l2/tmo_mac.c
+        ${C62_LIBTETRA}/src/l2/tmo_ul_mac.c
+        ${C62_LIBTETRA}/src/l3/dmo_cc.c
+        ${C62_LIBTETRA}/src/l3/lip.c
+        ${C62_LIBTETRA}/src/l3/sds.c
+        ${C62_LIBTETRA}/src/l3/tmo_l3.c
+        ${C62_LIBTETRA}/src/l3/tmo_mle.c
+        ${C62_LIBTETRA}/src/tmo_rx.c
+        ${C62_LIBTETRA}/src/util/bits.c
+    )
+    set(C62_OPENACELP_SRC
+        ${C62_OPENACELP}/src/oa_bits.c
+        ${C62_OPENACELP}/src/oa_dec.c
+        ${C62_OPENACELP}/src/oa_dsp.c
+        ${C62_OPENACELP}/src/oa_tables_tetra.c
+    )
+    # The sources are added to the app target, which the root CMakeLists.txt
+    # makes: their properties go to its directory
+    set_source_files_properties(${C62_LIBTETRA_SRC} TARGET_DIRECTORY app
+        PROPERTIES COMPILE_OPTIONS "-w;-std=gnu17;-I${C62_LIBTETRA}/src")
+    set_source_files_properties(${C62_OPENACELP_SRC} TARGET_DIRECTORY app
+        PROPERTIES COMPILE_OPTIONS "-w;-std=gnu17;-I${C62_OPENACELP}/src")
+
+    target_compile_definitions(app PRIVATE CONFIG_TETRA)
+    target_include_directories(app
+      PRIVATE
+        ${C62_LIBTETRA}/include
+        ${C62_OPENACELP}/include
+    )
+    target_sources(app
+      PRIVATE
+        ${C62_LIBTETRA_SRC}
+        ${C62_OPENACELP_SRC}
+        ${OPENRTX_ROOT}/openrtx/src/core/tetra_stations.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/modem/DiffPhaseFrontEnd.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/modem/MlseDetector.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/modem/DqpskDemodulator.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/Receiver.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/Speech.cpp
+        ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/MessageSource.c
+        ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/SdsHistory.c
+        ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_TETRA.cpp
+        ${OPENRTX_ROOT}/openrtx/src/ui/views/TetraView.cpp
+        ${OPENRTX_ROOT}/platform/drivers/baseband/dqpsk_cal_BK4819.c
+        ${OPENRTX_ROOT}/platform/drivers/baseband/dqpsk_cal_BK4819_model.c
+    )
+endif()
+
+#
 # DSP firmware, flashed separately at 0x100000 (dsp_firmware partition). The
 # firmware does not boot without it, and it must match the audio code, so the
 # build pins one image by hash: by default it is downloaded from OpenRTX's
