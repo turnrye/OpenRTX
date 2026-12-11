@@ -74,6 +74,15 @@ public:
                      uint8_t *voice);
 
     /**
+     * Build a lost voice field: C0 past correction, which a decoder
+     * conceals as it conceals a frame lost on the air, repeating the frame
+     * before and then muting.
+     *
+     * @param voice: VOICE_SIZE bytes, in air order.
+     */
+    static void packLost(uint8_t *voice);
+
+    /**
      * Get the parameter fields of the last frame read.
      *
      * @return b0 to b8; with C0 past correction, as received.
@@ -94,6 +103,16 @@ public:
     }
 
     /**
+     * Get what the last frame read carries.
+     *
+     * @return what unpack() returned.
+     */
+    Kind kind() const
+    {
+        return frameKind;
+    }
+
+    /**
      * Check if the last frame read is to be played muted: a silence or a
      * tone, which are no speech.
      *
@@ -101,7 +120,7 @@ public:
      */
     bool muted() const
     {
-        return (kind == Kind::SILENCE) || (kind == Kind::TONE);
+        return (frameKind == Kind::SILENCE) || (frameKind == Kind::TONE);
     }
 
 private:
@@ -153,6 +172,10 @@ private:
     /// A Golay word past correction counts as this many errors.
     static constexpr uint8_t FAILED_ERRORS = 4;
 
+    /// C0 of a lost frame: four errors from the code word 0, which the
+    /// extended Golay code detects and never corrects.
+    static constexpr uint32_t LOST_C0 = 0xF00000;
+
     /// b0 of the silence frame, the first that is not speech, and of a
     /// tone frame.
     static constexpr uint16_t B0_SILENCE = 124;
@@ -160,7 +183,7 @@ private:
 
     std::array<uint16_t, FIELDS> b; ///< b0 to b8 of the last frame read.
     uint8_t errors;                 ///< Bits corrected in the last frame.
-    Kind kind;                      ///< What the last frame carries.
+    Kind frameKind;                 ///< What the last frame carries.
 };
 
 } /* DStar */

@@ -130,7 +130,8 @@ dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp',
              'openrtx/src/protocols/DSTAR/HeaderFec.cpp',
              'openrtx/src/protocols/DSTAR/FrameEncoder.cpp',
              'openrtx/src/protocols/DSTAR/FrameDecoder.cpp',
-             'openrtx/src/protocols/DSTAR/VoiceFrame.cpp']
+             'openrtx/src/protocols/DSTAR/VoiceFrame.cpp',
+             'openrtx/src/protocols/DSTAR/VoiceGate.cpp']
 
 # GMSK modem, on the baseband streams
 dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',

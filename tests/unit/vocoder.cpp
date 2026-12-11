@@ -19,6 +19,7 @@
 #include "core/vocoder.h"
 #include "protocols/DSTAR/Constants.hpp"
 #include "protocols/DSTAR/VoiceFrame.hpp"
+#include "protocols/DSTAR/VoiceGate.hpp"
 #include "protocols/P25/modem/Vocoder.hpp"
 
 /// Frames of the synthetic speech: two seconds.
@@ -217,6 +218,123 @@ TEST_CASE("D-STAR tone frames are muted", "[vocoder][dstar]")
     const auto frames = dstarFrames();
     REQUIRE(voice.unpack(frames[0].data()) == DStar::VoiceFrame::Kind::SPEECH);
     REQUIRE(voice.muted() == false);
+}
+
+/// Frames of noise after a signal cut in the gated decode tests.
+static constexpr size_t CUT_FRAMES = 150;
+
+/// Peak of a frame the decoder mutes: its comfort noise.
+static constexpr int32_t MUTED_PEAK = 8;
+
+/// Frames the decoder repeats the last frame played before it mutes.
+static constexpr size_t REPEATED_FRAMES = 3;
+
+/**
+ * xorshift32: the same random bits on every run.
+ */
+static uint32_t nextRandom(uint32_t &state)
+{
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+/**
+ * Decode a frame as the D-STAR mode does, through the voice gate: the peak
+ * of the PCM played, 0 for nothing played.
+ */
+static int32_t gatedPeak(DStar::VoiceGate &gate, const voice_t &frame)
+{
+    DStar::VoiceFrame voice;
+    voice.unpack(frame.data());
+
+    voice_t lost;
+    const uint8_t *field = frame.data();
+    switch (gate.update(voice.bitErrors())) {
+        case DStar::VoiceGate::Action::PLAY:
+            break;
+
+        case DStar::VoiceGate::Action::CONCEAL:
+            DStar::VoiceFrame::packLost(lost.data());
+            field = lost.data();
+            break;
+
+        case DStar::VoiceGate::Action::STOP:
+            return 0;
+    }
+
+    pcm_t pcm;
+    REQUIRE(dstar_vocoder_ambe.decode(field, pcm.data()) == 0);
+    return peak(pcm);
+}
+
+TEST_CASE("D-STAR voice cut without an end plays no noise", "[vocoder][dstar]")
+{
+    const auto frames = dstarFrames();
+    uint32_t state = 0x0BADC0DEu;
+
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    DStar::VoiceGate gate;
+    int32_t loudest = 0;
+    for (size_t i = 0; i < (frames.size() - 1); i++)
+        loudest = std::max(loudest, gatedPeak(gate, frames[i]));
+    REQUIRE(loudest > 1000);
+
+    // Discriminator noise, no end pattern: the last speech repeated, then
+    // the decoder's mute, then nothing
+    for (size_t i = 0; i < CUT_FRAMES; i++) {
+        voice_t noise;
+        for (uint8_t &byte : noise)
+            byte = static_cast<uint8_t>(nextRandom(state));
+
+        const int32_t p = gatedPeak(gate, noise);
+        if (i >= REPEATED_FRAMES)
+            REQUIRE(p <= MUTED_PEAK);
+    }
+    dstar_vocoder_ambe.terminate();
+
+    // The same noise decoded as it comes is played loud
+    state = 0x0BADC0DEu;
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    loudest = 0;
+    for (size_t i = 0; i < CUT_FRAMES; i++) {
+        voice_t noise;
+        for (uint8_t &byte : noise)
+            byte = static_cast<uint8_t>(nextRandom(state));
+
+        pcm_t pcm;
+        REQUIRE(dstar_vocoder_ambe.decode(noise.data(), pcm.data()) == 0);
+        loudest = std::max(loudest, peak(pcm));
+    }
+    dstar_vocoder_ambe.terminate();
+    REQUIRE(loudest > 1000);
+}
+
+TEST_CASE("D-STAR voice back within the hold plays again", "[vocoder][dstar]")
+{
+    const auto frames = dstarFrames();
+    uint32_t state = 0x600DF00Du;
+
+    REQUIRE(dstar_vocoder_ambe.init() == 0);
+    DStar::VoiceGate gate;
+    for (size_t i = 0; i < 40; i++)
+        gatedPeak(gate, frames[i]);
+
+    // A fade shorter than the hold: concealed, then the speech again
+    for (size_t i = 0; i < 5; i++) {
+        voice_t noise;
+        for (uint8_t &byte : noise)
+            byte = static_cast<uint8_t>(nextRandom(state));
+        gatedPeak(gate, noise);
+    }
+
+    int32_t loudest = 0;
+    for (size_t i = 40; i < 48; i++)
+        loudest = std::max(loudest, gatedPeak(gate, frames[i]));
+    dstar_vocoder_ambe.terminate();
+
+    REQUIRE(loudest > 1000);
 }
 
 TEST_CASE("D-STAR vocoder output is stable", "[vocoder][dstar]")

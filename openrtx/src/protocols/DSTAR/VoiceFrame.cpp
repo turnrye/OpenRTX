@@ -22,7 +22,7 @@ using namespace DStar;
 
 constexpr size_t VoiceFrame::FIELDS;
 
-VoiceFrame::VoiceFrame() : errors(0), kind(Kind::BAD)
+VoiceFrame::VoiceFrame() : errors(0), frameKind(Kind::BAD)
 {
     b.fill(0);
 }
@@ -75,17 +75,17 @@ VoiceFrame::Kind VoiceFrame::unpack(const uint8_t *voice)
     b[8] = static_cast<uint16_t>(((w2 >> 11) & 7) << 1);
 
     if (c0Failed)
-        kind = Kind::BAD;
+        frameKind = Kind::BAD;
     else if (b[0] < B0_SILENCE)
-        kind = Kind::SPEECH;
+        frameKind = Kind::SPEECH;
     else if (b[0] == B0_SILENCE)
-        kind = Kind::SILENCE;
+        frameKind = Kind::SILENCE;
     else if (b[0] == B0_TONE)
-        kind = Kind::TONE;
+        frameKind = Kind::TONE;
     else
-        kind = Kind::BAD;
+        frameKind = Kind::BAD;
 
-    return kind;
+    return frameKind;
 }
 
 void VoiceFrame::pack(const std::array<uint16_t, FIELDS> &fields,
@@ -111,6 +111,12 @@ void VoiceFrame::pack(const std::array<uint16_t, FIELDS> &fields,
     writeWord(voice, 0, golay24_encode(d0));
     writeWord(voice, 1, golay24_encode(d1) ^ whitening(d0));
     writeWord(voice, 2, w2);
+}
+
+void VoiceFrame::packLost(uint8_t *voice)
+{
+    memset(voice, 0x00, VOICE_SIZE);
+    writeWord(voice, 0, LOST_C0);
 }
 
 uint32_t VoiceFrame::readWord(const uint8_t *voice, const size_t word)
