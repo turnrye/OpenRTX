@@ -2,9 +2,9 @@
 
 OpenRTX receives D-STAR digital voice (DV): the header, the slow data (text
 message, header resend, fast data flag) and, on the Linux emulator and the
-CS7000-PLUS, the voice. It transmits a header and frames of silence carrying
-the text message: **voice transmit is not done**, and no AMBE encoder is
-built.
+CS7000-PLUS, the voice. It transmits a header and frames carrying the text
+message and, on the same two targets, the voice of the microphone; on the
+others the voice it sends is silence.
 
 Voice receive is tested on the host (unit tests and the emulator check
 below) and on a CS7000-PLUS. On 2026-12-10, on image v0.5.0-917, the
@@ -91,21 +91,66 @@ is the 16 KB one every codec runs on.
 `ZZXV` (see [cat_debug.md](cat_debug.md)) counts the voice frames received
 by kind, those refused, and those the codec decoded.
 
+## Voice transmit
+
+With `CONFIG_DSTAR_VOICE_TX` (on top of `CONFIG_DSTAR_VOICE`), keying the
+radio in D-STAR opens the microphone path and starts the codec thread
+encoding (`vocoder_startEncode()`), with the microphone gain, gate and AGC
+every codec gets (`core/mic_frame.h`). For each frame the rtx thread takes
+the next voice field encoded without waiting, or the silence frame when
+none is ready, and sends it with the slow data, the text message and the
+header resend, as before; it never waits on the codec. Releasing the PTT,
+the timeout or the transmit lockout stop the codec and send the end
+pattern.
+
+`ZZXE` (see [cat_debug.md](cat_debug.md)) counts the voice frames sent,
+those encoded and those of silence, and the frames the codec encoded and
+lost to a full queue.
+
+On the CS7000-PLUS's Cortex-M7 the encoder takes about 1.14 million
+instructions (about 1.2 million cycles) a frame, 15 % of the processor at
+400 MHz, measured in an instruction-set emulator on decoded speech; the
+decoder does not run while transmitting. Its stack reaches about 12 KB of
+the codec thread's 16 KB. In D-STAR the encoder state takes 1.9 KB of
+heap next to the decoder's 2.7 KB, and while transmitting the microphone
+buffer takes 3.8 KB.
+
+The encoder is mbelib-fx's AMBE 3600x2400 encoder, which follows
+TIA-102.BABA's IMBE speech analysis. As its README says, it does not
+implement:
+
+- the soft voicing decisions per 500 Hz column of DVSI's encoders: each
+  D-STAR 1 kHz voicing bit is the energy-weighted majority of TIA-102.BABA's
+  band decisions in its band;
+- background noise estimation;
+- tone frames: DTMF and single tones are coded as voice, which a DTMF
+  decoder at the far end may miss;
+- DVSI's frame handling (onset marks, tone crossfades, resume gains).
+
+It has no pulsed-parameter estimation either. No AMBE+2 or half-rate code is
+built.
+
+A `subprojects/mbelib_fx` fetched before the encoder was turned on stops
+the configuration with an error: run `meson subprojects update --reset
+mbelib_fx` (or delete the directory) and build again.
+
 ## Provider
 
-The decoder is [mbelib-fx](https://github.com/AI5US/mbelib-fx) by Lieven
-AI5US, GPL-2.0-or-later, a fixed-point decoder derived from
+The vocoder is [mbelib-fx](https://github.com/AI5US/mbelib-fx) by Lieven
+AI5US, GPL-2.0-or-later, a fixed-point vocoder derived from
 [mbelib-neo](https://github.com/arancormonk/mbelib-neo), itself derived from
 mbelib. It is pulled in as the meson wrap `subprojects/mbelib_fx.wrap` at a
 pinned commit. Its build in `subprojects/packagefiles/mbelib_fx` compiles
-the AMBE 3600x2400 decoder only: the encoder and the speech analysis are
-left out by `decoder_only.patch`, and its IMBE code is not built (P25 uses
-`imbe_vocoder`). No AMBE+2 or half-rate code is built. `golay_core.patch`
+the AMBE 3600x2400 decoder and encoder; a firmware without
+`CONFIG_DSTAR_VOICE_TX` never calls the encoder and the linker drops it
+(`decoder_only.patch` can also leave it out of the build). Its IMBE code is
+not built (P25 uses `imbe_vocoder`). No AMBE+2 or half-rate code is
+built. `golay_core.patch`
 has it decode its Golay words with the firmware's `golay23_decode()`, the
 same code, in place of its own 4 KB table.
 
-It is enabled with `CONFIG_DSTAR_VOICE` on the Linux emulator and the
-CS7000-PLUS. The other targets with D-STAR receive without voice until the
+Receive is enabled with `CONFIG_DSTAR_VOICE` and transmit with
+`CONFIG_DSTAR_VOICE_TX`, both on the Linux emulator and the CS7000-PLUS. The other targets with D-STAR receive without voice until the
 decoder is measured on their processor: on the CS7000-PLUS's Cortex-M7 it
 takes about 0.7 million cycles a frame, 9 % of the processor.
 
@@ -122,11 +167,17 @@ takes about 0.7 million cycles a frame, 9 % of the processor.
   fields after an optional `AMBE` magic, as ircDDBGateway's announcements),
   or synthetic speech without one: at 48 kHz for a signal generator, at
   24 kHz (`-r 24000`) for the emulator. Voice files are not committed.
-- Not tested: fast data from an Icom radio. The test builds it from the
-  text of chapter 7, whose layout is in figures only.
+  The check then keys an emulator with a voiced sound as its microphone and
+  receives what it transmitted on a second one: the header, the text
+  message and speech frames must come through.
+- Not tested without a second radio, to be checked on the bench: an Icom
+  or other D-STAR radio receiving OpenRTX's voice (and the reverse), a
+  hotspot or repeater echo of a transmission, and the sound of the encoded
+  voice through a real microphone. Fast data from an Icom radio: the test
+  builds it from the text of chapter 7, whose layout is in figures only.
 
 ## Not done
 
-- Voice transmit: no encoder.
+- Voice transmit on the targets without voice receive.
 - Voice on the MD-3x0, MD-UV3x0, Module17, CS7000, DM-1701 and C62.
 - Playing DTMF and single tones: tone frames are muted.
