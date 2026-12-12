@@ -66,9 +66,9 @@ int nmeaRbuf_putSentence(struct nmeaRbuf *rbuf, const char *sentence);
 
 /**
  * Extract a full NMEA sentence.
- * If the sentence is longer than the maximum size of the destination buffer,
- * the characters not written in the destination are removed from the ring
- * buffer anyways.
+ * The sentence is NUL-terminated, so at most maxLen - 1 characters are
+ * stored. If the sentence is longer, the characters not written in the
+ * destination are removed from the ring buffer anyways.
  *
  * @param rbuf: pointer to ring buffer.
  * @param buf: pointer to NMEA sentence destination buffer.
