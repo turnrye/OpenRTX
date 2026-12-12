@@ -5,6 +5,7 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include "interfaces/touch.h"
 #include "interfaces/delays.h"
 #include "peripherals/gpio.h"
@@ -16,9 +17,13 @@
  * the stock firmware does: commands 0xD0 for X and 0x90 for Y, 12-bit,
  * differential, power-down between conversions so PENIRQ stays armed.
  *
- * The stock firmware maps x = 319 - scale(raw X) and y = 151 - scale(raw Y),
- * with a calibration held by the main unit. TOUCH_RAW_* in hwconfig.h are
- * placeholders until the panel is measured.
+ * Calibration is the stock one: four raw (X, Y) points stored by the stock
+ * firmware in the last flash page (TOUCH_CAL_ADDR, signed with
+ * TOUCH_CAL_SIGNATURE), or its built-in defaults when the page is blank. The
+ * points sit at stock coordinates x = 11 / 308 and y = 35 / 140; the stock
+ * firmware then flips both axes (x = 319 - x, y = 151 - y). Its y range is
+ * 0-151 for a 128-row panel, so y is scaled by 128/152 here: to be checked
+ * on hardware.
  */
 
 enum {
@@ -27,6 +32,17 @@ enum {
     MAX_JITTER = 32, ///< Raw counts between two X readings of one sample
 };
 
+/* Stock calibration page layout */
+struct touchCal {
+    uint16_t raw[8];    ///< Raw readings, see touch_init()
+    char signature[16]; ///< TOUCH_CAL_SIGNATURE when valid
+};
+
+/* Built-in defaults of the stock firmware */
+static const uint16_t defaultCal[8] = { 3826, 3594, 305, 3536,
+                                        3830, 1135, 307, 1180 };
+
+static int32_t xRawA, xRawB, yRawA, yRawB;
 static bool initialised;
 static bool haveLast;
 static struct touchPoint last;
@@ -77,21 +93,42 @@ static uint16_t convert(const uint8_t cmd)
     return value;
 }
 
-static int16_t scale(const uint16_t raw, const int32_t rawMin,
-                     const int32_t rawMax, const int16_t size)
+/**
+ * Linear map of a raw reading through two calibration points.
+ */
+static int32_t interp(const int32_t raw, const int32_t rawA, const int32_t rawB,
+                      const int32_t outA, const int32_t outB)
 {
-    int32_t v = ((int32_t)raw - rawMin) * size / (rawMax - rawMin);
+    if (rawA == rawB)
+        return outA;
 
+    return outA + (raw - rawA) * (outB - outA) / (rawB - rawA);
+}
+
+static int16_t clamp(const int32_t v, const int16_t size)
+{
     if (v < 0)
-        v = 0;
+        return 0;
     if (v >= size)
-        v = size - 1;
+        return size - 1;
 
     return v;
 }
 
 static void init()
 {
+    const struct touchCal *cal = (const struct touchCal *)TOUCH_CAL_ADDR;
+    const uint16_t *p = defaultCal;
+
+    if (memcmp(cal->signature, TOUCH_CAL_SIGNATURE, 16) == 0)
+        p = cal->raw;
+
+    /* Same pairing as the stock firmware */
+    xRawA = (p[2] + p[6]) / 2; // stock x = 11
+    xRawB = (p[0] + p[4]) / 2; // stock x = 308
+    yRawA = (p[5] + p[7]) / 2; // stock y = 35
+    yRawB = (p[1] + p[3]) / 2; // stock y = 140
+
     gpio_setPin(TOUCH_CS);
     gpio_clearPin(TOUCH_CLK);
     gpio_clearPin(TOUCH_DIN);
@@ -132,10 +169,11 @@ bool touch_getPoint(struct touchPoint *point)
 
     uint16_t x = (x1 + x2) / 2;
 
-    last.x = CONFIG_SCREEN_WIDTH - 1
-           - scale(x, TOUCH_RAW_X_MIN, TOUCH_RAW_X_MAX, CONFIG_SCREEN_WIDTH);
-    last.y = CONFIG_SCREEN_HEIGHT - 1
-           - scale(y, TOUCH_RAW_Y_MIN, TOUCH_RAW_Y_MAX, CONFIG_SCREEN_HEIGHT);
+    int32_t sx = 319 - interp(x, xRawA, xRawB, 11, 308);
+    int32_t sy = 151 - interp(y, yRawA, yRawB, 35, 140);
+
+    last.x = clamp(sx * CONFIG_SCREEN_WIDTH / 320, CONFIG_SCREEN_WIDTH);
+    last.y = clamp(sy * CONFIG_SCREEN_HEIGHT / 152, CONFIG_SCREEN_HEIGHT);
     haveLast = true;
 
     *point = last;
