@@ -46,7 +46,7 @@ word 31 of the 32-word table whose address is at 0xFFFFBFE8.
 |---|---|
 | 0xFFF00000 | interrupt table (INTB, set by our startup) |
 | 0xFFF00400 | 32-word fixed table: exceptions 20–30, reset 31 |
-| 0xFFF00480, 0xFFF00489 | version strings, non-numeric so a stock downgrade is never refused |
+| 0xFFF00480, 0xFFF00489 | version strings `1.21-E00` / `1.20-000`, as stock e7, so the loader accepts OpenRTX over stock and stock e7 over OpenRTX |
 | 0xFFF00500 | code |
 | 0xFFFFBFE8 / EC / F0 | fixed-table pointer, interrupt-table pointer, `Icom Inc\0` |
 

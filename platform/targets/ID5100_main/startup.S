@@ -70,12 +70,14 @@ __appfvectors:
 	.long	_PowerON_Reset		/* 31: reset entry */
 
 /* ---------------------------------------------------------------------- */
-/* Version strings at 0xFFF00480 / 0xFFF00489. Non-digit text parses as 0  */
-/* in the boot block, so a stock restore is never refused as a downgrade.  */
+/* Version strings at 0xFFF00480 / 0xFFF00489, as in stock 1.21 (e7). The */
+/* loader refuses an image whose 0x480 string is older than the installed  */
+/* 0x489 one, and non-digit text parses as 0: these let OpenRTX go on over */
+/* stock and stock (e7) go back on over OpenRTX.                           */
 /* ---------------------------------------------------------------------- */
 	.section .version, "a"
-	.ascii	"OPENRTX \0"		/* 0xFFF00480 */
-	.ascii	"OPENRTX \0"		/* 0xFFF00489 */
+	.ascii	"1.21-E00\0"		/* 0xFFF00480: this image */
+	.ascii	"1.20-000\0"		/* 0xFFF00489: "installed", for the next update */
 
 /* ---------------------------------------------------------------------- */
 /* Boot-block contract at 0xFFFFBFE8.                                     */
