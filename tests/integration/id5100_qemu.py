@@ -16,7 +16,15 @@ Checked, in OUT/report.txt:
   - RTX_STATUS reaches the head: squelch opened from the main's monitor
     (L_SQL, P3 bit 1) shows on the head;
   - the main's TIME shows on the head;
-  - a GPS time sync on the head sends SET_TIME to the main (debug console).
+  - a GPS time sync on the head sends SET_TIME to the main (debug console);
+  - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
+    "not initialised"; eeinit is refused before a backup; eedump returns the image
+    unchanged (CRC checked); after eeinit a codeplug written over the link shows in
+    the head's channel list, and a setting changed on the head is written to the
+    EEPROM (read back with eedump);
+  - after restarting both CPUs on that EEPROM image (QEMU does not save EEPROM
+    writes, so the dump stands in for the chip), the head boots with the changed
+    setting and lists the same channels.
 Screenshots (PNG) and logs go to OUT.
 
 Environment:
@@ -43,6 +51,10 @@ import threading
 import time
 import zlib
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                "platform", "drivers", "id5100_link"))
+import id5100_link as link  # noqa: E402
+
 HEAD_ELF = os.environ["HEAD_ELF"]
 MAIN_IMAGE = os.environ["MAIN_IMAGE"]
 QEMU_RX = os.environ["QEMU_RX"]
@@ -54,8 +66,14 @@ MAIN_ICOUNT = os.environ.get("MAIN_ICOUNT", "shift=4")
 LINK_PORT, CONSOLE_PORT, NMEA_PORT, GDB_PORT, TAP_PORT = 5755, 5756, 5757, 3758, 5758
 MON = os.path.join(OUT, "main_monitor.sock")
 
-KEY_ENTER, KEY_UP, KEY_DOWN = 0x1000, 0x4000, 0x8000
+KEY_ENTER, KEY_ESC, KEY_UP, KEY_DOWN = 0x1000, 0x2000, 0x4000, 0x8000
 VIEW_GPS_PATH = [KEY_ENTER, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_ENTER]
+VIEW_CHANNELS_PATH = [KEY_ENTER, KEY_DOWN, KEY_ENTER]
+EE_SIZE, CAL_ADDR, CAL_LEN = 0x40000, 0x3FB80, 588
+TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25, "power": 5000},
+                 {"name": "Simplex 70cm", "rx": 446000000, "mode": "FM", "bw": 25, "power": 5000},
+                 {"name": "W4BS rpt", "rx": 146820000, "tx": 146220000, "mode": "FM", "bw": 25,
+                  "power": 5000, "tx_tone": 107.2}]
 
 report = []
 checks = []
@@ -131,8 +149,10 @@ def feed_gps(stop, log):
 # ---- link tap: forwards head <-> main and logs every frame ---------------------
 
 LINK_NAMES = {0x01: "HELLO", 0x02: "RTX_CONFIG", 0x03: "PLATFORM", 0x04: "SET_TIME",
-              0x05: "SHUTDOWN", 0x06: "PING", 0x81: "HELLO_ACK", 0x82: "RTX_STATUS",
-              0x83: "M17_INFO", 0x84: "TIME", 0x86: "PONG", 0x88: "ENTER_LOADER"}
+              0x05: "SHUTDOWN", 0x06: "PING", 0x08: "SETTINGS_GET", 0x09: "SETTINGS_PUT",
+              0x0A: "CPS_READ", 0x0B: "CPS_WRITE", 0x81: "HELLO_ACK", 0x82: "RTX_STATUS",
+              0x83: "M17_INFO", 0x84: "TIME", 0x86: "PONG", 0x88: "ENTER_LOADER",
+              0x89: "SETTINGS", 0x8A: "CPS_RECORD", 0x8B: "STORE_RESULT", 0x8C: "STORE_STATE"}
 
 
 def uncobs(d):
@@ -185,15 +205,60 @@ def describe(p):
     if t == 0x86 and len(body) >= 8:
         up, crc, ovr = struct.unpack("<IHH", body[:8])
         return f"{name} uptime {up} ms, main crc errors {crc}, overruns {ovr}"
+    if t in (0x0A, 0x0B) and len(body) >= 3:
+        kind, idx = struct.unpack("<BH", body[:3])
+        return f"{name} kind {kind} index {idx} ({len(body) - 3} bytes)"
+    if t in (0x8A, 0x8B) and len(body) >= 4:
+        st, kind, idx = struct.unpack("<BBH", body[:4])
+        return f"{name} {link.STATUS.get(st, st)} kind {kind} index {idx} ({len(body) - 4} bytes)"
+    if t == 0x89 and len(body) >= 2:
+        return f"{name} {link.STATUS.get(body[0], body[0])} state {body[1]} ({len(body) - 2} bytes)"
+    if t == 0x8C and len(body) == 3:
+        st, gen = struct.unpack("<BH", body)
+        return f"{name} {link.STORE_STATES[st] if st < 4 else st} gen {gen}"
     return f"{name} {body.hex()}"
 
 
-def link_tap(stop, log):
+class Tap:
+    """Frames the test sends the main through the tap, and the main's storage replies."""
+
+    def __init__(self):
+        self.out = queue.Queue()
+        self.replies = queue.Queue()
+        self.seq = 0x40
+
+    def request(self, mtype, body, want, kind, index, timeout=10.0):
+        """Send a request to the main, return the reply body (the head sees it too)."""
+        while not self.replies.empty():
+            self.replies.get()
+        self.seq = (self.seq + 1) & 0xFF
+        self.out.put(link.frame(mtype, self.seq, body))
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                t, b = self.replies.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if t == want and struct.unpack("<BH", b[1:4]) == (kind, index):
+                return b
+        raise RuntimeError(f"no reply to {LINK_NAMES[mtype]} {kind}/{index}")
+
+
+def link_tap(stop, log, tap):
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", TAP_PORT))
     srv.listen(1)
-    head, _ = srv.accept()
+    srv.settimeout(1.0)
+    while not stop.is_set():
+        try:
+            head, _ = srv.accept()
+            break
+        except socket.timeout:
+            pass
+    srv.close()
+    if stop.is_set():
+        return
     main = connect(LINK_PORT)
     peers = {head: (main, "head>main", b""), main: (head, "main>head", b"")}
     bufs = {head: b"", main: b""}
@@ -202,6 +267,11 @@ def link_tap(stop, log):
     ping_at = t0 + 3.0
     import select
     while not stop.is_set():
+        while not tap.out.empty():
+            f = tap.out.get()
+            main.sendall(f)
+            p = uncobs(f[:-1])
+            log.write(f"{time.time() - t0:8.2f} tap>main {describe(p)}\n")
         if time.time() >= ping_at:                 # main's receive counters
             ping_at += 5.0
             c = crc16(bytes([0x06, 0xEE]))
@@ -212,6 +282,8 @@ def link_tap(stop, log):
         for s in ready:
             d = s.recv(4096)
             if not d:
+                head.close()
+                main.close()
                 return
             peers[s][0].sendall(d)
             bufs[s] += d
@@ -222,8 +294,10 @@ def link_tap(stop, log):
                     continue
                 ok = crc16(p[:-2]) == (p[-2] | p[-1] << 8)
                 text = describe(p) if ok else f"BAD CRC {p.hex()}"
+                if ok and s is main and p[0] in (0x8A, 0x8B):
+                    tap.replies.put((p[0], p[2:-2]))
                 key = (peers[s][1], p[0])
-                if p[0] in (0x82, 0x84) and ok and last.get(key) == text[:40]:
+                if p[0] in (0x82, 0x84, 0x8C) and ok and last.get(key) == text[:40]:
                     continue                       # repeated status/time
                 last[key] = text[:40]
                 log.write(f"{time.time() - t0:8.2f} {peers[s][1]} {text}\n")
@@ -301,6 +375,52 @@ class Console:
         self.log.flush()
         return out.strip()
 
+    def dump(self):
+        """eedump: the whole EEPROM, CRC-32 checked (framing: main README)."""
+        self.log.write("\n>>> eedump\n")
+        self.s.sendall(b"eedump\r")
+        buf, end = b"", time.time() + 240
+        while time.time() < end:
+            try:
+                buf += self.s.recv(65536)
+            except socket.timeout:
+                pass
+            i = buf.find(b"EEDUMP 00000 40000\r\n")
+            if i >= 0:
+                tail = buf[i + 20 + EE_SIZE:]
+                if b"\r\n" in tail:
+                    data = buf[i + 20:i + 20 + EE_SIZE]
+                    line = tail.split(b"\r\n")[0].decode()
+                    self.log.write(f"<{len(data)} bytes> {line}\n")
+                    if line != f"EEDUMP CRC32 {zlib.crc32(data):08X}":
+                        raise RuntimeError(f"eedump CRC: {line}")
+                    return data
+        raise RuntimeError("eedump timed out")
+
+
+def stock_eeprom(path):
+    """A stock-formatted stand-in: unknown data, and a calibration block."""
+    img = bytearray(b"\xff" * EE_SIZE)
+    for a in range(0, 0x8000, 64):
+        img[a:a + 16] = b"ICOM 5100 DATA..".replace(b"..", struct.pack("<H", a >> 6))
+    for a in range(CAL_ADDR, CAL_ADDR + CAL_LEN):
+        img[a] = (a * 7) & 0xFF
+    open(path, "wb").write(img)
+    return bytes(img)
+
+
+def settings_in(img):
+    """The settings record in an EEPROM image (newest valid copy), unpacked."""
+    best = None
+    for a in (0x200, 0x300):
+        if img[a:a + 4] != b"ORTS":
+            continue
+        seq, n = struct.unpack("<IH", img[a + 4:a + 10])
+        if n <= 244 and struct.unpack("<H", img[a + 10 + n:a + 12 + n])[0] == crc16(img[a:a + 10 + n]):
+            if best is None or seq > best[0]:
+                best = (seq, img[a + 10:a + 10 + n])
+    return link.unpack_settings(best[1]) if best else None
+
 
 class Gdb:
     """gdb on the head, one command at a time."""
@@ -345,6 +465,10 @@ class Gdb:
     def value(self, expr):
         out = self.run(f"print {expr}")
         return out.split("=", 1)[1].strip() if "=" in out else out.strip()
+
+    def num(self, expr):
+        """An integer value; gdb prints uint8_t as 37 '%'."""
+        return int(self.value(expr).split()[0])
 
     def wait_polls(self, n):
         """Let the head run for n keyboard polls (25ms each)."""
@@ -401,113 +525,234 @@ def tune_frames():
 
 # ---- test ----------------------------------------------------------------------
 
+class System:
+    """Both QEMUs, the link tap, the GPS feeder, the console and gdb, for one run."""
+
+    def __init__(self, eeprom, phase):
+        if os.path.exists(MON):
+            os.unlink(MON)
+        loader = os.path.join(OUT, "head_loader_stub.bin")
+        fake_loader(loader)
+        self.procs = []
+        self.stop = threading.Event()
+
+        # The link tap logs the link; sci-log would only add every TDR byte.
+        machine = (f"id5100-rx610,sub-log={OUT}/main_sub{phase}.log,pin-p3=0x83,pin-p8=0x4C,"
+                   f"eeprom={eeprom}")
+        serial = ["-serial", "null", "-serial", f"tcp::{LINK_PORT},server=on,wait=off"]
+        serial += ["-serial", "null"] * 3
+        serial += ["-serial", f"tcp::{CONSOLE_PORT},server=on,wait=off"]
+        self.procs.append(subprocess.Popen(
+            [QEMU_RX, "-M", machine, "-bios", MAIN_IMAGE, "-display", "none",
+             "-icount", MAIN_ICOUNT, "-monitor", f"unix:{MON},server,nowait"] + serial,
+            stdout=open(os.path.join(OUT, f"main_qemu{phase}.txt"), "w"), stderr=subprocess.STDOUT))
+        time.sleep(1.0)
+
+        self.tap = Tap()
+        linklog = open(os.path.join(OUT, f"link{phase}.txt"), "w")
+        threading.Thread(target=link_tap, args=(self.stop, linklog, self.tap), daemon=True).start()
+
+        self.procs.append(subprocess.Popen(
+            [QEMU_ARM, "-M", "netduino2", "-nographic", "-monitor", "none",
+             "-kernel", HEAD_ELF, "-device", f"loader,file={loader},addr=0x08000000",
+             "-serial", "null",
+             "-serial", f"tcp:127.0.0.1:{NMEA_PORT},server=on,wait=off",
+             "-serial", f"tcp:127.0.0.1:{TAP_PORT}",
+             "-S", "-gdb", f"tcp::{GDB_PORT}"],
+            stdout=open(os.path.join(OUT, f"head_qemu{phase}.txt"), "w"), stderr=subprocess.STDOUT))
+        time.sleep(1.0)
+
+        gpslog = open(os.path.join(OUT, f"head_gps_uart{phase}.txt"), "w")
+        threading.Thread(target=gps_feeder, args=(self.stop, gpslog), daemon=True).start()
+        self.console = Console()
+        self.gdb = Gdb()
+
+    def close(self):
+        """Stop what this run started: only these PIDs, never by name."""
+        self.stop.set()
+        self.gdb.p.kill()
+        self.gdb.p.wait()
+        self.console.s.close()
+        for p in self.procs:
+            p.terminate()
+        for p in self.procs:
+            p.wait()
+        time.sleep(1.5)                         # tap and feeder threads see stop
+
+
+def channel_names(gdb):
+    """Channel names in the head's record cache."""
+    out = gdb.run("print cache")
+    return [c["name"] for c in TEST_CODEPLUG if c["name"] in out]
+
+
+def open_channels(gdb):
+    for k in [KEY_ESC] * 4 + VIEW_CHANNELS_PATH:
+        gdb.key(k)
+    gdb.wait_polls(40)
+
+
+def radio_checks(sys_, console, gdb):
+    """Tuning, squelch, time and GPS (the checks from before storage)."""
+    for hz, name in [(146520000, "02_tune_146520"), (446000000, "03_tune_446000")]:
+        gdb.tune(hz)
+        gdb.wait_polls(80)
+        note(f"head VFO {gdb.value('state.channel.rx_frequency')} Hz, "
+             f"proxy cfg seq {gdb.value('cfgSeq')} pending {gdb.value('cfgPending')}")
+        st = console.cmd("st").replace("\r\n", " | ")
+        note("main st: " + st)
+        note("main " + main_sci1_state())
+        check(f"main receiver A on {hz} Hz", f"A {hz} " in st)
+        check(f"main applied the head config for {hz} Hz", gdb.value("cfgPending") == "false")
+        gdb.screenshot(name)
+
+    frames = tune_frames()
+    note(f"main sub.log tune frames: {len(frames)}")
+    for f in frames:
+        note("  " + f)
+    for mhz in ("146520000", "446000000"):
+        check(f"SUB tuned to {mhz} Hz", any(f"A={mhz} Hz" in f for f in frames))
+
+    # Squelch: carrier on receiver A (L_SQL low), then noise again
+    monitor("qom-set /machine pin-p3 0x81")
+    gdb.wait_polls(40)
+    note(f"head squelch open (A carrier): {gdb.value('sqlOpen')}, "
+         f"rssi {gdb.value('rssi')}, opStatus {gdb.value('rtxStatus.opStatus')}")
+    check("RTX_STATUS on the head: receiving", gdb.value("rtxStatus.opStatus").startswith("1"))
+    note("main st: " + console.cmd("st").replace("\r\n", " | "))
+    gdb.screenshot("04_squelch_open")
+    monitor("qom-set /machine pin-p3 0x83")
+    gdb.wait_polls(40)
+    note(f"head squelch open (noise): {gdb.value('sqlOpen')}, rssi {gdb.value('rssi')}")
+    note("main st: " + console.cmd("st").replace("\r\n", " | "))
+    gdb.screenshot("05_squelch_closed")
+
+    # Time: main TIME on the head, GPS sync to the main
+    note(f"head time from main TIME: valid {gdb.value('timeValid')}, "
+         f"{gdb.value('mainTime')}")
+    note(f"head GPS: fix {gdb.value('state.gps_data.fix_quality')}, "
+         f"sats {gdb.value('state.gps_data.satellites_in_view')}, "
+         f"time {gdb.value('state.gps_data.timestamp')}")
+    main_time = console.cmd("time").replace("\r\n", " | ")
+    note("main time: " + main_time)
+    check("head shows the main's TIME", gdb.value("timeValid") == "true")
+    gps_t = time.gmtime()
+    check("GPS time sync reached the main RTC (SET_TIME)",
+          time.strftime("time %Y-%m-%d", gps_t) in main_time)
+
+    for k in VIEW_GPS_PATH:
+        gdb.key(k)
+    gdb.wait_polls(40)
+    gdb.screenshot("06_gps_view")
+    check("GPS view open", "Gps" in gdb.value("nav.stack"))
+
+
+def storage_checks(sys_, console, gdb, stock):
+    """Stock EEPROM, backup, eeinit, codeplug and settings over the link."""
+    note("main eest: " + console.cmd("eest"))
+    check("main: stock EEPROM not initialised, head told",
+          "not-initialised" in console.cmd("eest") and gdb.num("storeState") == 1)
+    check("eeinit refused before a backup", "EEINIT ERR" in console.cmd("eeinit"))
+
+    t = time.time()
+    dump = console.dump()
+    note(f"eedump: {len(dump)} bytes in {time.time() - t:.0f} s")
+    open(os.path.join(OUT, "eeprom_backup.bin"), "wb").write(dump)
+    check("eedump returns the stock EEPROM unchanged (nothing written before eeinit)", dump == stock)
+
+    check("eeinit after the backup", "EEINIT OK" in console.cmd("eeinit"))
+    gdb.wait_polls(80)
+    note("main eest: " + console.cmd("eest"))
+    check("head told the storage is initialised", gdb.num("storeState") == 0)
+
+    # A codeplug, written to the main over the link as a PC would
+    for i, ch in enumerate(TEST_CODEPLUG):
+        r = sys_.tap.request(link.CPS_WRITE, struct.pack("<BH", link.K_CHANNEL, i) + link.pack_channel(ch),
+                             link.STORE_RESULT, link.K_CHANNEL, i)
+        check(f"CPS_WRITE channel {i} ({ch['name']})", r[0] == link.OK)
+    r = sys_.tap.request(link.CPS_WRITE, struct.pack("<BH", link.K_BANK, 0)
+                         + link.pack_bank({"name": "Simplex", "channels": [0, 1]}),
+                         link.STORE_RESULT, link.K_BANK, 0)
+    check("CPS_WRITE bank 0", r[0] == link.OK)
+    note("main eest: " + console.cmd("eest"))
+
+    # A setting changed on the head settles and is written back
+    gdb.run("set var state.settings.brightness = 37")
+    gdb.run("set var state.settings.utc_timezone = -10")
+    gdb.wait_polls(240)
+    note(f"head settings written: putInFlight {gdb.value('putInFlight')}, "
+         f"blob[1] {gdb.value('blob[1]')}")
+
+    open_channels(gdb)
+    gdb.screenshot("07_channels")
+    check("Channels view open", "Channels" in gdb.value("nav.stack"))
+    names = channel_names(gdb)
+    note(f"head channel list from the main: {names}")
+    check("head channel list populated from the main", names == [c["name"] for c in TEST_CODEPLUG])
+
+    after = console.dump()
+    path = os.path.join(OUT, "eeprom_after.bin")
+    open(path, "wb").write(after)
+    s = settings_in(after)
+    note(f"settings in the EEPROM: brightness {s and s['brightness']}, timezone {s and s['utc_timezone']}")
+    check("head setting written to the main's EEPROM", s is not None and s["brightness"] == 37
+          and s["utc_timezone"] == -10)
+    check("calibration untouched", after[CAL_ADDR:CAL_ADDR + CAL_LEN] == stock[CAL_ADDR:CAL_ADDR + CAL_LEN])
+    check("nothing written past the OpenRTX area", after[0x30000:] == stock[0x30000:])
+    return path
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    if os.path.exists(MON):
-        os.unlink(MON)
-    loader = os.path.join(OUT, "head_loader_stub.bin")
-    fake_loader(loader)
-    procs = []
+    stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
 
-    # The link tap logs the link; sci-log would only add every TDR byte.
-    machine = f"id5100-rx610,sub-log={OUT}/main_sub.log,pin-p3=0x83,pin-p8=0x4C"
-    serial = ["-serial", "null", "-serial", f"tcp::{LINK_PORT},server=on,wait=off"]
-    serial += ["-serial", "null"] * 3
-    serial += ["-serial", f"tcp::{CONSOLE_PORT},server=on,wait=off"]
-    procs.append(subprocess.Popen(
-        [QEMU_RX, "-M", machine, "-bios", MAIN_IMAGE, "-display", "none",
-         "-icount", MAIN_ICOUNT, "-monitor", f"unix:{MON},server,nowait"] + serial,
-        stdout=open(os.path.join(OUT, "main_qemu.txt"), "w"), stderr=subprocess.STDOUT))
-    time.sleep(1.0)
-
-    stop = threading.Event()
-    linklog = open(os.path.join(OUT, "link.txt"), "w")
-    threading.Thread(target=link_tap, args=(stop, linklog), daemon=True).start()
-
-    procs.append(subprocess.Popen(
-        [QEMU_ARM, "-M", "netduino2", "-nographic", "-monitor", "none",
-         "-kernel", HEAD_ELF, "-device", f"loader,file={loader},addr=0x08000000",
-         "-serial", "null",
-         "-serial", f"tcp:127.0.0.1:{NMEA_PORT},server=on,wait=off",
-         "-serial", f"tcp:127.0.0.1:{TAP_PORT}",
-         "-S", "-gdb", f"tcp::{GDB_PORT}"],
-        stdout=open(os.path.join(OUT, "head_qemu.txt"), "w"), stderr=subprocess.STDOUT))
-    time.sleep(1.0)
-
-    gpslog = open(os.path.join(OUT, "head_gps_uart.txt"), "w")
-    threading.Thread(target=gps_feeder, args=(stop, gpslog), daemon=True).start()
-    console = Console()
-    gdb = Gdb()
-
+    run = System(os.path.join(OUT, "eeprom_stock.bin"), "")
     try:
+        gdb, console = run.gdb, run.console
         # Boot, link handshake, GPS on with time sync
         gdb.wait_polls(80)
         gdb.run("set var state.settings.gps_enabled = 1")
         gdb.run("set var state.settings.gpsSetTime = 1")
         note(f"head link up: {gdb.value('linkUp')}")
         gdb.screenshot("01_boot")
-
-        for hz, name in [(146520000, "02_tune_146520"), (446000000, "03_tune_446000")]:
-            gdb.tune(hz)
-            gdb.wait_polls(80)
-            note(f"head VFO {gdb.value('state.channel.rx_frequency')} Hz, "
-                 f"proxy cfg seq {gdb.value('cfgSeq')} pending {gdb.value('cfgPending')}")
-            st = console.cmd("st").replace("\r\n", " | ")
-            note("main st: " + st)
-            note("main " + main_sci1_state())
-            check(f"main receiver A on {hz} Hz", f"A {hz} " in st)
-            check(f"main applied the head config for {hz} Hz", gdb.value("cfgPending") == "false")
-            gdb.screenshot(name)
-
-        frames = tune_frames()
-        note(f"main sub.log tune frames: {len(frames)}")
-        for f in frames:
-            note("  " + f)
-        for mhz in ("146520000", "446000000"):
-            check(f"SUB tuned to {mhz} Hz", any(f"A={mhz} Hz" in f for f in frames))
-
-        # Squelch: carrier on receiver A (L_SQL low), then noise again
-        monitor("qom-set /machine pin-p3 0x81")
-        gdb.wait_polls(40)
-        note(f"head squelch open (A carrier): {gdb.value('sqlOpen')}, "
-             f"rssi {gdb.value('rssi')}, opStatus {gdb.value('rtxStatus.opStatus')}")
-        check("RTX_STATUS on the head: receiving", gdb.value("rtxStatus.opStatus").startswith("1"))
-        note("main st: " + console.cmd("st").replace("\r\n", " | "))
-        gdb.screenshot("04_squelch_open")
-        monitor("qom-set /machine pin-p3 0x83")
-        gdb.wait_polls(40)
-        note(f"head squelch open (noise): {gdb.value('sqlOpen')}, rssi {gdb.value('rssi')}")
-        note("main st: " + console.cmd("st").replace("\r\n", " | "))
-        gdb.screenshot("05_squelch_closed")
-
-        # Time: main TIME on the head, GPS sync to the main
-        note(f"head time from main TIME: valid {gdb.value('timeValid')}, "
-             f"{gdb.value('mainTime')}")
-        note(f"head GPS: fix {gdb.value('state.gps_data.fix_quality')}, "
-             f"sats {gdb.value('state.gps_data.satellites_in_view')}, "
-             f"time {gdb.value('state.gps_data.timestamp')}")
-        main_time = console.cmd("time").replace("\r\n", " | ")
-        note("main time: " + main_time)
-        check("head shows the main's TIME", gdb.value("timeValid") == "true")
-        gps_t = time.gmtime()
-        check("GPS time sync reached the main RTC (SET_TIME)",
-              time.strftime("time %Y-%m-%d", gps_t) in main_time)
-
-        for k in VIEW_GPS_PATH:
-            gdb.key(k)
-        gdb.wait_polls(40)
-        gdb.screenshot("06_gps_view")
-        check("GPS view open", "Gps" in gdb.value("nav.stack"))
+        radio_checks(run, console, gdb)
+        eeprom = storage_checks(run, console, gdb, stock)
+    except Exception as e:
+        check(f"phase 1 ran to the end ({e})", False)
+        note("main eest: " + run.console.cmd("eest"))
+        note("main registers: " + monitor_out("info registers"))
+        monitor_out("pmemsave 0 0x20000 ram.bin")   # short: the monitor echoes slowly
+        time.sleep(3)
+        if os.path.exists("ram.bin"):
+            shutil.move("ram.bin", os.path.join(OUT, "main_ram.bin"))
+        eeprom = None
     finally:
-        failed = [n for n, ok in checks if not ok]
-        note(f"RESULT: {len(checks) - len(failed)}/{len(checks)} checks passed")
-        stop.set()
-        open(os.path.join(OUT, "report.txt"), "w").write("\n".join(report) + "\n")
-        gdb.p.kill()
-        for p in procs:
-            p.terminate()
-        for p in procs:
-            p.wait()
+        run.close()
+
+    # Both CPUs again, on the EEPROM as the first run left it
+    if eeprom:
+        run = System(eeprom, "_restart")
+        try:
+            gdb, console = run.gdb, run.console
+            gdb.wait_polls(80)
+            note("main eest after restart: " + console.cmd("eest"))
+            note(f"head after restart: brightness {gdb.value('state.settings.brightness')}, "
+                 f"timezone {gdb.value('state.settings.utc_timezone')}, storeState {gdb.value('storeState')}")
+            check("setting persisted on the main across a restart",
+                  gdb.num("state.settings.brightness") == 37
+                  and gdb.num("state.settings.utc_timezone") == -10)
+            open_channels(gdb)
+            gdb.screenshot("08_channels_after_restart")
+            check("head channel list from the main after a restart",
+                  channel_names(gdb) == [c["name"] for c in TEST_CODEPLUG])
+        except Exception as e:
+            check(f"restart phase ran to the end ({e})", False)
+        finally:
+            run.close()
+
+    failed = [n for n, ok in checks if not ok]
+    note(f"RESULT: {len(checks) - len(failed)}/{len(checks)} checks passed")
+    open(os.path.join(OUT, "report.txt"), "w").write("\n".join(report) + "\n")
 
 
 if __name__ == "__main__":
