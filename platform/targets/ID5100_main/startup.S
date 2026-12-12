@@ -1,0 +1,162 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * ID-5100 MAIN (RX610) startup for an app under the stock Icom boot block.
+ *
+ * The boot block (0xFFFFC000-0xFFFFFFFF) is never touched. It owns the
+ * hardware reset vector and, when "Icom Inc\0" is at 0xFFFFBFF0, jumps to
+ * word 31 of the table that 0xFFFFBFE8 points to. The app mirrors the stock
+ * layout:
+ *   0xFFF00000  256-word interrupt table (INTB is set to it directly)
+ *   0xFFF00400  32-word app fixed table (exceptions 20..30, reset 31)
+ *   0xFFF00480  version strings read by the boot block's downgrade check
+ *   0xFFFFBFE8  contract: fixed-table ptr, IRQ-table ptr, "Icom Inc\0"
+ *
+ * Tables and strings live in "a" sections: GNU ld word-swaps code sections
+ * in a big-endian link but not data, so a .long in .text would read back
+ * byte-reversed.
+ */
+
+#define PCON_DR    0x8C025     /* P55 data:      1 = main power rails on */
+#define PCON_DDR   0x8C005     /* P55 direction: 1 = output              */
+#define BOOT_LOADER_ENTRY 0xFFFFC650   /* boot-block loader branch        */
+#define RECOVERY_MAGIC    0x4C4F4144   /* "LOAD": app asked for the loader */
+
+/* ---------------------------------------------------------------------- */
+/* Interrupt table (INTB), 256 weak entries: define isr_vector_N in C.    */
+/* ---------------------------------------------------------------------- */
+	.macro	rvec n
+	.weak	_isr_vector_\n
+	.set	_isr_vector_\n, _isr_default
+	.long	_isr_vector_\n
+	.endm
+
+	.section .rvectors, "a"
+	.p2align 2
+	.global	__rvectors
+__rvectors:
+	.altmacro
+	.set	vecno, 0
+	.rept	256
+	rvec	%vecno
+	.set	vecno, vecno + 1
+	.endr
+	.noaltmacro
+
+/* ---------------------------------------------------------------------- */
+/* App fixed table: same indices as 0xFFFFFF80. The boot block's exception */
+/* trampolines JSR to words 20..30, its reset code JMPs to word 31.        */
+/* ---------------------------------------------------------------------- */
+	.section .appfvectors, "a"
+	.p2align 2
+	.global	__appfvectors
+__appfvectors:
+	.rept	20
+	.long	0xFFFFFFFF
+	.endr
+	.long	_exc_privileged		/* 20: privileged instruction */
+	.long	_exc_reserved		/* 21 */
+	.long	_exc_reserved		/* 22 */
+	.long	_exc_undefined		/* 23: undefined instruction */
+	.long	_exc_reserved		/* 24 */
+	.long	_exc_fpu		/* 25: floating point */
+	.long	_exc_reserved		/* 26 */
+	.long	_exc_reserved		/* 27 */
+	.long	_exc_reserved		/* 28 */
+	.long	_exc_reserved		/* 29 */
+	.long	_exc_nmi		/* 30: NMI */
+	.long	_PowerON_Reset		/* 31: reset entry */
+
+/* ---------------------------------------------------------------------- */
+/* Version strings at 0xFFF00480 / 0xFFF00489. Non-digit text parses as 0  */
+/* in the boot block, so a stock restore is never refused as a downgrade.  */
+/* ---------------------------------------------------------------------- */
+	.section .version, "a"
+	.ascii	"OPENRTX \0"		/* 0xFFF00480 */
+	.ascii	"OPENRTX \0"		/* 0xFFF00489 */
+
+/* ---------------------------------------------------------------------- */
+/* Boot-block contract at 0xFFFFBFE8.                                     */
+/* ---------------------------------------------------------------------- */
+	.section .contract, "a"
+	.long	__appfvectors		/* 0xFFFFBFE8 */
+	.long	__rvectors		/* 0xFFFFBFEC */
+	.ascii	"Icom Inc\0"		/* 0xFFFFBFF0: app-valid signature */
+
+/* Survives reset: not in .bss, so the startup can read it before zeroing. */
+	.section .noinit, "aw", @nobits
+	.p2align 2
+	.global	_recovery_request
+_recovery_request:
+	.space	4
+
+/* ---------------------------------------------------------------------- */
+/* Reset entry, reached by JMP from the boot block (ISP, SCKCR already set */
+/* and every module stopped). Miosix stage 1: interrupts off, USP = top of */
+/* the heap as a boot stack (abandoned once the first thread runs, as on  */
+/* Cortex-M), .data/.bss set up, then _init() starts the kernel.          */
+/* ---------------------------------------------------------------------- */
+	.text
+	.global	_PowerON_Reset
+_PowerON_Reset:
+	clrpsw	i
+	mvtc	#__istack_top, isp
+	mvtc	#_heap_end, usp
+	mvtc	#__rvectors, intb
+	mvtc	#0x100, fpsw		/* DN=1, as after reset */
+
+	/* Hold the main power rails on first (PCON = P55, DR before DDR). */
+	mov.l	#PCON_DR, r1
+	bset	#5, [r1].b
+	mov.l	#PCON_DDR, r1
+	bset	#5, [r1].b
+
+	/* Recovery: the app asked for the stock loader before resetting. */
+	mov.l	#_recovery_request, r1
+	mov.l	[r1], r2
+	cmp	#RECOVERY_MAGIC, r2
+	bne	1f
+	mov.l	#0, r2
+	mov.l	r2, [r1]
+	mov.l	#BOOT_LOADER_ENTRY, r1
+	jmp	r1
+1:
+	/* Copy .data from its flash load image to RAM. */
+	mov.l	#__data_start, r1
+	mov.l	#__data_load, r2
+	mov.l	#__data_size, r3
+	cmp	#0, r3
+	beq	3f
+2:	mov.b	[r2+], r4
+	mov.b	r4, [r1+]
+	sub	#1, r3
+	bne	2b
+3:
+	/* Zero .bss. */
+	mov.l	#__bss_start, r1
+	mov.l	#0, r2
+	mov.l	#__bss_size, r3
+	cmp	#0, r3
+	beq	5f
+4:	mov.b	r2, [r1+]
+	sub	#1, r3
+	bne	4b
+5:
+	/* Miosix stage 2 (kernel/stage_2_boot.cpp) on the user stack. */
+	setpsw	u
+	bsr.a	__init
+8:	bra	8b
+
+	.global	_isr_default
+_isr_default:
+	bra	_isr_default
+
+	.weak	_exc_privileged, _exc_undefined, _exc_fpu, _exc_nmi, _exc_reserved
+_exc_privileged:
+_exc_undefined:
+_exc_fpu:
+_exc_nmi:
+_exc_reserved:
+	bra	_exc_reserved
