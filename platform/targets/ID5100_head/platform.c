@@ -11,7 +11,9 @@
 #include <peripherals/gpio.h>
 #include <hwconfig.h>
 #include "chardev_stm32f1.h"
+#include "core/gps.h"
 #include "core/peer.h"
+#include "drivers/GPS/gps_ID5100.h"
 #include "drivers/touch/touch_ID5100.h"
 #include "icom_loader.h"
 
@@ -24,6 +26,13 @@ enum {
     LINK_BAUD = 38400,
     LINK_RATE = LINK_BAUD / 10, ///< 8N1
     POTS_MS = 100,              ///< The pots, ten times a second
+};
+
+static const struct gpsDevice gps = {
+    .priv = NULL,
+    .enable = gpsId5100_enable,
+    .disable = gpsId5100_disable,
+    .getSentence = gpsId5100_getNmeaSentence,
 };
 
 static const hwInfo_t hwInfo = {
@@ -110,7 +119,7 @@ static void initPins()
     GPIOE->CRL = HEAD_GPIOE_CRL;
     GPIOE->CRH = HEAD_GPIOE_CRH;
 
-    /* GPS is not used yet: keep the module unpowered (GPSC high) */
+    /* GPS unpowered (GPSC high) until enabled */
     gpio_setPin(GPS_PWR);
     gpio_setMode(GPS_PWR, OUTPUT);
 }
@@ -132,6 +141,7 @@ void platform_terminate()
     /* state_terminate() has saved the settings: get them to the main unit
      * before it powers down, then say so */
     peer_shutdown();
+    gpsId5100_terminate();
     backlight_terminate();
     adcStm32_terminate(&adc1);
 }
@@ -199,6 +209,12 @@ datetime_t platform_getCurrentTime()
 void platform_setTime(datetime_t t)
 {
     peer_setTime(&t);
+}
+
+const struct gpsDevice *platform_initGps()
+{
+    gpsId5100_init();
+    return &gps;
 }
 
 const hwInfo_t *platform_getHwInfo()
