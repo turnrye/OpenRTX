@@ -72,6 +72,20 @@ void Reset_Handler() __attribute__((__interrupt__, noreturn));
 void Reset_Handler()
 {
     /*
+     * Point VTOR at this vector table and load the main stack pointer from
+     * it: the image may be started by a loader, at an address other than
+     * 0x08000000 and with the loader's own stack.
+     */
+    asm volatile("ldr r0,  =__Vectors          \n\t"
+                 "ldr r1,  =0xE000ED08         \n\t"
+                 "str r0,  [r1]                \n\t"
+                 "ldr r1,  [r0]                \n\t"
+                 "msr msp, r1                  \n\t"
+                 "dsb                          \n\t"
+                 "isb                          \n\t" ::
+                     : "r0", "r1");
+
+    /*
      * Initialize process stack and switch to it.
      * This is required for booting Miosix, a small portion of the top of the
      * heap area will be used as stack until the first thread starts. After,
