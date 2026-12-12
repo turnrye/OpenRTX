@@ -15,6 +15,8 @@ Each half of the radio can be tested alone:
                    QEMU RX610 model via socket://host:port): tunes it from the command
                    line and prints RSSI / squelch / PTT / battery it reports.
                    Transmit stays disabled unless --allow-tx.
+  enter-loader PORT  Send ENTER_LOADER once: a running head hands over to Icom's
+                   resident loader, to be reflashed over the cable.
   selftest         Round-trip tests.
   crosscheck IN OUT  Decode C-written frames from IN, write Python frames to OUT.
 
@@ -26,7 +28,7 @@ import argparse, struct, sys, time
 PROTO_VERSION = 1
 LINK_BAUD = 38400
 HELLO, RTX_CONFIG, PLATFORM, SET_TIME, SHUTDOWN, PING = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
-HELLO_ACK, RTX_STATUS, M17_INFO, TIME, PONG = 0x81, 0x82, 0x83, 0x84, 0x86
+HELLO_ACK, RTX_STATUS, M17_INFO, TIME, PONG, ENTER_LOADER = 0x81, 0x82, 0x83, 0x84, 0x86, 0x88
 NAMES = {v: k for k, v in globals().items() if isinstance(v, int) and k.isupper() and k not in ("PROTO_VERSION", "LINK_BAUD")}
 CFG_BW, CFG_TX_DISABLE, CFG_PTT_DISABLE, CFG_SCAN = 0x03, 0x04, 0x08, 0x10
 CFG_RX_TONE_EN, CFG_TX_TONE_EN, CFG_TONE_EN = 0x20, 0x40, 0x80
@@ -202,6 +204,13 @@ def play_head(args):
                 print("PONG", struct.unpack("<IHH", body))
 
 
+def enter_loader(args):
+    port = open_port(args.port)
+    port.write(frame(ENTER_LOADER, 0))
+    port.flush()
+    print(f"ENTER_LOADER sent on {args.port}")
+
+
 def selftest():
     assert crc16(b"123456789") == 0x29B1
     for n in range(0, 700):
@@ -242,10 +251,12 @@ def main():
     ph.add_argument("--bw", type=float, choices=[12.5, 25], default=25); ph.add_argument("--sql", type=int, default=3)
     ph.add_argument("--tone", type=float); ph.add_argument("--power", type=int, default=5000)
     ph.add_argument("--allow-tx", action="store_true"); ph.add_argument("--verbose", action="store_true")
+    el = sub.add_parser("enter-loader"); el.add_argument("port")
     sub.add_parser("selftest")
     cc = sub.add_parser("crosscheck"); cc.add_argument("inp"); cc.add_argument("out")
     a = ap.parse_args()
-    {"play-main": lambda: play_main(a), "play-head": lambda: play_head(a), "selftest": selftest,
+    {"play-main": lambda: play_main(a), "play-head": lambda: play_head(a),
+     "enter-loader": lambda: enter_loader(a), "selftest": selftest,
      "crosscheck": lambda: crosscheck(a.inp, a.out)}[a.cmd]()
 
 

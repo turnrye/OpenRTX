@@ -14,6 +14,7 @@
 #include "drivers/USART3.h"
 #include "id5100_link.h"
 #include "rtx_ID5100_proxy.h"
+#include "icom_loader.h"
 
 /*
  * rtx stage of the ID-5100 head: the radio runs on the main unit, this file
@@ -191,6 +192,10 @@ static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             copyString(rtxStatus.M17_link, body + 20, LINK_ADDR_LEN);
             copyString(rtxStatus.M17_refl, body + 30, LINK_ADDR_LEN);
             copyString(rtxStatus.M17_meta_text, body + 40, 53);
+            break;
+
+        case LINK_ENTER_LOADER:
+            icomLoader_enter();
             break;
 
         default:

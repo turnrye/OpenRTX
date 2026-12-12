@@ -32,6 +32,7 @@ enum link_msg {
     LINK_M17_INFO = 0x83,
     LINK_TIME = 0x84,
     LINK_PONG = 0x86,
+    LINK_ENTER_LOADER = 0x88,
 };
 
 /* RTX_CONFIG flags */
