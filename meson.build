@@ -607,6 +607,7 @@ id5100_head_rtx_src = ['platform/drivers/id5100_link/rtx_ID5100_proxy.c',
                        'platform/drivers/id5100_link/id5100_link.c']
 
 id5100_head_src = ['platform/targets/ID5100_head/platform.c',
+                   'platform/targets/ID5100_head/icom_loader.c',
                    'platform/targets/ID5100_head/hwconfig.c',
                    'platform/drivers/display/display_ID5100.c',
                    'platform/drivers/display/id5100_lcd.c',
@@ -1088,8 +1089,9 @@ id5100_head_opts = {
   'dependencies'       : [codec2_dep],
   'c_args'             : id5100_head_args,
   'cpp_args'           : id5100_head_args,
-  'link_args'          : ['-Wl,-T../platform/mcu/STM32F1xx/stm32_768k+80k_rom.ld',
+  'link_args'          : ['-Wl,-T../platform/mcu/STM32F1xx/linker_script_ID5100_head.ld',
                           '-Wl,-Map,openrtx_id5100_head.map',
+                          '-Wl,--nmagic',
                           '-Wl,--print-memory-usage'],
 }
 
@@ -1232,7 +1234,7 @@ targets = [
     'opts'     : id5100_head_opts,
     'flashable': true,
     'wrap'     : ' ',
-    'load_addr': '0x08000000',
+    'load_addr': '0x08004000',
     'cpu'      : 'cm3'
   },
   {
