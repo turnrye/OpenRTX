@@ -144,6 +144,9 @@ void DisplayView::formatValue(uint8_t row, char *out, size_t cap)
 {
     const uint8_t v = curValue(row);
     switch (row) {
+        case RowSquelch:
+            sniprintf(out, cap, "S%u", v);
+            break;
 #ifndef CONFIG_SCREEN_HOST_BACKLIGHT
         case RowTimer:
             sniprintf(out, cap, "%s", TIMER_LABELS[v].str());
