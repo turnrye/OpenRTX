@@ -516,43 +516,41 @@ md9600_inc += openrtx_inc + stm32f405_inc
 md9600_def += openrtx_def + stm32f405_def
 
 ##
-## Icom ID-5100 controller head (WIP — STM32F101 display-head target)
+## Icom ID-5100 controller head
 ##
-## The validated id5100_lcd display core and its OpenRTX display_t glue live in
-## platform/drivers/display (display_ID5100.c + id5100_lcd.c). This block builds
-## just that display module for the F101 (Cortex-M3). A full firmware target
-## cannot link yet: OpenRTX has no STM32F1xx MCU support (miosix F1 board,
-## clocks, startup, USB), so the target's platform.c/hwconfig.c and the MCU
-## source set below do not exist. See platform/targets/ID5100_head/README.md.
+## The head runs the OpenRTX UI, state and settings; the radio itself is on the
+## main unit, reached over USART3. The rtx stage (openrtx/src/rtx) and the M17
+## protocol stack therefore stay out of this build: id5100_head_rtx_src is the
+## stand-in for the rtx stage, to be replaced by the link proxy.
 ##
-## The eventual full target will mirror the MD-9600 shape, roughly:
-##   id5100_head_src = ['platform/targets/ID5100_head/platform.c',
-##                      'platform/targets/ID5100_head/hwconfig.c',
-##                      'platform/drivers/display/display_ID5100.c',
-##                      'platform/drivers/display/id5100_lcd.c',
-##                      ... keyboard / link drivers ...]
-##   id5100_head_src += openrtx_src + stm32f101_src + ui_src_default
-## with an stm32f101_src MCU set (boot/clocks/USART3/delays) still to be written.
-##
-## Until then the display module is opt-in (so default builds are untouched) and
-## is built as a library. Build + compile it with:
-##   meson setup build_cm3 --cross-file cross_cm3.txt -Did5100_head=true
-##   ninja -C build_cm3 id5100_display
-id5100_display_src = ['platform/drivers/display/display_ID5100.c',
-                      'platform/drivers/display/id5100_lcd.c']
-id5100_display_inc = ['openrtx/include',
-                      'platform',
-                      'platform/targets/ID5100_head',
-                      'platform/drivers/display']
-id5100_display_args = ['-DPLATFORM_ID5100']
+id5100_head_rtx_src = ['platform/drivers/stubs/rtx_stub.c']
 
-if get_option('id5100_head')
-  static_library('id5100_display',
-                 sources             : id5100_display_src,
-                 include_directories : id5100_display_inc,
-                 c_args              : id5100_display_args,
-                 build_by_default    : true)
-endif
+id5100_head_src = ['platform/targets/ID5100_head/platform.c',
+                   'platform/targets/ID5100_head/hwconfig.c',
+                   'platform/drivers/display/display_ID5100.c',
+                   'platform/drivers/display/id5100_lcd.c',
+                   'platform/drivers/backlight/backlight_ID5100.c',
+                   'platform/drivers/keyboard/keyboard_ID5100.cpp',
+                   'platform/drivers/ADC/adc_stm32f1.c',
+                   'platform/drivers/stubs/audio_stub.c',
+                   'platform/drivers/stubs/nvmem_stub.c',
+                   'platform/drivers/stubs/cps_io_stub.c']
+id5100_head_src += id5100_head_rtx_src
+
+foreach f : openrtx_src
+  if not (f.startswith('openrtx/src/rtx/') or
+          f.startswith('openrtx/src/protocols/M17/'))
+    id5100_head_src += f
+  endif
+endforeach
+
+id5100_head_inc = ['platform/targets/ID5100_head',
+                   'platform/drivers/display']
+id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}
+
+id5100_head_src += stm32f101_src + ui_src_default
+id5100_head_inc += openrtx_inc + stm32f101_inc
+id5100_head_def += openrtx_def + stm32f101_def
 
 ##
 ## Radioddity GD-77
@@ -840,6 +838,15 @@ foreach k, v : rt4d_def
   endif
 endforeach
 
+id5100_head_args = []
+foreach k, v : id5100_head_def
+  if v == ''
+    id5100_head_args += '-D@0@'.format(k)
+  else
+    id5100_head_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
@@ -928,6 +935,17 @@ rt4d_opts = {
   'c_args'             : rt4d_args,
   'cpp_args'           : rt4d_args,
   'link_args'          : ['-Wl,-T../platform/mcu/AT32F423/linker_script.ld',
+                          '-Wl,--print-memory-usage'],
+}
+
+id5100_head_opts = {
+  'sources'            : id5100_head_src,
+  'include_directories': id5100_head_inc,
+  'dependencies'       : [codec2_dep],
+  'c_args'             : id5100_head_args,
+  'cpp_args'           : id5100_head_args,
+  'link_args'          : ['-Wl,-T../platform/mcu/STM32F1xx/stm32_768k+80k_rom.ld',
+                          '-Wl,-Map,openrtx_id5100_head.map',
                           '-Wl,--print-memory-usage'],
 }
 
@@ -1048,6 +1066,14 @@ targets = [
     'cpu'      : 'cm4'
   },
   {
+    'name'     : 'id5100_head',
+    'opts'     : id5100_head_opts,
+    'flashable': true,
+    'wrap'     : ' ',
+    'load_addr': '0x08000000',
+    'cpu'      : 'cm3'
+  },
+  {
     'name'     : 'ttwrplus',
     'opts'     : ttwrplus_opts,
     'flashable': true,
@@ -1091,6 +1117,7 @@ uf2conv     = find_program('scripts/uf2conv.py',               required:false, d
 dfu_convert = find_program('scripts/dfu-convert.py',           required:false, disabler:true)
 cs7000_wrap = find_program('scripts/cs7000_wrap.py',           required:false, disabler:true)
 
+cm3_targets = []
 cm4_targets = []
 cm7_targets = []
 linux_targets = []
@@ -1229,7 +1256,9 @@ foreach t : targets
 
     endif
 
-    if t['cpu'] == 'cm4'
+    if t['cpu'] == 'cm3'
+      cm3_targets += exe
+    elif t['cpu'] == 'cm4'
       cm4_targets += exe
     elif t['cpu'] == 'cm7'
       cm7_targets += exe
@@ -1240,6 +1269,7 @@ foreach t : targets
   endif
 endforeach
 
+cm3 = alias_target('cm3', cm3_targets)
 cm4 = alias_target('cm4', cm4_targets)
 cm7 = alias_target('cm7', cm7_targets)
 linux = alias_target('linux', linux_targets)
