@@ -5,6 +5,7 @@
  */
 
 #include <errno.h>
+#include <stddef.h>
 #include <string.h>
 #include <pthread.h>
 #include "interfaces/delays.h"
@@ -80,7 +81,9 @@ static void sendHello()
 
 static void sendConfig()
 {
-    struct link_rtx_config c;
+    /* Static: the rtx thread has a small stack */
+    static struct link_rtx_config c;
+    static uint8_t body[LINK_RTX_CONFIG_LEN];
 
     c.cfg_seq = cfgSeq;
     c.op_mode = rtxStatus.opMode;
@@ -97,13 +100,12 @@ static void sendConfig()
     c.sql_level = rtxStatus.sqlLevel;
     c.rx_tone = rtxStatus.rxTone;
     c.tx_tone = rtxStatus.txTone;
-    c.m17_can = rtxStatus.m17_can;
+    c.m17_can = rtxStatus.can;
     c.m17_flags = (rtxStatus.canRxEn ? LINK_M17_CAN_RX_EN : 0)
                 | (rtxStatus.invertRxPhase ? LINK_M17_INVERT_RX : 0);
     memcpy(c.src_addr, rtxStatus.source_address, LINK_ADDR_LEN);
     memcpy(c.dst_addr, rtxStatus.destination_address, LINK_ADDR_LEN);
 
-    uint8_t body[LINK_RTX_CONFIG_LEN];
     size_t len = link_pack_rtx_config(&c, body);
     sendFrame(LINK_RTX_CONFIG, body, len);
 }
@@ -206,26 +208,13 @@ static void takeUpdates(const long long now)
         return;
 
     if (newCnf != NULL) {
+        /*
+         * The configuration is everything before lsfOk; the fields after it
+         * and opStatus are reported by the main unit.
+         */
         uint8_t opStatus = rtxStatus.opStatus;
-        bool lsfOk = rtxStatus.lsfOk;
-        char m17[4][LINK_ADDR_LEN];
-        char meta[sizeof(rtxStatus.M17_meta_text)];
-
-        memcpy(m17[0], rtxStatus.M17_dst, LINK_ADDR_LEN);
-        memcpy(m17[1], rtxStatus.M17_src, LINK_ADDR_LEN);
-        memcpy(m17[2], rtxStatus.M17_link, LINK_ADDR_LEN);
-        memcpy(m17[3], rtxStatus.M17_refl, LINK_ADDR_LEN);
-        memcpy(meta, rtxStatus.M17_meta_text, sizeof(meta));
-
-        memcpy(&rtxStatus, newCnf, sizeof(rtxStatus));
-
+        memcpy(&rtxStatus, newCnf, offsetof(rtxStatus_t, lsfOk));
         rtxStatus.opStatus = opStatus;
-        rtxStatus.lsfOk = lsfOk;
-        memcpy(rtxStatus.M17_dst, m17[0], LINK_ADDR_LEN);
-        memcpy(rtxStatus.M17_src, m17[1], LINK_ADDR_LEN);
-        memcpy(rtxStatus.M17_link, m17[2], LINK_ADDR_LEN);
-        memcpy(rtxStatus.M17_refl, m17[3], LINK_ADDR_LEN);
-        memcpy(rtxStatus.M17_meta_text, meta, sizeof(meta));
 
         newCnf = NULL;
 
@@ -293,7 +282,7 @@ void rtx_task()
 
     takeUpdates(now);
 
-    uint8_t buf[64];
+    uint8_t buf[32];
     ssize_t n;
     while ((n = usart3_readNonBlocking(buf, sizeof(buf))) > 0) {
         for (ssize_t i = 0; i < n; i++)
