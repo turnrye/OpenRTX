@@ -15,6 +15,8 @@
  * prescaler (RCC_CFGR.ADCPRE) is set by SystemInit to stay below 14MHz.
  */
 
+#define ADC_TIMEOUT 100000U
+
 uint16_t adcStm32_sample(const struct Adc *adc, const uint32_t channel);
 
 int adcStm32_init(const struct Adc *adc)
@@ -46,12 +48,13 @@ int adcStm32_init(const struct Adc *adc)
     for (volatile int i = 0; i < 100; i++)
         ;
 
+    /* Bounded waits: a stuck ADC must not hang the boot */
     pAdc->CR2 |= ADC_CR2_RSTCAL;
-    while (pAdc->CR2 & ADC_CR2_RSTCAL)
+    for (uint32_t t = 0; (pAdc->CR2 & ADC_CR2_RSTCAL) && (t < ADC_TIMEOUT); t++)
         ;
 
     pAdc->CR2 |= ADC_CR2_CAL;
-    while (pAdc->CR2 & ADC_CR2_CAL)
+    for (uint32_t t = 0; (pAdc->CR2 & ADC_CR2_CAL) && (t < ADC_TIMEOUT); t++)
         ;
 
     if (adc->mutex != NULL)
@@ -87,7 +90,8 @@ uint16_t adcStm32_sample(const struct Adc *adc, const uint32_t channel)
     pAdc->SQR3 = channel;
     pAdc->CR2 |= ADC_CR2_SWSTART;
 
-    while ((pAdc->SR & ADC_SR_EOC) == 0)
+    for (uint32_t t = 0; ((pAdc->SR & ADC_SR_EOC) == 0) && (t < ADC_TIMEOUT);
+         t++)
         ;
 
     return (uint16_t)pAdc->DR;
