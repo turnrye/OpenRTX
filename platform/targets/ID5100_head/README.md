@@ -6,7 +6,9 @@ the FSMC, two dials, four pots, a resistive touch panel, and a serial link to
 the main unit. The head runs the OpenRTX UI, state and settings; the radio is on
 the main unit, reached through the rtx proxy (`platform/drivers/id5100_link`).
 
-Not tested on hardware yet. It boots to the main screen in QEMU (`netduino2`).
+Not tested on hardware yet. In QEMU (`netduino2`) it boots to the main screen
+from a stand-in loader, runs the link against `id5100_link.py play-main`, and
+hands over to the Icom loader on ENTER_LOADER.
 
 ## Build
 
@@ -16,8 +18,28 @@ meson compile -C build_cm3 openrtx_id5100_head openrtx_id5100_head_bin
 ```
 
 Outputs in `build_cm3/`: `openrtx_id5100_head` (ELF), `openrtx_id5100_head_bin`
-(raw image for 0x08000000) and `openrtx_id5100_head.map`. The image replaces the
-whole stock image, Icom bootloader included.
+and `openrtx_id5100_head.map`. Flash the ELF: the raw image spans
+0x08004000-0x080BF7FF with the gap filled.
+
+## Flash layout
+
+The image runs under Icom's resident loader, which stays in place:
+
+| Address | Content |
+|---|---|
+| 0x08000000-0x08003FFF | Icom vector page and loader: never written |
+| 0x08004000 | OpenRTX vector table, then code and data |
+| 0x080BF7FC | application entry address, read by the loader at every boot |
+| 0x080BF800-0x080BFFFF | per-unit touch calibration (stock): never written |
+
+The loader sets up the clocks and GPIOs, then calls the address at 0x080BF7FC
+(stays in update mode if it reads 0xFFFFFFFF). The entry (`icom_loader.c`)
+checks the recovery key, then runs `Reset_Handler`, which points VTOR at
+0x08004000 and reloads the stack pointer. `icomLoader_enter()` hands over to the
+loader in update mode, as the stock firmware does; the link message
+ENTER_LOADER (`id5100_link.py enter-loader PORT`) calls it, so a running head
+can be reflashed over its cable. The recovery key gate is compiled only once
+`LOADER_KEY` is defined in `pinmap.h`: the key's GPIO is not identified yet.
 
 ## Hardware map
 
@@ -33,12 +55,12 @@ See `pinmap.h` (pins, with LQFP100 numbers and service-manual signal names) and
 | Pots | ADC1: R_VOL PC0 (IN10), R_SQL PC1 (IN11), L_VOL PC2 (IN12), L_SQL PC3 (IN13), LCD temp PC4 (IN14) |
 | Touch | ADS7843-style, bit-banged: DIN PC13, CS PC8, BUSY PC9, PENIRQ PC10, CLK PC11, DOUT PC12 |
 | Main link | USART3, PB10 TX / PB11 RX, 38400 8N1 |
+| Recovery key | S7 (MAN_RES), GPIO not identified: PC15, PD9 or PD12 |
 | GPS | USART2, PA2 TX / PA3 RX; reset PA5, power PA6 (low = on); kept off for now |
 | Straps | PC14, PC15, PD9, PD12 (read once at boot by the stock firmware) |
 
 Controls: the Band B dial is the knob, the Band A dial is up/down, the touch
-panel is read by the UI, the Band A [VOL] pot is the volume. The touch
-calibration in `hwconfig.h` is a placeholder.
+panel is read by the UI, the Band A [VOL] pot is the volume.
 
 ## Flashing over SWD
 
@@ -80,9 +102,12 @@ this unit, which is why the full 768 KB is saved.
 
 ### 2. Flash OpenRTX
 
+Program the ELF, which writes only 0x08004000 onward and the entry word; the
+Icom loader page and the calibration page are left alone:
+
 ```sh
 openocd -f id5100_head.cfg \
-  -c "program build_cm3/openrtx_id5100_head_bin 0x08000000 verify reset exit"
+  -c "program build_cm3/openrtx_id5100_head verify reset exit"
 ```
 
 ### 3. Restore stock
@@ -95,16 +120,16 @@ openocd -f id5100_head.cfg \
 ```
 
 Or from the update image (`CONTROLLER_0x08000000.bin`, 784416 bytes, from the
-Icom updater):
+Icom updater), which leaves the calibration page alone:
 
 ```sh
-openocd -f id5100_head.cfg -c "init; reset halt; \
-  stm32f1x mass_erase 0; stm32f1x mass_erase 1; \
-  program CONTROLLER_0x08000000.bin 0x08000000 verify reset exit"
+openocd -f id5100_head.cfg \
+  -c "program CONTROLLER_0x08000000.bin 0x08000000 verify reset exit"
 ```
 
-The stock bootloader at 0x08000000 starts the application only if the word at
-0x080BF7FC is programmed, so the update image must go in whole.
+The update image holds the stock application entry at 0x080BF7FC, so it must
+go in whole. Over the cable, the Icom updater does the same once the head is in
+the loader (ENTER_LOADER).
 
 If the probe cannot halt the core, wire NRST and add `reset_config srst_only
 connect_assert_srst` to the config. Both the stock firmware and OpenRTX
@@ -122,7 +147,8 @@ sh platform/targets/ID5100_head/test/build.sh
 
 ## Open points
 
-- Pixel polarity, dial direction and transitions per detent, touch calibration.
+- Pixel polarity, dial direction and transitions per detent.
+- The recovery key GPIO (see above).
 - Backlight level range: the stock DAC codes come from the main unit.
 - GPS (USART2) is not driven; the module is kept powered off.
 - Settings and codeplug use the nvmem stubs: nothing is saved yet. The image
