@@ -142,7 +142,7 @@ void MacroView::syncFromState(const state_t &s)
     const bool fmSql = (s.channel.mode == OPMODE_FM);
     char sq[8];
     if (fmSql)
-        sniprintf(sq, sizeof(sq), "%u",
+        sniprintf(sq, sizeof(sq), "S%u",
                   static_cast<unsigned>(s.channel.sqlLevel));
     else
         sniprintf(sq, sizeof(sq), "--");
