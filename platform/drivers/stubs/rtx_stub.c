@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include "interfaces/delays.h"
 #include "rtx/rtx.h"
 
 /*
@@ -49,6 +50,8 @@ const rtxStatus_t *rtx_getStatus()
 
 void rtx_task()
 {
+    /* The rtx thread runs at high priority: do not starve the others */
+    sleepFor(0u, 30u);
 }
 
 rssi_t rtx_getRssi()
