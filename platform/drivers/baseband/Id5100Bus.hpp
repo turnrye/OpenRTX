@@ -118,14 +118,25 @@ private:
 };
 
 /**
- * Read the M24M02 EEPROM (IC301).
+ * Read the M24M02 EEPROM (IC301). Thread safe.
  *
  * @param addr: byte address, 18 bits.
  * @param buf: destination.
  * @param n: count.
- * @return false if the EEPROM did not answer.
+ * @return 0 on success, negative errno code on failure.
  */
-bool eepromRead(uint32_t addr, uint8_t *buf, size_t n);
+int eepromRead(uint32_t addr, uint8_t *buf, size_t n);
+
+/**
+ * Write the M24M02 EEPROM (IC301). Thread safe. Icom's calibration
+ * (0x3FB00-0x3FFFF) is refused by the driver, see M24M02.h.
+ *
+ * @param addr: byte address, 18 bits.
+ * @param buf: data.
+ * @param n: count.
+ * @return 0 on success, -EPERM inside the calibration, -EIO on no answer.
+ */
+int eepromWrite(uint32_t addr, const uint8_t *buf, size_t n);
 
 }  // namespace id5100
 

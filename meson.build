@@ -674,6 +674,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/main.cpp',
                    'platform/targets/ID5100_main/link_main.cpp',
                    'platform/targets/ID5100_main/console.cpp',
+                   'platform/drivers/NVM/M24M02.c',
                    'platform/drivers/baseband/Id5100Sub.cpp',
                    'platform/drivers/baseband/Id5100Bus.cpp',
                    'platform/drivers/baseband/Id5100Radio.cpp',
@@ -688,6 +689,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
 
 id5100_main_inc = ['platform/targets/ID5100_main',
                    'platform/drivers/baseband',
+                   'platform/drivers/NVM',
                    'platform/drivers/id5100_link']
 id5100_main_def = {'PLATFORM_ID5100_MAIN': ''}
 if get_option('id5100_tx')

@@ -231,7 +231,7 @@ void Radio::init()
     expanderLoad(expInit);
     std::memcpy(expWord, expInit, 3);
 
-    cal.valid = eepromRead(Calibration::EEPROM_ADDR, cal.raw, Calibration::SIZE);
+    cal.valid = (eepromRead(Calibration::EEPROM_ADDR, cal.raw, Calibration::SIZE) == 0);
     if(cal.valid)
     {
         bool blank = true;
