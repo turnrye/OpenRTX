@@ -24,10 +24,11 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define ID5100_LCD_WIDTH   320
-#define ID5100_LCD_HEIGHT  128
-#define ID5100_LCD_PAGES   16                               /* HEIGHT / 8 */
-#define ID5100_LCD_FB_SIZE (ID5100_LCD_WIDTH * ID5100_LCD_PAGES) /* 5120 bytes, 1bpp page-mode */
+#define ID5100_LCD_WIDTH 320
+#define ID5100_LCD_HEIGHT 128
+#define ID5100_LCD_PAGES 16               /* HEIGHT / 8 */
+#define ID5100_LCD_FB_SIZE \
+    (ID5100_LCD_WIDTH * ID5100_LCD_PAGES) /* 5120 bytes, 1bpp page-mode */
 
 /* ---- board primitives (provided by the F101 platform) ------------------- */
 /* On the head: cmd port = *(volatile uint8_t*)0x6000FFFF (FSMC A16=0),        */
@@ -40,10 +41,11 @@ void id5100_lcd_set_reset(int asserted);
 void id5100_lcd_delay_ms(uint32_t ms);
 
 /* ---- driver API --------------------------------------------------------- */
-void id5100_lcd_init(void);                       /* reset + stock init + display ON */
-void id5100_lcd_render(const uint8_t *fb);        /* blit a full 320x128 1bpp page-mode framebuffer */
-void id5100_lcd_set_contrast(uint8_t level);      /* cmd 0x81 */
-void id5100_lcd_display_on(int on);               /* 0xAF / 0xAE */
+void id5100_lcd_init(void); /* reset + stock init + display ON */
+void id5100_lcd_render(
+    const uint8_t *fb);     /* blit a full 320x128 1bpp page-mode framebuffer */
+void id5100_lcd_set_contrast(uint8_t level); /* cmd 0x81 */
+void id5100_lcd_display_on(int on);          /* 0xAF / 0xAE */
 
 /*
  * Framebuffer format (matches the stock panel layout): 16 pages top-to-bottom,
