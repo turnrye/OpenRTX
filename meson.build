@@ -630,7 +630,7 @@ id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/drivers/id5100_link']
 id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}
 
-id5100_head_src += stm32f101_src + ui_src_default
+id5100_head_src += stm32f101_src + ui_src
 id5100_head_inc += openrtx_inc + stm32f101_inc
 id5100_head_def += openrtx_def + stm32f101_def
 
