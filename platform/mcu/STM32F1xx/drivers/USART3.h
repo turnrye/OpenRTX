@@ -40,6 +40,15 @@ void usart3_terminate();
 ssize_t usart3_readBlock(void *buffer, size_t size, off_t where);
 
 /**
+ * Read the data already received, without waiting.
+ *
+ * @param buffer: buffer where read data will be stored.
+ * @param size: buffer size.
+ * @return number of bytes read, possibly zero.
+ */
+ssize_t usart3_readNonBlocking(void *buffer, size_t size);
+
+/**
  * Write a block of data.
  *
  * \param buffer buffer where take data to write.

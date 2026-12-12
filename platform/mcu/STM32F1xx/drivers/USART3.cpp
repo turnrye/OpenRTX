@@ -21,7 +21,7 @@ using namespace miosix;
 
 static constexpr int rxQueueMin = 16; //  Minimum queue size
 
-DynUnsyncQueue<char> rxQueue(128);    // Queue for incoming data
+DynUnsyncQueue<char> rxQueue(256);    // Queue for incoming data
 Thread *rxWaiting = 0;                // Thread waiting on RX
 bool rxIdle = true;                   // Flag for RX idle
 FastMutex rxMutex;                    // Mutex locked during reception
@@ -156,6 +156,20 @@ ssize_t usart3_readBlock(void *buffer, size_t size, off_t where)
                 Thread::yield();
             }
         } while (rxWaiting);
+    }
+
+    return result;
+}
+
+ssize_t usart3_readNonBlocking(void *buffer, size_t size)
+{
+    char *buf = reinterpret_cast<char *>(buffer);
+    size_t result = 0;
+    FastInterruptDisableLock dLock;
+
+    for (; result < size; result++) {
+        if (rxQueue.tryGet(buf[result]) == false)
+            break;
     }
 
     return result;
