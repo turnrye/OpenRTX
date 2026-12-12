@@ -393,6 +393,29 @@ at32f423_inc += miosix_cm4f_inc
 at32f423_def += miosix_cm4f_def
 
 ##
+## STM32F101xF/G (XL density, no USB)
+##
+
+stm32f101_src = ['platform/mcu/STM32F1xx/boot/startup.cpp',
+                 'platform/mcu/STM32F1xx/boot/bsp.cpp',
+                 'platform/mcu/STM32F1xx/boot/libc_integration.cpp',
+                 'platform/mcu/STM32F1xx/boot/system_stm32f1xx.c',
+                 'platform/mcu/STM32F1xx/drivers/delays.cpp',
+                 'platform/mcu/STM32F1xx/drivers/USART3.cpp',
+                 'platform/drivers/GPIO/gpio_stm32f1.c']
+
+stm32f101_inc = ['platform/mcu/CMSIS/Include',
+                 'platform/mcu/CMSIS/Device/ST/STM32F1xx/Include',
+                 'platform/mcu/STM32F1xx',
+                 'platform/mcu/STM32F1xx/drivers']
+
+stm32f101_def = {'STM32F101xG': '', 'HSE_VALUE': '9830400'}
+
+stm32f101_src += miosix_cm3_src
+stm32f101_inc += miosix_cm3_inc
+stm32f101_def += miosix_cm3_def
+
+##
 ## ----------------------- Platform specializations ----------------------------
 ##
 
