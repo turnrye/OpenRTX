@@ -58,7 +58,7 @@ ENTRY(_Z13Reset_Handlerv)
 MEMORY
 {
     flash(rx)     : ORIGIN = 0x08004000, LENGTH = 0xBB7FC
-    app_entry(r)  : ORIGIN = 0x080BF7FC, LENGTH = 4
+    app_entry(r)  : ORIGIN = 0x080BF7F4, LENGTH = 12
     ram(wx)       : ORIGIN = 0x20000200, LENGTH = 80K - 0x200
 }
 
@@ -145,9 +145,12 @@ SECTIONS
     } > flash
     __exidx_end = .;
 
-    /* Entry address for the Icom loader */
+    /* For the Icom loader: installed-version pointer (0x080BF7F4), image-
+       version pointer (0x080BF7F8), entry address (0x080BF7FC) */
     .app_entry :
     {
+        KEEP(*(.app_entry.installed_version))
+        KEEP(*(.app_entry.image_version))
         KEEP(*(.app_entry))
     } > app_entry
 
