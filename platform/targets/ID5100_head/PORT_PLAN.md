@@ -26,74 +26,76 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
   flashed; restoring stock firmware brings it back.
 - **First main builds are receive-only** (TX compiled out) until RX is verified on the
   bench. TX, when enabled, is limited to the 2 m and 70 cm amateur bands.
-- **The spare head is flashed first**, over SWD. Flashing the head through its cable,
-  without opening the case, is being investigated (see open questions).
+- **The spare head is flashed first**, over SWD. After that, the head can be reflashed through
+  its 6P6C cable via Icom's resident loader, which our image keeps.
 
-## Where we are now
+## Where we are now (2026-12-12)
 
-- **RE**: four CPUs mapped; the **MAIN↔SUB tune protocol** recovered from both ends
-  (freq = BE32 Hz over SCI3, the SUB programs the PLLs); the **FM control surface**
-  identified (PTT/band/mode GPIO); the **DSP is self-booting and DV-only** (FM never
-  touches it).
-- **Display driver**: extracted from the head firmware and validated headless (QEMU,
-  init byte-exact, test pattern pixel-perfect).
-- **Head↔main link v1**: `platform/drivers/id5100_link/` — spec, portable C library
-  (COBS + CRC-16 framing, byte-wise little-endian packing so the big-endian RX610 and the
-  STM32 agree), host tests, and the `id5100_link.py` bench tool. C and Python decode each
-  other's frames.
-- **Tooling**: Ghidra RX + H8S disassembly; QEMU `qemu-system-rx`; a Pico bench (logic
-  capture / SWD flash / blueTag); a DB9 → 2.5 mm RS-232 programming cable;
-  `flash_firmware.py` in the research repo.
+- **Base:** this branch (`feat/id5100`) sits on the widget-toolkit UI branch
+  `android-ui-toolkit`, which brings touch input (`interfaces/touch.h`, `CONFIG_TOUCH`) and a
+  much smaller UI RAM footprint.
+- **Head firmware: builds, runs in QEMU, ready for the spare head over SWD.**
+  - Flash 229 KB of the 750 KB app region; RAM ~24 KB of 80 KB in use (data+bss 16 KB, heap
+    8 KB); stack high-water well under each thread's size.
+  - Real drivers: LCD (FSMC), backlight (DAC1), both dials, volume pot, touch (UC6528,
+    stock per-unit calibration page), USART3 link with the rtx proxy.
+  - Stubbed: settings/codeplug storage, audio/beep, GPS, LEDs.
+  - QEMU: boots through a stand-in loader, renders the UI, completes the link handshake with
+    `id5100_link.py play-main`, and on `ENTER_LOADER` hands over to Icom's real loader code
+    (which answers `ICOM3484F` with 0x55).
+- **Head flash layout (keeps Icom's loader):** loader `0x08000000–0x08003FFF` untouched; our
+  image `0x08004000–0x080BF7FB`; our entry address at `0x080BF7FC`; per-unit calibration page
+  `0x080BF800` untouched.
+- **Head↔main link v1:** `platform/drivers/id5100_link/`, 38400 8N1 (the stock rate).
+- **RE done:** main boot block and update loader (app region `0xFFF00000–0xFFFFBFFF`, boot
+  block kept byte-identical), main radio control (SUB register image over a bit-banged port-H
+  link, expanders, SC-1445, volume, D/A, TX keying order), head cable pinout and Icom's head
+  loader. See the research repo's `analysis/firmware-maps/`.
+- **Tooling:** `rx-elf` GCC 16.2 (C/C++, big-endian data) with a layout-checked template;
+  QEMU RX610 machine (in progress); Pico SWD bench.
 
 ## The path to flashed FM
 
-### Phase 0 — foundations (in progress)
-- [x] Head display driver (validated).
-- [x] Head↔main link protocol and library.
-- [ ] **rx-elf GCC** (big-endian data, RXv1), C and C++.
-- [ ] **QEMU RX610 model**: `target/rx` big-endian patch + an RX610 SoC (RAM/flash map,
-  SCI/GPIO/ICU/CMT/TPU). Dev/CI platform for the main.
-- [ ] **RE of the main's boot and update loader**: where the application region starts,
-  how the loader hands over, the power-hold line, so our image coexists with the loader.
-- [ ] **RE of the radio control surface**: squelch, RSSI, mutes, band and T/R switching.
-
-### Phase 1 — head: OpenRTX UI on the STM32F101 (startable now, no risk to the radio)
-- [ ] STM32F101 target: clocks, SysTick, miosix Cortex-M3 board config, linker/startup.
-- [ ] Display, keyboard and encoders, pots, backlight, touchscreen (UC6528 bit-bang).
-- [ ] Settings storage in a reserved head flash region.
-- [ ] `rtx` proxy over the link (USART3); radio state shown from the main's reports.
-- [ ] Fit check: OpenRTX's UI in the F101's 80 KB RAM (the main risk on this side).
-- **Milestone:** the spare head boots OpenRTX, flashed over SWD, driven by `play-main`
-  from a PC over a USB-TTL adapter: tuning on the touchscreen shows up as RTX_CONFIG
-  frames, fake RSSI shows on the S-meter.
+### Phase 1 — head (done in QEMU; hardware next)
+- [x] STM32F101 target, miosix Cortex-M3, clocks (9.8304 MHz × 2), linker for the app region.
+- [x] Display, backlight, dials, pots, touch, rtx proxy over the link.
+- [ ] Find the GPIO of the head RESET key (S7) for the power-on loader gate (code is written,
+  compiled out until `LOADER_KEY` is set in `pinmap.h`).
+- [ ] Settings/codeplug storage in flash `0x080B0000–0x080BEFFF`.
+- [ ] Hardware checks: pixel polarity, dial direction, touch Y scaling (stock uses 152 rows).
 
 ### Phase 2 — main: OpenRTX radio side on the RX610
-- [ ] RX runtime for the `rtx` subset (FreeRTOS-RX or a cooperative loop; decision in
-  progress): startup, linker for the application region, INTB vectors, tick.
-- [ ] HAL: SCI (head link SCI1, SUB link SCI3), GPIO, timers, ICU, bit-bang I²C (RTC).
-- [ ] FM radio driver: tune = BE32-Hz frame to the SUB; band = `0x8c030.4-7` + CD4094
-  expander; mode = `MAIN_DASEL` low (analog path); squelch/mute; PTT input.
-  **Audio is analog — no DSP, no codec.**
-- [ ] Link endpoint: RTX_CONFIG → `rtx_configure()`; RTX_STATUS at 10 Hz; no TX before
-  the first valid config; TX gated by the main's own PTT input.
-- [ ] Validate in QEMU with the SUB stubbed and `play-head` as the head.
+- [ ] Runtime + startup for the app region with the boot-block hook at `0xFFFFBFE8..F0`
+  (decision in progress).
+- [x] SUB register image and expander words (`Id5100Sub`, host-tested against the RE spec).
+- [ ] HAL: port-H SUB link, shared DATA/CK serial (CD4094, SC-1445, M61545, R2A20169),
+  bit-bang I²C (EEPROM cal block, RTC), ADC (RSSI AN13/AN2), SCI1 link, 1 ms tick, PCON.
+- [ ] FM receive: tune, squelch (L_SQL debounce → SUB mute bits), volume, RSSI.
+- [ ] Link endpoint: RTX_CONFIG → `rtx_configure()`, RTX_STATUS at 10 Hz.
+- [ ] Validate in QEMU with a SUB stub on port H and `play-head` as the head.
 - **Milestone:** a QEMU-tested main image (RX-only) packaged for Icom's update loader.
 
 ### Phase 3 — hardware campaign
-1. Spare head over SWD → `play-main` bench test (Phase 1 milestone).
-2. Stock head + stock main: confirm the stock updater still restores everything (baseline).
-3. Our main image via the stock update path, `play-head` from a PC on the head port:
-   tune, RSSI, squelch, audio from the speaker. Recovery = stock updater.
+1. **Spare head, bench only.** Pico SWD on J2: read option bytes and back up the whole flash
+   first (stop if read protection is on). Program the ELF (never the `.bin` at 0x08000000).
+   Power from 8 V on the 6P6C breakout, USB-TTL on pins 4/5, run `play-main`.
+   Restore = write back **your own** full dump; the Icom update image also covers the start of
+   the calibration page at `0x080BF800`.
+2. Spare head on the radio with the stock main: our head can't answer the stock main, so this
+   only checks power and the cable. Swap back to stock before step 3.
+3. Our main image via the stock update path, stock head attached but showing nothing useful;
+   `play-head` from a PC on the head cable instead: tune, RSSI, squelch, speaker audio.
+   Recovery = stock updater.
 4. Our head + our main together: full FM receive.
 5. Enable TX (2 m / 70 cm only), dummy load, check power and deviation.
 - **Milestone: a flashed OpenRTX that speaks FM** on the real radio. ★
 
 ## Open questions
-- Can the head be flashed and tested through its cable alone (power, UART and Icom's
-  resident updater stub on USART3), so the case never needs opening?
-- Exact clocks on both sides (STM32 APB1, RX610 PCLK); the link runs at the stock 38400 baud.
-- Where codeplug/settings live long-term: head flash only, or mirrored to the main's
-  M24M02 EEPROM.
+- Head RESET key GPIO (S7) — read the GPIO input registers over SWD while holding it.
+- Recognise the stock main's "enter update" frame in our head firmware, so the stock updater
+  can also restore a head running our firmware through the main.
+- Whether FM TX audio through the SC-1445 needs the stock DSP running (its I²S clocks).
+- R_AFMUTE polarity, MICMUTE level in RX, MIC_PTT active level (bench checks).
 
 ## Initial notes: extending to M17 (codec2 + ADC/DAC — the hard part)
 
