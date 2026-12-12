@@ -93,6 +93,18 @@ static void appEntry()
     __builtin_unreachable();
 }
 
+/*
+ * Version the loader checks on update: the new image's string (pointer at
+ * 0x080BF7F8) must not be older than the installed one (pointer at
+ * 0x080BF7F4). Same as stock 1.20, so OpenRTX and stock replace each other.
+ */
+static const char icomVersion[] = "1.20-000";
+
+const char *const icomLoader_installedVersion
+    __attribute__((section(".app_entry.installed_version"), used)) = icomVersion;
+const char *const icomLoader_imageVersion
+    __attribute__((section(".app_entry.image_version"), used)) = icomVersion;
+
 /* Read by the loader at 0x080BF7FC, see linker_script_ID5100_head.ld */
 void (*const icomLoader_entry)(void)
     __attribute__((section(".app_entry"), used)) = appEntry;
