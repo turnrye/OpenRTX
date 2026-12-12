@@ -3,8 +3,11 @@
 OpenRTX for the controller head of the Icom ID-5100: an ST STM32F101VFT6
 (Cortex-M3, 768 KB flash, 80 KB RAM, no FPU) driving a 320x128 1bpp STN LCD over
 the FSMC, two dials, four pots, a resistive touch panel, and a serial link to
-the main unit. The head runs the OpenRTX UI, state and settings; the radio is on
-the main unit, reached through the rtx proxy (`platform/drivers/id5100_link`).
+the main unit. The head runs the OpenRTX UI and state; the radio, the settings
+and the codeplug are on the main unit, reached through the rtx and storage
+proxies (`platform/drivers/id5100_link`). Settings load at boot (defaults after
+2 s if the main unit does not answer) and are written back 2 s after they last
+change; channels, contacts and banks are read on demand.
 
 Not tested on hardware yet. In QEMU (`netduino2`) it boots to the main screen
 from a stand-in loader, runs the link against `id5100_link.py play-main`, and

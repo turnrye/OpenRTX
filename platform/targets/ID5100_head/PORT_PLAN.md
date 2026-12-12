@@ -17,6 +17,10 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
     driver, PTT, audio, RTC.
   - Why: the touchscreen UI stays local and responsive, and the link carries a few dozen
     bytes of radio state instead of a framebuffer and raw touch events.
+- **Settings and the codeplug are stored on the main unit** (its M24M02 EEPROM, first
+  192 KB). The head reaches them over the link: settings cached in RAM and written back
+  when they settle, channels fetched on demand. The main never formats an EEPROM on its
+  own: a blank or stock one runs from RAM until `eeinit`, after a backup (`eedump`).
 - **Each half is testable alone.** A PC running `id5100_link.py` plays the missing half:
   `play-main` drives a head with no main attached; `play-head` tunes a main (or the QEMU
   RX610 model) with no head attached.
@@ -39,7 +43,8 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
     8 KB); stack high-water well under each thread's size.
   - Real drivers: LCD (FSMC), backlight (DAC1), both dials, volume pot, touch (UC6528,
     stock per-unit calibration page), USART3 link with the rtx proxy.
-  - Stubbed: settings/codeplug storage, audio/beep, GPS, LEDs.
+  - Settings/codeplug: proxied to the main unit's EEPROM over the link.
+  - Stubbed: audio/beep, LEDs.
   - QEMU: boots through a stand-in loader, renders the UI, completes the link handshake with
     `id5100_link.py play-main`, and on `ENTER_LOADER` hands over to Icom's real loader code
     (which answers `ICOM3484F` with 0x55).
@@ -61,7 +66,7 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
 - [x] Display, backlight, dials, pots, touch, rtx proxy over the link.
 - [ ] Find the GPIO of the head RESET key (S7) for the power-on loader gate (code is written,
   compiled out until `LOADER_KEY` is set in `pinmap.h`).
-- [ ] Settings/codeplug storage in flash `0x080B0000–0x080BEFFF`.
+- [x] Settings/codeplug: stored on the main unit, reached over the link.
 - [ ] Hardware checks: pixel polarity, dial direction, touch Y scaling (stock uses 152 rows).
 
 ### Phase 2 — main: OpenRTX radio side on the RX610
@@ -70,6 +75,7 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
 - [x] SUB register image and expander words (`Id5100Sub`, host-tested against the RE spec).
 - [ ] HAL: port-H SUB link, shared DATA/CK serial (CD4094, SC-1445, M61545, R2A20169),
   bit-bang I²C (EEPROM cal block, RTC), ADC (RSSI AN13/AN2), SCI1 link, 1 ms tick, PCON.
+- [x] Settings and codeplug in the EEPROM, `eedump` / `eerestore` / `eeinit` on [DATA].
 - [ ] FM receive: tune, squelch (L_SQL debounce → SUB mute bits), volume, RSSI.
 - [ ] Link endpoint: RTX_CONFIG → `rtx_configure()`, RTX_STATUS at 10 Hz.
 - [ ] Validate in QEMU with a SUB stub on port H and `play-head` as the head.
@@ -83,7 +89,9 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
    the calibration page at `0x080BF800`.
 2. Spare head on the radio with the stock main: our head can't answer the stock main, so this
    only checks power and the cable. Swap back to stock before step 3.
-3. Our main image via the stock update path, stock head attached but showing nothing useful;
+3. Before our main image boots on the radio, nothing is written to its EEPROM; back it up
+   with `scripts/id5100_eeprom.py backup` (this also allows `eeinit`). Our main image via
+   the stock update path, stock head attached but showing nothing useful;
    `play-head` from a PC on the head cable instead: tune, RSSI, squelch, speaker audio.
    Recovery = stock updater.
 4. Our head + our main together: full FM receive.

@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "core/datetime.h"
 
 #ifdef __cplusplus
@@ -61,6 +62,33 @@ void rtxProxy_shutdown();
  * @return true while HELLO_ACK has been received and frames keep coming.
  */
 bool rtxProxy_linkUp();
+
+/**
+ * Start USART3 and the link receiver, once; rtx_init() and the storage proxy
+ * both call it, whichever runs first.
+ */
+void rtxProxy_linkStart();
+
+/**
+ * Send one frame to the main unit.
+ *
+ * @param type: message type.
+ * @param body: message body, may be NULL when len is 0.
+ * @param len: body length.
+ */
+void rtxProxy_send(const uint8_t type, const uint8_t *body, const size_t len);
+
+/**
+ * Take the frames received so far, handling each as the rtx task does.
+ * Takes the receive lock.
+ */
+void rtxProxy_poll();
+
+/**
+ * Take and release the receive lock, under which frames are handled.
+ */
+void rtxProxy_lock();
+void rtxProxy_unlock();
 
 #ifdef __cplusplus
 }
