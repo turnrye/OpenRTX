@@ -6,6 +6,11 @@
 
 #include "interfaces/nvmem.h"
 
+const struct nvmTable nvmTab = {
+    .areas = NULL,
+    .nbAreas = 0,
+};
+
 void nvm_init()
 {
 
