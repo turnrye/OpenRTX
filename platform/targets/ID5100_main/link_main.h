@@ -10,8 +10,9 @@
 
 /**
  * Serve the head link on SCI1 forever: RTX_CONFIG into rtx_configure(),
- * RTX_STATUS at 10 Hz, TIME every second, SET_TIME into the RTC, and the
- * SCI5 debug console between polls.
+ * RTX_STATUS at 10 Hz, TIME and STORE_STATE every second, SET_TIME into the
+ * RTC, settings and codeplug from the EEPROM store, and the SCI5 debug
+ * console between polls.
  *
  * @param rtxMutex: the rtx configuration mutex.
  */
