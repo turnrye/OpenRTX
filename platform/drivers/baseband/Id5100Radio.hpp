@@ -93,6 +93,14 @@ public:
     bool squelchOpen() const { return sqlOpen; }
 
     /**
+     * Choose what opens this band's audio gate (SUB x_RMUTE).
+     *
+     * @param hw: true for the hardware noise squelch (default), false to
+     *            follow setAudio() only, when the caller runs its own squelch.
+     */
+    void useHardwareSquelch(bool hw);
+
+    /**
      * @return signal level in dBm, from the RSSI A/D and the S-meter
      *         calibration (scale is an estimate).
      */
@@ -125,6 +133,7 @@ private:
     uint8_t  volume   = 127;    ///< M61545 code.
     bool     audioOn  = false;
     bool     sqlOpen  = false;
+    bool     hwSql    = true;   ///< Noise squelch drives the gate.
     uint8_t  sqlCount = 0;      ///< Debounce counter.
 };
 
