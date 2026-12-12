@@ -1,5 +1,5 @@
 /*
- * ID-5100 head <-> main link protocol (v1). See id5100_link.h.
+ * ID-5100 head <-> main link protocol (v2). See id5100_link.h.
  */
 #include "id5100_link.h"
 
@@ -291,4 +291,126 @@ bool link_unpack_datetime(const uint8_t *body, size_t n,
     t->month = (int8_t)body[5];
     t->year = body[6];
     return true;
+}
+
+uint16_t link_get16(const uint8_t *p)
+{
+    return get16(p);
+}
+
+void link_put16(uint8_t *p, uint16_t v)
+{
+    put16(p, v);
+}
+
+size_t link_pack_cps_req(uint8_t kind, uint16_t index, uint8_t *body)
+{
+    body[0] = kind;
+    put16(&body[1], index);
+    return LINK_CPS_REQ_LEN;
+}
+
+int link_unpack_cps_req(const uint8_t *body, size_t n, uint8_t *kind,
+                        uint16_t *index)
+{
+    if (n < LINK_CPS_REQ_LEN)
+        return -1;
+
+    *kind = body[0];
+    *index = get16(&body[1]);
+    return (int)(n - LINK_CPS_REQ_LEN);
+}
+
+size_t link_pack_store_result(uint8_t status, uint8_t kind, uint16_t index,
+                              uint8_t *body)
+{
+    body[0] = status;
+    body[1] = kind;
+    put16(&body[2], index);
+    return LINK_STORE_RESULT_LEN;
+}
+
+int link_unpack_store_result(const uint8_t *body, size_t n, uint8_t *status,
+                             uint8_t *kind, uint16_t *index)
+{
+    if (n < LINK_STORE_RESULT_LEN)
+        return -1;
+
+    *status = body[0];
+    *kind = body[1];
+    *index = get16(&body[2]);
+    return (int)(n - LINK_STORE_RESULT_LEN);
+}
+
+size_t link_pack_store_state(uint8_t state, uint16_t gen, uint8_t *body)
+{
+    body[0] = state;
+    put16(&body[1], gen);
+    return LINK_STORE_STATE_LEN;
+}
+
+bool link_unpack_store_state(const uint8_t *body, size_t n, uint8_t *state,
+                             uint16_t *gen)
+{
+    if (n != LINK_STORE_STATE_LEN)
+        return false;
+
+    *state = body[0];
+    *gen = get16(&body[1]);
+    return true;
+}
+
+size_t link_pack_cps_info(const struct link_cps_info *i, uint8_t *rec)
+{
+    put16(&rec[0], i->ch_count);
+    put16(&rec[2], i->ct_count);
+    put16(&rec[4], i->b_count);
+    put16(&rec[6], i->ch_max);
+    put16(&rec[8], i->ct_max);
+    put16(&rec[10], i->b_max);
+    put16(&rec[12], i->bank_max_ch);
+    return LINK_CPS_INFO_LEN;
+}
+
+bool link_unpack_cps_info(const uint8_t *rec, size_t n, struct link_cps_info *i)
+{
+    if (n != LINK_CPS_INFO_LEN)
+        return false;
+
+    i->ch_count = get16(&rec[0]);
+    i->ct_count = get16(&rec[2]);
+    i->b_count = get16(&rec[4]);
+    i->ch_max = get16(&rec[6]);
+    i->ct_max = get16(&rec[8]);
+    i->b_max = get16(&rec[10]);
+    i->bank_max_ch = get16(&rec[12]);
+    return true;
+}
+
+size_t link_cps_record_len(uint8_t kind, const uint8_t *rec, size_t n)
+{
+    switch (kind) {
+        case LINK_CPS_CHANNEL:
+            return LINK_CPS_CHANNEL_LEN;
+
+        case LINK_CPS_CONTACT:
+            return LINK_CPS_CONTACT_LEN;
+
+        case LINK_CPS_INFO:
+            return LINK_CPS_COUNTS_LEN;
+
+        case LINK_CPS_BANK: {
+            if (n < LINK_CPS_BANK_HDR_LEN)
+                return LINK_CPS_BANK_HDR_LEN;
+
+            uint16_t count = get16(&rec[LINK_CPS_BANK_HDR_LEN - 2]);
+            if (count > LINK_CPS_BANK_MAX_CH)
+                return 0;
+
+            return LINK_CPS_BANK_HDR_LEN + 2u * count;
+        }
+
+        default:
+            return 0;
+    }
 }

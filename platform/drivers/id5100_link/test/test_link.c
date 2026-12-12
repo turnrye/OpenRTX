@@ -12,7 +12,8 @@ static int fails;
     } while (0)
 
 static uint8_t got_type, got_seq, got_body[LINK_MAX_PAYLOAD];
-static size_t got_len;
+static uint8_t rec_body[LINK_MAX_PAYLOAD];
+static size_t got_len, rec_len;
 static int got_n;
 static void cb(uint8_t t, uint8_t s, const uint8_t *b, size_t n, void *ctx)
 {
@@ -22,6 +23,10 @@ static void cb(uint8_t t, uint8_t s, const uint8_t *b, size_t n, void *ctx)
     memcpy(got_body, b, n);
     got_len = n;
     got_n++;
+    if (t == LINK_CPS_RECORD) {
+        memcpy(rec_body, b, n);
+        rec_len = n;
+    }
 }
 
 int main(int argc, char **argv)
@@ -72,6 +77,38 @@ int main(int argc, char **argv)
     CHECK(s2.rssi == -97 && s2.vbat_mv == 13800 && s2.flags == LINK_ST_SQL_OPEN
           && s2.cfg_seq_applied == 7);
 
+    /* Storage messages */
+    uint8_t q[LINK_CPS_REQ_LEN + 4] = { 0 }, kind, st;
+    uint16_t idx, gen;
+    CHECK(link_pack_cps_req(LINK_CPS_BANK, 0x1234, q) == LINK_CPS_REQ_LEN);
+    CHECK(q[0] == LINK_CPS_BANK && q[1] == 0x34 && q[2] == 0x12);
+    CHECK(link_unpack_cps_req(q, sizeof q, &kind, &idx) == 4
+          && kind == LINK_CPS_BANK && idx == 0x1234);
+    CHECK(link_unpack_cps_req(q, 2, &kind, &idx) == -1);
+    uint8_t r[LINK_STORE_RESULT_LEN];
+    CHECK(link_pack_store_result(LINK_ST_FULL, LINK_CPS_CHANNEL, 1023, r) == 4);
+    CHECK(link_unpack_store_result(r, sizeof r, &st, &kind, &idx) == 0
+          && st == LINK_ST_FULL && kind == LINK_CPS_CHANNEL && idx == 1023);
+    uint8_t ss[LINK_STORE_STATE_LEN];
+    link_pack_store_state(LINK_STORE_NOT_INIT, 0xBEEF, ss);
+    CHECK(link_unpack_store_state(ss, sizeof ss, &st, &gen)
+          && st == LINK_STORE_NOT_INIT && gen == 0xBEEF && ss[1] == 0xEF);
+    struct link_cps_info info = { 3, 1, 1, 1024, 512, 62, 239 }, info2;
+    uint8_t ib[LINK_CPS_INFO_LEN];
+    CHECK(link_pack_cps_info(&info, ib) == LINK_CPS_INFO_LEN);
+    CHECK(link_unpack_cps_info(ib, sizeof ib, &info2)
+          && memcmp(&info, &info2, sizeof info) == 0);
+    uint8_t bank[LINK_CPS_BANK_MAX_LEN] = "Simplex";
+    link_put16(&bank[32], 2);
+    CHECK(link_cps_record_len(LINK_CPS_BANK, bank, 10)
+          == LINK_CPS_BANK_HDR_LEN);
+    CHECK(link_cps_record_len(LINK_CPS_BANK, bank, sizeof bank) == 38);
+    link_put16(&bank[32], 240);
+    CHECK(link_cps_record_len(LINK_CPS_BANK, bank, sizeof bank) == 0);
+    CHECK(link_cps_record_len(LINK_CPS_CHANNEL, NULL, 0) == 94);
+    CHECK(link_cps_record_len(LINK_CPS_INFO, NULL, 0) == LINK_CPS_COUNTS_LEN);
+    CHECK(link_cps_record_len(7, NULL, 0) == 0);
+
     /* Receiver: garbage, corrupted frame, good frame */
     struct link_rx rx;
     link_rx_init(&rx, cb, NULL);
@@ -89,13 +126,18 @@ int main(int argc, char **argv)
           && got_len == LINK_RTX_CONFIG_LEN);
     CHECK(memcmp(got_body, cb_, sizeof cb_) == 0 && rx.crc_errors == 2);
 
-    if (argc > 1) { /* fixtures for Python: RTX_CONFIG, RTX_STATUS, PING */
+    if (argc > 1) { /* fixtures for Python: RTX_CONFIG, RTX_STATUS, PING,
+                       CPS_READ, STORE_STATE */
         FILE *fp = fopen(argv[1], "wb");
         size_t n = link_frame(LINK_RTX_CONFIG, 1, cb_, sizeof cb_, frame);
         fwrite(frame, 1, n, fp);
         n = link_frame(LINK_RTX_STATUS, 2, sb, sizeof sb, frame);
         fwrite(frame, 1, n, fp);
         n = link_frame(LINK_PING, 3, NULL, 0, frame);
+        fwrite(frame, 1, n, fp);
+        n = link_frame(LINK_CPS_READ, 4, q, LINK_CPS_REQ_LEN, frame);
+        fwrite(frame, 1, n, fp);
+        n = link_frame(LINK_STORE_STATE, 5, ss, sizeof ss, frame);
         fwrite(frame, 1, n, fp);
         fclose(fp);
     }
@@ -108,9 +150,15 @@ int main(int argc, char **argv)
             link_rx_byte(&rx, (uint8_t)ch);
         fclose(fp);
         struct link_rtx_status ps;
-        CHECK(got_n == 2 && got_type == LINK_RTX_STATUS
+        CHECK(got_n == 3 && got_type == LINK_RTX_STATUS
               && link_unpack_rtx_status(got_body, got_len, &ps));
         CHECK(ps.rssi == -120 && ps.vbat_mv == 12000);
+        int rl = link_unpack_store_result(rec_body, rec_len, &st, &kind, &idx);
+        CHECK(rl == 40 && st == LINK_ST_OK && kind == LINK_CPS_BANK
+              && idx == 0x1234);
+        CHECK(link_cps_record_len(kind, rec_body + 4, (size_t)rl) == 40
+              && strcmp((char *)rec_body + 4, "Simplex") == 0
+              && link_get16(rec_body + 4 + 34) == 2);
         printf("C decoded %d Python frames (last RTX_STATUS rssi %d)\n", got_n,
                (int)ps.rssi);
     }
