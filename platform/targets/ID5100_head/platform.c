@@ -10,6 +10,7 @@
 #include <interfaces/nvmem.h>
 #include <peripherals/gpio.h>
 #include <hwconfig.h>
+#include "rtx_ID5100_proxy.h"
 
 static const hwInfo_t hwInfo = {
     .vhf_maxFreq = 174,
@@ -60,18 +61,19 @@ void platform_init()
 
 void platform_terminate()
 {
+    rtxProxy_shutdown();
     backlight_terminate();
     adcStm32_terminate(&adc1);
 }
 
 uint16_t platform_getVbat()
 {
-    return 0;
+    return rtxProxy_getVbat();
 }
 
 uint8_t platform_getMicLevel()
 {
-    return 0;
+    return rtxProxy_getMicLevel();
 }
 
 uint8_t platform_getVolumeLevel()
@@ -88,7 +90,7 @@ int8_t platform_getChSelector()
 bool platform_getPttStatus()
 {
     /* PTT is wired to the main unit */
-    return false;
+    return rtxProxy_getPtt();
 }
 
 bool platform_pwrButtonStatus()
@@ -114,6 +116,19 @@ void platform_beepStart(uint16_t freq)
 
 void platform_beepStop()
 {
+}
+
+datetime_t platform_getCurrentTime()
+{
+    /* The RTC is on the main unit */
+    datetime_t t = { 0 };
+    rtxProxy_getTime(&t);
+    return t;
+}
+
+void platform_setTime(datetime_t t)
+{
+    rtxProxy_setTime(t);
 }
 
 const hwInfo_t *platform_getHwInfo()
