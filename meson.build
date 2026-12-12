@@ -600,10 +600,11 @@ md9600_def += openrtx_def + stm32f405_def
 ##
 ## The head runs the OpenRTX UI, state and settings; the radio itself is on the
 ## main unit, reached over USART3. The rtx stage (openrtx/src/rtx) and the M17
-## protocol stack therefore stay out of this build: id5100_head_rtx_src is the
-## stand-in for the rtx stage, to be replaced by the link proxy.
+## protocol stack therefore stay out of this build: id5100_head_rtx_src forwards
+## the rtx stage to the main unit over the head <-> main link.
 ##
-id5100_head_rtx_src = ['platform/drivers/stubs/rtx_stub.c']
+id5100_head_rtx_src = ['platform/drivers/id5100_link/rtx_ID5100_proxy.c',
+                       'platform/drivers/id5100_link/id5100_link.c']
 
 id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/targets/ID5100_head/hwconfig.c',
@@ -625,7 +626,8 @@ foreach f : openrtx_src
 endforeach
 
 id5100_head_inc = ['platform/targets/ID5100_head',
-                   'platform/drivers/display']
+                   'platform/drivers/display',
+                   'platform/drivers/id5100_link']
 id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}
 
 id5100_head_src += stm32f101_src + ui_src_default

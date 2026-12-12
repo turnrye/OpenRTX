@@ -1,0 +1,402 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <errno.h>
+#include <string.h>
+#include <pthread.h>
+#include "interfaces/delays.h"
+#include "interfaces/platform.h"
+#include "rtx/rtx.h"
+#include "drivers/USART3.h"
+#include "id5100_link.h"
+#include "rtx_ID5100_proxy.h"
+
+/*
+ * rtx stage of the ID-5100 head: the radio runs on the main unit, this file
+ * forwards the configuration over the head <-> main link (USART3) and answers
+ * from the main unit's reports. See LINK_PROTOCOL.md.
+ */
+
+enum {
+    HELLO_PERIOD_MS = 200,
+    CFG_RESEND_MS = 500,
+    VOLUME_PERIOD_MS = 100,
+    LINK_TIMEOUT_MS = 2000,
+    POLL_MS = 5,
+    FW_VERSION = 1,
+};
+
+static pthread_mutex_t *cfgMutex;
+static const rtxStatus_t *newCnf;
+static rtxStatus_t rtxStatus;
+
+static struct link_rx linkRx;
+static pthread_mutex_t txMutex = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t txBuf[LINK_MAX_ENCODED];
+static uint8_t txSeq;
+
+static bool linkUp;
+static long long lastRx;
+static long long helloAt;
+
+static uint8_t cfgSeq;
+static bool cfgPending;
+static long long cfgSentAt;
+
+static uint8_t volume = 0xFF;
+static long long volumeAt;
+
+static bool sqlOpen;
+static rssi_t rssi = -121;
+static bool pttOn;
+static uint16_t vbat;
+static uint8_t micLevel;
+
+static datetime_t mainTime;
+static bool timeValid;
+static datetime_t newTime;
+static bool timePending;
+
+static void sendFrame(const uint8_t type, const uint8_t *body, const size_t len)
+{
+    pthread_mutex_lock(&txMutex);
+
+    size_t n = link_frame(type, txSeq++, body, len, txBuf);
+    if (n > 0)
+        usart3_writeBlock(txBuf, n, 0);
+
+    pthread_mutex_unlock(&txMutex);
+}
+
+static void sendHello()
+{
+    uint8_t body[3] = { LINK_PROTO_VERSION, FW_VERSION & 0xFF,
+                        FW_VERSION >> 8 };
+    sendFrame(LINK_HELLO, body, sizeof(body));
+}
+
+static void sendConfig()
+{
+    struct link_rtx_config c;
+
+    c.cfg_seq = cfgSeq;
+    c.op_mode = rtxStatus.opMode;
+    c.flags = (rtxStatus.bandwidth & LINK_CFG_BW_MASK)
+            | (rtxStatus.txDisable ? LINK_CFG_TX_DISABLE : 0)
+            | (rtxStatus.pttDisable ? LINK_CFG_PTT_DISABLE : 0)
+            | (rtxStatus.scan ? LINK_CFG_SCAN : 0)
+            | (rtxStatus.rxToneEn ? LINK_CFG_RX_TONE_EN : 0)
+            | (rtxStatus.txToneEn ? LINK_CFG_TX_TONE_EN : 0)
+            | (rtxStatus.toneEn ? LINK_CFG_TONE_EN : 0);
+    c.rx_freq = rtxStatus.rxFrequency;
+    c.tx_freq = rtxStatus.txFrequency;
+    c.tx_power_mw = rtxStatus.txPower;
+    c.sql_level = rtxStatus.sqlLevel;
+    c.rx_tone = rtxStatus.rxTone;
+    c.tx_tone = rtxStatus.txTone;
+    c.m17_can = rtxStatus.m17_can;
+    c.m17_flags = (rtxStatus.canRxEn ? LINK_M17_CAN_RX_EN : 0)
+                | (rtxStatus.invertRxPhase ? LINK_M17_INVERT_RX : 0);
+    memcpy(c.src_addr, rtxStatus.source_address, LINK_ADDR_LEN);
+    memcpy(c.dst_addr, rtxStatus.destination_address, LINK_ADDR_LEN);
+
+    uint8_t body[LINK_RTX_CONFIG_LEN];
+    size_t len = link_pack_rtx_config(&c, body);
+    sendFrame(LINK_RTX_CONFIG, body, len);
+}
+
+static void sendTime(const datetime_t *t)
+{
+    struct link_datetime d = {
+        .hour = t->hour,
+        .minute = t->minute,
+        .second = t->second,
+        .day = t->day,
+        .date = t->date,
+        .month = t->month,
+        .year = t->year,
+    };
+
+    uint8_t body[LINK_DATETIME_LEN];
+    size_t len = link_pack_datetime(&d, body);
+    sendFrame(LINK_SET_TIME, body, len);
+}
+
+static void copyString(char *dst, const uint8_t *src, const size_t size)
+{
+    memcpy(dst, src, size);
+    dst[size - 1] = '\0';
+}
+
+static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
+                    void *ctx)
+{
+    (void)seq;
+    (void)ctx;
+
+    lastRx = getTick();
+
+    switch (type) {
+        case LINK_HELLO_ACK:
+            linkUp = true;
+            cfgPending = (cfgSeq != 0);
+            cfgSentAt = lastRx - CFG_RESEND_MS;
+            break;
+
+        case LINK_RTX_STATUS: {
+            struct link_rtx_status s;
+            if (link_unpack_rtx_status(body, len, &s) == false)
+                break;
+
+            if (s.cfg_seq_applied == cfgSeq)
+                cfgPending = false;
+
+            rtxStatus.opStatus = s.op_status;
+            rtxStatus.lsfOk = (s.flags & LINK_ST_LSF_OK) != 0;
+            rssi = s.rssi;
+            sqlOpen = (s.flags & LINK_ST_SQL_OPEN) != 0;
+            pttOn = (s.flags & LINK_ST_PTT) != 0;
+            vbat = s.vbat_mv;
+            micLevel = s.mic_level;
+            break;
+        }
+
+        case LINK_TIME: {
+            struct link_datetime d;
+            if (link_unpack_datetime(body, len, &d) == false)
+                break;
+
+            mainTime.hour = d.hour;
+            mainTime.minute = d.minute;
+            mainTime.second = d.second;
+            mainTime.day = d.day;
+            mainTime.date = d.date;
+            mainTime.month = d.month;
+            mainTime.year = d.year;
+            timeValid = true;
+            break;
+        }
+
+        case LINK_M17_INFO:
+            if (len < 4 * LINK_ADDR_LEN + 53)
+                break;
+
+            copyString(rtxStatus.M17_dst, body, LINK_ADDR_LEN);
+            copyString(rtxStatus.M17_src, body + 10, LINK_ADDR_LEN);
+            copyString(rtxStatus.M17_link, body + 20, LINK_ADDR_LEN);
+            copyString(rtxStatus.M17_refl, body + 30, LINK_ADDR_LEN);
+            copyString(rtxStatus.M17_meta_text, body + 40, 53);
+            break;
+
+        default:
+            break;
+    }
+}
+
+/**
+ * Take a configuration posted by rtx_configure() and the pending time, if
+ * any. The fields reported by the main unit are kept.
+ */
+static void takeUpdates(const long long now)
+{
+    if (pthread_mutex_trylock(cfgMutex) != 0)
+        return;
+
+    if (newCnf != NULL) {
+        uint8_t opStatus = rtxStatus.opStatus;
+        bool lsfOk = rtxStatus.lsfOk;
+        char m17[4][LINK_ADDR_LEN];
+        char meta[sizeof(rtxStatus.M17_meta_text)];
+
+        memcpy(m17[0], rtxStatus.M17_dst, LINK_ADDR_LEN);
+        memcpy(m17[1], rtxStatus.M17_src, LINK_ADDR_LEN);
+        memcpy(m17[2], rtxStatus.M17_link, LINK_ADDR_LEN);
+        memcpy(m17[3], rtxStatus.M17_refl, LINK_ADDR_LEN);
+        memcpy(meta, rtxStatus.M17_meta_text, sizeof(meta));
+
+        memcpy(&rtxStatus, newCnf, sizeof(rtxStatus));
+
+        rtxStatus.opStatus = opStatus;
+        rtxStatus.lsfOk = lsfOk;
+        memcpy(rtxStatus.M17_dst, m17[0], LINK_ADDR_LEN);
+        memcpy(rtxStatus.M17_src, m17[1], LINK_ADDR_LEN);
+        memcpy(rtxStatus.M17_link, m17[2], LINK_ADDR_LEN);
+        memcpy(rtxStatus.M17_refl, m17[3], LINK_ADDR_LEN);
+        memcpy(rtxStatus.M17_meta_text, meta, sizeof(meta));
+
+        newCnf = NULL;
+
+        // Sequence 0 is what the main unit reports before any config
+        cfgSeq++;
+        if (cfgSeq == 0)
+            cfgSeq = 1;
+
+        cfgPending = true;
+        cfgSentAt = now - CFG_RESEND_MS;
+    }
+
+    datetime_t t = newTime;
+    bool sendT = timePending;
+    timePending = false;
+
+    pthread_mutex_unlock(cfgMutex);
+
+    if (sendT && linkUp)
+        sendTime(&t);
+}
+
+void rtx_init(pthread_mutex_t *m)
+{
+    cfgMutex = m;
+    newCnf = NULL;
+
+    memset(&rtxStatus, 0x00, sizeof(rtxStatus));
+    rtxStatus.opMode = OPMODE_NONE;
+    rtxStatus.bandwidth = BW_25;
+    rtxStatus.opStatus = OFF;
+    rtxStatus.rxFrequency = 430000000;
+    rtxStatus.txFrequency = 430000000;
+    rtxStatus.sqlLevel = 1;
+
+    linkUp = false;
+    cfgSeq = 0;
+    cfgPending = false;
+    helloAt = getTick() - HELLO_PERIOD_MS;
+
+    link_rx_init(&linkRx, onFrame, NULL);
+    usart3_init(LINK_BAUD);
+}
+
+void rtx_terminate()
+{
+    rtxStatus.opStatus = OFF;
+}
+
+void rtx_configure(const rtxStatus_t *cfg)
+{
+    pthread_mutex_lock(cfgMutex);
+    newCnf = cfg;
+    pthread_mutex_unlock(cfgMutex);
+}
+
+const rtxStatus_t *rtx_getStatus()
+{
+    return &rtxStatus;
+}
+
+void rtx_task()
+{
+    long long now = getTick();
+
+    takeUpdates(now);
+
+    uint8_t buf[64];
+    ssize_t n;
+    while ((n = usart3_readNonBlocking(buf, sizeof(buf))) > 0) {
+        for (ssize_t i = 0; i < n; i++)
+            link_rx_byte(&linkRx, buf[i]);
+    }
+
+    now = getTick();
+
+    if (linkUp && ((now - lastRx) > LINK_TIMEOUT_MS)) {
+        linkUp = false;
+        sqlOpen = false;
+        pttOn = false;
+        rtxStatus.opStatus = OFF;
+    }
+
+    if (linkUp == false) {
+        if ((now - helloAt) >= HELLO_PERIOD_MS) {
+            sendHello();
+            helloAt = now;
+        }
+    } else {
+        if (cfgPending && ((now - cfgSentAt) >= CFG_RESEND_MS)) {
+            sendConfig();
+            cfgSentAt = now;
+        }
+
+        if ((now - volumeAt) >= VOLUME_PERIOD_MS) {
+            uint8_t vol = platform_getVolumeLevel();
+            if (vol != volume) {
+                sendFrame(LINK_PLATFORM, &vol, 1);
+                volume = vol;
+            }
+
+            volumeAt = now;
+        }
+    }
+
+    sleepFor(0u, POLL_MS);
+}
+
+rssi_t rtx_getRssi()
+{
+    return linkUp ? rssi : -121;
+}
+
+bool rtx_rxSquelchOpen()
+{
+    return sqlOpen;
+}
+
+int rtx_addPacketRx(struct pktDesc *packet)
+{
+    (void)packet;
+    return -ENOSYS;
+}
+
+int rtx_addPacketTx(struct pktDesc *packet)
+{
+    (void)packet;
+    return -ENOSYS;
+}
+
+uint16_t rtxProxy_getVbat()
+{
+    return vbat;
+}
+
+uint8_t rtxProxy_getMicLevel()
+{
+    return micLevel;
+}
+
+bool rtxProxy_getPtt()
+{
+    return pttOn;
+}
+
+bool rtxProxy_getTime(datetime_t *time)
+{
+    if (timeValid == false)
+        return false;
+
+    *time = mainTime;
+    return true;
+}
+
+void rtxProxy_setTime(const datetime_t time)
+{
+    if (cfgMutex == NULL)
+        return;
+
+    pthread_mutex_lock(cfgMutex);
+    newTime = time;
+    timePending = true;
+    pthread_mutex_unlock(cfgMutex);
+}
+
+void rtxProxy_shutdown()
+{
+    sendFrame(LINK_SHUTDOWN, NULL, 0);
+}
+
+bool rtxProxy_linkUp()
+{
+    return linkUp;
+}

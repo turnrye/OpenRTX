@@ -55,6 +55,9 @@ extern const struct Adc adc1;
 /* Screen has adjustable brightness (DAC driven backlight) */
 #define CONFIG_SCREEN_BRIGHTNESS
 
+/* Real time clock, kept by the main unit and read over the link */
+#define CONFIG_RTC
+
 /* Battery: head is bus-powered from the body, no battery gauge. */
 #define CONFIG_BAT_NONE
 
