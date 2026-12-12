@@ -19,13 +19,16 @@ static inline int semihost(int op, void *arg)
 {
     register int r0 __asm__("r0") = op;
     register void *r1 __asm__("r1") = arg;
-    __asm__ volatile ("bkpt 0xAB" : "+r"(r0) : "r"(r1) : "memory");
+    __asm__ volatile("bkpt 0xAB" : "+r"(r0) : "r"(r1) : "memory");
     return r0;
 }
 #define SYS_WRITE0 0x04
-#define SYS_EXIT   0x18
+#define SYS_EXIT 0x18
 
-static void sh_write0(const char *s) { semihost(SYS_WRITE0, (void *)s); }
+static void sh_write0(const char *s)
+{
+    semihost(SYS_WRITE0, (void *)s);
+}
 
 static void sh_exit(void)
 {
@@ -47,45 +50,75 @@ static char *put_u32(char *p, uint32_t v)
 {
     char tmp[10];
     int n = 0;
-    if (v == 0) tmp[n++] = '0';
-    while (v) { tmp[n++] = (char)('0' + (v % 10)); v /= 10; }
-    while (n) *p++ = tmp[--n];
+    if (v == 0)
+        tmp[n++] = '0';
+    while (v) {
+        tmp[n++] = (char)('0' + (v % 10));
+        v /= 10;
+    }
+    while (n)
+        *p++ = tmp[--n];
     return p;
 }
 
 /* ---- board primitives (logging implementations) ------------------------- */
 void id5100_lcd_write_cmd(uint8_t cmd)
 {
-    char b[8]; char *p = b;
-    *p++ = 'C'; *p++ = ' '; p = put_hex2(p, cmd); *p++ = '\n'; *p = 0;
+    char b[8];
+    char *p = b;
+    *p++ = 'C';
+    *p++ = ' ';
+    p = put_hex2(p, cmd);
+    *p++ = '\n';
+    *p = 0;
     sh_write0(b);
 }
 
 void id5100_lcd_write_data(uint8_t data)
 {
-    char b[8]; char *p = b;
-    *p++ = 'D'; *p++ = ' '; p = put_hex2(p, data); *p++ = '\n'; *p = 0;
+    char b[8];
+    char *p = b;
+    *p++ = 'D';
+    *p++ = ' ';
+    p = put_hex2(p, data);
+    *p++ = '\n';
+    *p = 0;
     sh_write0(b);
 }
 
 void id5100_lcd_write_buf(const uint8_t *buf, size_t n)
 {
-    for (size_t i = 0; i < n; i++) id5100_lcd_write_data(buf[i]);
+    for (size_t i = 0; i < n; i++)
+        id5100_lcd_write_data(buf[i]);
 }
 
 void id5100_lcd_set_reset(int asserted)
 {
-    char b[8]; char *p = b;
-    *p++ = 'R'; *p++ = 'S'; *p++ = 'T'; *p++ = ' ';
-    *p++ = asserted ? '1' : '0'; *p++ = '\n'; *p = 0;
+    char b[8];
+    char *p = b;
+    *p++ = 'R';
+    *p++ = 'S';
+    *p++ = 'T';
+    *p++ = ' ';
+    *p++ = asserted ? '1' : '0';
+    *p++ = '\n';
+    *p = 0;
     sh_write0(b);
 }
 
 void id5100_lcd_delay_ms(uint32_t ms)
 {
-    char b[16]; char *p = b;
-    *p++ = 'D'; *p++ = 'E'; *p++ = 'L'; *p++ = 'A'; *p++ = 'Y'; *p++ = ' ';
-    p = put_u32(p, ms); *p++ = '\n'; *p = 0;
+    char b[16];
+    char *p = b;
+    *p++ = 'D';
+    *p++ = 'E';
+    *p++ = 'L';
+    *p++ = 'A';
+    *p++ = 'Y';
+    *p++ = ' ';
+    p = put_u32(p, ms);
+    *p++ = '\n';
+    *p = 0;
     sh_write0(b);
 }
 
@@ -98,7 +131,8 @@ static uint8_t fb[ID5100_LCD_FB_SIZE];
 
 static void set_px(int x, int y)
 {
-    if (x < 0 || x >= ID5100_LCD_WIDTH || y < 0 || y >= ID5100_LCD_HEIGHT) return;
+    if (x < 0 || x >= ID5100_LCD_WIDTH || y < 0 || y >= ID5100_LCD_HEIGHT)
+        return;
     int page = y >> 3;
     fb[page * ID5100_LCD_WIDTH + x] |= (uint8_t)(1u << (y & 7));
 }
@@ -106,11 +140,18 @@ static void set_px(int x, int y)
 static void build_pattern(void)
 {
     const int W = ID5100_LCD_WIDTH, H = ID5100_LCD_HEIGHT;
-    for (int i = 0; i < ID5100_LCD_FB_SIZE; i++) fb[i] = 0;
+    for (int i = 0; i < ID5100_LCD_FB_SIZE; i++)
+        fb[i] = 0;
 
     /* border */
-    for (int x = 0; x < W; x++) { set_px(x, 0); set_px(x, H - 1); }
-    for (int y = 0; y < H; y++) { set_px(0, y); set_px(W - 1, y); }
+    for (int x = 0; x < W; x++) {
+        set_px(x, 0);
+        set_px(x, H - 1);
+    }
+    for (int y = 0; y < H; y++) {
+        set_px(0, y);
+        set_px(W - 1, y);
+    }
 
     /* X: both diagonals, parameterised by x (integer division) */
     for (int x = 0; x < W; x++) {
