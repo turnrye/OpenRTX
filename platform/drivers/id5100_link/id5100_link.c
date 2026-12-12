@@ -3,12 +3,6 @@
  */
 #include "id5100_link.h"
 
-static void copy(uint8_t *dst, const uint8_t *src, size_t n)
-{
-    while (n--)
-        *dst++ = *src++;
-}
-
 static void put16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)v;
@@ -31,18 +25,49 @@ static uint32_t get32(const uint8_t *p)
     return (uint32_t)get16(p) | ((uint32_t)get16(p + 2) << 16);
 }
 
+static uint16_t crc16_update(uint16_t crc, uint8_t b)
+{
+    crc ^= (uint16_t)b << 8;
+    for (int i = 0; i < 8; i++)
+        crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) :
+                               (uint16_t)(crc << 1);
+
+    return crc;
+}
+
 uint16_t link_crc16(const uint8_t *p, size_t n)
 {
     uint16_t crc = 0xFFFF;
 
-    while (n--) {
-        crc ^= (uint16_t)(*p++) << 8;
-        for (int i = 0; i < 8; i++)
-            crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) :
-                                   (uint16_t)(crc << 1);
-    }
+    while (n--)
+        crc = crc16_update(crc, *p++);
 
     return crc;
+}
+
+/* Incremental COBS encoder, so a frame is built without a payload copy. */
+struct cobs_enc {
+    uint8_t *out;
+    size_t o;
+    size_t code;
+    uint8_t run;
+};
+
+static void cobs_put(struct cobs_enc *e, uint8_t b)
+{
+    if (b == 0) {
+        e->out[e->code] = e->run;
+        e->code = e->o++;
+        e->run = 1;
+        return;
+    }
+
+    e->out[e->o++] = b;
+    if (++e->run == 0xFF) {
+        e->out[e->code] = e->run;
+        e->code = e->o++;
+        e->run = 1;
+    }
 }
 
 size_t link_cobs_encode(const uint8_t *in, size_t n, uint8_t *out)
@@ -100,22 +125,24 @@ size_t link_cobs_decode(const uint8_t *in, size_t n, uint8_t *out, size_t max)
 size_t link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t blen,
                   uint8_t *out)
 {
-    uint8_t raw[LINK_MAX_PAYLOAD + 2];
-
     if (blen + 2 > LINK_MAX_PAYLOAD)
         return 0;
 
-    raw[0] = type;
-    raw[1] = seq;
-    if (blen != 0)
-        copy(&raw[2], body, blen);
+    uint16_t crc = crc16_update(crc16_update(0xFFFF, type), seq);
+    for (size_t i = 0; i < blen; i++)
+        crc = crc16_update(crc, body[i]);
 
-    uint16_t crc = link_crc16(raw, blen + 2);
-    put16(&raw[blen + 2], crc);
+    struct cobs_enc e = { out, 1, 0, 1 };
+    cobs_put(&e, type);
+    cobs_put(&e, seq);
+    for (size_t i = 0; i < blen; i++)
+        cobs_put(&e, body[i]);
+    cobs_put(&e, (uint8_t)crc);
+    cobs_put(&e, (uint8_t)(crc >> 8));
+    out[e.code] = e.run;
 
-    size_t len = link_cobs_encode(raw, blen + 4, out);
-    out[len++] = 0x00;
-    return len;
+    out[e.o++] = 0x00;
+    return e.o;
 }
 
 void link_rx_init(struct link_rx *rx,
