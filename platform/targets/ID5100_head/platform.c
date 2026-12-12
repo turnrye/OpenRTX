@@ -11,6 +11,15 @@
 #include <peripherals/gpio.h>
 #include <hwconfig.h>
 #include "rtx_ID5100_proxy.h"
+#include "drivers/GPS/gps_ID5100.h"
+#include "core/gps.h"
+
+static const struct gpsDevice gps = {
+    .priv = NULL,
+    .enable = gpsId5100_enable,
+    .disable = gpsId5100_disable,
+    .getSentence = gpsId5100_getNmeaSentence,
+};
 
 static const hwInfo_t hwInfo = {
     .vhf_maxFreq = 174,
@@ -46,7 +55,7 @@ static void initPins()
     GPIOE->CRL = HEAD_GPIOE_CRL;
     GPIOE->CRH = HEAD_GPIOE_CRH;
 
-    /* GPS is not used yet: keep the module unpowered (GPSC high) */
+    /* GPS unpowered (GPSC high) until enabled */
     gpio_setPin(GPS_PWR);
     gpio_setMode(GPS_PWR, OUTPUT);
 }
@@ -62,6 +71,7 @@ void platform_init()
 void platform_terminate()
 {
     rtxProxy_shutdown();
+    gpsId5100_terminate();
     backlight_terminate();
     adcStm32_terminate(&adc1);
 }
@@ -129,6 +139,12 @@ datetime_t platform_getCurrentTime()
 void platform_setTime(datetime_t t)
 {
     rtxProxy_setTime(t);
+}
+
+const struct gpsDevice *platform_initGps()
+{
+    gpsId5100_init();
+    return &gps;
 }
 
 const hwInfo_t *platform_getHwInfo()
