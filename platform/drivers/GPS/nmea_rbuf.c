@@ -91,6 +91,7 @@ int nmeaRbuf_putSentence(struct nmeaRbuf *rbuf, const char *sentence)
 int nmeaRbuf_getSentence(struct nmeaRbuf *rbuf, char *buf, const size_t maxLen)
 {
     size_t bufPos = 0;
+    bool truncated = false;
     char c;
 
     if(rbuf->rdPos == rbuf->rdLimit)
@@ -102,14 +103,18 @@ int nmeaRbuf_getSentence(struct nmeaRbuf *rbuf, char *buf, const size_t maxLen)
         rbuf->rdPos += 1;
         rbuf->rdPos %= CONFIG_NMEA_RBUF_SIZE;
 
-        // Store it
-        buf[bufPos] = c;
-        if(bufPos < maxLen)
-            bufPos += 1;
+        // Store it, leaving room for the terminator
+        if(bufPos < (maxLen - 1))
+            buf[bufPos++] = c;
+        else
+            truncated = true;
 
     } while(c != '\n');
 
-    if(bufPos == maxLen)
+    // Parsers expect a C string: no stale characters after the newline
+    buf[bufPos] = '\0';
+
+    if(truncated)
         return -1;
 
     return (int) bufPos;
