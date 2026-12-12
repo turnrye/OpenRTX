@@ -616,12 +616,15 @@ md9600_def += openrtx_def + stm32f405_def
 ##
 ## Icom ID-5100 controller head
 ##
-## The head runs the OpenRTX UI, state and settings; the radio itself is on the
-## main unit, reached over USART3. The rtx stage (openrtx/src/rtx) and the M17
-## protocol stack therefore stay out of this build: id5100_head_rtx_src forwards
-## the rtx stage to the main unit over the head <-> main link.
+## The head runs the OpenRTX UI and state; the radio, the settings and the
+## codeplug are on the main unit, reached over USART3. The rtx stage
+## (openrtx/src/rtx) and the M17 protocol stack therefore stay out of this
+## build: id5100_head_rtx_src forwards the rtx stage, and nvmem/cps_io, to the
+## main unit over the head <-> main link.
 ##
 id5100_head_rtx_src = ['platform/drivers/id5100_link/rtx_ID5100_proxy.c',
+                       'platform/drivers/id5100_link/store_ID5100_head.c',
+                       'platform/drivers/id5100_link/records_ID5100.c',
                        'platform/drivers/id5100_link/id5100_link.c']
 
 id5100_head_src = ['platform/targets/ID5100_head/platform.c',
@@ -635,9 +638,7 @@ id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/drivers/GPS/gps_ID5100.cpp',
                    'platform/drivers/GPS/nmea_rbuf.c',
                    'platform/drivers/ADC/adc_stm32f1.c',
-                   'platform/drivers/stubs/audio_stub.c',
-                   'platform/drivers/stubs/nvmem_stub.c',
-                   'platform/drivers/stubs/cps_io_stub.c']
+                   'platform/drivers/stubs/audio_stub.c']
 id5100_head_src += id5100_head_rtx_src
 
 foreach f : openrtx_src

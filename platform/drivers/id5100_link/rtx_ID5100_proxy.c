@@ -14,6 +14,7 @@
 #include "drivers/USART3.h"
 #include "id5100_link.h"
 #include "rtx_ID5100_proxy.h"
+#include "store_ID5100_head.h"
 #include "icom_loader.h"
 
 /*
@@ -35,7 +36,13 @@ static pthread_mutex_t *cfgMutex;
 static const rtxStatus_t *newCnf;
 static rtxStatus_t rtxStatus;
 
+/*
+ * rxMutex serialises everything that reads the link and the state it feeds:
+ * the rtx task and, while they wait for a reply, storage requests.
+ */
 static struct link_rx linkRx;
+static bool linkStarted;
+static pthread_mutex_t rxMutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t txMutex = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t txBuf[LINK_MAX_ENCODED];
 static uint8_t txSeq;
@@ -141,6 +148,7 @@ static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
     (void)ctx;
 
     lastRx = getTick();
+    id5100Store_onFrame(type, body, len);
 
     switch (type) {
         case LINK_HELLO_ACK:
@@ -244,8 +252,61 @@ static void takeUpdates(const long long now)
         sendTime(&t);
 }
 
+/** Feed every byte received so far to the link receiver; rxMutex held. */
+static void drain()
+{
+    uint8_t buf[32];
+    ssize_t n;
+
+    while ((n = usart3_readNonBlocking(buf, sizeof(buf))) > 0) {
+        for (ssize_t i = 0; i < n; i++)
+            link_rx_byte(&linkRx, buf[i]);
+    }
+}
+
+/** Start USART3 and the receiver, once; rxMutex held. */
+static void linkStart()
+{
+    if (linkStarted == false) {
+        link_rx_init(&linkRx, onFrame, NULL);
+        usart3_init(LINK_BAUD);
+        linkStarted = true;
+    }
+}
+
+void rtxProxy_linkStart()
+{
+    pthread_mutex_lock(&rxMutex);
+    linkStart();
+    pthread_mutex_unlock(&rxMutex);
+}
+
+void rtxProxy_send(const uint8_t type, const uint8_t *body, const size_t len)
+{
+    sendFrame(type, body, len);
+}
+
+void rtxProxy_poll()
+{
+    pthread_mutex_lock(&rxMutex);
+    drain();
+    pthread_mutex_unlock(&rxMutex);
+}
+
+void rtxProxy_lock()
+{
+    pthread_mutex_lock(&rxMutex);
+}
+
+void rtxProxy_unlock()
+{
+    pthread_mutex_unlock(&rxMutex);
+}
+
 void rtx_init(pthread_mutex_t *m)
 {
+    pthread_mutex_lock(&rxMutex);
+
     cfgMutex = m;
     newCnf = NULL;
 
@@ -262,8 +323,8 @@ void rtx_init(pthread_mutex_t *m)
     cfgPending = false;
     helloAt = getTick() - HELLO_PERIOD_MS;
 
-    link_rx_init(&linkRx, onFrame, NULL);
-    usart3_init(LINK_BAUD);
+    linkStart();
+    pthread_mutex_unlock(&rxMutex);
 }
 
 void rtx_terminate()
@@ -285,16 +346,12 @@ const rtxStatus_t *rtx_getStatus()
 
 void rtx_task()
 {
+    pthread_mutex_lock(&rxMutex);
+
     long long now = getTick();
 
     takeUpdates(now);
-
-    uint8_t buf[32];
-    ssize_t n;
-    while ((n = usart3_readNonBlocking(buf, sizeof(buf))) > 0) {
-        for (ssize_t i = 0; i < n; i++)
-            link_rx_byte(&linkRx, buf[i]);
-    }
+    drain();
 
     now = getTick();
 
@@ -326,6 +383,9 @@ void rtx_task()
             volumeAt = now;
         }
     }
+
+    id5100Store_task(now);
+    pthread_mutex_unlock(&rxMutex);
 
     sleepFor(0u, POLL_MS);
 }
