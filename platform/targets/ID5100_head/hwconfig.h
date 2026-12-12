@@ -62,6 +62,10 @@ extern const struct Adc adc1;
 #define TOUCH_CAL_ADDR 0x080BF800u
 #define TOUCH_CAL_SIGNATURE "DX3484 V0.10-000"
 
+/* GPS module on USART2 (gps_ID5100.cpp) */
+#define CONFIG_GPS
+#define CONFIG_NMEA_RBUF_SIZE 256
+
 /* Real time clock, kept by the main unit and read over the link */
 #define CONFIG_RTC
 
