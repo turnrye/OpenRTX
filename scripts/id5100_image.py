@@ -39,8 +39,11 @@ def check_contract(img):
     assert BASE <= fixed < BASE + BOOT and BASE <= irq < BASE + BOOT
     reset = struct.unpack(">I", img[fixed - BASE + 124:fixed - BASE + 128])[0]
     assert BASE <= reset < BASE + BOOT, hex(reset)
-    ver = bytes(img[0x489:0x491])
-    assert not any(chr(c).isdigit() for c in ver), "version must not parse as a number"
+    # The loader refuses an image whose 0x480 version is older than the
+    # installed 0x489 one. Stock e7's pair, proven both ways in QEMU, lets
+    # OpenRTX go on over stock and stock e7 back on over OpenRTX.
+    assert bytes(img[0x480:0x489]) == b"1.21-E00\0", bytes(img[0x480:0x489])
+    assert bytes(img[0x489:0x492]) == b"1.20-000\0", bytes(img[0x489:0x492])
     return fixed, irq, reset
 
 
