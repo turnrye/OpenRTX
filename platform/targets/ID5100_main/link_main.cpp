@@ -6,6 +6,7 @@
  * Main-unit end of the head link (platform/drivers/id5100_link). Fields are
  * packed by id5100_link, never memcpy'd: this CPU is big-endian.
  */
+#include <cerrno>
 #include <cstring>
 #include "link_main.h"
 #include "console.h"
@@ -19,9 +20,11 @@ extern "C" {
 extern "C" {
 #include "id5100_link.h"
 }
+#include "store.h"
 #include "sci_rx610.h"
 #include "Id5100Sub.hpp"
 #include "Id5100Radio.hpp"
+#include "Id5100Bus.hpp"
 
 namespace
 {
@@ -33,6 +36,8 @@ constexpr uint16_t FW_VERSION = 1;
 struct link_rx   rx;
 uint8_t          txSeq;
 pthread_mutex_t *rtxMutex;
+uint8_t          storeBody[LINK_STORE_RESULT_LEN + LINK_CPS_BANK_MAX_LEN];
+uint8_t          lastStoreState = 0xFF;
 rtxStatus_t      cfg;
 uint8_t          cfgSeqApplied;
 bool             configured;
@@ -101,6 +106,54 @@ void sendTime()
     send(LINK_TIME, body, sizeof(body));
 }
 
+/** STORE_STATE: whether the EEPROM holds an OpenRTX area, codeplug generation. */
+void sendStoreState()
+{
+    uint8_t body[LINK_STORE_STATE_LEN];
+    lastStoreState = store_state();
+    link_pack_store_state(lastStoreState, store_gen(), body);
+    send(LINK_STORE_STATE, body, sizeof(body));
+}
+
+void onStore(uint8_t type, const uint8_t *body, size_t len)
+{
+    uint8_t  kind  = 0;
+    uint16_t index = 0;
+    uint8_t  st;
+
+    switch(type)
+    {
+        case LINK_SETTINGS_GET:
+            send(LINK_SETTINGS, storeBody, store_settingsGet(storeBody));
+            return;
+
+        case LINK_SETTINGS_PUT:
+            st = store_settingsPut(body, len);
+            break;
+
+        case LINK_CPS_READ:
+            if(link_unpack_cps_req(body, len, &kind, &index) != 0)
+                return;
+            send(LINK_CPS_RECORD, storeBody,
+                 store_cpsRead(kind, index, storeBody));
+            return;
+
+        default:        // LINK_CPS_WRITE
+        {
+            int n = link_unpack_cps_req(body, len, &kind, &index);
+            if(n < 0)
+                return;
+            st = store_cpsWrite(kind, index, body + LINK_CPS_REQ_LEN,
+                                static_cast<size_t>(n));
+            break;
+        }
+    }
+
+    uint8_t res[LINK_STORE_RESULT_LEN];
+    link_pack_store_result(st, kind, index, res);
+    send(LINK_STORE_RESULT, res, sizeof(res));
+}
+
 void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
              void *ctx)
 {
@@ -143,6 +196,13 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             break;
         }
 
+        case LINK_SETTINGS_GET:
+        case LINK_SETTINGS_PUT:
+        case LINK_CPS_READ:
+        case LINK_CPS_WRITE:
+            onStore(type, body, len);
+            break;
+
         case LINK_SHUTDOWN:
             platform_terminate();
             break;
@@ -167,6 +227,22 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
     }
 }
 
+int eeRead(uint32_t addr, uint8_t *buf, size_t n)
+{
+    return id5100::eepromRead(addr, buf, n);
+}
+
+int eeWrite(uint32_t addr, const uint8_t *buf, size_t n)
+{
+    // The store never writes past its area, whatever it is asked
+    if(addr + n > STORE_AREA_END)
+        return -EPERM;
+
+    return id5100::eepromWrite(addr, buf, n);
+}
+
+const storeIo storeEeprom = {eeRead, eeWrite};
+
 }  // namespace
 
 void link_run(pthread_mutex_t *mutex)
@@ -177,6 +253,7 @@ void link_run(pthread_mutex_t *mutex)
     uint8_t   body[LINK_RTX_STATUS_LEN];
 
     rtxMutex = mutex;
+    store_init(&storeEeprom);
     sci_init(LINK_SCI, SCI_BRR_38400, SCI_SEMR_38400);
     link_rx_init(&rx, onFrame, nullptr);
 
@@ -215,7 +292,12 @@ void link_run(pthread_mutex_t *mutex)
         if(now >= nextTime)
         {
             sendTime();
+            sendStoreState();
             nextTime = now + TIME_MS;
+        }
+        else if(store_state() != lastStoreState)
+        {
+            sendStoreState();
         }
 
         sleepFor(0, 10);

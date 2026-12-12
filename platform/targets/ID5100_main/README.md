@@ -1,11 +1,18 @@
 # Icom ID-5100 main unit (Renesas RX610)
 
-The radio half of OpenRTX on the ID-5100. The UI, settings and codeplug run on the
-controller head (`ID5100_head`). This target runs:
+The radio half of OpenRTX on the ID-5100. The UI runs on the controller head
+(`ID5100_head`). This target runs:
 
 - the rtx stage (`openrtx/src/rtx`, FM);
 - the radio and RTC drivers;
+- the settings and codeplug, kept in the EEPROM for the head;
 - the main end of the head link (`platform/drivers/id5100_link`).
+
+> [!warning] Back up the EEPROM before the first boot of a build that writes it.
+> OpenRTX keeps its settings and codeplug in the first 192 KB of the M24M02, where the
+> stock firmware keeps its own data. A fresh build writes nothing until `eeinit`, but
+> run `scripts/id5100_eeprom.py backup PORT stock_eeprom.bin` first and keep the file:
+> it is the only way back to the stock channels and settings.
 
 It is receive-only unless built with `-Did5100_tx=true`.
 
@@ -66,7 +73,8 @@ The startup does three things before anything else:
 - **Threads**:
   - the rtx thread (`rtx_task()` plus the radio driver, 4 KB);
   - the radio housekeeping thread (squelch debounce every 10 ms);
-  - Miosix's main thread: head link on SCI1 and the [DATA] port on SCI5.
+  - Miosix's main thread: head link on SCI1 (radio, settings, codeplug) and the [DATA]
+    port on SCI5.
 - **[DATA] port** (SCI5, 38400 8N1). The bytes `34 84 00` hand over to Icom's loader, as
   the stock firmware does, so the PC update tool always works. Text lines drive a debug
   console:
@@ -80,6 +88,80 @@ The startup does three things before anything else:
 | `audio a\|b on\|off` | audio gate |
 | `st` | frequencies, squelch, RSSI, expander word, squelch thresholds |
 | `time [YY MM DD hh mm ss]` | read or set the RTC (UTC) |
+| `eest` | storage state, codeplug generation and counts, whether a backup ran |
+| `eedump [addr len]` | stream the EEPROM out (backup), see below |
+| `eerestore` | write a backup back, see below |
+| `eeinit [force]` | write an empty OpenRTX area; refused until a whole `eedump` has run since power-up, unless `force` |
+
+## Settings and codeplug (EEPROM)
+
+The head has no storage of its own: its `nvmem.h` and `cps_io.h` reach this unit over the
+link (LINK_PROTOCOL.md, storage messages). `store.c` keeps them in the M24M02 (IC301,
+256 KB, P56/P57). The driver (`platform/drivers/NVM/M24M02.c`) refuses any write to
+0x3FB00–0x3FFFF before touching the bus, so Icom's per-unit calibration (588 bytes at
+0x3FB80) can never be written; `store.c` also never writes past 0x2FFFF.
+
+| Address | Content |
+|---|---|
+| 0x00000 / 0x00100 | header, two copies: tag `ORTX`, layout 1, counts |
+| 0x00200 / 0x00300 | settings, two copies: tag `ORTS`, the head's settings record |
+| 0x00400–0x203FF | 1024 channels, 128-byte slots |
+| 0x20400–0x283FF | 512 contacts, 64-byte slots |
+| 0x28400–0x2FFFF | 62 banks, 512-byte slots (239 channels each) |
+| 0x30000–0x3FFFF | not used by OpenRTX; Icom's calibration at 0x3FB80 |
+
+Each copy is `tag[4], seq u32, len u16, data, crc16` in one page; the newer valid copy
+wins and writes alternate, so a write cut by a power loss leaves the previous one.
+
+**First boot.** With no valid header (a blank or stock EEPROM) nothing is written: the
+settings the head sends are held in RAM, the codeplug is empty and the head is told
+"not initialised" (STORE_STATE). The flasher runs `eedump` (backup to the PC), then
+`eeinit`; after that settings and codeplug persist. An OpenRTX area of another layout
+version is reported as unsupported and left alone too.
+
+### `eedump` / `eerestore` framing
+
+The [DATA] port carries text lines ending in `\r\n` from the radio; commands end in `\r`
+(or `\n`). Hex is upper case. The port must never send `34 84 00` (that enters the
+updater), so data towards the radio is hex text.
+
+**Backup** - send `eedump\r` (or `eedump AAAAA LLLLL\r` for a range, hex). The radio
+answers:
+
+```
+EEDUMP 00000 40000\r\n          start and length, 5 hex digits each
+<length raw bytes>
+EEDUMP CRC32 XXXXXXXX\r\n       CRC-32 (ISO-HDLC, as zlib.crc32) of the raw bytes
+```
+
+or `EEDUMP ERR IO\r\n` in place of the CRC line if the EEPROM stops answering (the
+bytes sent so far are then short). Read the header line, then exactly `length` bytes
+whatever they contain, then the CRC line. A whole dump (`eedump` with no range) takes
+about 70 s at 38400 baud and allows `eeinit` until the next power-up.
+
+**Restore** - send `eerestore\r`; the radio answers `EERESTORE READY\r\n` and then takes
+one line at a time, answering each before the next is sent:
+
+```
+W AAAAA HH..HH CCCC\r      address (5 hex), 1-64 data bytes (hex), CRC-16 of the data
+END\r                      leave restore mode
+```
+
+CRC-16 is CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), as on the link. Answers:
+`OK AAAAA` (written and read back, or already equal), `SKIP AAAAA` (inside
+0x3FB00–0x3FFFF: the calibration is never written, whatever the backup holds),
+`ERR AAAAA CRC|FORMAT|ADDR|IO` (resend the line on CRC), `ERR FORMAT` (unreadable line),
+and for `END` `EERESTORE DONE <written> <skipped>`. A line must not straddle 0x3FB00.
+Other commands are not taken until `END`. `scripts/id5100_eeprom.py restore` dumps
+first and sends only the 64-byte lines that differ.
+
+**Initialise** - `eeinit\r` answers `EEINIT OK`, `EEINIT ERR run eedump first, or eeinit
+force` or `EEINIT ERR <errno>`. `eest\r` answers `store <ok|not-initialised|unsupported|
+failed> gen N ch N ct N b N dumped <yes|no>`.
+
+`scripts/id5100_eeprom.py backup|restore|init|status PORT` does all of this from a PC
+(PORT a serial device, or `socket://host:port` for QEMU); `show IMAGE.bin` decodes the
+OpenRTX area of a backup.
 
 ## Radio driver (`platform/drivers/baseband/Id5100*`)
 
@@ -88,7 +170,7 @@ The startup does three things before anything else:
 | SUB CPU (H8S, PLLs) over port H, ACK handshake, ~600 kbit/s | done; frames only after the first RTX_CONFIG |
 | CD4094 expanders (front-end, VCO, IF filter switching, both receivers) | done |
 | SC-1445 init and FM receive registers, squelch thresholds from the calibration | done |
-| EEPROM calibration block (M24M02, 588 B at 0x3FB80): REF trims, squelch, S-meter points | done; defaults if blank |
+| EEPROM calibration block (M24M02, 588 B at 0x3FB80): REF trims, squelch, S-meter points | done; defaults if blank; never written |
 | L_SQL / R_SQL debounce into the SUB's L/R_RMUTE (band B and the Receiver API; band A follows OpenRTX's RSSI squelch) | done |
 | M61545 volume, one channel per receiver | done |
 | R2A20169: TX_MUTE = 0, ATT = 0, fan off | done |

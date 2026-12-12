@@ -663,10 +663,11 @@ id5100_head_def += openrtx_def + stm32f101_def
 ##
 ## Icom ID-5100 main unit (Renesas RX610)
 ##
-## The radio half: the rtx stage (FM), the radio and RTC drivers and the
-## main end of the head link. No UI, settings or codeplug: those live on the
-## head. Build with cross_rx610.txt; -Did5100_stock_image=<stock MAIN image>
-## also produces the 1 MB image with Icom's boot block (never committed).
+## The radio half: the rtx stage (FM), the radio and RTC drivers, the main
+## end of the head link, and the settings and codeplug in the EEPROM, which
+## the head reaches over the link. No UI: it lives on the head. Build with
+## cross_rx610.txt; -Did5100_stock_image=<stock MAIN image> also produces the
+## 1 MB image with Icom's boot block (never committed).
 ##
 id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/bsp.cpp',
@@ -674,6 +675,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/main.cpp',
                    'platform/targets/ID5100_main/link_main.cpp',
                    'platform/targets/ID5100_main/console.cpp',
+                   'platform/targets/ID5100_main/store.c',
                    'platform/drivers/NVM/M24M02.c',
                    'platform/drivers/baseband/Id5100Sub.cpp',
                    'platform/drivers/baseband/Id5100Bus.cpp',
