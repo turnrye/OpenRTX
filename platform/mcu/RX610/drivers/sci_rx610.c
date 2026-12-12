@@ -76,10 +76,35 @@ void sci_putc(int ch, uint8_t c)
     SCI_SSR(ch) &= (uint8_t) ~SSR_TDRE;
 }
 
+static void rxi(int ch);
+
+/**
+ * Take a received byte whose interrupt never came: RDRF set with no RXI
+ * request pending leaves the receiver stopped for good. Seen in QEMU on the
+ * head link. RXI is masked meanwhile so the handler cannot take it too.
+ */
+static void recoverRx(int ch)
+{
+    uint8_t vect = (uint8_t) VECT_RXI(ch);
+    if(((SCI_SSR(ch) & SSR_RDRF) == 0) || (ICU_IR(vect) != 0))
+        return;
+
+    ICU_IER(vect) &= (uint8_t) ~ICU_IER_BIT(vect);
+    if(((SCI_SSR(ch) & SSR_RDRF) != 0) && (ICU_IR(vect) == 0))
+        rxi(ch);
+    ICU_IER(vect) |= ICU_IER_BIT(vect);
+}
+
 int sci_getc(int ch)
 {
     struct ring *r = ringOf(ch);
-    if((r == 0) || (r->head == r->tail))
+    if(r == 0)
+        return -1;
+
+    if(r->head == r->tail)
+        recoverRx(ch);
+
+    if(r->head == r->tail)
         return -1;
 
     uint8_t c = r->buf[r->tail];
