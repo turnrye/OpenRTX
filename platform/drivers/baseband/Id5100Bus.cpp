@@ -9,6 +9,8 @@
 #include "Id5100Bus.hpp"
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
+#include "M24M02.h"
+#include <pthread.h>
 
 namespace id5100
 {
@@ -305,45 +307,47 @@ uint8_t BitI2c::read(bool ack)
     return b;
 }
 
-bool eepromRead(uint32_t addr, uint8_t *buf, size_t n)
+namespace
 {
-    static BitI2c bus(5, 7, 6);     // ECK = P57, ESIO = P56
-    static bool   ready = false;
 
-    if(!ready)
+BitI2c          eeBus(5, 7, 6);         // ECK = P57, ESIO = P56
+pthread_mutex_t eeMutex = PTHREAD_MUTEX_INITIALIZER;
+bool            eeReady = false;
+
+void eeStart(void *ctx)            { static_cast<BitI2c *>(ctx)->start(); }
+void eeStop(void *ctx)             { static_cast<BitI2c *>(ctx)->stop(); }
+bool eeWrite(void *ctx, uint8_t b) { return static_cast<BitI2c *>(ctx)->write(b); }
+uint8_t eeRead(void *ctx, bool ack){ return static_cast<BitI2c *>(ctx)->read(ack); }
+
+const m24m02Bus eeOps = {eeStart, eeStop, eeWrite, eeRead, &eeBus};
+
+/** Take the EEPROM bus, initialising it on first use. */
+void eeLock()
+{
+    pthread_mutex_lock(&eeMutex);
+    if(!eeReady)
     {
-        bus.init();
-        ready = true;
+        eeBus.init();
+        eeReady = true;
     }
+}
 
-    // Device byte carries A17:A16 in bits 2:1; poll while a write completes
-    uint8_t dev = static_cast<uint8_t>(0xA0 | ((addr >> 15) & 0x06));
-    bool    ack = false;
-    for(int i = 0; i < 10 && !ack; i++)
-    {
-        bus.start();
-        ack = bus.write(dev);
-    }
+}  // namespace
 
-    if(!ack || !bus.write(static_cast<uint8_t>(addr >> 8))
-            || !bus.write(static_cast<uint8_t>(addr)))
-    {
-        bus.stop();
-        return false;
-    }
+int eepromRead(uint32_t addr, uint8_t *buf, size_t n)
+{
+    eeLock();
+    int ret = m24m02_read(&eeOps, addr, buf, n);
+    pthread_mutex_unlock(&eeMutex);
+    return ret;
+}
 
-    bus.start();
-    if(!bus.write(static_cast<uint8_t>(dev | 1)))
-    {
-        bus.stop();
-        return false;
-    }
-
-    for(size_t i = 0; i < n; i++)
-        buf[i] = bus.read(i + 1 < n);
-
-    bus.stop();
-    return true;
+int eepromWrite(uint32_t addr, const uint8_t *buf, size_t n)
+{
+    eeLock();
+    int ret = m24m02_write(&eeOps, addr, buf, n);
+    pthread_mutex_unlock(&eeMutex);
+    return ret;
 }
 
 }  // namespace id5100
