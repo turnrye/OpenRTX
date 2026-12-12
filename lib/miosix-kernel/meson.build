@@ -45,3 +45,11 @@ miosix_cm7_src = miosix_src + ['lib/miosix-kernel/miosix/arch/cortexM7/portabili
                                'lib/miosix-kernel/miosix/arch/common/core/mpu_cortexMx.cpp',
                                'lib/miosix-kernel/miosix/arch/common/core/interrupts_cortexMx.cpp']
 miosix_cm7_def = miosix_def + {'_ARCH_CORTEXM7' : ''}
+
+##
+## Renesas RX610 (RXv1), big-endian data
+##
+miosix_rx610_inc = miosix_inc + ['lib/miosix-kernel/miosix/arch/rx610']
+miosix_rx610_src = miosix_src + ['lib/miosix-kernel/miosix/arch/rx610/portability.cpp',
+                                 'lib/miosix-kernel/miosix/arch/common/core/interrupts_rx.cpp']
+miosix_rx610_def = miosix_def + {'_ARCH_RX610' : ''}
