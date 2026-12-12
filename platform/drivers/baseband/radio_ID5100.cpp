@@ -24,6 +24,10 @@ void radio_init(const rtxStatus_t *rtxState)
 {
     config = rtxState;
     Radio::instance().init();
+
+    // OpenRTX runs its own (RSSI) squelch on band A and gates the audio
+    // through radio_enableAfOutput(), as on every other target.
+    rxA().useHardwareSquelch(false);
 }
 
 void radio_terminate()

@@ -172,6 +172,14 @@ void Receiver::setVolume(uint8_t knob)
     radio.unlock();
 }
 
+void Receiver::useHardwareSquelch(bool hw)
+{
+    radio.lock();
+    hwSql = hw;
+    radio.apply();
+    radio.unlock();
+}
+
 void Receiver::setAudio(bool on)
 {
     radio.lock();
@@ -256,7 +264,8 @@ void Radio::apply()
     {
         // In TX mode the SUB itself moves the TX band's PLL to f_TX
         sub.setRx(r->band, r->freq);
-        sub.setSquelchOpen(r->band, r->enabled() && r->sqlOpen);
+        sub.setSquelchOpen(r->band, r->enabled()
+                           && (r->hwSql ? r->sqlOpen : r->audioOn));
         sub.setAudio(r->band, r->enabled() && r->audioOn);
     }
     sub.setTrim(cal.refTrim(Band::A), cal.refTrim(Band::B));

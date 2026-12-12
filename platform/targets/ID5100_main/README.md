@@ -89,7 +89,7 @@ The startup does three things before anything else:
 | CD4094 expanders (front-end, VCO, IF filter switching, both receivers) | done |
 | SC-1445 init and FM receive registers, squelch thresholds from the calibration | done |
 | EEPROM calibration block (M24M02, 588 B at 0x3FB80): REF trims, squelch, S-meter points | done; defaults if blank |
-| L_SQL / R_SQL debounce into the SUB's L/R_RMUTE | done |
+| L_SQL / R_SQL debounce into the SUB's L/R_RMUTE (band B and the Receiver API; band A follows OpenRTX's RSSI squelch) | done |
 | M61545 volume, one channel per receiver | done |
 | R2A20169: TX_MUTE = 0, ATT = 0, fan off | done |
 | R2A20169 BPF tuning | mid-scale; the stock calibration interpolation is not decoded yet |
