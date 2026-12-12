@@ -1,0 +1,78 @@
+# Renesas RX610 (Icom ID-5100 main unit): big-endian data, Miosix toolchain
+# rx-miosix-elf (GCC 9.2.0 with the Miosix mp3.2 patches plus the RX target).
+# Its bin directory must be in PATH.
+
+[binaries]
+c       = 'rx-miosix-elf-gcc'
+cpp     = 'rx-miosix-elf-g++'
+ld      = 'rx-miosix-elf-ld'
+ar      = 'rx-miosix-elf-ar'
+as      = 'rx-miosix-elf-as'
+size    = 'rx-miosix-elf-size'
+objdump = 'rx-miosix-elf-objdump'
+objcopy = 'rx-miosix-elf-objcopy'
+readelf = 'rx-miosix-elf-readelf'
+strip   = 'rx-miosix-elf-strip'
+
+[built-in options]
+c_args      = [
+               '-D_DEFAULT_SOURCE=1',
+               '-ffunction-sections',
+               '-fdata-sections',
+               '-Wall',
+               '-Werror=return-type',
+               '-g',
+               '-mcpu=rx610',               # RX610 has no MVTIPL
+               '-mbig-endian-data',         # MDE strapped big-endian
+               '-mno-allow-string-insns',   # not on I/O registers (HW manual 2.7.1)
+               '-fsingle-precision-constant',
+               '-Os'
+              ]
+
+cpp_args    = [
+               '-D_DEFAULT_SOURCE=1',
+               '-ffunction-sections',
+               '-fdata-sections',
+               '-Wall',
+               '-Werror=return-type',
+               '-g',
+               '-fno-exceptions',
+               '-fno-rtti',
+               '-D__NO_EXCEPTIONS',
+               '-std=c++14',
+               '-mcpu=rx610',
+               '-mbig-endian-data',
+               '-mno-allow-string-insns',
+               '-fsingle-precision-constant',
+               '-Os'
+              ]
+
+c_link_args = [
+               '-mcpu=rx610',
+               '-mbig-endian-data',
+               '-mno-allow-string-insns',
+               '-ffunction-sections',
+               '-fdata-sections',
+               '-fno-exceptions',
+               '-fno-rtti',
+               '-nostartfiles',
+               '-Wl,--no-ignore-lma',
+               '-Wl,--gc-sections',
+               '-Wl,--warn-common',
+               '-nostdlib',
+               '-Wl,--start-group',
+               '-lstdc++',
+               '-lc',
+               '-lm',
+               '-lgcc',
+               '-latomic',
+               '-Wl,--end-group'
+              ]
+
+cpp_link_args = c_link_args
+
+[host_machine]
+system = 'none'
+cpu_family = 'rx'
+cpu = 'rx610'
+endian = 'big'

@@ -1,0 +1,223 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Main-unit end of the head link (platform/drivers/id5100_link). Fields are
+ * packed by id5100_link, never memcpy'd: this CPU is big-endian.
+ */
+#include <cstring>
+#include "link_main.h"
+#include "console.h"
+#include "hwconfig.h"
+#include "rtx/rtx.h"
+#include "interfaces/delays.h"
+#include "interfaces/platform.h"
+extern "C" {
+#include "peripherals/rtc.h"
+}
+extern "C" {
+#include "id5100_link.h"
+}
+#include "sci_rx610.h"
+#include "Id5100Sub.hpp"
+#include "Id5100Radio.hpp"
+
+namespace
+{
+
+constexpr int      STATUS_MS  = 100;
+constexpr int      TIME_MS    = 1000;
+constexpr uint16_t FW_VERSION = 1;
+
+struct link_rx   rx;
+uint8_t          txSeq;
+pthread_mutex_t *rtxMutex;
+rtxStatus_t      cfg;
+uint8_t          cfgSeqApplied;
+bool             configured;
+
+void send(uint8_t type, const uint8_t *body, size_t len)
+{
+    static uint8_t frame[LINK_MAX_ENCODED];     // link thread only
+    size_t  n = link_frame(type, txSeq++, body, len, frame);
+    for(size_t i = 0; i < n; i++)
+        sci_putc(LINK_SCI, frame[i]);
+}
+
+/**
+ * The configuration half of rtxStatus_t from a wire RTX_CONFIG. TX stays
+ * disabled unless built with CONFIG_ID5100_TX and inside the amateur bands.
+ */
+void applyConfig(const struct link_rtx_config *c)
+{
+    pthread_mutex_lock(rtxMutex);
+    std::memset(&cfg, 0, sizeof(cfg));
+    cfg.opMode        = c->op_mode;
+    cfg.bandwidth     = c->flags & LINK_CFG_BW_MASK;
+    cfg.txDisable     = (c->flags & LINK_CFG_TX_DISABLE) ? 1 : 0;
+    cfg.pttDisable    = (c->flags & LINK_CFG_PTT_DISABLE) ? 1 : 0;
+    cfg.scan          = (c->flags & LINK_CFG_SCAN) ? 1 : 0;
+    cfg.rxFrequency   = c->rx_freq;
+    cfg.txFrequency   = c->tx_freq;
+    cfg.txPower       = c->tx_power_mw;
+    cfg.sqlLevel      = c->sql_level;
+    cfg.rxToneEn      = (c->flags & LINK_CFG_RX_TONE_EN) ? 1 : 0;
+    cfg.rxTone        = c->rx_tone;
+    cfg.txToneEn      = (c->flags & LINK_CFG_TX_TONE_EN) ? 1 : 0;
+    cfg.txTone        = c->tx_tone;
+    cfg.toneEn        = (c->flags & LINK_CFG_TONE_EN) ? 1 : 0;
+    cfg.can           = c->m17_can & 0x0F;
+    cfg.canRxEn       = (c->m17_flags & LINK_M17_CAN_RX_EN) ? 1 : 0;
+    cfg.invertRxPhase = (c->m17_flags & LINK_M17_INVERT_RX) ? 1 : 0;
+    std::memcpy(cfg.source_address, c->src_addr, LINK_ADDR_LEN);
+    std::memcpy(cfg.destination_address, c->dst_addr, LINK_ADDR_LEN);
+
+#ifdef CONFIG_ID5100_TX
+    bool txOk = id5100::txAllowed(cfg.txFrequency);
+#else
+    bool txOk = false;
+#endif
+    if(!txOk)
+    {
+        cfg.txDisable  = 1;
+        cfg.pttDisable = 1;
+    }
+    pthread_mutex_unlock(rtxMutex);
+
+    configured    = true;
+    cfgSeqApplied = c->cfg_seq;
+    rtx_configure(&cfg);
+}
+
+/** TIME from the RTC; the link and the RTC carry UTC. */
+void sendTime()
+{
+    datetime_t t = rtc_getTime();
+    struct link_datetime d = {t.hour, t.minute, t.second, t.day, t.date,
+                              t.month, t.year};
+    uint8_t body[LINK_DATETIME_LEN];
+    link_pack_datetime(&d, body);
+    send(LINK_TIME, body, sizeof(body));
+}
+
+void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
+             void *ctx)
+{
+    (void) seq;
+    (void) ctx;
+
+    switch(type)
+    {
+        case LINK_HELLO:
+        {
+            const uint8_t ack[4] = {LINK_PROTO_VERSION, FW_VERSION & 0xFF,
+                                    FW_VERSION >> 8, LINK_CAP_FM};
+            send(LINK_HELLO_ACK, ack, sizeof(ack));
+            break;
+        }
+
+        case LINK_RTX_CONFIG:
+        {
+            struct link_rtx_config c;
+            if(link_unpack_rtx_config(body, len, &c))
+                applyConfig(&c);
+            break;
+        }
+
+        case LINK_PLATFORM:
+            if(len >= 1)
+                id5100::Radio::instance().receiver(id5100::Band::A).setVolume(body[0]);
+            break;
+
+        case LINK_SET_TIME:
+        {
+            struct link_datetime d;
+            if(link_unpack_datetime(body, len, &d))
+            {
+                datetime_t t = {d.hour, d.minute, d.second, d.day, d.date,
+                                d.month, d.year};
+                rtc_setTime(t);
+                sendTime();
+            }
+            break;
+        }
+
+        case LINK_SHUTDOWN:
+            platform_terminate();
+            break;
+
+        case LINK_PING:
+        {
+            uint32_t up = static_cast<uint32_t>(getTick());
+            const uint8_t pong[8] = {
+                static_cast<uint8_t>(up),       static_cast<uint8_t>(up >> 8),
+                static_cast<uint8_t>(up >> 16), static_cast<uint8_t>(up >> 24),
+                static_cast<uint8_t>(rx.crc_errors),
+                static_cast<uint8_t>(rx.crc_errors >> 8),
+                static_cast<uint8_t>(rx.overruns),
+                static_cast<uint8_t>(rx.overruns >> 8)
+            };
+            send(LINK_PONG, pong, sizeof(pong));
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+}  // namespace
+
+void link_run(pthread_mutex_t *mutex)
+{
+    struct link_rtx_status last = {};
+    long long nextStatus = 0;
+    long long nextTime   = 0;
+    uint8_t   body[LINK_RTX_STATUS_LEN];
+
+    rtxMutex = mutex;
+    sci_init(LINK_SCI, SCI_BRR_38400, SCI_SEMR_38400);
+    link_rx_init(&rx, onFrame, nullptr);
+
+    for(;;)
+    {
+        int c;
+        while((c = sci_getc(LINK_SCI)) >= 0)
+            link_rx_byte(&rx, static_cast<uint8_t>(c));
+
+        console_poll();
+
+        // No TX before the first RTX_CONFIG holds by construction: rtx stays
+        // in OPMODE_NONE until rtx_configure() is first called.
+        const rtxStatus_t *st = rtx_getStatus();
+        struct link_rtx_status s = {};
+        s.cfg_seq_applied = cfgSeqApplied;
+        s.op_status       = st->opStatus;
+        s.flags           = static_cast<uint8_t>(
+                              (rtx_rxSquelchOpen() ? LINK_ST_SQL_OPEN : 0)
+                            | (platform_getPttStatus() ? LINK_ST_PTT : 0)
+                            | (st->lsfOk ? LINK_ST_LSF_OK : 0));
+        s.rssi            = rtx_getRssi();
+        s.vbat_mv         = platform_getVbat();
+        s.mic_level       = platform_getMicLevel();
+
+        long long now = getTick();
+        if(configured && (now >= nextStatus
+                          || std::memcmp(&s, &last, sizeof(s)) != 0))
+        {
+            link_pack_rtx_status(&s, body);
+            send(LINK_RTX_STATUS, body, sizeof(body));
+            last       = s;
+            nextStatus = now + STATUS_MS;
+        }
+
+        if(now >= nextTime)
+        {
+            sendTime();
+            nextTime = now + TIME_MS;
+        }
+
+        sleepFor(0, 10);
+    }
+}
