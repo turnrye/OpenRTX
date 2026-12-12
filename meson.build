@@ -573,6 +573,45 @@ md9600_inc += openrtx_inc + stm32f405_inc
 md9600_def += openrtx_def + stm32f405_def
 
 ##
+## Icom ID-5100 controller head (WIP — STM32F101 display-head target)
+##
+## The validated id5100_lcd display core and its OpenRTX display_t glue live in
+## platform/drivers/display (display_ID5100.c + id5100_lcd.c). This block builds
+## just that display module for the F101 (Cortex-M3). A full firmware target
+## cannot link yet: OpenRTX has no STM32F1xx MCU support (miosix F1 board,
+## clocks, startup, USB), so the target's platform.c/hwconfig.c and the MCU
+## source set below do not exist. See platform/targets/ID5100_head/README.md.
+##
+## The eventual full target will mirror the MD-9600 shape, roughly:
+##   id5100_head_src = ['platform/targets/ID5100_head/platform.c',
+##                      'platform/targets/ID5100_head/hwconfig.c',
+##                      'platform/drivers/display/display_ID5100.c',
+##                      'platform/drivers/display/id5100_lcd.c',
+##                      ... keyboard / link drivers ...]
+##   id5100_head_src += openrtx_src + stm32f101_src + ui_src_default
+## with an stm32f101_src MCU set (boot/clocks/USART3/delays) still to be written.
+##
+## Until then the display module is opt-in (so default builds are untouched) and
+## is built as a library. Build + compile it with:
+##   meson setup build_cm3 --cross-file cross_cm3.txt -Did5100_head=true
+##   ninja -C build_cm3 id5100_display
+id5100_display_src = ['platform/drivers/display/display_ID5100.c',
+                      'platform/drivers/display/id5100_lcd.c']
+id5100_display_inc = ['openrtx/include',
+                      'platform',
+                      'platform/targets/ID5100_head',
+                      'platform/drivers/display']
+id5100_display_args = ['-DPLATFORM_ID5100']
+
+if get_option('id5100_head')
+  static_library('id5100_display',
+                 sources             : id5100_display_src,
+                 include_directories : id5100_display_inc,
+                 c_args              : id5100_display_args,
+                 build_by_default    : true)
+endif
+
+##
 ## Radioddity GD-77
 ##
 gd77_src = []
