@@ -96,16 +96,19 @@ void id5100_lcd_init(void)
     id5100_lcd_delay_ms(100);
 }
 
+void id5100_lcd_render_page(uint8_t page, const uint8_t *cols)
+{
+    id5100_lcd_write_cmd(0xB1);
+    id5100_lcd_write_data(page);
+    id5100_lcd_write_cmd(0x13);
+    id5100_lcd_write_data(0x00);
+    id5100_lcd_write_data(0x00);
+    id5100_lcd_write_cmd(0x1D);
+    id5100_lcd_write_buf(cols, ID5100_LCD_WIDTH);
+}
+
 void id5100_lcd_render(const uint8_t *fb)
 {
-    for (uint8_t page = 0; page < ID5100_LCD_PAGES; page++) {
-        id5100_lcd_write_cmd(0xB1);
-        id5100_lcd_write_data(page);
-        id5100_lcd_write_cmd(0x13);
-        id5100_lcd_write_data(0x00);
-        id5100_lcd_write_data(0x00);
-        id5100_lcd_write_cmd(0x1D);
-        id5100_lcd_write_buf(&fb[(size_t)page * ID5100_LCD_WIDTH],
-                             ID5100_LCD_WIDTH);
-    }
+    for (uint8_t page = 0; page < ID5100_LCD_PAGES; page++)
+        id5100_lcd_render_page(page, &fb[(size_t)page * ID5100_LCD_WIDTH]);
 }

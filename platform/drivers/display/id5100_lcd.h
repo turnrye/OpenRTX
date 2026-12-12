@@ -44,6 +44,8 @@ void id5100_lcd_delay_ms(uint32_t ms);
 void id5100_lcd_init(void); /* reset + stock init + display ON */
 void id5100_lcd_render(
     const uint8_t *fb);     /* blit a full 320x128 1bpp page-mode framebuffer */
+/* blit one page: 8 rows x 320 columns, one byte per column (bit0 = top row) */
+void id5100_lcd_render_page(uint8_t page, const uint8_t *cols);
 void id5100_lcd_set_contrast(uint8_t level); /* cmd 0x81 */
 void id5100_lcd_display_on(int on);          /* 0xAF / 0xAE */
 

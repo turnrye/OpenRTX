@@ -131,14 +131,13 @@ void display_terminate()
  * WIDTH (320) is a multiple of 8, so a row never straddles a source byte: the
  * source bit for pixel (x,y) is bit (x & 7) of byte (x + y*WIDTH)/8.
  */
-static uint8_t panel_fb[ID5100_LCD_FB_SIZE];
+static uint8_t panelPage[ID5100_LCD_WIDTH];
 
 void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
 {
     const uint8_t *src = (const uint8_t *)fb;
 
-    /* Rebuild the affected pages from the source rows, then blit all pages.
-     * (The panel is written whole-page; startRow/endRow bound the repack.) */
+    /* The panel is written a whole page (8 rows) at a time */
     uint8_t startPage = startRow / 8;
     uint8_t endPage = (endRow + 7) / 8;
     if (endPage > ID5100_LCD_PAGES)
@@ -153,11 +152,11 @@ void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
                 if (src[idx >> 3] & (1u << (idx & 7)))
                     col |= (uint8_t)(1u << b);
             }
-            panel_fb[(size_t)page * ID5100_LCD_WIDTH + x] = col;
+            panelPage[x] = col;
         }
-    }
 
-    id5100_lcd_render(panel_fb);
+        id5100_lcd_render_page(page, panelPage);
+    }
 }
 
 void display_render(void *fb)
