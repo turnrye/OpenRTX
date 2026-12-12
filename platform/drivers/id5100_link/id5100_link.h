@@ -10,102 +10,98 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#define LINK_PROTO_VERSION  1
-#define LINK_BAUD           307200
-#define LINK_MAX_PAYLOAD    1024
-#define LINK_MAX_ENCODED    (LINK_MAX_PAYLOAD + 2 + (LINK_MAX_PAYLOAD + 2) / 254 + 2)
-#define LINK_ADDR_LEN       10
+#define LINK_PROTO_VERSION 1
+#define LINK_BAUD 307200
+#define LINK_MAX_PAYLOAD 1024
+#define LINK_MAX_ENCODED \
+    (LINK_MAX_PAYLOAD + 2 + (LINK_MAX_PAYLOAD + 2) / 254 + 2)
+#define LINK_ADDR_LEN 10
 #define LINK_RTX_CONFIG_LEN 42
 #define LINK_RTX_STATUS_LEN 10
-#define LINK_DATETIME_LEN   7
+#define LINK_DATETIME_LEN 7
 
-enum link_msg
-{
-    LINK_HELLO      = 0x01,
+enum link_msg {
+    LINK_HELLO = 0x01,
     LINK_RTX_CONFIG = 0x02,
-    LINK_PLATFORM   = 0x03,
-    LINK_SET_TIME   = 0x04,
-    LINK_SHUTDOWN   = 0x05,
-    LINK_PING       = 0x06,
-    LINK_HELLO_ACK  = 0x81,
+    LINK_PLATFORM = 0x03,
+    LINK_SET_TIME = 0x04,
+    LINK_SHUTDOWN = 0x05,
+    LINK_PING = 0x06,
+    LINK_HELLO_ACK = 0x81,
     LINK_RTX_STATUS = 0x82,
-    LINK_M17_INFO   = 0x83,
-    LINK_TIME       = 0x84,
-    LINK_PONG       = 0x86,
+    LINK_M17_INFO = 0x83,
+    LINK_TIME = 0x84,
+    LINK_PONG = 0x86,
 };
 
 /* RTX_CONFIG flags */
-#define LINK_CFG_BW_MASK      0x03
-#define LINK_CFG_TX_DISABLE   0x04
-#define LINK_CFG_PTT_DISABLE  0x08
-#define LINK_CFG_SCAN         0x10
-#define LINK_CFG_RX_TONE_EN   0x20
-#define LINK_CFG_TX_TONE_EN   0x40
-#define LINK_CFG_TONE_EN      0x80
-#define LINK_M17_CAN_RX_EN    0x01
-#define LINK_M17_INVERT_RX    0x02
+#define LINK_CFG_BW_MASK 0x03
+#define LINK_CFG_TX_DISABLE 0x04
+#define LINK_CFG_PTT_DISABLE 0x08
+#define LINK_CFG_SCAN 0x10
+#define LINK_CFG_RX_TONE_EN 0x20
+#define LINK_CFG_TX_TONE_EN 0x40
+#define LINK_CFG_TONE_EN 0x80
+#define LINK_M17_CAN_RX_EN 0x01
+#define LINK_M17_INVERT_RX 0x02
 
 /* RTX_STATUS flags */
-#define LINK_ST_SQL_OPEN      0x01
-#define LINK_ST_PTT           0x02
-#define LINK_ST_LSF_OK        0x04
+#define LINK_ST_SQL_OPEN 0x01
+#define LINK_ST_PTT 0x02
+#define LINK_ST_LSF_OK 0x04
 
 /* HELLO_ACK caps */
-#define LINK_CAP_FM           0x01
-#define LINK_CAP_M17          0x02
+#define LINK_CAP_FM 0x01
+#define LINK_CAP_M17 0x02
 
 /* Configuration half of OpenRTX's rtxStatus_t, wire-independent. */
-struct link_rtx_config
-{
-    uint8_t  cfg_seq;
-    uint8_t  op_mode;
-    uint8_t  flags;
+struct link_rtx_config {
+    uint8_t cfg_seq;
+    uint8_t op_mode;
+    uint8_t flags;
     uint32_t rx_freq;
     uint32_t tx_freq;
     uint32_t tx_power_mw;
-    uint8_t  sql_level;
+    uint8_t sql_level;
     uint16_t rx_tone;
     uint16_t tx_tone;
-    uint8_t  m17_can;
-    uint8_t  m17_flags;
-    char     src_addr[LINK_ADDR_LEN];
-    char     dst_addr[LINK_ADDR_LEN];
+    uint8_t m17_can;
+    uint8_t m17_flags;
+    char src_addr[LINK_ADDR_LEN];
+    char dst_addr[LINK_ADDR_LEN];
 };
 
 /* What the main reports back each status cycle. */
-struct link_rtx_status
-{
-    uint8_t  cfg_seq_applied;
-    uint8_t  op_status;
-    uint8_t  flags;
-    int32_t  rssi;
+struct link_rtx_status {
+    uint8_t cfg_seq_applied;
+    uint8_t op_status;
+    uint8_t flags;
+    int32_t rssi;
     uint16_t vbat_mv;
-    uint8_t  mic_level;
+    uint8_t mic_level;
 };
 
 /* Same layout and units as OpenRTX's datetime_t. */
-struct link_datetime
-{
-    int8_t  hour;
-    int8_t  minute;
-    int8_t  second;
-    int8_t  day;
-    int8_t  date;
-    int8_t  month;
+struct link_datetime {
+    int8_t hour;
+    int8_t minute;
+    int8_t second;
+    int8_t day;
+    int8_t date;
+    int8_t month;
     uint8_t year;
 };
 
-struct link_rx
-{
-    uint8_t  buf[LINK_MAX_ENCODED];
-    uint8_t  dec[LINK_MAX_PAYLOAD + 2];
-    size_t   len;
-    bool     overflow;
+struct link_rx {
+    uint8_t buf[LINK_MAX_ENCODED];
+    uint8_t dec[LINK_MAX_PAYLOAD + 2];
+    size_t len;
+    bool overflow;
     uint16_t crc_errors;
     uint16_t overruns;
-    void   (*cb)(uint8_t type, uint8_t seq, const uint8_t *body, size_t blen,
-                 void *ctx);
-    void    *ctx;
+    void (*cb)(uint8_t type, uint8_t seq, const uint8_t *body, size_t blen,
+               void *ctx);
+    void *ctx;
 };
 
 /**
