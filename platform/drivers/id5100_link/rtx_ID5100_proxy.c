@@ -232,13 +232,15 @@ static void takeUpdates(const long long now)
         cfgSentAt = now - CFG_RESEND_MS;
     }
 
+    /* A time set while the link is down waits for the link */
     datetime_t t = newTime;
-    bool sendT = timePending;
-    timePending = false;
+    bool sendT = timePending && linkUp;
+    if (sendT)
+        timePending = false;
 
     pthread_mutex_unlock(cfgMutex);
 
-    if (sendT && linkUp)
+    if (sendT)
         sendTime(&t);
 }
 
