@@ -79,6 +79,16 @@
 #define GPS_AUX GPIOE, 13 /* (44) pull-up, see STRAP_0 */
 
 /*
+ * Recovery key (S7, MAN_RES) read at power-on to enter the Icom loader, see
+ * icom_loader.c. Its GPIO is not identified yet: the service manual port
+ * table does not list it and the stock application reads no input at boot
+ * for it. Candidates are the inputs polled into the flags byte sent to the
+ * main unit: PC15, PD9, PD12 (PC14 also selects the GPS wiring). Define
+ * LOADER_KEY once confirmed on hardware, e.g.
+ *     #define LOADER_KEY GPIOD, 9
+ */
+
+/*
  * Reset-time GPIO configuration of the stock firmware: CRL, CRH and ODR of
  * every port, ODR including the pull-ups the stock init enables right after
  * (PB12-15 encoders, PC14-15 straps). Unused pins are outputs driven low.
