@@ -40,14 +40,22 @@ const uint8_t APBPrescTable[8] = { 0, 0, 0, 0, 1, 2, 3, 4 };
 
 void SystemInit(void)
 {
-    /* Back to the reset clock configuration, in case we come from a loader */
+    /*
+     * Back to the reset clock configuration, in case a loader ran before us:
+     * the PLL can only be stopped once the HSI is the system clock again.
+     */
     RCC->CR |= RCC_CR_HSION;
-    RCC->CFGR = 0;
-    RCC->CR &= ~(RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON | RCC_CR_HSEBYP);
-    RCC->CIR = 0x009F0000;
+    for (uint32_t t = 0; ((RCC->CR & RCC_CR_HSIRDY) == 0) && (t < 0x10000); t++)
+        ;
 
-    /* Vector table is at the start of flash */
-    SCB->VTOR = FLASH_BASE;
+    RCC->CFGR = 0;
+    for (uint32_t t = 0;
+         ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI) && (t < 0x10000); t++)
+        ;
+
+    RCC->CR &= ~(RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON);
+    RCC->CR &= ~RCC_CR_HSEBYP;
+    RCC->CIR = 0x009F0000;
 
     RCC->CR |= RCC_CR_HSEON;
     uint32_t timeout = HSE_STARTUP_TIMEOUT;
