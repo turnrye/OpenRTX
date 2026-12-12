@@ -7,33 +7,25 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "peripherals/gpio.h"
-#include "interfaces/delays.h"
 extern "C" {
 #include "interfaces/keyboard.h"
 }
 #include "hwconfig.h"
 
 /*
- * Icom ID-5100 head input driver.
+ * Icom ID-5100 head front panel keys.
  *
  * The head has no discrete keys: the front panel is two rotary encoders
- * (Band A/B [DIAL]), four potentiometers (read by platform.c) and a resistive
- * touch panel. They are mapped onto OpenRTX keys as follows:
+ * (Band A/B [DIAL]), four potentiometers (read by platform.c) and the touch
+ * panel (touch_ID5100.c, turned into key presses by the UI). The encoders map
+ * onto OpenRTX keys as follows:
  *
  *   Band B (right) [DIAL]  -> KNOB_LEFT / KNOB_RIGHT
  *   Band A (left)  [DIAL]  -> KEY_UP / KEY_DOWN, one event per detent
- *   touch, left half       -> KEY_ESC
- *   touch, right half      -> KEY_ENTER
  *
- * Encoders: sampled at 1kHz from TIM6, as the stock firmware does, and
+ * Encoders are sampled at 1kHz from TIM6, as the stock firmware does, and
  * decoded as full quadrature; one count is four transitions. Direction and
  * transitions per detent are not verified on hardware yet.
- *
- * Touch: ADS7843-style controller, bit-banged exactly like the stock code
- * (commands 0xD0 for X, 0x90 for Y, 12-bit differential). The stock firmware
- * maps screen x = 319 - scale(raw X), so a low raw X is the right side of the
- * screen. The scale comes from a calibration held by the main unit, so the
- * left/right split on raw X midscale is an approximation.
  */
 
 static volatile int16_t dialCount[2]; // 0 = Band A (left), 1 = Band B (right)
@@ -82,77 +74,12 @@ void TIM6_IRQHandler()
     }
 }
 
-/**
- * Clock one bit out on the touch controller serial interface.
- */
-static void touchWriteBit(const bool bit)
-{
-    if (bit)
-        gpio_setPin(TOUCH_DIN);
-    else
-        gpio_clearPin(TOUCH_DIN);
-
-    delayUs(1);
-    gpio_setPin(TOUCH_CLK);
-    delayUs(1);
-    gpio_clearPin(TOUCH_CLK);
-}
-
-/**
- * Run one 12-bit conversion on the touch controller.
- *
- * @param cmd: control byte.
- * @return the 12-bit conversion result.
- */
-static uint16_t touchConvert(const uint8_t cmd)
-{
-    gpio_clearPin(TOUCH_CS);
-
-    for (int8_t i = 7; i >= 0; i--)
-        touchWriteBit((cmd >> i) & 0x01);
-
-    gpio_clearPin(TOUCH_DIN);
-
-    /* Wait for BUSY to rise and fall, bounded */
-    for (uint16_t t = 0; (gpio_readPin(TOUCH_BUSY) == 0) && (t < 100); t++)
-        delayUs(1);
-
-    gpio_setPin(TOUCH_CLK);
-    delayUs(1);
-    gpio_clearPin(TOUCH_CLK);
-
-    for (uint16_t t = 0; (gpio_readPin(TOUCH_BUSY) != 0) && (t < 100); t++)
-        delayUs(1);
-
-    uint16_t value = 0;
-    for (uint8_t i = 0; i < 12; i++) {
-        gpio_setPin(TOUCH_CLK);
-        delayUs(1);
-        value = (value << 1) | gpio_readPin(TOUCH_DOUT);
-        gpio_clearPin(TOUCH_CLK);
-        delayUs(1);
-    }
-
-    gpio_setPin(TOUCH_CS);
-    return value;
-}
-
 void kbd_init()
 {
     gpio_setMode(L_DIAL_A, INPUT_PULL_UP);
     gpio_setMode(L_DIAL_B, INPUT_PULL_UP);
     gpio_setMode(R_DIAL_A, INPUT_PULL_UP);
     gpio_setMode(R_DIAL_B, INPUT_PULL_UP);
-
-    gpio_setPin(TOUCH_CS);
-    gpio_clearPin(TOUCH_CLK);
-    gpio_clearPin(TOUCH_DIN);
-    gpio_setMode(TOUCH_CS, OUTPUT);
-    gpio_setMode(TOUCH_CLK, OUTPUT);
-    gpio_setMode(TOUCH_DIN, OUTPUT);
-    gpio_setMode(TOUCH_BUSY, INPUT);
-    gpio_setMode(TOUCH_PIRQ, INPUT);
-    gpio_setMode(TOUCH_DOUT, INPUT);
 
     for (uint8_t i = 0; i < 2; i++) {
         dialState[i] = readDial(i);
@@ -201,15 +128,6 @@ keyboard_t kbd_getKeys()
     else if (right < lastCount[1])
         keys |= KNOB_LEFT;
     lastCount[1] = right;
-
-    if (gpio_readPin(TOUCH_PIRQ) == 0) {
-        uint16_t x = touchConvert(0xD0);
-
-        if (x < 2048)
-            keys |= KEY_ENTER;
-        else
-            keys |= KEY_ESC;
-    }
 
     return keys;
 }

@@ -55,6 +55,19 @@ extern const struct Adc adc1;
 /* Screen has adjustable brightness (DAC driven backlight) */
 #define CONFIG_SCREEN_BRIGHTNESS
 
+/* Resistive touch panel (touch_ID5100.c) */
+#define CONFIG_TOUCH
+
+/*
+ * Touch panel raw 12-bit range, edge to edge of the screen.
+ * TODO(id5100-head): placeholders, measure on the panel; the stock firmware
+ * gets its calibration from the main unit.
+ */
+#define TOUCH_RAW_X_MIN 200
+#define TOUCH_RAW_X_MAX 3900
+#define TOUCH_RAW_Y_MIN 200
+#define TOUCH_RAW_Y_MAX 3900
+
 /* Real time clock, kept by the main unit and read over the link */
 #define CONFIG_RTC
 
