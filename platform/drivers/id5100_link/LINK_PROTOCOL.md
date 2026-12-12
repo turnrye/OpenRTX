@@ -12,10 +12,9 @@ OpenRTX runs on both CPUs, split at its own UI/radio boundary (`rtx.h`):
   `rtx_configure()` and reports status back.
 
 ## Physical
-UART 8N1, 3.3 V TTL, head USART3 <-> main SCI1 over the J301/J3 link. `LINK_BAUD`
-= 307200 (an exact divisor on both expected clocks: STM32 APB1 29.4912 MHz -> USARTDIV 6;
-RX610 PCLK 49.152 MHz, SEMR.ABCS=1 -> BRR 4). Confirm the clocks before first hardware
-run; traffic is small, so 38400 also works.
+UART 8N1, 3.3 V TTL, head USART3 <-> main SCI1 over the J301/J3 link.
+LINK_BAUD = 38400, the stock rate, which both ends are known to divide exactly. Traffic is
+about 1.6 kbit/s, so a faster rate buys nothing.
 
 ## Framing
 `COBS(type u8, seq u8, body..., crc16) 0x00`. CRC-16/CCITT-FALSE over type..body,

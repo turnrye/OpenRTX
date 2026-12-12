@@ -24,7 +24,7 @@ from __future__ import annotations
 import argparse, struct, sys, time
 
 PROTO_VERSION = 1
-LINK_BAUD = 307200
+LINK_BAUD = 38400
 HELLO, RTX_CONFIG, PLATFORM, SET_TIME, SHUTDOWN, PING = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
 HELLO_ACK, RTX_STATUS, M17_INFO, TIME, PONG = 0x81, 0x82, 0x83, 0x84, 0x86
 NAMES = {v: k for k, v in globals().items() if isinstance(v, int) and k.isupper() and k not in ("PROTO_VERSION", "LINK_BAUD")}
