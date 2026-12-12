@@ -11,7 +11,7 @@
 #include <stdbool.h>
 
 #define LINK_PROTO_VERSION 1
-#define LINK_BAUD 307200
+#define LINK_BAUD 38400
 #define LINK_MAX_PAYLOAD 1024
 #define LINK_MAX_ENCODED \
     (LINK_MAX_PAYLOAD + 2 + (LINK_MAX_PAYLOAD + 2) / 254 + 2)

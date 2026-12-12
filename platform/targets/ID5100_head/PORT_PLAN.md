@@ -91,7 +91,7 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
 ## Open questions
 - Can the head be flashed and tested through its cable alone (power, UART and Icom's
   resident updater stub on USART3), so the case never needs opening?
-- Exact clocks on both sides (STM32 APB1, RX610 PCLK) to confirm the 307200 link baud.
+- Exact clocks on both sides (STM32 APB1, RX610 PCLK); the link runs at the stock 38400 baud.
 - Where codeplug/settings live long-term: head flash only, or mirrored to the main's
   M24M02 EEPROM.
 
