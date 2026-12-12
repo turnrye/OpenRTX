@@ -1557,6 +1557,13 @@ m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
 
+id5100_sub_test = executable('id5100_sub_test',
+                             sources : ['tests/unit/id5100_sub.cpp',
+                                        'platform/drivers/baseband/Id5100Sub.cpp'],
+                             include_directories : ['platform/drivers/baseband'],
+                             cpp_args : linux_cpp_args,
+                             dependencies : [catch2_dep])
+
 cps_test = executable('cps_test',
                       sources : unit_test_src + ['tests/unit/cps.cpp'],
                       kwargs  : unit_test_opts)
@@ -1755,6 +1762,7 @@ test('M17 RRC Test',          m17_rrc_test)
 test('M17 Callsign Unit Test',          m17_callsign_test)
 test('M17 Meta Text Unit Test',         m17_metatext_test)
 test('Codeplug Test',         cps_test)
+test('ID5100 SUB Test',       id5100_sub_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)

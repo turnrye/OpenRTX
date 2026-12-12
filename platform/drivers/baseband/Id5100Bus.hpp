@@ -1,0 +1,132 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * ID-5100 main unit: the bit-banged buses of the radio section.
+ * - SUB CPU link on port H (clocked serial, LSB first, ACK handshake);
+ * - shared DATA/CK (P76/P75) to the CD4094 expanders and the SC-1445;
+ * - R2A20169 D/A on P63..P65, M61545 volume on P80/P81;
+ * - I2C on two port pins (EEPROM on P57/P56, RTC on P35/P36).
+ */
+#ifndef ID5100_BUS_HPP
+#define ID5100_BUS_HPP
+
+#include <cstddef>
+#include <cstdint>
+
+namespace id5100
+{
+
+/**
+ * Release the SUB CPU from reset (PH7 becomes an input, the pull-up wins).
+ */
+void subRelease();
+
+/**
+ * Send one frame to the SUB: wait for SCACK, strobe SCTRG low, clock the
+ * bytes LSB first at about 500 kbit/s, strobe SCTRG high.
+ *
+ * @param frame: encoded frame (FC idx data... FE).
+ * @param n: length.
+ * @return false if the SUB did not acknowledge within 10 ms.
+ */
+bool subSend(const uint8_t *frame, size_t n);
+
+/**
+ * Drive the SUB's TX key request line (SCTXS, PH3).
+ *
+ * @param on: true to key.
+ */
+void subTxKey(bool on);
+
+/**
+ * Load the three CD4094 bytes (shift order) and latch them; the first call
+ * also enables the expander outputs.
+ *
+ * @param w: bytes in shift order.
+ */
+void expanderLoad(const uint8_t w[3]);
+
+/**
+ * Write one SC-1445 register.
+ *
+ * @param reg: register, 0x00..0x14.
+ * @param val: value.
+ */
+void sc1445Write(uint8_t reg, uint8_t val);
+
+/**
+ * Hold or release the SC-1445 reset (AURES, PG1).
+ *
+ * @param run: true to release.
+ */
+void sc1445Run(bool run);
+
+/**
+ * Write one R2A20169 D/A channel.
+ *
+ * @param ch: channel, 1..12.
+ * @param val: value.
+ */
+void r2a20169Write(uint8_t ch, uint8_t val);
+
+/**
+ * Set both M61545 attenuators (0 = loudest, 127 = mute).
+ *
+ * @param a: band A code.
+ * @param b: band B code.
+ */
+void m61545Write(uint8_t a, uint8_t b);
+
+/**
+ * Bit-banged I2C master on one port: SCL push-pull, SDA open drain through
+ * the direction register.
+ */
+class BitI2c
+{
+public:
+    /**
+     * @param port: port number (0..17).
+     * @param scl: SCL bit.
+     * @param sda: SDA bit.
+     */
+    BitI2c(uint8_t port, uint8_t scl, uint8_t sda);
+
+    void init();
+    void start();
+    void stop();
+
+    /**
+     * @param b: byte, MSB first.
+     * @return true if the slave acknowledged.
+     */
+    bool write(uint8_t b);
+
+    /**
+     * @param ack: acknowledge (more bytes follow).
+     * @return byte, MSB first.
+     */
+    uint8_t read(bool ack);
+
+private:
+    void scl(bool high);
+    void sda(bool high);
+    bool sdaIn();
+
+    uint8_t port, sclMask, sdaMask;
+};
+
+/**
+ * Read the M24M02 EEPROM (IC301).
+ *
+ * @param addr: byte address, 18 bits.
+ * @param buf: destination.
+ * @param n: count.
+ * @return false if the EEPROM did not answer.
+ */
+bool eepromRead(uint32_t addr, uint8_t *buf, size_t n);
+
+}  // namespace id5100
+
+#endif  // ID5100_BUS_HPP

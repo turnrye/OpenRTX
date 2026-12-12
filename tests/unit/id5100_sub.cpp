@@ -1,0 +1,87 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <catch2/catch_test_macros.hpp>
+#include <cstring>
+#include "Id5100Sub.hpp"
+
+using namespace id5100;
+
+TEST_CASE("SUB image for 146.520 MHz FM receive", "[id5100]")
+{
+    uint8_t f[SUB_FRAME_MAX];
+    SubRegs s;
+    s.setRx(Band::A, 146520000);
+    s.setRx(Band::B, 0);
+    s.setTx(146520000);
+    s.setTrim(0x80, 0x7F);
+    s.setAudio(Band::A, true);
+
+    const uint8_t want[] = {0xFC, 0x00, 0x02, 0x50, 0xCD, 0xD0, 0x02, 0xC3, 0x3E,
+                            0xB0, 0x08, 0xBB, 0xB7, 0xC0, 0x3B, 0x9A, 0xCA, 0x00,
+                            0x08, 0xBB, 0xB7, 0xC0, 0, 0, 0, 0, 0x09, 0x02, 0x01,
+                            0x33, 0x80, 0x7F, 0x00, 0xFE};
+    size_t n = s.nextFrame(f);
+    REQUIRE(n == sizeof(want));
+    REQUIRE(std::memcmp(f, want, n) == 0);
+    REQUIRE(s.nextFrame(f) == 0);
+
+    SECTION("squelch gate")
+    {
+        s.setSquelchOpen(Band::A, true);
+        n = s.nextFrame(f);
+        REQUIRE(n == 4);
+        REQUIRE(f[1] == 0x1A);
+        REQUIRE(f[2] == 0x09);
+        s.setSquelchOpen(Band::A, false);
+        n = s.nextFrame(f);
+        REQUIRE(n == 4);
+        REQUIRE(f[2] == 0x01);
+    }
+
+    SECTION("retune sends only the changed bytes")
+    {
+        s.setRx(Band::A, 145500000);    // 08 AC 2B 60
+        n = s.nextFrame(f);
+        REQUIRE(n == 6);
+        REQUIRE(f[1] == 0x09);
+        REQUIRE(f[2] == 0xAC);
+        REQUIRE(f[4] == 0x60);
+    }
+
+    SECTION("UHF uses the low-side LO on band A")
+    {
+        s.setRx(Band::A, 446000000);
+        s.nextFrame(f);
+        REQUIRE(s.reg(0x17) == 0x01);
+    }
+
+    SECTION("bytes from 0xFB are escaped")
+    {
+        s.setTrim(0xFC, 0x7F);
+        n = s.nextFrame(f);
+        REQUIRE(n == 5);
+        REQUIRE(f[2] == 0xFF);
+        REQUIRE(f[3] == 0x0C);
+    }
+}
+
+TEST_CASE("Expander words", "[id5100]")
+{
+    uint8_t e[3];
+    expanderWords(146520000, 0, false, false, 0, e);
+    REQUIRE((e[0] == 0x03 && e[1] == 0x59 && e[2] == 0x04));
+    expanderWords(0, 0, false, false, 146520000, e);
+    REQUIRE((e[0] == 0x01 && e[1] == 0x5B && e[2] == 0x04));
+}
+
+TEST_CASE("TX band limits", "[id5100]")
+{
+    REQUIRE(txAllowed(146520000));
+    REQUIRE(txAllowed(446000000));
+    REQUIRE_FALSE(txAllowed(162550000));
+    REQUIRE_FALSE(txAllowed(460000000));
+}

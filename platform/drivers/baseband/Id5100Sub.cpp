@@ -1,0 +1,233 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * ID-5100 SUB register image and expander words. See Id5100Sub.hpp.
+ */
+#include "Id5100Sub.hpp"
+
+namespace id5100
+{
+
+namespace
+{
+
+constexpr uint32_t IF_A   = 38850000;    // Band A 1st IF.
+constexpr uint32_t IF_B   = 46350000;    // Band B 1st IF.
+constexpr uint32_t PARKED = 1000000000;  // SUB's "receiver off" frequency.
+
+// Stock tables from the MAIN image (u32 Hz breakpoints, normal heterodyne).
+constexpr uint32_t RX_BP_A[8] = {118000000, 160000000, 174000001, 375000000,
+                                 400000000, 450000001, 470000001, 550000001};
+constexpr uint32_t RX_BP_B[8] = {118000000, 144000000, 174000001, 375000000,
+                                 400000000, 450000001, 470000001, 550000001};
+constexpr uint8_t  RX_E[8]    = {0x00, 0x90, 0xB0, 0x00, 0x6C, 0x4C, 0x48, 0x68};
+constexpr uint32_t TX_BP[4]   = {137000000, 174000001, 400000000, 470000001};
+constexpr uint8_t  TX_E_A[4]  = {0x00, 0x80, 0x00, 0x00};
+constexpr uint8_t  TX_E_B[4]  = {0x00, 0x00, 0x00, 0x60};
+constexpr uint32_t LO_BP_A[7] = {118000000, 160000000, 174000001, 375000000,
+                                 400000000, 470000001, 550000001};
+constexpr uint32_t LO_BP_B[7] = {118000000, 144000000, 174000001, 375000000,
+                                 400000000, 470000001, 550000001};
+constexpr uint8_t  LO_MODE[7] = {0, 0, 0, 0, 0, 1, 1};
+
+// E-byte bits.
+constexpr uint8_t E_VVCOC = 0x80, E_UVCOC = 0x40, E_VCOSHIFT = 0x20;
+constexpr uint8_t E_VR5C = 0x10, E_UR5C = 0x08, E_400S = 0x04;
+
+template <size_t N>
+size_t segment(const uint32_t (&bp)[N], uint32_t hz)
+{
+    size_t idx = 0;
+    while(idx < N && bp[idx] <= hz)
+        idx++;
+
+    return (idx == N) ? 0 : idx;
+}
+
+}  // namespace
+
+SubRegs::SubRegs() : shadowValid(false)
+{
+    // Stock reset image (FUN_fff5d464), band A/B parked, everything muted.
+    put32(0x00, IF_A);
+    put32(0x04, IF_B);
+    put32(0x08, PARKED);
+    put32(0x0C, PARKED);
+    put32(0x10, 0);
+    regs[0x14] = 0;     // 5 kHz steps
+    regs[0x15] = 0;
+    regs[0x16] = 0;
+    regs[0x17] = 0;
+    regs[0x18] = 0x09;  // MIC1, MIC2; MAIN_DASEL = 0 (analog FM)
+    regs[0x19] = 0x02;  // MICMUTE in RX
+    regs[0x1A] = 0x01;  // AF_SW, both squelch gates closed
+    regs[0x1B] = 0x3B;  // CLSFT1/2, both AFMUTE, DCSFT
+    regs[0x1C] = 0x80;
+    regs[0x1D] = 0x80;
+    regs[0x1E] = 0x00;
+
+    for(size_t i = 0; i < SUB_REGS; i++)
+        shadow[i] = 0;
+}
+
+void SubRegs::put32(size_t idx, uint32_t v)
+{
+    regs[idx]     = static_cast<uint8_t>(v >> 24);
+    regs[idx + 1] = static_cast<uint8_t>(v >> 16);
+    regs[idx + 2] = static_cast<uint8_t>(v >> 8);
+    regs[idx + 3] = static_cast<uint8_t>(v);
+}
+
+void SubRegs::setRx(Band band, uint32_t hz)
+{
+    bool    a     = (band == Band::A);
+    uint8_t mode  = 0;
+
+    if(hz == 0)
+        hz = PARKED;
+    else
+        mode = a ? LO_MODE[segment(LO_BP_A, hz)] : LO_MODE[segment(LO_BP_B, hz)];
+
+    put32(a ? 0x08 : 0x0C, hz);
+
+    // 0x17: b0-2 band A LO mode, b4-6 band B LO mode; PLL SW bits only in
+    // the reverse-heterodyne set, which we don't use.
+    uint8_t shift = a ? 0 : 4;
+    regs[0x17] = static_cast<uint8_t>((regs[0x17] & ~(0x0F << shift))
+                                      | (mode << shift));
+}
+
+void SubRegs::setTx(uint32_t hz)
+{
+    put32(0x10, hz);
+}
+
+void SubRegs::setTxMode(bool tx)
+{
+    regs[0x1E] = static_cast<uint8_t>((regs[0x1E] & ~0x01) | (tx ? 0x01 : 0));
+    regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (tx ? 0 : 0x02));
+}
+
+void SubRegs::setTrim(uint8_t a, uint8_t b)
+{
+    regs[0x1C] = a;
+    regs[0x1D] = b;
+}
+
+void SubRegs::setSquelchOpen(Band band, bool open)
+{
+    uint8_t bit = (band == Band::A) ? 0x08 : 0x10;
+    regs[0x1A] = static_cast<uint8_t>(open ? (regs[0x1A] | bit)
+                                           : (regs[0x1A] & ~bit));
+}
+
+void SubRegs::setAudio(Band band, bool on)
+{
+    uint8_t bit = (band == Band::A) ? 0x08 : 0x10;
+    regs[0x1B] = static_cast<uint8_t>(on ? (regs[0x1B] & ~bit)
+                                         : (regs[0x1B] | bit));
+}
+
+void SubRegs::invalidate()
+{
+    shadowValid = false;
+}
+
+size_t SubRegs::nextFrame(uint8_t *out)
+{
+    size_t first = 0;
+    size_t last  = SUB_REGS - 1;
+
+    if(shadowValid)
+    {
+        while(first < SUB_REGS && regs[first] == shadow[first])
+            first++;
+
+        if(first == SUB_REGS)
+            return 0;
+
+        while(regs[last] == shadow[last])
+            last--;
+    }
+
+    for(size_t i = first; i <= last; i++)
+        shadow[i] = regs[i];
+
+    shadowValid = true;
+    return subEncode(static_cast<uint8_t>(first), &regs[first],
+                     last - first + 1, out);
+}
+
+size_t subEncode(uint8_t idx, const uint8_t *data, size_t n, uint8_t *out)
+{
+    size_t o = 0;
+
+    out[o++] = 0xFC;
+    out[o++] = idx;
+    for(size_t i = 0; i < n; i++)
+    {
+        if(data[i] >= 0xFB)
+        {
+            out[o++] = 0xFF;
+            out[o++] = data[i] & 0x0F;
+        }
+        else
+        {
+            out[o++] = data[i];
+        }
+    }
+
+    out[o++] = 0xFE;
+    return o;
+}
+
+void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
+                   uint32_t txHz, uint8_t out[3])
+{
+    bool    txA = (txHz != 0) && (txHz < 400000000);
+    bool    txB = (txHz != 0) && !txA;
+    uint8_t eA  = (rxA != 0) ? RX_E[segment(RX_BP_A, rxA)] : 0;
+    uint8_t eB  = (rxB != 0) ? RX_E[segment(RX_BP_B, rxB)] : 0;
+
+    // In TX the transmitting band's VCO follows the TX table, its front end is off.
+    if(txA)
+        eA = TX_E_A[segment(TX_BP, txHz)];
+    if(txB)
+        eB = TX_E_B[segment(TX_BP, txHz)];
+
+    bool onA = (rxA != 0) || txA;
+    bool onB = (rxB != 0) || txB;
+
+    // IC317: R_R5C R_400S R_UR5C R_VR5C L_UR5C L_400S L_VR5C L_R5C
+    out[0] = static_cast<uint8_t>((onB ? 0x80 : 0) | ((eB & E_400S) ? 0x40 : 0)
+                                  | ((eB & E_UR5C) ? 0x20 : 0)
+                                  | ((eB & E_VR5C) ? 0x10 : 0)
+                                  | ((eA & E_UR5C) ? 0x08 : 0)
+                                  | ((eA & E_400S) ? 0x04 : 0)
+                                  | ((eA & E_VR5C) ? 0x02 : 0)
+                                  | (onA ? 0x01 : 0));
+
+    // IC316: nc R_AMC R_WN_SEL R_PLLSW L_AMC L_WN_SEL L_MODMUTE L_PLLSW
+    out[1] = static_cast<uint8_t>(0x40 | (narrowB ? 0x20 : 0) | 0x10 | 0x08
+                                  | (narrowA ? 0x04 : 0) | (txA ? 0x02 : 0)
+                                  | 0x01);
+
+    // IC315: R_MODMUTE R_VCOSHIFT R_UVCOC R_VVCOC L_VCOSHIFT L_VVCOC L_UVCOC LOSW
+    out[2] = static_cast<uint8_t>((txB ? 0x80 : 0)
+                                  | ((eB & E_VCOSHIFT) ? 0x40 : 0)
+                                  | ((eB & E_UVCOC) ? 0x20 : 0)
+                                  | ((eB & E_VVCOC) ? 0x10 : 0)
+                                  | ((eA & E_VCOSHIFT) ? 0x08 : 0)
+                                  | ((eA & E_VVCOC) ? 0x04 : 0)
+                                  | ((eA & E_UVCOC) ? 0x02 : 0));
+}
+
+bool txAllowed(uint32_t hz)
+{
+    return ((hz >= 144000000) && (hz <= 148000000))
+           || ((hz >= 420000000) && (hz <= 450000000));
+}
+
+}  // namespace id5100
