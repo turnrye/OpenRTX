@@ -47,6 +47,7 @@ sqlLevel u8, rxTone u16, txTone u16, m17_can u8, m17_flags u8, src_addr[10], dst
 | 0x83 | M17_INFO | `dst[10], src[10], link[10], refl[10], meta_text[53]` - on change (later) |
 | 0x84 | TIME | `datetime` (7 bytes) - every second |
 | 0x86 | PONG | `uptime_ms u32, crc_errors u16, overruns u16` |
+| 0x88 | ENTER_LOADER | empty - head jumps to Icom's resident loader (for reflashing over the cable) |
 
 RTX_STATUS `flags`: bit0 squelch open, bit1 PTT pressed, bit2 lsfOk. Sent at 10 Hz and on
 change. `datetime` = `hour, minute, second, day, date, month, year` (one byte each, as
