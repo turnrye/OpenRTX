@@ -56,7 +56,7 @@ See `pinmap.h` (pins, with LQFP100 numbers and service-manual signal names) and
 | Touch | ADS7843-style, bit-banged: DIN PC13, CS PC8, BUSY PC9, PENIRQ PC10, CLK PC11, DOUT PC12 |
 | Main link | USART3, PB10 TX / PB11 RX, 38400 8N1 |
 | Recovery key | S7 (MAN_RES), GPIO not identified: PC15, PD9 or PD12 |
-| GPS | USART2, PA2 TX / PA3 RX; reset PA5, power PA6 (low = on); kept off for now |
+| GPS | USART2 9600, PA2 TX / PA3 RX; reset PA5, power PA6 (low = on) |
 | Straps | PC14, PC15, PD9, PD12 (read once at boot by the stock firmware) |
 
 Controls: the Band B dial is the knob, the Band A dial is up/down, the touch
@@ -150,7 +150,9 @@ sh platform/targets/ID5100_head/test/build.sh
 - Pixel polarity, dial direction and transitions per detent.
 - The recovery key GPIO (see above).
 - Backlight level range: the stock DAC codes come from the main unit.
-- GPS (USART2) is not driven; the module is kept powered off.
+- GPS: powered and configured with the stock PMTK sequence when enabled in
+  Settings > GPS (`gps_ID5100.cpp`); only tested against synthetic NMEA in
+  QEMU. A GPS time sync goes to the main unit as SET_TIME.
 - Settings and codeplug use the nvmem stubs: nothing is saved yet. The image
   fits in flash bank 1 (below 0x08080000); the proposed home for settings and
   codeplug is the end of bank 2, e.g. 0x080B0000-0x080BFFFF (32 pages of 2 KB),
