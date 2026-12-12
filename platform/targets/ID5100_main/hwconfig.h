@@ -1,0 +1,52 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Icom ID-5100 main unit (Renesas RX610): the radio half of OpenRTX. The UI
+ * runs on the controller head, linked over SCI1.
+ */
+#ifndef HWCONFIG_H
+#define HWCONFIG_H
+
+#include "peripherals/i2c.h"
+
+#define RX610_EXTAL_HZ 12288000UL /* X300 */
+
+#define CONFIG_RTC
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The S-35390A RTC (IC302) on its own bit-banged I2C bus, RTC_SCL = P35 and
+ * RTC_SDA = P36, as the stock MAIN firmware: rtc_S35390A.cpp's bus. */
+extern const struct i2cDevice rtc_i2c;
+
+/**
+ * Set up the RTC's bus and clock out a stuck slave, before rtc_init().
+ */
+void rtcI2c_init();
+
+#ifdef __cplusplus
+}
+#endif
+
+/* A mobile radio on a DC supply */
+#define CONFIG_BAT_NONE
+
+/* Head link (SCI1, P25/P26) and the [DATA] update port (SCI5, PC6/PC7) run
+ * at 38400 8N1.
+ *
+ * The SCI clock is PCLK, and the boot block leaves SCKCR at 0x01820100, PCK
+ * x4 of the 12.288 MHz crystal: PCLK = 49.152 MHz. Stock's register values
+ * (BRR 0x13, SEMR 0x10) were computed for a 12.288 MHz SCI clock and give
+ * 153600 here, four times too fast, so they cannot be copied as they are.
+ * 38400 needs PCLK / (32 * 40): BRR = 0x27 with SEMR's double-speed bit off.
+ * Confirmed on a real main unit (campaign.md, 2026-12-13). */
+#define LINK_SCI 1
+#define UPDATE_SCI 5
+#define SCI_BRR_38400 0x27
+#define SCI_SEMR_38400 0x00
+
+#endif /* HWCONFIG_H */
