@@ -393,6 +393,24 @@ at32f423_inc += miosix_cm4f_inc
 at32f423_def += miosix_cm4f_def
 
 ##
+## Renesas RX610 (RXv1, big-endian data)
+##
+
+rx610_src = ['platform/mcu/RX610/boot/libc_integration.cpp',
+             'platform/mcu/RX610/drivers/delays.cpp',
+             'platform/mcu/RX610/drivers/sci_rx610.c',
+             'platform/mcu/RX610/drivers/adc_rx610.c']
+
+rx610_inc = ['platform/mcu/RX610',
+             'platform/mcu/RX610/drivers']
+
+rx610_def = {}
+
+rx610_src += miosix_rx610_src
+rx610_inc += miosix_rx610_inc
+rx610_def += miosix_rx610_def
+
+##
 ## STM32F101xF/G (XL density, no USB)
 ##
 
