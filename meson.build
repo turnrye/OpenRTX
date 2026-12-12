@@ -693,6 +693,63 @@ id5100_head_inc += openrtx_inc + stm32f101_inc
 id5100_head_def += openrtx_def + stm32f101_def
 
 ##
+## Icom ID-5100 main unit (Renesas RX610)
+##
+## The radio half, core/peer's radio: it masters the state, runs the rtx
+## stage (FM) with the radio and RTC drivers, and keeps the settings and the
+## codeplug in the EEPROM, which the head reaches through core/peer. No UI:
+## it lives on the head. Build with
+## cross_rx610.txt; -Did5100_stock_image=<stock MAIN image> also produces the
+## 1 MB image with Icom's boot block (never committed).
+##
+id5100_main_src = ['platform/targets/ID5100_main/startup.S',
+                   'platform/targets/ID5100_main/bsp.cpp',
+                   'platform/targets/ID5100_main/platform.c',
+                   'platform/targets/ID5100_main/main.cpp',
+                   'platform/targets/ID5100_main/peer_main.cpp',
+                   'platform/targets/ID5100_main/console.cpp',
+                   'platform/targets/ID5100_main/store.c',
+                   'platform/targets/ID5100_main/power.cpp',
+                   'platform/drivers/NVM/M24M02.c',
+                   'platform/drivers/baseband/Id5100Sub.cpp',
+                   'platform/drivers/baseband/Id5100Bus.cpp',
+                   'platform/drivers/baseband/Id5100Radio.cpp',
+                   'platform/drivers/baseband/radio_ID5100.cpp',
+                   'platform/drivers/audio/audio_ID5100.cpp',
+                   'platform/drivers/RTC/rtc_S35390A.cpp',
+                   'platform/drivers/NVM/nvmem_ID5100.c',
+                   'platform/drivers/chardev/chardev_rx610.c',
+                   'openrtx/src/rtx/rtx.cpp',
+                   'openrtx/src/rtx/OpMode_FM.cpp',
+                   'openrtx/src/core/audio_path.cpp',
+                   'openrtx/src/core/state.c',
+                   'openrtx/src/core/settings.c',
+                   'openrtx/src/core/vfo.c',
+                   'openrtx/src/core/nvmem_access.c',
+                   'openrtx/src/core/cps.c',
+                   'openrtx/src/core/battery.c',
+                   'openrtx/src/core/volume.c',
+                   'openrtx/src/core/crc.c',
+                   'openrtx/src/core/data_slicer.c',
+                   'openrtx/src/core/rtxlink/FrameCodec.cpp',
+                   'openrtx/src/core/rtxlink/Link.cpp',
+                   'openrtx/src/core/utils.c'] + peer_src
+
+id5100_main_inc = ['platform/targets/ID5100_main',
+                   'platform/drivers/baseband',
+                   'platform/drivers/NVM',
+                   'platform/drivers/chardev'] + peer_inc
+id5100_main_def = {'PLATFORM_ID5100_MAIN': '', 'CONFIG_PEER_RADIO': '',
+                   'CONFIG_PEER_LINKS': '1'} + peer_def
+if get_option('id5100_tx')
+  id5100_main_def += {'CONFIG_ID5100_TX': ''}
+endif
+
+id5100_main_src += rx610_src
+id5100_main_inc += openrtx_inc + rx610_inc
+id5100_main_def += openrtx_def + rx610_def
+
+##
 ## Radioddity GD-77
 ##
 gd77_src = []
@@ -1014,6 +1071,15 @@ foreach k, v : rt4d_def
   endif
 endforeach
 
+id5100_main_args = []
+foreach k, v : id5100_main_def
+  if v == ''
+    id5100_main_args += '-D@0@'.format(k)
+  else
+    id5100_main_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
 id5100_head_args = []
 foreach k, v : id5100_head_def
   if v == ''
@@ -1139,6 +1205,16 @@ rt4d_opts = {
   'cpp_args'           : rt4d_args,
   'link_args'          : ['-Wl,-T../platform/mcu/AT32F423/linker_script.ld',
                           '-Wl,--print-memory-usage'],
+}
+
+id5100_main_opts = {
+  'sources'            : id5100_main_src,
+  'include_directories': id5100_main_inc,
+  'dependencies'       : [],
+  'c_args'             : id5100_main_args,
+  'cpp_args'           : id5100_main_args,
+  'link_args'          : ['-Wl,-T../platform/targets/ID5100_main/linker_script.ld',
+                          '-Wl,-Map,openrtx_id5100_main.map']
 }
 
 id5100_head_opts = {
@@ -1296,6 +1372,15 @@ targets = [
     'cpu'      : 'cm3'
   },
   {
+    'name'     : 'id5100_main',
+    'opts'     : id5100_main_opts,
+    'flashable': true,
+    'wrap'     : ' ',
+    'load_addr': '0xFFF00000',
+    'cpu'      : 'rx610',
+    'own_main' : true
+  },
+  {
     'name'     : 'ttwrplus',
     'opts'     : ttwrplus_opts,
     'flashable': true,
@@ -1344,10 +1429,13 @@ west        = find_program('west',                             required:false, d
 uf2conv     = find_program('scripts/uf2conv.py',               required:false, disabler:true)
 dfu_convert = find_program('scripts/dfu-convert.py',           required:false, disabler:true)
 cs7000_wrap = find_program('scripts/cs7000_wrap.py',           required:false, disabler:true)
+id5100_image = find_program('scripts/id5100_image.py',         required:false, disabler:true)
+readelf     = find_program('readelf',                          required:false, disabler:true)
 
 cm3_targets = []
 cm4_targets = []
 cm7_targets = []
+rx610_targets = []
 linux_targets = []
 
 foreach t : targets
@@ -1403,7 +1491,8 @@ foreach t : targets
 
     target_opts = t['opts']
     exe = executable(name,
-                     sources             : target_opts['sources'] + main_src,
+                     sources             : target_opts['sources'] +
+                                           (t.get('own_main', false) ? [] : main_src),
                      include_directories : target_opts['include_directories'],
                      dependencies        : target_opts['dependencies'],
                      c_args              : target_opts['c_args'],
@@ -1416,8 +1505,39 @@ foreach t : targets
                           input   : exe,
                           command : [objcopy, '-O', 'binary', '@INPUT@', '@OUTPUT@'])
 
+      # ID-5100 main unit: the app area as the big-endian flash holds it, and
+      # with a stock image given, the full 1 MB image with Icom's boot block
+      if name == 'openrtx_id5100_main'
+
+        raw = custom_target(name+'_raw',
+                            output  : name+'_raw.bin',
+                            input   : exe,
+                            command : [objcopy, '-I', 'elf32-rx-be-ns', '-O', 'binary',
+                                       '--gap-fill', '0xFF',
+                                       '-j', '.rvectors', '-j', '.appfvectors',
+                                       '-j', '.version', '-j', '.text', '-j', '.rodata',
+                                       '-j', '.init_array', '-j', '.data',
+                                       '-j', '.contract', '@INPUT@', '@OUTPUT@'])
+
+        stock = get_option('id5100_stock_image')
+        if stock == ''
+          custom_target(name+'_app',
+                        output  : name+'_app.bin',
+                        input   : [exe, raw],
+                        command : [id5100_image, readelf, '@INPUT0@', '@INPUT1@',
+                                   '@OUTPUT0@'],
+                        build_by_default : true)
+        else
+          custom_target(name+'_app',
+                        output  : [name+'_app.bin', name+'_full.bin'],
+                        input   : [exe, raw],
+                        command : [id5100_image, readelf, '@INPUT0@', '@INPUT1@',
+                                   '@OUTPUT0@', stock, '@OUTPUT1@'],
+                        build_by_default : true)
+        endif
+
       # Handle GD77 custom wrapping and flashing tools
-      if name == 'openrtx_gd77' or name == 'openrtx_dm1801'
+      elif name == 'openrtx_gd77' or name == 'openrtx_dm1801'
 
         wrap = custom_target(name+'_wrap',
                               output  : name+'_bin.sgl',
@@ -1490,6 +1610,8 @@ foreach t : targets
       cm4_targets += exe
     elif t['cpu'] == 'cm7'
       cm7_targets += exe
+    elif t['cpu'] == 'rx610'
+      rx610_targets += exe
     elif t['cpu'] == 'linux'
       linux_targets += exe
     endif
@@ -1500,6 +1622,7 @@ endforeach
 cm3 = alias_target('cm3', cm3_targets)
 cm4 = alias_target('cm4', cm4_targets)
 cm7 = alias_target('cm7', cm7_targets)
+rx610 = alias_target('rx610', rx610_targets)
 linux = alias_target('linux', linux_targets)
 
 ##
@@ -1831,6 +1954,13 @@ peer_test = executable('peer_test',
                                  {'c_args' : linux_c_args + peer_args,
                                   'cpp_args' : linux_cpp_args + peer_args,
                                   'include_directories' : linux_inc + peer_inc})
+id5100_store_test = executable('id5100_store_test',
+                               sources : unit_test_src +
+                                         ['tests/unit/id5100_store.cpp',
+                                          'platform/targets/ID5100_main/store.c',
+                                          'platform/drivers/NVM/M24M02.c'],
+                               kwargs  : unit_test_opts)
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -1888,3 +2018,4 @@ test('M17 Reflector Client Test', m17_reflector_client_test)
 test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
+test('ID-5100 Store Test', id5100_store_test)
