@@ -648,6 +648,46 @@ md9600_inc += openrtx_inc + stm32f405_inc
 md9600_def += openrtx_def + stm32f405_def
 
 ##
+## Icom ID-5100 controller head
+##
+## The head is core/peer's UI: it runs the OpenRTX UI on a mirror of the
+## state, which the main unit masters over USART3, and keeps its settings and
+## the codeplug on the main unit. The rtx stage (openrtx/src/rtx) and the M17
+## protocol stack therefore stay out of this build.
+##
+id5100_head_src = ['platform/targets/ID5100_head/platform.c',
+                   'platform/targets/ID5100_head/icom_loader.c',
+                   'platform/targets/ID5100_head/hwconfig.c',
+                   'platform/drivers/display/display_ID5100.c',
+                   'platform/drivers/display/id5100_lcd.c',
+                   'platform/drivers/backlight/backlight_ID5100.c',
+                   'platform/drivers/keyboard/keyboard_ID5100.cpp',
+                   'platform/drivers/touch/touch_ID5100.c',
+                   'platform/drivers/ADC/adc_stm32f1.c',
+                   'platform/drivers/stubs/audio_stub.c',
+                   'platform/drivers/chardev/chardev_stm32f1.c']
+id5100_head_src += peer_src + peer_ui_src
+
+foreach f : openrtx_src
+  if not (f.startswith('openrtx/src/rtx/') or
+          f.startswith('openrtx/src/protocols/M17/'))
+    id5100_head_src += f
+  endif
+endforeach
+
+id5100_head_inc = ['platform/targets/ID5100_head',
+                   'platform/drivers/display',
+                   'platform/drivers/chardev'] + peer_inc
+id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_PEER_UI': '',
+                   'CONFIG_PEER_LINKS': '1'} + peer_def
+# The stock clock: the 9.8304MHz crystal (X1), PLL x2 -> 19.6608MHz
+id5100_head_def += {'HSE_VALUE': '9830400', 'CONFIG_STM32F1_PLL_MUL': '2'}
+
+id5100_head_src += stm32f101_src + ui_src
+id5100_head_inc += openrtx_inc + stm32f101_inc
+id5100_head_def += openrtx_def + stm32f101_def
+
+##
 ## Radioddity GD-77
 ##
 gd77_src = []
@@ -969,6 +1009,15 @@ foreach k, v : rt4d_def
   endif
 endforeach
 
+id5100_head_args = []
+foreach k, v : id5100_head_def
+  if v == ''
+    id5100_head_args += '-D@0@'.format(k)
+  else
+    id5100_head_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
@@ -1084,6 +1133,18 @@ rt4d_opts = {
   'c_args'             : rt4d_args,
   'cpp_args'           : rt4d_args,
   'link_args'          : ['-Wl,-T../platform/mcu/AT32F423/linker_script.ld',
+                          '-Wl,--print-memory-usage'],
+}
+
+id5100_head_opts = {
+  'sources'            : id5100_head_src,
+  'include_directories': id5100_head_inc,
+  'dependencies'       : [codec2_dep],
+  'c_args'             : id5100_head_args,
+  'cpp_args'           : id5100_head_args,
+  'link_args'          : ['-Wl,-T../platform/targets/ID5100_head/linker_script.ld',
+                          '-Wl,-Map,openrtx_id5100_head.map',
+                          '-Wl,--nmagic',
                           '-Wl,--print-memory-usage'],
 }
 
@@ -1222,6 +1283,14 @@ targets = [
     'cpu'      : 'cm4'
   },
   {
+    'name'     : 'id5100_head',
+    'opts'     : id5100_head_opts,
+    'flashable': true,
+    'wrap'     : ' ',
+    'load_addr': '0x08004000',
+    'cpu'      : 'cm3'
+  },
+  {
     'name'     : 'ttwrplus',
     'opts'     : ttwrplus_opts,
     'flashable': true,
@@ -1271,6 +1340,7 @@ uf2conv     = find_program('scripts/uf2conv.py',               required:false, d
 dfu_convert = find_program('scripts/dfu-convert.py',           required:false, disabler:true)
 cs7000_wrap = find_program('scripts/cs7000_wrap.py',           required:false, disabler:true)
 
+cm3_targets = []
 cm4_targets = []
 cm7_targets = []
 linux_targets = []
@@ -1409,7 +1479,9 @@ foreach t : targets
 
     endif
 
-    if t['cpu'] == 'cm4'
+    if t['cpu'] == 'cm3'
+      cm3_targets += exe
+    elif t['cpu'] == 'cm4'
       cm4_targets += exe
     elif t['cpu'] == 'cm7'
       cm7_targets += exe
@@ -1420,6 +1492,7 @@ foreach t : targets
   endif
 endforeach
 
+cm3 = alias_target('cm3', cm3_targets)
 cm4 = alias_target('cm4', cm4_targets)
 cm7 = alias_target('cm7', cm7_targets)
 linux = alias_target('linux', linux_targets)
