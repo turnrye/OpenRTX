@@ -67,8 +67,9 @@ LINK_PORT, CONSOLE_PORT, NMEA_PORT, GDB_PORT, TAP_PORT = 5755, 5756, 5757, 3758,
 MON = os.path.join(OUT, "main_monitor.sock")
 
 KEY_ENTER, KEY_ESC, KEY_UP, KEY_DOWN = 0x1000, 0x2000, 0x4000, 0x8000
-VIEW_GPS_PATH = [KEY_ENTER, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_ENTER]
-VIEW_CHANNELS_PATH = [KEY_ENTER, KEY_DOWN, KEY_ENTER]
+# Main menu rows (MenuView.cpp MAIN_MENU, head with CONFIG_GPS) and ViewIds.
+MENU_ROW_CHANNELS, MENU_ROW_GPS = 1, 3
+VIEW_TUNER, VIEW_MAIN_MENU = 0, 1
 EE_SIZE, CAL_ADDR, CAL_LEN = 0x40000, 0x3FB80, 588
 TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25, "power": 5000},
                  {"name": "Simplex 70cm", "rx": 446000000, "mode": "FM", "bw": 25, "power": 5000},
@@ -586,10 +587,25 @@ def channel_names(gdb):
     return [c["name"] for c in TEST_CODEPLUG if c["name"] in out]
 
 
-def open_channels(gdb):
-    for k in [KEY_ESC] * 4 + VIEW_CHANNELS_PATH:
+def open_menu_row(gdb, row):
+    """Open a main menu row from the home screen.
+
+    The menu reopens on the row it was left on, so its saved position is
+    reset first and the path starts from row 0.
+    """
+    for _ in range(4):
+        if gdb.num("nav.depth") == 1 and gdb.num("(int)nav.stack._M_elems[0]") == VIEW_TUNER:
+            break
+        gdb.key(KEY_ESC)
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_MAIN_MENU}].selected = 0")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_MAIN_MENU}].top = 0")
+    for k in [KEY_ENTER] + [KEY_DOWN] * row + [KEY_ENTER]:
         gdb.key(k)
     gdb.wait_polls(40)
+
+
+def open_channels(gdb):
+    open_menu_row(gdb, MENU_ROW_CHANNELS)
 
 
 def radio_checks(sys_, console, gdb):
@@ -640,9 +656,7 @@ def radio_checks(sys_, console, gdb):
     check("GPS time sync reached the main RTC (SET_TIME)",
           time.strftime("time %Y-%m-%d", gps_t) in main_time)
 
-    for k in VIEW_GPS_PATH:
-        gdb.key(k)
-    gdb.wait_polls(40)
+    open_menu_row(gdb, MENU_ROW_GPS)
     gdb.screenshot("06_gps_view")
     check("GPS view open", "Gps" in gdb.value("nav.stack"))
 
