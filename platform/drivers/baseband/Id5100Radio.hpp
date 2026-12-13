@@ -23,13 +23,12 @@ namespace id5100
 /**
  * Calibration block read from the EEPROM (588 bytes at 0x3FB80).
  */
-struct Calibration
-{
+struct Calibration {
     static constexpr uint32_t EEPROM_ADDR = 0x3FB80;
-    static constexpr uint16_t SIZE        = 588;
+    static constexpr uint16_t SIZE = 588;
 
     uint8_t raw[SIZE];
-    bool    valid;      ///< False if unreadable or blank: defaults are used.
+    bool valid; ///< False if unreadable or blank: defaults are used.
 
     /** Reference oscillator trim of a band (SUB regs 0x1C/0x1D). */
     uint8_t refTrim(Band band) const;
@@ -65,12 +64,18 @@ public:
     /**
      * @return true when the receiver is on.
      */
-    bool enabled() const { return freq != 0; }
+    bool enabled() const
+    {
+        return freq != 0;
+    }
 
     /**
      * @return tuned frequency in Hz, 0 when off.
      */
-    uint32_t frequency() const { return freq; }
+    uint32_t frequency() const
+    {
+        return freq;
+    }
 
     /**
      * Select the IF filter.
@@ -90,7 +95,10 @@ public:
     /**
      * @return true when the (debounced) noise squelch is open.
      */
-    bool squelchOpen() const { return sqlOpen; }
+    bool squelchOpen() const
+    {
+        return sqlOpen;
+    }
 
     /**
      * Choose what opens this band's audio gate (SUB x_RMUTE).
@@ -123,18 +131,20 @@ public:
 
 private:
     friend class Radio;
-    Receiver(Radio &radio, Band band) : radio(radio), band(band) { }
+    Receiver(Radio &radio, Band band) : radio(radio), band(band)
+    {
+    }
 
-    Radio   &radio;
-    Band     band;
-    uint32_t freq     = 0;
-    bool     narrow   = false;
-    uint8_t  sqlKnob  = 0;
-    uint8_t  volume   = 127;    ///< M61545 code.
-    bool     audioOn  = false;
-    bool     sqlOpen  = false;
-    bool     hwSql    = true;   ///< Noise squelch drives the gate.
-    uint8_t  sqlCount = 0;      ///< Debounce counter.
+    Radio &radio;
+    Band band;
+    uint32_t freq = 0;
+    bool narrow = false;
+    uint8_t sqlKnob = 0;
+    uint8_t volume = 127; ///< M61545 code.
+    bool audioOn = false;
+    bool sqlOpen = false;
+    bool hwSql = true;    ///< Noise squelch drives the gate.
+    uint8_t sqlCount = 0; ///< Debounce counter.
 };
 
 /**
@@ -158,7 +168,10 @@ public:
      * @param band: receiver.
      * @return that receiver.
      */
-    Receiver &receiver(Band band) { return (band == Band::A) ? rxA : rxB; }
+    Receiver &receiver(Band band)
+    {
+        return (band == Band::A) ? rxA : rxB;
+    }
 
     /**
      * Key or unkey the transmitter. TX below 400 MHz uses PLL A, from
@@ -174,12 +187,18 @@ public:
     /**
      * @return true while transmitting.
      */
-    bool transmitting() const { return txFreq != 0; }
+    bool transmitting() const
+    {
+        return txFreq != 0;
+    }
 
     /**
      * @return the CD4094 bytes last loaded, in shift order (diagnostics).
      */
-    const uint8_t *expanderWord() const { return expWord; }
+    const uint8_t *expanderWord() const
+    {
+        return expWord;
+    }
 
     /**
      * @param band: receiver.
@@ -193,32 +212,41 @@ public:
     /**
      * @return true if the EEPROM calibration block was read.
      */
-    bool calibrated() const { return cal.valid; }
+    bool calibrated() const
+    {
+        return cal.valid;
+    }
 
 private:
     friend class Receiver;
     Radio();
 
-    void lock()   { pthread_mutex_lock(&mutex); }
-    void unlock() { pthread_mutex_unlock(&mutex); }
+    void lock()
+    {
+        pthread_mutex_lock(&mutex);
+    }
+    void unlock()
+    {
+        pthread_mutex_unlock(&mutex);
+    }
     void apply();
     void applyVolume();
     void poll();
     static void *threadFunc(void *arg);
 
     pthread_mutex_t mutex;
-    SubRegs     sub;
+    SubRegs sub;
     Calibration cal;
-    Receiver    rxA;
-    Receiver    rxB;
-    uint32_t    txFreq    = 0;
-    bool        subActive = false;  ///< First tune done, SUB in use.
-    uint8_t     expWord[3] = {0, 0, 0};
-    int         sqlReg[2]  = {-1, -1};
-    int         bpfReg[2]  = {-1, -1};
-    int         volReg     = -1;
+    Receiver rxA;
+    Receiver rxB;
+    uint32_t txFreq = 0;
+    bool subActive = false; ///< First tune done, SUB in use.
+    uint8_t expWord[3] = { 0, 0, 0 };
+    int sqlReg[2] = { -1, -1 };
+    int bpfReg[2] = { -1, -1 };
+    int volReg = -1;
 };
 
-}  // namespace id5100
+} // namespace id5100
 
-#endif  // ID5100_RADIO_HPP
+#endif // ID5100_RADIO_HPP

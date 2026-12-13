@@ -13,7 +13,7 @@
 using namespace id5100;
 
 static const rtxStatus_t *config;
-static enum opstatus      status = OFF;
+static enum opstatus status = OFF;
 
 static Receiver &rxA()
 {
@@ -38,12 +38,12 @@ void radio_terminate()
 
 void radio_setOpmode(const enum opmode mode)
 {
-    (void) mode;
+    (void)mode;
 }
 
 bool radio_checkRxDigitalSquelch()
 {
-    return false;   // no CTCSS/DCS decoder yet
+    return false; // no CTCSS/DCS decoder yet
 }
 
 void radio_enableAfOutput()
@@ -63,16 +63,16 @@ void radio_enableRx()
 
 void radio_enableTx()
 {
-    if(config->txDisable || config->pttDisable)
+    if (config->txDisable || config->pttDisable)
         return;
 
-    if(Radio::instance().transmit(config->txFrequency))
+    if (Radio::instance().transmit(config->txFrequency))
         status = TX;
 }
 
 void radio_disableRtx()
 {
-    if(status == TX)
+    if (status == TX)
         Radio::instance().transmit(0);
 
     status = OFF;
@@ -80,7 +80,7 @@ void radio_disableRtx()
 
 void radio_updateConfiguration()
 {
-    if(config->opMode == OPMODE_NONE)
+    if (config->opMode == OPMODE_NONE)
         return;
 
     rxA().setBandwidth(config->bandwidth == BW_12_5);
