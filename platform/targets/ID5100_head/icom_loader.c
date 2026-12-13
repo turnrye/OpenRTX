@@ -101,7 +101,8 @@ static void appEntry()
 static const char icomVersion[] = "1.20-000";
 
 const char *const icomLoader_installedVersion
-    __attribute__((section(".app_entry.installed_version"), used)) = icomVersion;
+    __attribute__((section(".app_entry.installed_version"), used)) =
+        icomVersion;
 const char *const icomLoader_imageVersion
     __attribute__((section(".app_entry.image_version"), used)) = icomVersion;
 
