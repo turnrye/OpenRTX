@@ -36,6 +36,8 @@ extern "C" {
 #include "Id5100Radio.hpp"
 #include "Id5100Bus.hpp"
 #include "M24M02.h"
+#include "adc_rx610.h"
+#include "interfaces/arch_registers.h"
 #include "store.h"
 extern "C" {
 #include "id5100_link.h"
@@ -61,7 +63,7 @@ uint32_t dumpAddr;
 uint32_t dumpEnd;
 uint32_t dumpCrc;
 bool dumpFull;
-bool dumped;    // a whole-EEPROM eedump finished this session
+bool dumped;                     // a whole-EEPROM eedump finished this session
 const volatile uint8_t *dumpMem; // memdump: on-chip flash, else EEPROM
 bool dumpDflash;                 // memdump dflash: DFLRE to restore at the end
 
@@ -73,7 +75,8 @@ constexpr uintptr_t DFLASH_START = 0x00100000;
 constexpr uint32_t DFLASH_SIZE = 0x8000;
 // DFLRE (§27.2.4): reads of data blocks DB0-DB3 are off after reset; a word
 // write with key 2Dh in the upper byte sets them.
-volatile uint16_t *const DFLRE = reinterpret_cast<volatile uint16_t *>(0x007FC440);
+volatile uint16_t *const DFLRE =
+    reinterpret_cast<volatile uint16_t *>(0x007FC440);
 constexpr uint16_t DFLRE_ALL = 0x2D0F;
 constexpr uint16_t DFLRE_NONE = 0x2D00;
 
@@ -117,6 +120,16 @@ void status()
                   e[2], radio.squelchThreshold(Band::A),
                   radio.squelchThreshold(Band::B),
                   radio.calibrated() ? "eeprom" : "default");
+    puts5(out);
+
+    // Raw inputs: RSSI A/D (AN13 A, AN2 B, 8-bit), P3 (P31 L_SQL, P37 R_SQL,
+    // high = noise), P8 (P83 L_UNLK, P82 R_UNLK, low = unlocked),
+    // PH (PH6 SCACK), SUB frames sent / not acknowledged
+    std::snprintf(out, sizeof(out),
+                  "raw rssiA=%d rssiB=%d P3=%02X P8=%02X PH=%02X sub=%u/%u\r\n",
+                  adc_rx610_read(13) >> 2, adc_rx610_read(2) >> 2, PORT_PORT(3),
+                  PORT_PORT(8), PORT_PORT(PH), radio.subFramesSent(),
+                  radio.subFramesFailed());
     puts5(out);
 }
 
@@ -198,7 +211,8 @@ void memdumpCmd(char *args)
     uint32_t size;
     bool dflash = false;
     char *rest;
-    if (std::strncmp(args, "rom", 3) == 0 && (args[3] == '\0' || args[3] == ' ')) {
+    if (std::strncmp(args, "rom", 3) == 0
+        && (args[3] == '\0' || args[3] == ' ')) {
         base = ROM_START;
         size = ROM_SIZE;
         rest = args + 3;
@@ -268,8 +282,8 @@ void dumpChunk()
             *DFLRE = DFLRE_NONE;
             dumpDflash = false;
         }
-        putsf(dumpMem != nullptr ? "MEMDUMP CRC32 %08lX\r\n"
-                                 : "EEDUMP CRC32 %08lX\r\n",
+        putsf(dumpMem != nullptr ? "MEMDUMP CRC32 %08lX\r\n" :
+                                   "EEDUMP CRC32 %08lX\r\n",
               dumpCrc);
         if (dumpFull)
             dumped = true;
@@ -459,8 +473,75 @@ void run(char *cmd)
     char *w0 = strtok_r(cmd, " ", &save);
     char *w1 = strtok_r(nullptr, " ", &save);
     char *w2 = strtok_r(nullptr, " ", &save);
+    char *w3 = strtok_r(nullptr, " ", &save);
     if (w0 == nullptr)
         return;
+
+    // Bring-up pokes, bypassing the radio driver (receive-side parts only)
+    auto num = [](const char *w) {
+        return static_cast<uint8_t>(std::strtoul(w, nullptr, 0));
+    };
+    if (std::strcmp(w0, "subw") == 0 && w1 && w2) {
+        // One SUB register; 0x1E only with the TX-mode bit clear (hello)
+        uint8_t idx = num(w1), val = num(w2), frame[8];
+        bool ok = (idx < 0x1E) || ((idx == 0x1E) && ((val & 0x01) == 0));
+        if (ok)
+            ok = subSend(frame, subEncode(idx, &val, 1, frame));
+        puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "scw") == 0 && w1 && w2) {
+        // SC-1445 register; the TX power registers 0x0E/0x0F are refused
+        uint8_t reg = num(w1);
+        bool ok = (reg != 0x0E) && (reg != 0x0F) && (reg < 0x20);
+        if (ok)
+            sc1445Write(reg, num(w2));
+        puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "daw") == 0 && w1 && w2) {
+        // R2A20169 channel; 11 (TX_MUTE) is refused
+        uint8_t ch = num(w1);
+        bool ok = (ch >= 1) && (ch <= 12) && (ch != 11);
+        if (ok)
+            r2a20169Write(ch, num(w2));
+        puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "expw") == 0 && w1 && w2 && w3) {
+        // CD4094 words; the MODMUTE bits (TX modulation) are cleared
+        uint8_t w[3] = { num(w1), static_cast<uint8_t>(num(w2) & ~0x02),
+                         static_cast<uint8_t>(num(w3) & ~0x80) };
+        expanderLoad(w);
+        puts5("ok\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "peek") == 0 && w1) {
+        // Read-only: up to 32 bytes from the I/O register area
+        uint32_t a = std::strtoul(w1, nullptr, 0);
+        unsigned n = w2 ? std::strtoul(w2, nullptr, 0) : 1;
+        if (n > 32 || a < 0x00080000u || a + n > 0x00100000u) {
+            puts5("?\r\n");
+            return;
+        }
+        char out[8];
+        for (unsigned i = 0; i < n; i++) {
+            std::snprintf(out, sizeof(out), "%02X ",
+                          *reinterpret_cast<volatile uint8_t *>(a + i));
+            puts5(out);
+        }
+        puts5("\r\nok\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "dsp") == 0 && w1) {
+        // DSP_RESET (P10): on lets the DSP boot from its flash as stock does
+        if (std::strcmp(w1, "on") == 0)
+            PORT_DR(1) |= 0x01;
+        else
+            PORT_DR(1) &= static_cast<uint8_t>(~0x01);
+        puts5("ok\r\n");
+        return;
+    }
 
     Receiver *r = nullptr;
     bool ok = true;
