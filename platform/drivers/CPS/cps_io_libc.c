@@ -33,9 +33,8 @@ int _readHeader(cps_header_t *header)
     // Validate magic number
     if(header->magic != CPS_MAGIC)
         return -1;
-    // Validate version number
-    if(((header->version_number & 0xff00) >> 8) != CPS_VERSION_MAJOR ||
-        (header->version_number & 0x00ff) > CPS_VERSION_MINOR)
+    // Validate version number: records are read with the current layout
+    if(header->version_number != CPS_VERSION_NUMBER)
         return -1;
     return 0;
 }
