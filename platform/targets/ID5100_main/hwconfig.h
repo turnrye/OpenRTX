@@ -14,10 +14,17 @@
 #define CONFIG_RTC
 
 /* Head link (SCI1, P25/P26) and the [DATA] update port (SCI5, PC6/PC7) run
- * at 38400 8N1 with the stock register values. */
+ * at 38400 8N1.
+ *
+ * The SCI clock is PCLK, and the boot block leaves SCKCR at 0x01820100, PCK
+ * x4 of the 12.288 MHz crystal: PCLK = 49.152 MHz. Stock's register values
+ * (BRR 0x13, SEMR 0x10) were computed for a 12.288 MHz SCI clock and give
+ * 153600 here, four times too fast, so they cannot be copied as they are.
+ * 38400 needs PCLK / (32 * 40): BRR = 0x27 with SEMR's double-speed bit off.
+ * Confirmed on a real main unit (campaign.md, 2026-12-13). */
 #define LINK_SCI 1
 #define UPDATE_SCI 5
-#define SCI_BRR_38400 0x13
-#define SCI_SEMR_38400 0x10
+#define SCI_BRR_38400 0x27
+#define SCI_SEMR_38400 0x00
 
 #endif /* HWCONFIG_H */

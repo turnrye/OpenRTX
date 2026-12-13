@@ -32,6 +32,24 @@
 #define BREAK_MIN  2457600             /* polls low before it counts       */
 #define BREAK_WAIT 1474560000          /* polls waiting for the release    */
 
+/* Recovery runs before any of our code, so it must not depend on it. Two waits
+ * make that true on a cold power-up, where the CPU comes out of reset before
+ * the supply says it is good and before the RS-232 receiver has power:
+ *
+ *  - PDV (IC324, 4.2 V detector) rises later than RES# (IC308, on CPU3.3V)
+ *    releases, so a plain "PDV low means supply failing" test skipped the break
+ *    check on every cold start and locked the diagnostic image out.
+ *  - 3VS, and with it the MAX3221, takes a few ms to rise after PCON goes high,
+ *    so the first PC6 sample was meaningless.
+ *
+ * PDV_WAIT is about 100 ms and RAIL_SETTLE about 15 ms, at 4 ICLK a poll. It is
+ * deliberately short: on a cold start PDV follows the supply within
+ * milliseconds, so the wait usually ends at once, while after a supply failure
+ * (PDV low and staying low) the CPU must not spin on the super-cap, which is
+ * what carries it into standby. */
+#define PDV_WAIT   1228800             /* ~100 ms for PDV to rise          */
+#define RAIL_SETTLE 200000             /* polls for 3VS after PCON on      */
+
 /* ---------------------------------------------------------------------- */
 /* Interrupt table (INTB), 256 weak entries: define isr_vector_N in C.    */
 /* ---------------------------------------------------------------------- */
@@ -127,20 +145,39 @@ _PowerON_Reset:
 	bra	9f
 1:
 	/* Recovery from the PC, before any of our code can hang: [DATA] held
-	 * in break from reset for BREAK_MIN polls, then let go. PCON is on
-	 * while this polls: without a break, the few ms 3VS takes to rise. */
+	 * in break from reset for BREAK_MIN polls, then let go.
+	 *
+	 * Wait for PDV rather than treating it as "supply failing": at a cold
+	 * power-up RES# releases first and PDV follows, and skipping the check
+	 * then is what locks a build out. Bounded, so a real supply failure
+	 * still reaches the application as before. */
 	mov.l	#P1_PORT, r1
-	btst	#1, [r1].b
-	beq	10f			/* supply failing: the loader would stall */
+	mov.l	#PDV_WAIT, r3
+8:	btst	#1, [r1].b
+	bne	12f			/* supply OK: carry on */
+	sub	#1, r3
+	bne	8b
+	bra	10f			/* still failing: the loader would stall */
+12:
+	/* PCON on, then let 3VS rise before trusting the receiver's output. */
 	mov.l	#P5_DDR, r1
 	bset	#5, 0x20[r1].b
 	bset	#5, [r1].b
+	mov.l	#RAIL_SETTLE, r3
+13:	sub	#1, r3
+	bne	13b
+	/* Sample the whole window and decide on any low sample, not on the
+	 * first high one: one bad reading must not abandon the escape. */
 	mov.l	#PC_PORT, r2
 	mov.l	#BREAK_MIN, r3
+	mov	#0, r4
 6:	btst	#6, [r2].b
-	bne	11f			/* idle, no cable: boot */
-	sub	#1, r3
+	bne	14f			/* high this time */
+	mov	#1, r4			/* a break was seen */
+14:	sub	#1, r3
 	bne	6b
+	cmp	#0, r4
+	beq	11f			/* idle all window, no cable: boot */
 	mov.l	#BREAK_WAIT, r3
 7:	btst	#6, [r2].b
 	bne	9f			/* released: loader, SCI5 sees no break */
