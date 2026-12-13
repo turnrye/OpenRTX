@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # ID-5100 head <-> main link
 
 Shared by the head (STM32F101) and main (RX610) targets. Spec: [LINK_PROTOCOL.md](LINK_PROTOCOL.md).

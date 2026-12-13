@@ -1,4 +1,10 @@
 /*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
  * ID-5100 head <-> main link protocol (v3). Portable C99, no platform
  * dependencies: compiled for both the RX610 (big-endian) and the STM32F101.
  * Spec: LINK_PROTOCOL.md.

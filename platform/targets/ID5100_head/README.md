@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # ID-5100 controller head
 
 OpenRTX for the controller head of the Icom ID-5100: an ST STM32F101VFT6

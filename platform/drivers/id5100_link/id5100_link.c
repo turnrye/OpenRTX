@@ -1,4 +1,10 @@
 /*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
  * ID-5100 head <-> main link protocol (v3). See id5100_link.h.
  */
 #include "id5100_link.h"

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # ID-5100 head <-> main link protocol (v3, rtx-level split)
 
 OpenRTX runs on both CPUs, split at its own UI/radio boundary (`rtx.h`):

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # OpenRTX on the Icom ID-5100 — port plan (here → flashed FM → M17)
 
 The road from the current state to a flashed firmware that does **FM**, then initial
