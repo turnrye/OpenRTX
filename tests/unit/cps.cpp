@@ -5,11 +5,16 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <cstdio>
 #include <cstring>
 
 extern "C" {
 #include "interfaces/cps_io.h"
 }
+
+/* Size of a channel_t in a v0.1 codeplug, before the M17 destination, meta
+ * text and squelch level moved into the channel. */
+static constexpr size_t V01_CHANNEL_SIZE = 94;
 
 TEST_CASE("CPS initialization and read-back", "[cps]")
 {
@@ -198,5 +203,26 @@ TEST_CASE("CPS out-of-order codeplug creation", "[cps]")
     cps_insertChannel(ch1, 0);
     cps_insertBankData(0, 0, 0);
 
+    cps_close();
+}
+
+TEST_CASE("CPS v0.1 codeplug is not read with the current layout", "[cps]")
+{
+    cps_header_t header = {};
+    header.magic = CPS_MAGIC;
+    header.version_number = (0 << 8) | 1;
+    header.ch_count = 2;
+    uint8_t channels[2 * V01_CHANNEL_SIZE] = {};
+
+    FILE *f = fopen("/tmp/test7.rtxc", "w");
+    REQUIRE(f != NULL);
+    fwrite(&header, sizeof(header), 1, f);
+    fwrite(channels, sizeof(channels), 1, f);
+    fclose(f);
+
+    REQUIRE(cps_open("/tmp/test7.rtxc") == 0);
+    channel_t c = {};
+    REQUIRE(cps_readChannel(&c, 0) != 0);
+    REQUIRE(cps_readChannel(&c, 1) != 0);
     cps_close();
 }
