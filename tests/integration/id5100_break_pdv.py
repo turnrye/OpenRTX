@@ -9,8 +9,7 @@ exactly what a cold power-up looks like: RES# comes from IC308 on the super-cap
 rail and releases before PDV's own detector (IC324) has risen. A build that
 skipped the poll then booted the application and could never be recovered
 (campaign.md, 2026-12-13). The escape now waits for PDV, lets 3VS settle after
-raising PCON, and decides on the whole sampling window rather than on its first
-sample.
+raising PCON, and then needs the break low on every sample of its window.
 
 This test drives that path with the machine's own inputs, which is the only way
 to exercise it in QEMU:
@@ -52,10 +51,10 @@ OUT = os.path.abspath(os.environ.get("OUT", "id5100_break_pdv"))
 
 PDV_BIT = 0x02          # P11, bit 1 of the port
 # -icount shift=4 with sleep on keeps virtual time close to wall time, so these
-# delays are meaningful: PDV_LATE_S must be inside startup.S's 1 s PDV wait, and
-# SETTLE_S must cover its 15 ms rail settle plus the 200 ms sampling window.
+# delays are meaningful: PDV_LATE_S must be inside startup.S's ~100 ms PDV wait,
+# and SETTLE_S must cover its 50-100 ms rail settle plus the 200 ms window.
 PDV_LATE_S = 0.02       # well inside startup.S's ~100 ms PDV wait
-SETTLE_S = 0.5          # covers the 15 ms rail settle and the 200 ms window
+SETTLE_S = 0.5          # covers the rail settle and the 200 ms window
 RELEASE_S = 2.0
 
 
@@ -113,7 +112,7 @@ def main():
         os.unlink(mon_path + ".tmp")
 
     # PDV low and the [DATA] line held in break, as at a cold power-up.
-    machine = f"id5100-rx610,data-break=on,pin-p1=0x00"
+    machine = "id5100-rx610,data-break=on,pin-p1=0x00"
     serial = ["-serial", "null", "-serial", "null", "-serial", "null",
               "-serial", "null", "-serial", "null"]
     serial += ["-serial", f"tcp::{CONSOLE_PORT},server=on,wait=off"]
