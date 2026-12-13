@@ -19,8 +19,6 @@
  * byte-reversed.
  */
 
-#define PCON_DR    0x8C025     /* P55 data:      1 = main power rails on */
-#define PCON_DDR   0x8C005     /* P55 direction: 1 = output              */
 #define BOOT_LOADER_ENTRY 0xFFFFC650   /* boot-block loader branch        */
 #define RECOVERY_MAGIC    0x4C4F4144   /* "LOAD": app asked for the loader */
 
@@ -108,12 +106,6 @@ _PowerON_Reset:
 	mvtc	#_heap_end, usp
 	mvtc	#__rvectors, intb
 	mvtc	#0x100, fpsw		/* DN=1, as after reset */
-
-	/* Hold the main power rails on first (PCON = P55, DR before DDR). */
-	mov.l	#PCON_DR, r1
-	bset	#5, [r1].b
-	mov.l	#PCON_DDR, r1
-	bset	#5, [r1].b
 
 	/* Recovery: the app asked for the stock loader before resetting. */
 	mov.l	#_recovery_request, r1

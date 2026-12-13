@@ -9,6 +9,7 @@
 #include "interfaces/arch_registers.h"
 #include "peripherals/rtc.h"
 #include "adc_rx610.h"
+#include "power.h"
 
 static const hwInfo_t hwInfo = {
     .name = "ID-5100",
@@ -26,8 +27,10 @@ void platform_init()
     rtc_init();
 }
 
+/** Power off by the key or the head's SHUTDOWN; does not return. */
 void platform_terminate()
 {
+    power_off();
 }
 
 /** Supply voltage from VIN (AN8); the divider ratio is still to be measured. */

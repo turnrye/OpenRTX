@@ -21,6 +21,7 @@ extern "C" {
 #include "id5100_link.h"
 }
 #include "store.h"
+#include "power.h"
 #include "sci_rx610.h"
 #include "Id5100Sub.hpp"
 #include "Id5100Radio.hpp"
@@ -31,6 +32,7 @@ namespace
 
 constexpr int STATUS_MS = 100;
 constexpr int TIME_MS = 1000;
+constexpr int SHUTDOWN_MS = 2000; // the head's answer to POWER_OFF
 constexpr uint16_t FW_VERSION = 1;
 
 struct link_rx rx;
@@ -241,22 +243,6 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
     }
 }
 
-int eeRead(uint32_t addr, uint8_t *buf, size_t n)
-{
-    return id5100::eepromRead(addr, buf, n);
-}
-
-int eeWrite(uint32_t addr, const uint8_t *buf, size_t n)
-{
-    // The store never writes past its area, whatever it is asked
-    if (addr + n > STORE_AREA_END)
-        return -EPERM;
-
-    return id5100::eepromWrite(addr, buf, n);
-}
-
-const storeIo storeEeprom = { eeRead, eeWrite };
-
 } // namespace
 
 void link_run(pthread_mutex_t *mutex)
@@ -264,10 +250,10 @@ void link_run(pthread_mutex_t *mutex)
     struct link_rtx_status last = {};
     long long nextStatus = 0;
     long long nextTime = 0;
+    long long offAt = 0;
     uint8_t body[LINK_RTX_STATUS_LEN];
 
     rtxMutex = mutex;
-    store_init(&storeEeprom);
     sci_init(LINK_SCI, SCI_BRR_38400, SCI_SEMR_38400);
     link_rx_init(&rx, onFrame, nullptr);
 
@@ -292,7 +278,15 @@ void link_run(pthread_mutex_t *mutex)
         s.vbat_mv = platform_getVbat();
         s.mic_level = platform_getMicLevel();
 
+        // Power key: the head saves its settings, then answers SHUTDOWN
         long long now = getTick();
+        if ((offAt == 0) && power_keyOff()) {
+            send(LINK_POWER_OFF, nullptr, 0);
+            offAt = now + SHUTDOWN_MS;
+        } else if ((offAt != 0) && (now >= offAt)) {
+            platform_terminate();
+        }
+
         if (configured
             && (now >= nextStatus || std::memcmp(&s, &last, sizeof(s)) != 0)) {
             link_pack_rtx_status(&s, body);

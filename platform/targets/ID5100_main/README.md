@@ -57,12 +57,34 @@ word 31 of the 32-word table whose address is at 0xFFFFBFE8.
 | 0xFFF00500 | code |
 | 0xFFFFBFE8 / EC / F0 | fixed-table pointer, interrupt-table pointer, `Icom Inc\0` |
 
-The startup does three things before anything else:
+The startup does two things before anything else:
 
-- drives PCON (P55) high, which keeps the radio's supply rails on;
 - jumps to the boot block's loader if the application asked for it (RAM word
   `recovery_request` = "LOAD");
 - copies `.data` and starts Miosix.
+
+PCON (P55), which holds the radio's supply rails on, stays low until `power.cpp`
+decides the radio comes on (see Power).
+
+## Power
+
+The CPU runs from its own 3.3 V supply, which is always on while DC is connected. "Off"
+is PCON low (rails off, the head unpowered, as its 8 V comes from them) with the CPU in
+software standby, as stock. `power.cpp` follows the stock firmware:
+
+| Event | What happens |
+|---|---|
+| DC connect | On if the radio was on when DC was lost (or the EEPROM area is not initialised); off if it was switched off with the key |
+| Key while off | The key (PWRSW, P30/IRQ0) wakes the CPU, which reboots; the radio comes on only if the key is held for 300 ms |
+| Key while on | Held for 400 ms, after being released once since power-on: POWER_OFF to the head, which saves its settings to this unit and answers SHUTDOWN (2 s at most), then off |
+| Supply failing (PDV, P11/IRQ1, low) | The CPU reboots at once and stays off, with nothing sent or saved; it comes back on when PDV returns |
+
+Off, the ports take the stock standby values: PCON low, the SUB held in reset (PH7 low),
+DSP_PD released, every module stopped. Only IRQ0 (key) and IRQ1 (supply back) can wake
+the CPU. The power state for DC connect is one EEPROM byte (0x000FF), written only when
+it changes. The key is debounced over 20 ms.
+
+QEMU does not model software standby: there the CPU waits in WAIT for the same interrupts.
 
 ## Runtime
 
@@ -104,6 +126,7 @@ link (LINK_PROTOCOL.md, storage messages). `store.c` keeps them in the M24M02 (I
 | Address | Content |
 |---|---|
 | 0x00000 / 0x00100 | header, two copies: tag `ORTX`, layout 2, counts |
+| 0x000FF | power state: 0 after a power-off with the key, else on |
 | 0x00200–0x003FF | the head's NVM area (512 B): its VFO and two copies of its settings |
 | 0x00400–0x283FF | 1024 channels, 160-byte slots (158 used) |
 | 0x28400–0x2ABFF | 256 contacts, 40-byte slots (39 used) |
@@ -116,10 +139,10 @@ The NVM area is stored as the head sends it: the head's `settings.c` keeps two c
 copies of the settings in it, and `vfo.c` checks each slice of the VFO.
 
 **First boot.** With no valid header (a blank or stock EEPROM) nothing is written: the
-NVM area the head sends is held in RAM, the codeplug is empty and the head is told
-"not initialised" (STORE_STATE). The flasher runs `eedump` (backup to the PC), then
-`eeinit`, which writes the header and the NVM area held in RAM; after that settings and
-codeplug persist. An OpenRTX area of another layout version is reported as unsupported
+NVM area the head sends is held in RAM, the codeplug is empty, the radio always comes on
+at DC connect and the head is told "not initialised" (STORE_STATE). The flasher runs
+`eedump` (backup to the PC), then `eeinit`, which writes the header, the NVM area held in
+RAM and the power state "on"; after that settings, codeplug and power state persist. An OpenRTX area of another layout version is reported as unsupported
 and left alone too.
 
 **Layout 1** (link v2: 94-byte channels in 128-byte slots, 512 contacts, 62 banks, the

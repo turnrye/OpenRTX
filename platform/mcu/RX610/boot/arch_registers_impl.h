@@ -20,6 +20,8 @@
 #define SYSTEM_SCKCR REG32(0x00080020u)
 #define SYSTEM_MSTPCRA REG32(0x00080010u)
 #define SYSTEM_MSTPCRB REG32(0x00080014u)
+#define SYSTEM_MSTPCRC REG32(0x00080018u)
+#define SYSTEM_SBYCR REG16(0x0008000Cu)
 #define MSTPCRA_CMT0_1 (1u << 15)
 #define MSTPCRA_AD(u) (1u << (23 - (u)))
 
@@ -29,6 +31,15 @@
 #define ICU_IER_BIT(v) ((uint8_t)(1u << ((v) % 8u)))
 #define ICU_IPR(n) REG8(0x00087300u + (n))
 #define ICU_IPR_CMT0 ICU_IPR(0x04)
+#define ICU_IPR_IRQ(n) ICU_IPR(0x20 + (n))
+#define VECT_IRQ(n) (64 + (n))
+
+/* IRQn pins: enable, edge (IRQMD in bits 3:2), software standby release */
+#define ICU_IRQER(n) REG8(0x0008C300u + (n))
+#define ICU_IRQCR(n) REG8(0x0008C320u + (n))
+#define ICU_SSIER REG16(0x0008C340u)
+#define IRQCR_FALLING 0x04u
+#define IRQCR_RISING 0x08u
 
 /* CMT unit 0 */
 #define CMT_CMSTR0 REG16(0x00088000u)
