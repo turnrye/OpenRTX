@@ -85,6 +85,12 @@ public:
     void showFreqEntry(const char *main, const char *sub, bool tx, bool error);
 
     /**
+     * Give a destination entry the channel line, before nameWidth() is
+     * measured for it.
+     */
+    void beginDestEntry();
+
+    /**
      * Show a destination entry in place of the channel line.
      *
      * @param text: destination with its cursor, as "@W1[A]W".

@@ -751,6 +751,7 @@ void TunerView::renderDstEdit()
 {
     /* The '@' stays pinned while the rest scrolls to keep the cursor in view,
      * so a full-length destination keeps the channel line's font. */
+    selectedTuner().beginDestEntry();
     const fontSize_t font = selectedTuner().nameFont();
     const uint16_t atW = gfx_getTextWidth(font, "@");
     const uint16_t boxW = selectedTuner().nameWidth();

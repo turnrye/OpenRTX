@@ -445,13 +445,16 @@ void Tuner::showFreqEntry(const char *main, const char *sub, bool tx,
     chanDetail.invalidate();
 }
 
-void Tuner::showDestEntry(const char *text)
+void Tuner::beginDestEntry()
 {
     if (entry != Entry::Destination) {
         entry = Entry::Destination;
         showIndex(true);
     }
+}
 
+void Tuner::showDestEntry(const char *text)
+{
     sniprintf(nameCache, sizeof(nameCache), "%s", text);
     idxCache[0] = '\0';
     chanIdx.setText(idxCache);
