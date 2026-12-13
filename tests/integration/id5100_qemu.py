@@ -25,8 +25,17 @@ Checked, in OUT/report.txt:
     area once it settles, and one changed just before a POWER_OFF is saved by the
     head's shutdown; both are in the EEPROM (read back with eedump);
   - after restarting both CPUs on that EEPROM image (QEMU does not save EEPROM
-    writes, so the dump stands in for the chip), the head boots with the changed
-    settings and lists the same channels, with their own fields.
+    writes, so the dump stands in for the chip), the main comes on at DC connect and
+    the head boots with the changed settings and lists the same channels, with their
+    own fields;
+  - power key: a long press sends POWER_OFF, a setting changed just before reaches the
+    main's EEPROM, the head answers SHUTDOWN and the main drops PCON, holds the SUB in
+    reset and idles; a short press leaves it off, a long one brings it back and the
+    head (reset, as its 8 V returns) links and reads the setting back; a supply failure
+    (PDV low) drops PCON without POWER_OFF and the radio comes back on with the supply;
+  - on an EEPROM left by a power-off with the key, the main stays off at DC connect
+    until the key is held.
+QEMU does not model software standby: the main waits in WAIT for the key's IRQ0.
 Screenshots (PNG) and logs go to OUT.
 
 Environment:
@@ -376,6 +385,48 @@ def monitor_out(cmd):
     return " ".join(l.strip() for l in lines)
 
 
+def main_byte(addr):
+    """One byte of the main's address space (an I/O register) through the monitor."""
+    return int(monitor_out(f"xp /1bx {addr:#x}").split()[-1], 16)
+
+
+def main_pc():
+    return monitor_out("info registers").split("pc=")[1].split()[0]
+
+
+def press_key(ms):
+    """Hold the main's power key (P30 low) for ms, on one monitor connection."""
+    m = socket.socket(socket.AF_UNIX)
+    m.connect(MON)
+    time.sleep(0.2)
+    m.sendall(b"qom-set /machine pin-p3 0x82\n")
+    time.sleep(ms / 1000)
+    m.sendall(b"qom-set /machine pin-p3 0x83\n")
+    time.sleep(0.2)
+    m.close()
+    note(f"main power key held {ms} ms")
+
+
+def main_on():
+    """PCON (P55) high: the radio's supply is on."""
+    return bool(main_byte(0x8C025) & 0x20)
+
+
+def main_off_state(label):
+    """PCON low, the SUB held in reset (PH7 low output), the CPU waiting."""
+    pc = main_pc()
+    time.sleep(0.5)
+    off = (not main_on() and main_byte(0x8C011) & 0x80 and not main_byte(0x8C031) & 0x80
+           and main_pc() == pc)
+    note(f"{label}: PCON {main_byte(0x8C025):#04x}, PH DDR/DR {main_byte(0x8C011):#04x}/"
+         f"{main_byte(0x8C031):#04x}, pc {pc}")
+    return bool(off)
+
+
+def link_log(phase):
+    return open(os.path.join(OUT, f"link{phase}.txt")).read().splitlines()
+
+
 def main_sci1_state():
     """SCI1 registers and the ICU request/enable bits of its RXI (vector 219)."""
     return (f"SCI1 SMR..SEMR {monitor_out('xp /8bx 0x88248')} | "
@@ -464,9 +515,17 @@ class Gdb:
             self.lines.put(line)
 
     def run(self, c, timeout=120):
+        self.start(c)
+        return self.wait(c, timeout)
+
+    def start(self, c):
+        """Send a command without waiting for it (continue while the test acts)."""
         self.log.write(f"(gdb) {c}\n")
         self.p.stdin.write(c + "\necho " + self.MARK + "\\n\n")
         self.p.stdin.flush()
+
+    def wait(self, c, timeout=120):
+        """The output of the command sent by start()."""
         out, end = [], time.time() + timeout
         while time.time() < end:
             try:
@@ -783,6 +842,93 @@ def storage_checks(sys_, console, gdb, stock):
     return path
 
 
+def power_checks(console, gdb, phase):
+    """Power key off and on, and a supply failure, on a running radio."""
+    # A setting changed just before the long press: the head's shutdown saves it
+    gdb.run("set var state.settings.brightness = 66")
+    gdb.wait_polls(8)
+    gdb.run("disable 1")
+    gdb.run("break gpsId5100_terminate")          # just after SHUTDOWN is sent
+    mark = len(link_log(phase))
+    gdb.start("continue")
+    press_key(800)
+    gdb.wait("continue", 30)
+    time.sleep(1.0)
+    log = link_log(phase)[mark:]
+    i_off = next((i for i, l in enumerate(log) if "main>head POWER_OFF" in l), None)
+    i_sd = next((i for i, l in enumerate(log) if "head>main SHUTDOWN" in l), None)
+    note("link at the long press: " + " | ".join(l.strip() for l in log
+                                                  if "STATUS" not in l and "TIME" not in l))
+    check("long press: the main sends POWER_OFF, the head answers SHUTDOWN",
+          i_off is not None and i_sd is not None and i_off < i_sd)
+    check("the head's settings flush reaches the main before SHUTDOWN",
+          i_off is not None and i_sd is not None
+          and any("head>main NVM_WRITE" in l for l in log[i_off:i_sd])
+          and any("main>head STORE_RESULT OK" in l for l in log[i_off:i_sd]))
+    check("after SHUTDOWN the main drops PCON, holds the SUB in reset and idles",
+          main_off_state("main after SHUTDOWN"))
+    check("the main's console is silent while off", console.cmd("eest") == "")
+
+    press_key(150)
+    time.sleep(1.0)
+    check("a short press leaves the radio off", main_off_state("main after a short press"))
+
+    press_key(800)
+    time.sleep(2.0)
+    note("main eest after the long press: " + console.cmd("eest"))
+    check("a long press brings the radio back on (PCON high, console answers)",
+          main_on() and "store ok" in console.cmd("eest"))
+
+    # The head's 8 V returns with PCON: reset it, it boots from the main's EEPROM
+    gdb.run("delete 2")
+    gdb.run("set var state.settings.brightness = 1")   # gone with the reset
+    gdb.run("monitor system_reset")
+    gdb.run("enable 1")
+    gdb.wait_polls(80)
+    note(f"head after power-on: linkUp {gdb.value('linkUp')}, "
+         f"brightness {gdb.value('state.settings.brightness')}")
+    check("the head links again after power-on", gdb.value("linkUp") == "true")
+    check("the setting saved by the head's shutdown came back from the main's EEPROM",
+          gdb.num("state.settings.brightness") == 66)
+    gdb.screenshot("09_after_power_key")
+
+    # Supply failure: no handshake, PCON low at once; on again with the supply
+    mark = len(link_log(phase))
+    monitor("qom-set /machine pin-p1 0x00")
+    time.sleep(0.5)
+    check("PDV low: the main drops PCON and idles", main_off_state("main with PDV low"))
+    check("PDV low: no POWER_OFF to the head",
+          not any("POWER_OFF" in l for l in link_log(phase)[mark:]))
+    monitor("qom-set /machine pin-p1 0x02")
+    time.sleep(2.0)
+    check("supply back: the radio comes back on without the key (power state kept)",
+          main_on() and "store ok" in console.cmd("eest"))
+
+
+def dc_connect_off(eeprom):
+    """An EEPROM left by a power-off with the key: off at DC connect until the key."""
+    img = bytearray(open(eeprom, "rb").read())
+    img[0xFF] = 0                                 # what power_off() writes
+    path = os.path.join(OUT, "eeprom_off.bin")
+    open(path, "wb").write(img)
+    run = System(path, "_dc")
+    try:
+        gdb, console = run.gdb, run.console
+        gdb.wait_polls(40)
+        check("DC connect after a power-off by the key: the radio stays off",
+              main_off_state("main at DC connect") and console.cmd("eest") == "")
+        press_key(800)
+        time.sleep(2.0)
+        gdb.wait_polls(120)
+        note(f"head: linkUp {gdb.value('linkUp')}")
+        check("the key brings it on and the head links",
+              main_on() and "store ok" in console.cmd("eest") and gdb.value("linkUp") == "true")
+    except Exception as e:
+        check(f"DC connect phase ran to the end ({e})", False)
+    finally:
+        run.close()
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
@@ -816,6 +962,7 @@ def main():
         try:
             gdb, console = run.gdb, run.console
             gdb.wait_polls(80)
+            check("main came on at DC connect (left on)", main_on())
             note("main eest after restart: " + console.cmd("eest"))
             note(f"head after restart: brightness {gdb.value('state.settings.brightness')}, "
                  f"timezone {gdb.value('state.settings.utc_timezone')}, "
@@ -829,10 +976,12 @@ def main():
             check("head channel list from the main after a restart",
                   channel_names(gdb) == [c["name"] for c in TEST_CODEPLUG])
             channel_fields(gdb, "after restart")
+            power_checks(console, gdb, "_restart")
         except Exception as e:
             check(f"restart phase ran to the end ({e})", False)
         finally:
             run.close()
+        dc_connect_off(eeprom)
 
     failed = [n for n, ok in checks if not ok]
     note(f"RESULT: {len(checks) - len(failed)}/{len(checks)} checks passed")
