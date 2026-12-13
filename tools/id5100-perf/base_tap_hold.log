@@ -1,0 +1,82 @@
+playing MAIN on /dev/cu.usbserial-A603NJ5K @ 38400; Ctrl-C to stop
+HELLO from head (proto 3, fw 1)
+CONFIG cfg#1 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 160 loops/4525 ms, longest 519.4 | busy 12% cycles 100% | input 160x 0.0/0.1 sync 160x 0.1/0.6 paint 1x 457.0/457.0 flush 1x 61.7/61.7 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 4 loops/992 ms, longest 517.6 | busy 52% cycles 100% | input 4x 0.0/0.1 sync 4x 0.4/0.6 paint 1x 455.2/455.2 flush 1x 61.8/61.8 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 561.3 | busy 110% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 488.6/498.8 flush 2x 61.7/61.8 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 566.1 | busy 111% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 493.4/503.9 flush 2x 61.7/62.0 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 570.2 | busy 112% cycles 100% | input 2x 0.1/0.1 sync 2x 0.7/0.7 paint 2x 497.4/507.5 flush 2x 62.1/62.2 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 1 loops/1002 ms, longest 573.8 | busy 103% cycles 100% | input 1x 0.1/0.1 sync 1x 0.6/0.6 paint 2x 482.9/510.9 flush 1x 62.0/62.0 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#2 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 4 loops/1004 ms, longest 540.1 | busy 62% cycles 100% | input 4x 0.3/0.9 sync 4x 0.3/0.6 paint 1x 475.6/475.6 flush 2x 73.1/84.4 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 31 loops/1002 ms, longest 614.0 | busy 61% cycles 100% | input 31x 0.0/0.1 sync 31x 0.0/0.0 paint 1x 551.2/551.2 flush 1x 61.8/61.8 ms (avg/max), 128 rows | event>screen 1x last 613.9 max 613.9 tap 1110.9 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 39.1 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 27.0 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#3 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 8 loops/1004 ms, longest 532.8 | busy 53% cycles 100% | input 8x 0.3/2.0 sync 8x 0.2/1.2 paint 1x 467.4/467.4 flush 1x 62.1/62.1 ms (avg/max), 128 rows | event>screen 1x last 532.8 max 532.8 tap 556.8 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 560.7 | busy 110% cycles 100% | input 2x 0.1/0.1 sync 2x 0.7/0.7 paint 2x 488.4/498.5 flush 2x 61.6/61.8 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 566.3 | busy 111% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 493.6/503.8 flush 2x 61.8/62.0 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 1 loops/1002 ms, longest 571.4 | busy 106% cycles 100% | input 1x 0.1/0.1 sync 1x 0.6/0.6 paint 2x 498.0/508.5 flush 1x 62.1/62.1 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#4 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 2 loops/1004 ms, longest 572.4 | busy 63% cycles 100% | input 2x 0.5/0.9 sync 2x 0.4/0.7 paint 1x 489.1/489.1 flush 2x 73.1/84.1 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 32 loops/1002 ms, longest 614.0 | busy 61% cycles 100% | input 32x 0.0/0.1 sync 32x 0.0/0.0 paint 1x 550.9/550.9 flush 1x 62.0/62.0 ms (avg/max), 128 rows | event>screen 1x last 613.9 max 613.9 tap 1079.9 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 35.1 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 27.0 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#5 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 8 loops/1004 ms, longest 565.9 | busy 56% cycles 100% | input 8x 0.3/2.0 sync 8x 0.3/1.5 paint 1x 500.5/500.5 flush 1x 61.9/61.9 ms (avg/max), 128 rows | event>screen 1x last 565.8 max 565.8 tap 589.9 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 574.9 | busy 109% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 483.4/511.9 flush 2x 61.9/62.1 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 561.8 | busy 110% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 489.3/499.4 flush 2x 61.7/61.8 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 1 loops/1002 ms, longest 567.3 | busy 105% cycles 100% | input 1x 0.1/0.1 sync 1x 0.6/0.6 paint 2x 494.3/504.4 flush 1x 62.1/62.1 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#6 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 2 loops/1004 ms, longest 568.6 | busy 63% cycles 100% | input 2x 0.5/0.9 sync 2x 0.3/0.6 paint 1x 486.6/486.6 flush 2x 72.9/83.6 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 32 loops/1002 ms, longest 613.8 | busy 61% cycles 100% | input 32x 0.0/0.1 sync 32x 0.0/0.0 paint 1x 550.4/550.4 flush 1x 62.4/62.4 ms (avg/max), 128 rows | event>screen 1x last 613.7 max 613.7 tap 1079.7 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 31.1 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 27.0 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#7 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 8 loops/1004 ms, longest 562.2 | busy 56% cycles 100% | input 8x 0.3/2.0 sync 8x 0.2/1.2 paint 1x 496.7/496.7 flush 1x 62.1/62.1 ms (avg/max), 128 rows | event>screen 1x last 562.1 max 562.1 tap 586.1 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 572.4 | busy 112% cycles 100% | input 2x 0.1/0.1 sync 2x 0.7/0.7 paint 2x 498.7/509.5 flush 2x 62.0/62.1 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 574.6 | busy 109% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 483.3/511.7 flush 2x 62.1/62.1 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 1 loops/1002 ms, longest 562.0 | busy 104% cycles 100% | input 1x 0.1/0.1 sync 1x 0.6/0.6 paint 2x 489.2/499.1 flush 1x 62.1/62.1 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#8 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 2 loops/1004 ms, longest 564.1 | busy 63% cycles 100% | input 2x 0.5/0.9 sync 2x 0.3/0.6 paint 1x 482.0/482.0 flush 2x 73.0/84.0 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 32 loops/1002 ms, longest 613.0 | busy 61% cycles 100% | input 32x 0.0/0.1 sync 32x 0.0/0.0 paint 1x 550.3/550.3 flush 1x 61.7/61.7 ms (avg/max), 128 rows | event>screen 1x last 613.0 max 613.0 tap 1070.0 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 30.1 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 40 loops/1002 ms, longest 27.0 | busy 0% cycles 100% | input 40x 0.0/0.1 sync 40x 0.0/0.0 paint 0x 0.0/0.0 flush 0x 0.0/0.0 ms (avg/max), 0 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#9 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 8 loops/1004 ms, longest 557.9 | busy 56% cycles 100% | input 8x 0.3/2.0 sync 8x 0.2/1.2 paint 1x 492.8/492.8 flush 1x 61.8/61.8 ms (avg/max), 128 rows | event>screen 1x last 557.8 max 557.8 tap 561.8 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 567.7 | busy 111% cycles 100% | input 2x 0.1/0.1 sync 2x 0.6/0.6 paint 2x 494.8/504.7 flush 2x 62.0/62.2 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+DEBUG_TAP (5, 5) for 1200 ms
+STATS 19.6608 MHz ws 2 | 2 loops/1002 ms, longest 572.2 | busy 112% cycles 100% | input 2x 0.1/0.1 sync 2x 0.7/0.7 paint 2x 499.1/509.8 flush 2x 61.6/61.7 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 1 loops/1002 ms, longest 575.5 | busy 103% cycles 100% | input 1x 0.1/0.1 sync 1x 0.6/0.6 paint 2x 483.7/512.6 flush 1x 62.0/62.0 ms (avg/max), 128 rows | event>screen 0x last 0.0 max 0.0 ms
+CONFIG cfg#10 FM RX 430.0000 TX 430.0000 MHz bw 25k sql 3 pwr 1000 mW tone rx - tx -
+STATS 19.6608 MHz ws 2 | 2 loops/1004 ms, longest 539.8 | busy 62% cycles 100% | input 2x 0.5/0.9 sync 2x 0.3/0.6 paint 1x 477.2/477.2 flush 2x 72.9/83.9 ms (avg/max), 256 rows | event>screen 0x last 0.0 max 0.0 ms
+STATS 19.6608 MHz ws 2 | 32 loops/1002 ms, longest 613.5 | busy 61% cycles 100% | input 32x 0.0/0.1 sync 32x 0.0/0.0 paint 1x 550.3/550.3 flush 1x 62.1/62.1 ms (avg/max), 128 rows | event>screen 1x last 613.4 max 613.4 tap 1047.4 ms
+Traceback (most recent call last):
+  File "/Users/turnrye/.claude/jobs/271dddd2/tmp/sweep/platform/drivers/id5100_link/id5100_link.py", line 702, in <module>
+    main()
+    ~~~~^^
+  File "/Users/turnrye/.claude/jobs/271dddd2/tmp/sweep/platform/drivers/id5100_link/id5100_link.py", line 696, in main
+    {"play-main": lambda: play_main(a), "play-head": lambda: play_head(a),
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     "enter-loader": lambda: enter_loader(a), "store": lambda: store_cmd(a), "selftest": selftest,
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     "crosscheck": lambda: crosscheck(a.inp, a.out)}[a.cmd]()
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/turnrye/.claude/jobs/271dddd2/tmp/sweep/platform/drivers/id5100_link/id5100_link.py", line 696, in <lambda>
+    {"play-main": lambda: play_main(a), "play-head": lambda: play_head(a),
+                          ~~~~~~~~~^^^
+  File "/Users/turnrye/.claude/jobs/271dddd2/tmp/sweep/platform/drivers/id5100_link/id5100_link.py", line 448, in play_main
+    for mtype, _, body in rx.feed(port.read(512)):
+                                  ~~~~~~~~~^^^^^
+  File "/Users/turnrye/.cache/uv/archive-v0/9LCaGpZr0ClOhGGg/lib/python3.13/site-packages/serial/serialposix.py", line 565, in read
+    ready, _, _ = select.select([self.fd, self.pipe_abort_read_r], [], [], timeout.time_left())
+                  ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

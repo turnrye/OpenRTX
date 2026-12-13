@@ -634,6 +634,7 @@ id5100_head_rtx_src = ['platform/drivers/id5100_link/rtx_ID5100_proxy.c',
 id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/targets/ID5100_head/icom_loader.c',
                    'platform/targets/ID5100_head/hwconfig.c',
+                   'platform/targets/ID5100_head/ui_stats.c',
                    'platform/drivers/display/display_ID5100.c',
                    'platform/drivers/display/id5100_lcd.c',
                    'platform/drivers/backlight/backlight_ID5100.c',
@@ -655,7 +656,10 @@ endforeach
 id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/drivers/display',
                    'platform/drivers/id5100_link']
-id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}
+id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_UI_STATS': ''}
+if get_option('id5100_debug')
+  id5100_head_def += {'CONFIG_ID5100_DEBUG': ''}
+endif
 
 id5100_head_src += stm32f101_src + ui_src
 id5100_head_inc += openrtx_inc + stm32f101_inc

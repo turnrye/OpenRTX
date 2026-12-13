@@ -17,6 +17,8 @@ Each half of the radio can be tested alone:
                    Serves the head's NVM area (settings and VFO) and a codeplug from
                    --store FILE.json (written back when the head changes them; a small
                    demo codeplug without it).
+                   --stats prints the head's UI timing (DEBUG_STATS) every second;
+                   --tap X,Y injects touches (head debug builds, -Did5100_debug=true).
   play-head PORT   The computer stands in for the HEAD. Talks to the main unit (or the
                    QEMU RX610 model via socket://host:port): tunes it from the command
                    line and prints RSSI / squelch / PTT / battery it reports.
@@ -37,9 +39,9 @@ import argparse, json, struct, sys, time
 PROTO_VERSION = 3
 LINK_BAUD = 38400
 HELLO, RTX_CONFIG, PLATFORM, SET_TIME, SHUTDOWN, PING = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
-CPS_READ, CPS_WRITE, NVM_READ, NVM_WRITE = 0x0A, 0x0B, 0x0C, 0x0D
+CPS_READ, CPS_WRITE, NVM_READ, NVM_WRITE, DEBUG_STATS = 0x0A, 0x0B, 0x0C, 0x0D, 0x0E
 HELLO_ACK, RTX_STATUS, M17_INFO, TIME, POWER_OFF, PONG, ENTER_LOADER = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x88
-CPS_RECORD, STORE_RESULT, STORE_STATE, NVM_DATA = 0x8A, 0x8B, 0x8C, 0x8D
+CPS_RECORD, STORE_RESULT, STORE_STATE, NVM_DATA, DEBUG_TAP = 0x8A, 0x8B, 0x8C, 0x8D, 0x8E
 NAMES = {v: k for k, v in globals().items() if isinstance(v, int) and k.isupper() and k not in ("PROTO_VERSION", "LINK_BAUD")}
 CFG_BW, CFG_TX_DISABLE, CFG_PTT_DISABLE, CFG_SCAN = 0x03, 0x04, 0x08, 0x10
 CFG_RX_TONE_EN, CFG_TX_TONE_EN, CFG_TONE_EN = 0x20, 0x40, 0x80
@@ -396,6 +398,32 @@ def pack_datetime(t: time.struct_time) -> bytes:
     return bytes([t.tm_hour, t.tm_min, t.tm_sec, t.tm_wday + 1, t.tm_mday, t.tm_mon, t.tm_year % 100])
 
 
+UI_STAGES = ("input", "sync", "paint", "flush")
+
+
+def unpack_debug_stats(b: bytes) -> dict:
+    """DEBUG_STATS body: the head's UI loop timing over the last window (times in us)."""
+    d = dict(zip(("core_hz", "window_ms", "window_cyc", "loops", "loop_max"), struct.unpack_from("<IHIHI", b)))
+    o = 16
+    for st in UI_STAGES:
+        d[st] = dict(zip(("n", "avg", "max"), struct.unpack_from("<HII", b, o)))
+        o += 10
+    d.update(zip(("rows", "busy", "events", "event_max", "event_last", "tap"), struct.unpack_from("<HIHIII", b, o)))
+    d["flash_acr"] = b[o + 20]
+    return d
+
+
+def describe_debug_stats(d: dict) -> str:
+    ms = lambda us: f"{us / 1000:.1f}"
+    win = max(d["window_ms"], 1)
+    cpu = 100 * d["window_cyc"] / (win * d["core_hz"] / 1000)
+    stages = " ".join(f"{st} {d[st]['n']}x {ms(d[st]['avg'])}/{ms(d[st]['max'])}" for st in UI_STAGES)
+    tap = f" tap {ms(d['tap'])}" if d["tap"] else ""
+    return (f"STATS {d['core_hz'] / 1e6:.4f} MHz ws {d['flash_acr'] & 7} | {d['loops']} loops/{win} ms, longest {ms(d['loop_max'])} | "
+            f"busy {100 * d['busy'] / 1000 / win:.0f}% cycles {cpu:.0f}% | {stages} ms (avg/max), {d['rows']} rows | "
+            f"event>screen {d['events']}x last {ms(d['event_last'])} max {ms(d['event_max'])}{tap} ms")
+
+
 def describe_config(c: dict) -> str:
     bw = "25k" if (c["flags"] & CFG_BW) == 1 else "12.5k"
     tone = lambda en, v: f"{v / 10:.1f}" if en else "-"
@@ -412,6 +440,8 @@ def open_port(url: str):
 def play_main(args):
     port, rx, seq = open_port(args.port), Rx(), 0
     applied, t_status, t_time, rssi = 0, 0.0, 0.0, -130
+    taps = [tuple(int(v) for v in t.split(",")) for t in args.tap or []]
+    t_tap, n_tap = time.monotonic() + args.tap_every, 0
     store = Store(args.store)
     print(f"playing MAIN on {args.port} @ {LINK_BAUD}; Ctrl-C to stop")
     while True:
@@ -434,7 +464,14 @@ def play_main(args):
                 print("SHUTDOWN requested")
             elif mtype == PING:
                 port.write(frame(PONG, seq, struct.pack("<IHH", int(time.monotonic() * 1000) & 0xFFFFFFFF, rx.crc_errors, 0))); seq += 1
+            elif mtype == DEBUG_STATS and args.stats:
+                print(describe_debug_stats(unpack_debug_stats(body)), flush=True)
         now = time.monotonic()
+        if taps and now >= t_tap:
+            x, y = taps[n_tap % len(taps)]
+            t_tap, n_tap = now + args.tap_every, n_tap + 1
+            port.write(frame(DEBUG_TAP, seq, struct.pack("<HHH", x, y, args.tap_hold))); seq += 1
+            print(f"DEBUG_TAP ({x}, {y}) for {args.tap_hold} ms", flush=True)
         if now - t_status >= 0.1:
             t_status, rssi = now, (rssi + 2 if rssi < -50 else -130)
             flags = (ST_SQL_OPEN if rssi > -110 else 0) | (ST_PTT if args.ptt else 0)
@@ -640,6 +677,11 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     pm = sub.add_parser("play-main"); pm.add_argument("port"); pm.add_argument("--ptt", action="store_true")
     pm.add_argument("--store", help="NVM area + codeplug JSON (see `store dump`); demo codeplug if omitted")
+    pm.add_argument("--stats", action="store_true", help="print the head's DEBUG_STATS (UI timing) every second")
+    pm.add_argument("--tap", action="append", metavar="X,Y",
+                    help="inject a touch at X,Y (head debug builds); repeat to cycle through several")
+    pm.add_argument("--tap-every", type=float, default=2.0, metavar="S", help="seconds between injected taps (2)")
+    pm.add_argument("--tap-hold", type=int, default=80, metavar="MS", help="how long an injected tap is held (80 ms)")
     so = sub.add_parser("store"); so.add_argument("port"); so.add_argument("action", choices=["show", "dump", "load"])
     so.add_argument("file", nargs="?")
     ph = sub.add_parser("play-head"); ph.add_argument("port")

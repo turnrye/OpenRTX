@@ -16,6 +16,10 @@
 #include "rtx_ID5100_proxy.h"
 #include "store_ID5100_head.h"
 #include "icom_loader.h"
+#include "ui_stats_ID5100.h"
+#ifdef CONFIG_ID5100_DEBUG
+#include "drivers/touch/touch_ID5100.h"
+#endif
 
 /*
  * rtx stage of the ID-5100 head: the radio runs on the main unit, this file
@@ -28,6 +32,7 @@ enum {
     CFG_RESEND_MS = 500,
     VOLUME_PERIOD_MS = 100,
     LINK_TIMEOUT_MS = 2000,
+    STATS_PERIOD_MS = 1000,
     POLL_MS = 5,
     FW_VERSION = 1,
 };
@@ -57,6 +62,7 @@ static long long cfgSentAt;
 
 static uint8_t volume = 0xFF;
 static long long volumeAt;
+static long long statsAt;
 
 static bool sqlOpen;
 static rssi_t rssi = -121;
@@ -210,6 +216,16 @@ static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
         case LINK_ENTER_LOADER:
             icomLoader_enter();
             break;
+
+#ifdef CONFIG_ID5100_DEBUG
+        case LINK_DEBUG_TAP:
+            if (len < LINK_DEBUG_TAP_LEN)
+                break;
+
+            touch_inject(link_get16(body), link_get16(body + 2),
+                         link_get16(body + 4));
+            break;
+#endif
 
         default:
             break;
@@ -386,6 +402,13 @@ void rtx_task()
             }
 
             volumeAt = now;
+        }
+
+        if ((now - statsAt) >= STATS_PERIOD_MS) {
+            /* Static: the rtx thread has a small stack */
+            static uint8_t body[LINK_DEBUG_STATS_LEN];
+            sendFrame(LINK_DEBUG_STATS, body, uiStats_report(body));
+            statsAt = now;
         }
     }
 

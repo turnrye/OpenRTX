@@ -15,6 +15,7 @@
 #include "core/event.h"
 #include "core/input.h"
 #include "core/graphics.h"
+#include "core/ui_stats.h"
 #include "interfaces/delays.h"
 #include "interfaces/display.h"
 #include "interfaces/keyboard.h"
@@ -41,6 +42,7 @@
 #include "app/ViewSlot.hpp"
 #include "views/VolumeOverlayView.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 using namespace ortxui;
@@ -105,8 +107,8 @@ static constexpr uint32_t CLICK_KEYS = KBD_CHAR_MASK | KEY_ENTER | KEY_ESC
 /**
  * Draw the screen and send it to the display: in one go, or a band at a time
  * on targets drawing in bands, each band drawing everything and keeping what
- * lands in it. Bands clear of the rows to draw are left as the display has
- * them.
+ * lands in it. Only the rows to draw are cleared, drawn and sent; the others
+ * are left as the display has them.
  *
  * @param paint: draws the screen content with the DrawCtx it is given.
  * @param top: first row to draw.
@@ -116,17 +118,26 @@ template <typename Paint>
 static void drawScreen(Paint paint, int16_t top = 0, int16_t bottom = INT16_MAX)
 {
     for (uint16_t y = 0; y < GFX_SCREEN_HEIGHT; y += GFX_BAND_ROWS) {
-        if ((static_cast<int32_t>(y) + GFX_BAND_ROWS <= top) || (y >= bottom))
+        const int32_t first = std::max<int32_t>(y, top);
+        const int32_t end =
+            std::min<int32_t>({ static_cast<int32_t>(y) + GFX_BAND_ROWS, bottom,
+                                static_cast<int32_t>(GFX_SCREEN_HEIGHT) });
+        if (first >= end)
             continue;
 
         gfx_beginBand(y);
-        const Rect band = { 0, static_cast<int16_t>(y),
+        const Rect rows = { 0, static_cast<int16_t>(first),
                             static_cast<uint16_t>(GFX_SCREEN_WIDTH),
-                            GFX_BAND_ROWS };
-        DrawCtx d(band);
+                            static_cast<uint16_t>(end - first) };
+        uiStats_begin(UI_STAGE_PAINT);
+        DrawCtx d(rows);
         d.clearScreen(Sem::Background);
         paint(d);
-        gfx_render();
+        uiStats_end(UI_STAGE_PAINT, 0);
+        uiStats_begin(UI_STAGE_FLUSH);
+        gfx_renderRows(static_cast<uint16_t>(first),
+                       static_cast<uint16_t>(end));
+        uiStats_end(UI_STAGE_FLUSH, static_cast<uint16_t>(end - first));
     }
 }
 
@@ -513,6 +524,8 @@ static bool handleTouch(long long now, bool *sync_rtx)
     if (!gesture.update(touched, { point.x, point.y }, ev))
         return false;
 
+    uiStats_event();
+
     if (exitStandby(now))
         return true;
 
@@ -664,6 +677,8 @@ static void handleTick(long long now, bool *sync_rtx)
             return;
         }
 #endif
+        if (key)
+            uiStats_event();
         if (key && !filterKey(msg, now))
             return;
 
@@ -706,8 +721,10 @@ static void updatePttGate(bool *sync_rtx)
 
 extern "C" void ui_updateFSM(bool *sync_rtx)
 {
+    uiStats_begin(UI_STAGE_INPUT);
     handleTick(getTick(), sync_rtx);
     updatePttGate(sync_rtx);
+    uiStats_end(UI_STAGE_INPUT, 0);
 }
 
 extern "C" void ui_updateGUI()
@@ -729,7 +746,9 @@ extern "C" void ui_updateGUI()
     if (view == nullptr)
         return;
 
+    uiStats_begin(UI_STAGE_SYNC);
     view->syncFromState(lastState);
+    uiStats_end(UI_STAGE_SYNC, 0);
 
     Screen &screen = view->screen();
     if (!screen.dirty())
