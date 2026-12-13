@@ -1,4 +1,10 @@
 /*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
  * ID-5100 LCD driver test firmware (Cortex-M3 / lm3s6965evb).
  *
  * Implements the five board primitives the driver calls, logging the
