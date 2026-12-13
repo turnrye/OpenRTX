@@ -35,8 +35,8 @@ static void Default_Handler(void)
 /* Only the first few vector-table entries matter for this harness. */
 __attribute__((section(".isr_vector"),
                used)) void (*const g_vectors[])(void) = {
-    (void (*)(void)) & _estack, /* 0x00: initial SP */
-    Reset_Handler,              /* 0x04: reset */
-    Default_Handler,            /* NMI */
-    Default_Handler,            /* HardFault */
+    (void (*)(void))&_estack, /* 0x00: initial SP */
+    Reset_Handler,            /* 0x04: reset */
+    Default_Handler,          /* NMI */
+    Default_Handler,          /* HardFault */
 };
