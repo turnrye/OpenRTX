@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Host tests of the head <-> main link: framing and messages (C and Python,
 # each decoding the other's frames) and the head's settings/codeplug records.
 set -e
