@@ -85,6 +85,7 @@ struct MultiTapTable {
     const char *keys[KEY_COUNT]; ///< Characters of each key, in tap order
 };
 
+// clang-format off
 /** Callsign: uppercase only, digit last in each group. */
 constexpr MultiTapTable MTAP_CALLSIGN = { {
     kbdSpaceOnHash() ? "0" : "0 ", /* 0, and space unless on '#' */
@@ -93,6 +94,7 @@ constexpr MultiTapTable MTAP_CALLSIGN = { {
     "",                            /* '*' deletes */
     kbdSpaceOnHash() ? " " : "",   /* '#' is space where printed so */
 } };
+// clang-format on
 
 /** Free text: lowercase first, then the digit, then uppercase. */
 constexpr MultiTapTable MTAP_TEXT = { {
