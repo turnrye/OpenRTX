@@ -34,7 +34,7 @@ enum storeStatus {
  */
 struct storeHeader {
     uint32_t magic;   ///< Must be 0x584E504F ("OPNX")
-    uint16_t length;  ///< Total length of the structure (incl. header)
+    uint16_t length;  ///< Length of the settings (excl. header)
     uint16_t counter; ///< Free-running counter
     uint16_t crc;     ///< Checksum of the structure (crc field set to 0)
 } __attribute__((packed));
@@ -92,13 +92,18 @@ static void printSettings(struct settings *settings)
 }
 #endif
 
-static uint16_t settingsCrc16(const struct settingsStore *store)
+static uint16_t storeCrc16(const struct settingsStore *store, size_t len)
 {
     struct settingsStore tmp;
     memcpy(&tmp, store, sizeof(struct settingsStore));
 
     tmp.header.crc = 0;
-    return crc_ccitt(&tmp, tmp.header.length);
+    return crc_ccitt(&tmp, len);
+}
+
+static uint16_t settingsCrc16(const struct settingsStore *store)
+{
+    return storeCrc16(store, sizeof(struct storeHeader) + store->header.length);
 }
 
 static void initStore(struct settingsStore *store)
@@ -122,6 +127,7 @@ static void updateStore(struct settingsStore *store,
 static int readAndCheckStore(const uint32_t dev, const uint32_t part,
                              struct settingsStore *store)
 {
+    int status = STORE_VALID;
     int ret = nvm_read(dev, part, 0, store, sizeof(struct settingsStore));
     if (ret)
         return STORE_INVALID;
@@ -132,8 +138,14 @@ static int readAndCheckStore(const uint32_t dev, const uint32_t part,
     if (store->header.length > sizeof(struct settings))
         return STORE_INVALID;
 
-    if (store->header.crc != settingsCrc16(store))
-        return STORE_INVALID;
+    // Stores written before the CRC covered the whole of the settings: keep
+    // them and rewrite them with the new CRC.
+    if (store->header.crc != settingsCrc16(store)) {
+        if (store->header.crc != storeCrc16(store, store->header.length))
+            return STORE_INVALID;
+
+        status = STORE_STALE;
+    }
 
     if (store->header.length < sizeof(struct settings)) {
         size_t diff = sizeof(struct settings) - store->header.length;
@@ -144,7 +156,7 @@ static int readAndCheckStore(const uint32_t dev, const uint32_t part,
         return STORE_STALE;
     }
 
-    return STORE_VALID;
+    return status;
 }
 
 static int loadSettings(struct settingsStorage *s)
