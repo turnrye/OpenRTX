@@ -22,13 +22,13 @@ void audio_terminate()
 
 void audio_connect(const enum AudioSource source, const enum AudioSink sink)
 {
-    if(source == SOURCE_RTX && sink == SINK_SPK)
+    if (source == SOURCE_RTX && sink == SINK_SPK)
         Radio::instance().receiver(Band::A).setAudio(true);
 }
 
 void audio_disconnect(const enum AudioSource source, const enum AudioSink sink)
 {
-    if(source == SOURCE_RTX && sink == SINK_SPK)
+    if (source == SOURCE_RTX && sink == SINK_SPK)
         Radio::instance().receiver(Band::A).setAudio(false);
 }
 
@@ -37,7 +37,7 @@ bool audio_checkPathCompatibility(const enum AudioSource p1Source,
                                   const enum AudioSource p2Source,
                                   const enum AudioSink p2Sink)
 {
-    (void) p1Source;
-    (void) p2Source;
+    (void)p1Source;
+    (void)p2Source;
     return p1Sink != p2Sink;
 }

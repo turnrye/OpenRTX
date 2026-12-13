@@ -18,13 +18,12 @@
 namespace id5100
 {
 
-static constexpr size_t SUB_REGS      = 0x1F;  ///< Registers 0x00..0x1E.
+static constexpr size_t SUB_REGS = 0x1F; ///< Registers 0x00..0x1E.
 static constexpr size_t SUB_FRAME_MAX = 2 + 2 * SUB_REGS + 1;
 
-enum class Band : uint8_t
-{
-    A = 0,  ///< Left receiver, PLL A (also VHF TX).
-    B = 1   ///< Right receiver, PLL B (also UHF TX).
+enum class Band : uint8_t {
+    A = 0, ///< Left receiver, PLL A (also VHF TX).
+    B = 1  ///< Right receiver, PLL B (also UHF TX).
 };
 
 /**
@@ -101,14 +100,17 @@ public:
      * @param idx: register index.
      * @return value.
      */
-    uint8_t reg(size_t idx) const { return regs[idx]; }
+    uint8_t reg(size_t idx) const
+    {
+        return regs[idx];
+    }
 
 private:
     void put32(size_t idx, uint32_t v);
 
     uint8_t regs[SUB_REGS];
     uint8_t shadow[SUB_REGS];
-    bool    shadowValid;
+    bool shadowValid;
 };
 
 /**
@@ -143,6 +145,6 @@ void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
  */
 bool txAllowed(uint32_t hz);
 
-}  // namespace id5100
+} // namespace id5100
 
-#endif  // ID5100_SUB_HPP
+#endif // ID5100_SUB_HPP
