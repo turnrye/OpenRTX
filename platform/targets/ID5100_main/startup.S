@@ -22,6 +22,36 @@
 #define BOOT_LOADER_ENTRY 0xFFFFC650   /* boot-block loader branch        */
 #define RECOVERY_MAGIC    0x4C4F4144   /* "LOAD": app asked for the loader */
 
+/* [DATA] break: PC6 = RxD5 = RX232, the MAX3221 (IC318) output. It runs from
+ * 3VS, which PCON (P55) switches, and inverts: RS-232 idle (or an open jack)
+ * reads 1, a break (TX at space) reads 0. A poll is 4 instructions, so at
+ * least 4 ICLK (49.152 MHz), more with the I/O read: BREAK_MIN >= 200 ms,
+ * BREAK_WAIT >= 120 s.                                                     */
+#define P1_PORT    0x0008C041          /* bit 1: PDV, 1 = supply OK        */
+#define P5_DDR     0x0008C005          /* bit 5: PCON; P5.DR at +0x20      */
+#define PC_PORT    0x0008C04C          /* bit 6: RxD5                      */
+#define BREAK_MIN  2457600             /* polls low before it counts       */
+#define BREAK_WAIT 1474560000          /* polls waiting for the release    */
+
+/* Recovery runs before any of our code, so it must not depend on it. Two waits
+ * make that true on a cold power-up, where the CPU comes out of reset before
+ * the supply says it is good and before the RS-232 receiver has power:
+ *
+ *  - PDV (IC324, 4.2 V detector) rises later than RES# (IC308, on CPU3.3V)
+ *    releases, so a plain "PDV low means supply failing" test skipped the break
+ *    check on every cold start and locked the diagnostic image out.
+ *  - 3VS, and with it the MAX3221, takes a few ms to rise after PCON goes high,
+ *    so the first PC6 sample was meaningless.
+ *
+ * PDV_WAIT is at least 100 ms (4 ICLK a poll, plus the I/O read). RAIL_SETTLE
+ * is 50-100 ms (a 2-instruction loop at 2-4 ICLK), far more than 3VS and the
+ * MAX3221's charge pump need. The PDV wait is deliberately short: on a cold start PDV follows the supply within
+ * milliseconds, so the wait usually ends at once, while after a supply failure
+ * (PDV low and staying low) the CPU must not spin on the super-cap, which is
+ * what carries it into standby. */
+#define PDV_WAIT   1228800             /* ~100 ms for PDV to rise          */
+#define RAIL_SETTLE 1228800            /* loops for 3VS after PCON on      */
+
 /* ---------------------------------------------------------------------- */
 /* Interrupt table (INTB), 256 weak entries: define isr_vector_N in C.    */
 /* ---------------------------------------------------------------------- */
@@ -114,9 +144,52 @@ _PowerON_Reset:
 	bne	1f
 	mov.l	#0, r2
 	mov.l	r2, [r1]
-	mov.l	#BOOT_LOADER_ENTRY, r1
-	jmp	r1
+	bra	9f
 1:
+	/* Recovery from the PC, before any of our code can hang: [DATA] held
+	 * in break from reset for BREAK_MIN polls, then let go.
+	 *
+	 * Wait for PDV rather than treating it as "supply failing": at a cold
+	 * power-up RES# releases first and PDV follows, and skipping the check
+	 * then is what locks a build out. Bounded, so a real supply failure
+	 * still reaches the application as before. */
+	mov.l	#P1_PORT, r1
+	mov.l	#PDV_WAIT, r3
+8:	btst	#1, [r1].b
+	bne	12f			/* supply OK: carry on */
+	sub	#1, r3
+	bne	8b
+	bra	10f			/* still failing: the loader would stall */
+12:
+	/* PCON on, then let 3VS rise before trusting the receiver's output. */
+	mov.l	#P5_DDR, r1
+	bset	#5, 0x20[r1].b
+	bset	#5, [r1].b
+	mov.l	#RAIL_SETTLE, r3
+13:	sub	#1, r3
+	bne	13b
+	/* The break must read low on every sample of the window. Any high
+	 * sample means no break: boot the application. Deciding on a single
+	 * low sample instead would send a radio to the loader on one glitch
+	 * at power-up; the rail settle above is what keeps an early high
+	 * reading from cutting a real break short. */
+	mov.l	#PC_PORT, r2
+	mov.l	#BREAK_MIN, r3
+6:	btst	#6, [r2].b
+	bne	11f			/* idle (or released): no break, boot */
+	sub	#1, r3
+	bne	6b
+	mov.l	#BREAK_WAIT, r3
+7:	btst	#6, [r2].b
+	bne	9f			/* released: loader, SCI5 sees no break */
+	sub	#1, r3
+	bne	7b
+11:	bclr	#5, 0x20[r1].b		/* PCON off again, as after reset */
+	bclr	#5, [r1].b
+	bra	10f
+9:	mov.l	#BOOT_LOADER_ENTRY, r1
+	jmp	r1
+10:
 	/* Copy .data from its flash load image to RAM. */
 	mov.l	#__data_start, r1
 	mov.l	#__data_load, r2
