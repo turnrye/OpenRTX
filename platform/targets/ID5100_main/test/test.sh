@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Host tests of the main unit's EEPROM driver and settings/codeplug store.
 set -e
 here=$(dirname "$0")
