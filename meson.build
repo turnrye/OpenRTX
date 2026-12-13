@@ -708,6 +708,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/main.cpp',
                    'platform/targets/ID5100_main/peer_main.cpp',
                    'platform/targets/ID5100_main/console.cpp',
+                   'platform/targets/ID5100_main/console_diag.c',
                    'platform/targets/ID5100_main/store.c',
                    'platform/targets/ID5100_main/power.cpp',
                    'platform/drivers/NVM/M24M02.c',
@@ -743,6 +744,9 @@ id5100_main_def = {'PLATFORM_ID5100_MAIN': '', 'CONFIG_PEER_RADIO': '',
                    'CONFIG_PEER_LINKS': '1'} + peer_def
 if get_option('id5100_tx')
   id5100_main_def += {'CONFIG_ID5100_TX': ''}
+endif
+if get_option('id5100_console_diag')
+  id5100_main_def += {'ID5100_CONSOLE_DIAG': ''}
 endif
 
 id5100_main_src += rx610_src
