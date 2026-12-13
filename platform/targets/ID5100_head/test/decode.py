@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Decode + validate the ID-5100 LCD semihosting stream.
 
 Run with:  python3 -I decode.py stream.txt

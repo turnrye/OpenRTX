@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build + run the ID-5100 LCD driver test firmware on QEMU Cortex-M3,
 # capture the semihosting stream, then decode + validate it.
 #

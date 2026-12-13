@@ -1,3 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 /* Minimal linker script for lm3s6965evb (Cortex-M3).
  * Flash @ 0x0 (256K), SRAM @ 0x20000000 (64K). */
 MEMORY
