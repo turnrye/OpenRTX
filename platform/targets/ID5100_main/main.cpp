@@ -61,8 +61,16 @@ static void *rtxThread(void *arg)
     return nullptr;
 }
 
+#ifdef ID5100_CONSOLE_DIAG
+/** Diagnostic probe: see console_diag.c. Never returns. */
+extern "C" void console_diag(void);
+#endif
+
 int main()
 {
+#ifdef ID5100_CONSOLE_DIAG
+    console_diag();
+#endif
     // The power state at DC connect is in the store
     store_init(&storeEeprom);
     power_init();
