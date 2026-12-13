@@ -1,4 +1,10 @@
 /*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
  * Bare-metal Cortex-M3 startup for lm3s6965evb.
  * Minimal vector table (initial SP + reset handler), .data/.bss init,
  * then jump to main(). -nostdlib, no libc.
