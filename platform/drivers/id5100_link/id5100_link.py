@@ -176,7 +176,7 @@ def nvm_settings(nvm: bytes):
         if magic != SETTINGS_MAGIC or not 20 <= length <= 0x80 - 10:
             continue
         hdr = nvm[off:off + 8] + b"\0\0" + nvm[off + 10:off + 10 + length]
-        if crc_ccitt(hdr[:length]) != crc:                     # as settingsCrc16(): length bytes from the header
+        if crc not in (crc_ccitt(hdr), crc_ccitt(hdr[:length])):  # as readAndCheckStore(): whole store, or the old CRC
             continue
         if best is None or counter > best[0]:
             best = (counter, nvm[off + 10:off + 10 + length])
@@ -589,7 +589,7 @@ def selftest():
     nvm = bytearray(b"\xff" * NVM_SIZE)
     sett = struct.pack("<BBBb12sI", 37, 0x87, 0, -12, b"K0RET", 6 | 5 << 4 | 1 << 9 | 1 << 13 | 1 << 14)
     hdr = struct.pack("<IHHH", SETTINGS_MAGIC, len(sett), 4, 0) + sett
-    nvm[NVM_SETTINGS_B:NVM_SETTINGS_B + len(hdr)] = hdr[:8] + struct.pack("<H", crc_ccitt(hdr[:len(sett)])) + sett
+    nvm[NVM_SETTINGS_B:NVM_SETTINGS_B + len(hdr)] = hdr[:8] + struct.pack("<H", crc_ccitt(hdr)) + sett
     vfo = struct.pack("<H", CPS_VERSION) + pack_channel(DEMO_STORE["channels"][3])
     for i in range(10):
         sl = vfo[16 * i:16 * (i + 1)]
