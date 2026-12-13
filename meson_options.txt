@@ -5,4 +5,5 @@ option('test_version', type : 'string', value : '', description : 'Version strin
 option('gfx_band_rows', type : 'integer', min : 0, max : 128, value : 0, description : 'Draw the colour emulator screen in bands of this many rows, as the colour radios do, instead of in a framebuffer (0)')
 option('id5100_stock_image', type : 'string', value : '', description : 'ID-5100 main unit: stock MAIN image (1 MB) whose boot block is spliced into openrtx_id5100_main_full.bin')
 option('id5100_tx', type : 'boolean', value : false, description : 'ID-5100 main unit: build the transmit path (default receive only)')
+option('id5100_console_diag', type : 'boolean', value : false, description : 'ID-5100 main unit: build the [DATA] console diagnostic probe (never returns; not a radio)')
 option('id5100_debug', type : 'boolean', value : false, description : 'ID-5100 head: UI timing stats (DEBUG_STATS) and the link debug messages (DEBUG_TAP injects a touch)')
