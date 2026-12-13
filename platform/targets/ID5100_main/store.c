@@ -13,20 +13,27 @@
 
 #define HDR_A 0x00000u
 #define HDR_B 0x00100u
-#define SET_A 0x00200u
-#define SET_B 0x00300u
+#define NVM_BASE 0x00200u
 #define CH_BASE 0x00400u
-#define CT_BASE 0x20400u
-#define BK_BASE 0x28400u
-#define CH_SLOT 128u
-#define CT_SLOT 64u
+#define CT_BASE 0x28400u
+#define BK_BASE 0x2AC00u
+#define CH_SLOT 160u
+#define CT_SLOT 40u
 #define BK_SLOT 512u
 #define SLOT_HEAD 10u /* tag, seq, len */
 #define SLOT_MAX (256u - SLOT_HEAD - 2u)
 #define HDR_LEN 8u
 
 static const uint8_t TAG_HDR[4] = { 'O', 'R', 'T', 'X' };
-static const uint8_t TAG_SET[4] = { 'O', 'R', 'T', 'S' };
+
+/* The layout must fill the area and no more */
+_Static_assert(CH_BASE + STORE_CH_MAX * CH_SLOT == CT_BASE, "channels");
+_Static_assert(CT_BASE + STORE_CT_MAX * CT_SLOT == BK_BASE, "contacts");
+_Static_assert(BK_BASE + STORE_B_MAX * BK_SLOT == STORE_AREA_END, "banks");
+_Static_assert(NVM_BASE + LINK_NVM_SIZE == CH_BASE, "NVM area");
+_Static_assert(CH_SLOT >= LINK_CPS_CHANNEL_LEN, "channel slot");
+_Static_assert(CT_SLOT >= LINK_CPS_CONTACT_LEN, "contact slot");
+_Static_assert(BK_SLOT >= LINK_CPS_BANK_MAX_LEN, "bank slot");
 
 /** One of the two copies of a dual-slot record. */
 struct slot {
@@ -38,13 +45,11 @@ struct slot {
 static const struct storeIo *io;
 static uint8_t state;
 static uint16_t gen;
-static uint16_t counts[3]; /* channels, contacts, banks */
+static uint16_t counts[3];         /* channels, contacts, banks */
 static uint32_t hdrSeq;
-static uint32_t hdrNext;   /* address of the older header slot */
-static uint32_t setSeq;
-static uint32_t setNext;
-static uint8_t settings[SLOT_MAX];
-static uint16_t settingsLen; /* 0: none */
+static uint32_t hdrNext;           /* address of the older header slot */
+static uint8_t nvm[LINK_NVM_SIZE]; /* the head's NVM area, as in the EEPROM */
+static bool nvmWritten;            /* the area holds something */
 static uint8_t page[256];
 
 static uint32_t get32(const uint8_t *p)
@@ -134,6 +139,13 @@ static int pickSlot(uint32_t a, uint32_t b, const uint8_t *tag,
     return 0;
 }
 
+/** Forget the NVM area held in RAM. */
+static void nvmBlank()
+{
+    memset(nvm, 0xFF, sizeof(nvm));
+    nvmWritten = false;
+}
+
 void store_reload()
 {
     struct slot s;
@@ -142,8 +154,6 @@ void store_reload()
     counts[0] = counts[1] = counts[2] = 0;
     hdrSeq = 0;
     hdrNext = HDR_A;
-    setSeq = 0;
-    setNext = SET_A;
     gen++;
 
     if (pickSlot(HDR_A, HDR_B, TAG_HDR, &s, &hdrNext) < 0) {
@@ -170,24 +180,23 @@ void store_reload()
     if (counts[2] > STORE_B_MAX)
         counts[2] = STORE_B_MAX;
 
-    state = LINK_STORE_OK;
-    settingsLen = 0;
-    if (pickSlot(SET_A, SET_B, TAG_SET, &s, &setNext) < 0) {
+    if (io->read(NVM_BASE, nvm, sizeof(nvm)) < 0) {
+        nvmBlank();
         state = LINK_STORE_FAILED;
         return;
     }
 
-    if (s.valid) {
-        setSeq = s.seq;
-        settingsLen = s.len;
-        memcpy(settings, &page[SLOT_HEAD], s.len);
-    }
+    nvmWritten = false;
+    for (size_t i = 0; i < sizeof(nvm); i++)
+        nvmWritten |= (nvm[i] != 0xFF);
+
+    state = LINK_STORE_OK;
 }
 
 void store_init(const struct storeIo *eeprom)
 {
     io = eeprom;
-    settingsLen = 0;
+    nvmBlank();
     store_reload();
 }
 
@@ -222,7 +231,6 @@ static int writeHeader(const uint16_t *c)
 
 int store_format()
 {
-    static const uint8_t none[4] = { 0, 0, 0, 0 };
     static const uint16_t zero[3] = { 0, 0, 0 };
 
     /* Newest seq of either header copy, valid or not, so ours wins */
@@ -234,57 +242,58 @@ int store_format()
             hdrSeq = get32(&page[4]);
     }
 
-    /* Both copies, so an older valid one can never come back */
+    /* Both copies, so an older valid one can never come back; then the NVM
+     * area held in RAM, blank if the head sent none */
     int ret = writeHeader(zero);
     if (ret == 0)
         ret = writeHeader(zero);
     if (ret == 0)
-        ret = io->write(SET_A, none, sizeof(none));
-    if (ret == 0)
-        ret = io->write(SET_B, none, sizeof(none));
+        ret = io->write(NVM_BASE, nvm, sizeof(nvm));
     if (ret < 0)
         return ret;
-
-    if (settingsLen > 0) {
-        ret = writeSlot(SET_A, TAG_SET, 1, settings, settingsLen);
-        if (ret < 0)
-            return ret;
-    }
 
     /* Read back what was written, as a power-up would */
     store_reload();
     return (state == LINK_STORE_OK) ? 0 : -EIO;
 }
 
-size_t store_settingsGet(uint8_t *body)
+static bool nvmRange(uint16_t offset, uint16_t len)
 {
-    body[0] = (settingsLen > 0) ? LINK_ST_OK : LINK_ST_NOT_FOUND;
-    body[1] = state;
-    memcpy(&body[2], settings, settingsLen);
-    return 2u + settingsLen;
+    return (len > 0) && ((uint32_t)offset + len <= LINK_NVM_SIZE);
 }
 
-uint8_t store_settingsPut(const uint8_t *data, size_t n)
+size_t store_nvmRead(uint16_t offset, uint16_t len, uint8_t *body)
 {
-    if ((n == 0) || (n > LINK_SETTINGS_MAX))
+    if (nvmRange(offset, len) == false) {
+        link_pack_nvm_data(LINK_ST_BAD_REQUEST, state, offset, body);
+        return LINK_NVM_DATA_HDR_LEN;
+    }
+
+    link_pack_nvm_data(nvmWritten ? LINK_ST_OK : LINK_ST_NOT_FOUND, state,
+                       offset, body);
+    memcpy(&body[LINK_NVM_DATA_HDR_LEN], &nvm[offset], len);
+    return LINK_NVM_DATA_HDR_LEN + len;
+}
+
+uint8_t store_nvmWrite(uint16_t offset, const uint8_t *data, uint16_t len)
+{
+    if (nvmRange(offset, len) == false)
         return LINK_ST_BAD_REQUEST;
 
     if (state != LINK_STORE_OK) {
-        memcpy(settings, data, n);
-        settingsLen = (uint16_t)n;
+        memcpy(&nvm[offset], data, len);
+        nvmWritten = true;
         return LINK_ST_NOT_INIT;
     }
 
-    if ((n == settingsLen) && (memcmp(settings, data, n) == 0))
+    if (nvmWritten && (memcmp(&nvm[offset], data, len) == 0))
         return LINK_ST_OK;
 
-    if (writeSlot(setNext, TAG_SET, setSeq + 1, data, (uint16_t)n) < 0)
+    if (io->write(NVM_BASE + offset, data, len) < 0)
         return LINK_ST_IO_ERROR;
 
-    setSeq++;
-    setNext = (setNext == SET_A) ? SET_B : SET_A;
-    memcpy(settings, data, n);
-    settingsLen = (uint16_t)n;
+    memcpy(&nvm[offset], data, len);
+    nvmWritten = true;
     return LINK_ST_OK;
 }
 

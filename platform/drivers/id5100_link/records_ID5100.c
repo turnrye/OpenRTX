@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Settings and codeplug records of the ID-5100 head, see records_ID5100.h.
+ * Codeplug records of the ID-5100 head, see records_ID5100.h.
  */
 
 #include <string.h>
@@ -57,6 +57,9 @@ void rec_packChannel(const channel_t *c, uint8_t *b)
     b[90] = (uint8_t)(c->m17.mode | (c->m17.encr << 4));
     b[91] = c->m17.gps_mode;
     put16(&b[92], c->m17.contact_index);
+    memcpy(&b[94], c->m17_dest, sizeof(c->m17_dest));
+    memcpy(&b[104], c->M17_meta_text, sizeof(c->M17_meta_text));
+    b[157] = c->sqlLevel;
 }
 
 void rec_unpackChannel(const uint8_t *b, channel_t *c)
@@ -83,6 +86,9 @@ void rec_unpackChannel(const uint8_t *b, channel_t *c)
     c->m17.encr = b[90] >> 4;
     c->m17.gps_mode = b[91];
     c->m17.contact_index = get16(&b[92]);
+    memcpy(c->m17_dest, &b[94], sizeof(c->m17_dest));
+    memcpy(c->M17_meta_text, &b[104], sizeof(c->M17_meta_text));
+    c->sqlLevel = b[157];
 }
 
 /* The info block goes through the M17 view, which covers all six bytes */
@@ -98,67 +104,4 @@ void rec_unpackContact(const uint8_t *b, contact_t *c)
     memcpy(c->name, &b[0], CPS_STR_SIZE);
     c->mode = b[32];
     memcpy(c->info.m17.address, &b[33], 6);
-}
-
-void rec_packSettings(const struct settings *s, const channel_t *vfo,
-                      uint8_t *b)
-{
-    b[0] = REC_SETTINGS_VERSION;
-
-    uint8_t *p = &b[1];
-    p[0] = s->brightness;
-    p[1] = s->contrast;
-    p[2] = vfo->sqlLevel;
-    p[3] = s->voxLevel;
-    p[4] = (uint8_t)s->utc_timezone;
-    p[5] = s->gps_enabled ? 1 : 0;
-    memcpy(&p[6], s->callsign, 10);
-    p[16] = (uint8_t)(s->display_timer | (vfo->m17_can << 4));
-    p[17] = (uint8_t)(s->vpLevel | (s->vpPhoneticSpell << 3)
-                      | (s->macroMenuLatch << 4) | (s->highContrast << 5)
-                      | (s->crispText << 6));
-    p[18] = s->m17_can_rx ? 1 : 0;
-    memcpy(&p[19], vfo->m17_dest, 10);
-    p[29] = s->showBatteryIcon ? 1 : 0;
-    p[30] = s->gpsSetTime ? 1 : 0;
-    memcpy(&p[31], vfo->M17_meta_text, 53);
-
-    rec_packChannel(vfo, &b[1 + REC_SETTINGS_LEN]);
-}
-
-bool rec_unpackSettings(const uint8_t *b, size_t n, struct settings *s,
-                        channel_t *vfo)
-{
-    if ((n != REC_BLOB_LEN) || (b[0] != REC_SETTINGS_VERSION))
-        return false;
-
-    /* The VFO channel first: the record keeps its CAN, squelch, destination
-     * and meta text among the settings */
-    rec_unpackChannel(&b[1 + REC_SETTINGS_LEN], vfo);
-
-    const uint8_t *p = &b[1];
-    s->brightness = p[0];
-    s->contrast = p[1];
-    vfo->sqlLevel = p[2];
-    s->voxLevel = p[3];
-    s->utc_timezone = (int8_t)p[4];
-    s->gps_enabled = p[5] != 0;
-    memset(s->callsign, 0, sizeof(s->callsign));
-    memcpy(s->callsign, &p[6], 9);
-    s->display_timer = p[16] & 0x0F;
-    vfo->m17_can = p[16] >> 4;
-    s->vpLevel = p[17] & 0x07;
-    s->vpPhoneticSpell = (p[17] >> 3) & 1;
-    s->macroMenuLatch = (p[17] >> 4) & 1;
-    s->highContrast = (p[17] >> 5) & 1;
-    s->crispText = (p[17] >> 6) & 1;
-    s->m17_can_rx = p[18] != 0;
-    memcpy(vfo->m17_dest, &p[19], 10);
-    vfo->m17_dest[9] = '\0';
-    s->showBatteryIcon = p[29] != 0;
-    s->gpsSetTime = p[30] != 0;
-    memcpy(vfo->M17_meta_text, &p[31], 53);
-    vfo->M17_meta_text[52] = '\0';
-
-    return true;
 }

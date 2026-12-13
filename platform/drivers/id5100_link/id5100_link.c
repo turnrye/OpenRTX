@@ -1,5 +1,5 @@
 /*
- * ID-5100 head <-> main link protocol (v2). See id5100_link.h.
+ * ID-5100 head <-> main link protocol (v3). See id5100_link.h.
  */
 #include "id5100_link.h"
 
@@ -385,6 +385,49 @@ bool link_unpack_cps_info(const uint8_t *rec, size_t n, struct link_cps_info *i)
     i->b_max = get16(&rec[10]);
     i->bank_max_ch = get16(&rec[12]);
     return true;
+}
+
+size_t link_pack_nvm_req(uint16_t offset, uint16_t len, uint8_t *body)
+{
+    put16(&body[0], offset);
+    put16(&body[2], len);
+    return LINK_NVM_REQ_LEN;
+}
+
+bool link_unpack_nvm_req(const uint8_t *body, size_t n, uint16_t *offset,
+                         uint16_t *len)
+{
+    if (n < LINK_NVM_REQ_LEN)
+        return false;
+
+    *offset = get16(&body[0]);
+    *len = get16(&body[2]);
+    if ((*len == 0) || ((uint32_t)*offset + *len > LINK_NVM_SIZE))
+        return false;
+
+    /* An NVM_WRITE carries exactly its data, an NVM_READ nothing more */
+    return (n == LINK_NVM_REQ_LEN) || (n == LINK_NVM_REQ_LEN + (size_t)*len);
+}
+
+size_t link_pack_nvm_data(uint8_t status, uint8_t state, uint16_t offset,
+                          uint8_t *body)
+{
+    body[0] = status;
+    body[1] = state;
+    put16(&body[2], offset);
+    return LINK_NVM_DATA_HDR_LEN;
+}
+
+int link_unpack_nvm_data(const uint8_t *body, size_t n, uint8_t *status,
+                         uint8_t *state, uint16_t *offset)
+{
+    if (n < LINK_NVM_DATA_HDR_LEN)
+        return -1;
+
+    *status = body[0];
+    *state = body[1];
+    *offset = get16(&body[2]);
+    return (int)(n - LINK_NVM_DATA_HDR_LEN);
 }
 
 size_t link_cps_record_len(uint8_t kind, const uint8_t *rec, size_t n)

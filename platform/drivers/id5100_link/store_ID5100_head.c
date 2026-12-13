@@ -7,31 +7,83 @@
  * store_ID5100_head.h and LINK_PROTOCOL.md.
  */
 
+#include <errno.h>
 #include <pthread.h>
 #include <string.h>
 #include "interfaces/cps_io.h"
 #include "interfaces/delays.h"
 #include "interfaces/nvmem.h"
-#include "core/state.h"
+#include "core/nvmem_access.h"
+#include "core/settings.h"
+#include "core/utils.h"
+#include "core/vfo.h"
 #include "id5100_link.h"
 #include "records_ID5100.h"
 #include "rtx_ID5100_proxy.h"
 #include "store_ID5100_head.h"
 
 enum {
-    REPLY_MS = 400, // a bank, the longest reply, is ~140 ms at 38400
+    REPLY_MS = 400, // the NVM area, the longest reply, is ~140 ms at 38400
     BOOT_MS = 2000, // the main unit boots alongside the head
-    GET_RETRY_MS = 250,
     LATE_GET_MS = 2000,
     CHECK_MS = 500,
-    SETTLE_MS = 2000, // settings unchanged this long are written
     PUT_RETRY_MS = 1000,
-    CACHE_SIZE = 12,  // a list screen of channel names, and some
+    CACHE_SIZE = 12, // a list screen of channel names, and some
+    NVM_BLOCK = 16,  // dirty-tracking unit of the NVM area
+};
+
+_Static_assert(LINK_NVM_SIZE / NVM_BLOCK == 32, "one dirty bit a block");
+
+/*
+ * The head's NVM area: one device, laid out as the Linux emulator's state
+ * file, so settings.c keeps two copies of the settings and vfo.c the VFO in
+ * checked slices, as on any other radio. Its backing store is the main
+ * unit's EEPROM; a RAM mirror serves reads, takes writes and is written back
+ * by the rtx task.
+ */
+static int linkNvmRead(const struct nvmDevice *dev, uint32_t offset, void *data,
+                       size_t len);
+static int linkNvmWrite(const struct nvmDevice *dev, uint32_t offset,
+                        const void *data, size_t len);
+
+static const struct nvmOps linkNvmOps = {
+    .read = linkNvmRead,
+    .write = linkNvmWrite,
+    .erase = NULL,
+    .sync = NULL,
+};
+
+static const struct nvmInfo linkNvmInfo = {
+    .write_size = 1,
+    .erase_size = 1,
+    .erase_cycles = 0xFFFFFFFF,
+    .device_info = NVM_EEPROM | NVM_WRITE,
+};
+
+static const struct nvmDevice linkNvm = {
+    .priv = NULL,
+    .ops = &linkNvmOps,
+    .info = &linkNvmInfo,
+};
+
+static const struct nvmPartition linkNvmParts[] = {
+    NVM_PART_DEFINE(0x000, 256), // VFO, 170 bytes in slices
+    NVM_PART_DEFINE(0x100, 128), // settings, copy A
+    NVM_PART_DEFINE(0x180, 128), // settings, copy B
+};
+
+static const struct nvmDescriptor linkNvmArea = {
+    .name = "Main unit EEPROM",
+    .dev = &linkNvm,
+    .baseAddr = 0,
+    .size = LINK_NVM_SIZE,
+    .nbPart = ARRAY_SIZE(linkNvmParts),
+    .partitions = linkNvmParts,
 };
 
 const struct nvmTable nvmTab = {
-    .areas = NULL,
-    .nbAreas = 0,
+    .areas = &linkNvmArea,
+    .nbAreas = 1,
 };
 
 /* The request waiting for a reply; written by onFrame under the rx lock */
@@ -55,19 +107,18 @@ static uint8_t storeState = ID5100_STORE_UNKNOWN;
 static uint16_t gen;
 static bool genValid;
 
-/* Settings: blob is what the main unit holds */
-static bool loaded;
-static bool haveBlob;
-static bool canWrite;
-static uint8_t blob[REC_BLOB_LEN];
-static uint8_t pending[REC_BLOB_LEN];
-static uint8_t sent[REC_BLOB_LEN];
-static bool pendingValid;
-static bool putInFlight;
-static bool getInFlight;
-static long long changedAt;
-static long long checkAt;
+/* NVM area: the mirror and its write-back, under the rx lock */
+static uint8_t mirror[LINK_NVM_SIZE];
+static bool loadTried;    // the boot load ran
+static bool loaded;       // mirror holds the main unit's area
+static bool canWrite;     // write-back allowed
+static bool lateDone;     // after a boot without the main unit: it answered
+static uint32_t dirty;    // blocks changed, not sent
+static uint32_t inFlight; // blocks of the write awaiting its result
+static uint16_t putOffset;
 static long long putAt;
+static long long checkAt;
+static bool getInFlight;
 static long long getAt;
 
 /* Codeplug records, and the last bank whole */
@@ -112,6 +163,16 @@ static bool wanted(uint8_t type, uint8_t kind, uint16_t index)
         && (want.index == index);
 }
 
+/** The result of the NVM_WRITE in flight. */
+static void putDone(uint8_t status)
+{
+    /* Held in RAM by an uninitialised main unit counts as written */
+    if ((status != LINK_ST_OK) && (status != LINK_ST_NOT_INIT))
+        dirty |= inFlight;
+
+    inFlight = 0;
+}
+
 void id5100Store_onFrame(uint8_t type, const uint8_t *body, size_t len)
 {
     uint8_t st;
@@ -132,17 +193,23 @@ void id5100Store_onFrame(uint8_t type, const uint8_t *body, size_t len)
             genValid = true;
             break;
 
-        case LINK_SETTINGS:
-            if (len < 2)
+        case LINK_NVM_DATA:
+            n = link_unpack_nvm_data(body, len, &st, &kind, &index);
+            if (n < 0)
                 break;
-            storeState = body[1];
-            if (wanted(type, 0, 0)) {
-                complete(body[0], body + 2, len - 2);
-            } else if (getInFlight) {
+            storeState = kind;
+            if (wanted(type, 0, index)) {
+                complete(st, body + LINK_NVM_DATA_HDR_LEN, (size_t)n);
+            } else if (getInFlight && (index == 0)) {
                 /* Late answer, after a boot without the main unit: write
-                 * only if it holds no settings, never over its own */
+                 * only if it holds nothing, never over its own */
                 getInFlight = false;
-                canWrite = (body[0] == LINK_ST_NOT_FOUND);
+                if ((st == LINK_ST_OK) || (st == LINK_ST_NOT_FOUND)) {
+                    lateDone = true;
+                    canWrite = (st == LINK_ST_NOT_FOUND);
+                    if (canWrite == false)
+                        dirty = 0;
+                }
             }
             break;
 
@@ -151,14 +218,9 @@ void id5100Store_onFrame(uint8_t type, const uint8_t *body, size_t len)
             n = link_unpack_store_result(body, len, &st, &kind, &index);
             if (n < 0)
                 break;
-            if ((type == LINK_STORE_RESULT) && (kind == LINK_CPS_SETTINGS)
-                && putInFlight) {
-                putInFlight = false;
-                if ((st == LINK_ST_OK) || (st == LINK_ST_NOT_INIT)) {
-                    memcpy(blob, sent, REC_BLOB_LEN);
-                    haveBlob = true;
-                }
-            }
+            if ((type == LINK_STORE_RESULT) && (kind == LINK_CPS_NVM)
+                && (inFlight != 0) && (index == putOffset))
+                putDone(st);
             if (wanted(type, kind, index))
                 complete(st, body + LINK_STORE_RESULT_LEN, (size_t)n);
             break;
@@ -234,109 +296,188 @@ uint8_t id5100Store_state()
     return storeState;
 }
 
-/* ---- Settings (nvmem.h) ---- */
+/* ---- NVM area (nvmem.h) ---- */
 
-/** Fetch the settings once, waiting for the main unit to boot. */
-static void loadSettings()
+/** Fetch the NVM area once, waiting for the main unit to boot. */
+static void loadNvm()
 {
-    static uint8_t buf[LINK_SETTINGS_MAX];
+    /* Static: the caller may be on a small stack */
+    static uint8_t buf[LINK_NVM_SIZE];
 
-    if (loaded)
+    if (loadTried)
         return;
+
+    memset(mirror, 0xFF, sizeof(mirror));
+
+    uint8_t req[LINK_NVM_REQ_LEN];
+    link_pack_nvm_req(0, LINK_NVM_SIZE, req);
 
     long long end = getTick() + BOOT_MS;
     do {
         size_t n = 0;
-        int st = request(LINK_SETTINGS_GET, NULL, 0, LINK_SETTINGS, 0, 0, buf,
-                         sizeof(buf), &n, GET_RETRY_MS, true);
+        int st = request(LINK_NVM_READ, req, sizeof(req), LINK_NVM_DATA, 0, 0,
+                         buf, sizeof(buf), &n, REPLY_MS, true);
         if (st < 0)
             continue;
 
         rtxProxy_lock();
-        if ((st == LINK_ST_OK) && (n == REC_BLOB_LEN)
-            && (buf[0] == REC_SETTINGS_VERSION)) {
-            memcpy(blob, buf, REC_BLOB_LEN);
-            haveBlob = true;
+        if (((st == LINK_ST_OK) || (st == LINK_ST_NOT_FOUND))
+            && (n == LINK_NVM_SIZE)) {
+            memcpy(mirror, buf, LINK_NVM_SIZE);
+            loaded = true;
+            canWrite = true;
         }
-        canWrite = true;
         rtxProxy_unlock();
         break;
     } while (getTick() < end);
 
-    loaded = true;
+    loadTried = true;
 }
 
-/** The settings and VFO the main unit holds, if it holds any. */
-static bool readBlob(struct settings *s, channel_t *vfo)
+/** Dirty-block mask of a byte range. */
+static uint32_t blocks(uint32_t offset, size_t len)
 {
-    loadSettings();
+    uint32_t first = offset / NVM_BLOCK;
+    uint32_t last = (offset + len - 1) / NVM_BLOCK;
+    uint32_t m = (last >= 31u) ? 0xFFFFFFFFu : ((1u << (last + 1u)) - 1u);
+    return m & ~((1u << first) - 1u);
+}
+
+static int linkNvmRead(const struct nvmDevice *dev, uint32_t offset, void *data,
+                       size_t len)
+{
+    (void)dev;
+
+    if ((offset + len) > LINK_NVM_SIZE)
+        return -EINVAL;
+
+    loadNvm();
 
     rtxProxy_lock();
-    bool ok = haveBlob && rec_unpackSettings(blob, REC_BLOB_LEN, s, vfo);
+    bool ok = loaded;
+    if (ok)
+        memcpy(data, &mirror[offset], len);
     rtxProxy_unlock();
-    return ok;
+
+    return ok ? 0 : -EIO;
+}
+
+static int linkNvmWrite(const struct nvmDevice *dev, uint32_t offset,
+                        const void *data, size_t len)
+{
+    (void)dev;
+
+    if ((offset + len) > LINK_NVM_SIZE)
+        return -EINVAL;
+    if (len == 0)
+        return 0;
+
+    rtxProxy_lock();
+    if (memcmp(&mirror[offset], data, len) != 0) {
+        memcpy(&mirror[offset], data, len);
+        dirty |= blocks(offset, len);
+    }
+    rtxProxy_unlock();
+
+    return 0;
+}
+
+/**
+ * Send the changed part of the NVM area, one write at a time; rx lock held.
+ *
+ * @return true while something is left to write.
+ */
+static bool writeBack(long long now)
+{
+    if (inFlight != 0) {
+        if ((now - putAt) < PUT_RETRY_MS)
+            return true;
+        dirty |= inFlight; /* no result: send again */
+        inFlight = 0;
+    }
+
+    if ((dirty == 0) || (canWrite == false) || !rtxProxy_linkUp())
+        return dirty != 0;
+
+    /* The span from the first to the last changed block */
+    unsigned first = 0, last = 31;
+    while ((dirty & (1u << first)) == 0)
+        first++;
+    while ((dirty & (1u << last)) == 0)
+        last--;
+
+    /* Static: the rtx thread has a small stack */
+    static uint8_t body[LINK_NVM_REQ_LEN + LINK_NVM_SIZE];
+    uint16_t off = (uint16_t)(first * NVM_BLOCK);
+    uint16_t len = (uint16_t)((last - first + 1) * NVM_BLOCK);
+    link_pack_nvm_req(off, len, body);
+    memcpy(&body[LINK_NVM_REQ_LEN], &mirror[off], len);
+
+    inFlight = blocks(off, len);
+    dirty &= ~inFlight;
+    putOffset = off;
+    putAt = now;
+    rtxProxy_send(LINK_NVM_WRITE, body, LINK_NVM_REQ_LEN + len);
+    return true;
 }
 
 void id5100Store_task(long long now)
 {
-    if ((loaded == false) || ((now - checkAt) < CHECK_MS))
+    if (loadTried == false)
         return;
 
-    checkAt = now;
-
-    if (canWrite == false) {
-        /* Booted without the main unit: ask again once it is there */
+    /* Booted without the main unit: ask again once it is there */
+    if ((loaded == false) && (lateDone == false)) {
         if (rtxProxy_linkUp()
             && (!getInFlight || (now - getAt) > LATE_GET_MS)) {
-            rtxProxy_send(LINK_SETTINGS_GET, NULL, 0);
+            uint8_t req[LINK_NVM_REQ_LEN];
+            link_pack_nvm_req(0, 1, req);
+            rtxProxy_send(LINK_NVM_READ, req, sizeof(req));
             getInFlight = true;
             getAt = now;
         }
         return;
     }
 
-    /* Static: the rtx thread has a small stack */
-    static struct settings s;
-    static channel_t vfo;
-    static uint8_t cur[REC_BLOB_LEN];
-
-    if (pthread_mutex_trylock(&state_mutex) != 0)
+    if ((now - checkAt) < CHECK_MS)
         return;
 
-    s = state.settings;
-    vfo = state.channel;
-    pthread_mutex_unlock(&state_mutex);
+    checkAt = now;
+    writeBack(now);
+}
 
-    /* As state_terminate(): never boot to a black screen */
-    if (s.brightness == 0)
-        s.brightness = 5;
+bool id5100Store_flush(unsigned timeout)
+{
+    long long end = getTick() + timeout;
+    bool left;
 
-    rec_packSettings(&s, &vfo, cur);
+    for (;;) {
+        rtxProxy_poll();
 
-    if (haveBlob && (memcmp(cur, blob, REC_BLOB_LEN) == 0)) {
-        pendingValid = false;
-        return;
+        rtxProxy_lock();
+        left = writeBack(getTick());
+        bool waiting = (inFlight != 0);
+        rtxProxy_unlock();
+
+        if ((left == false) || (getTick() >= end))
+            break;
+        if ((waiting == false) && (canWrite == false || !rtxProxy_linkUp()))
+            break;
+
+        sleepFor(0u, 2u);
     }
 
-    if (!pendingValid || (memcmp(cur, pending, REC_BLOB_LEN) != 0)) {
-        memcpy(pending, cur, REC_BLOB_LEN);
-        pendingValid = true;
-        changedAt = now;
-        return;
-    }
-
-    if (((now - changedAt) < SETTLE_MS)
-        || (putInFlight && ((now - putAt) < PUT_RETRY_MS)))
-        return;
-
-    memcpy(sent, pending, REC_BLOB_LEN);
-    putInFlight = true;
-    putAt = now;
-    rtxProxy_send(LINK_SETTINGS_PUT, sent, REC_BLOB_LEN);
+    return left == false;
 }
 
 void nvm_init()
 {
+    /*
+     * Settings: device 0, partitions 2 and 3
+     * VFO: device 0, partition 1
+     */
+    settings_init(0, 2, 0, 3);
+    vfo_init(0, 1);
 }
 
 void nvm_terminate()
@@ -353,46 +494,17 @@ void nvm_readHwInfo(hwInfo_t *info)
     (void)info;
 }
 
-/*
- * state_init() loads the settings and the VFO through the legacy calls below,
- * as it does to migrate them from an older version: the head keeps no
- * settings storage of its own, id5100Store_task() writes them back.
- */
+/* Nothing to migrate from: the head never had the legacy layout */
 int nvm_readVfoChannelData(channel_t *channel)
 {
-    struct settings s = default_settings;
-    *channel = cps_getDefaultChannel();
-    return readBlob(&s, channel) ? 0 : -1;
+    (void)channel;
+    return -1;
 }
 
 int nvm_readSettings(settings_t *settings)
 {
-    struct settings s = default_settings;
-    channel_t vfo = cps_getDefaultChannel();
-    if (readBlob(&s, &vfo) == false)
-        return -1;
-
-    /* The legacy layout, VFO fields included, as state_init() migrates it */
-    memset(settings, 0, sizeof(*settings));
-    settings->brightness = s.brightness;
-    settings->contrast = s.contrast;
-    settings->sqlLevel = vfo.sqlLevel;
-    settings->voxLevel = s.voxLevel;
-    settings->utc_timezone = s.utc_timezone;
-    settings->gps_enabled = s.gps_enabled;
-    strncpy(settings->callsign, s.callsign, sizeof(settings->callsign) - 1);
-    settings->display_timer = s.display_timer;
-    settings->m17_can = vfo.m17_can;
-    settings->vpLevel = s.vpLevel;
-    settings->vpPhoneticSpell = s.vpPhoneticSpell;
-    settings->macroMenuLatch = s.macroMenuLatch;
-    settings->m17_can_rx = s.m17_can_rx;
-    memcpy(settings->m17_dest, vfo.m17_dest, sizeof(settings->m17_dest));
-    settings->showBatteryIcon = s.showBatteryIcon;
-    settings->gpsSetTime = s.gpsSetTime;
-    memcpy(settings->M17_meta_text, vfo.M17_meta_text,
-           sizeof(settings->M17_meta_text));
-    return 0;
+    (void)settings;
+    return -1;
 }
 
 /* ---- Codeplug (cps_io.h) ---- */

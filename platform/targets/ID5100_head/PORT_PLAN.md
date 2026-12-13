@@ -18,8 +18,9 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
   - Why: the touchscreen UI stays local and responsive, and the link carries a few dozen
     bytes of radio state instead of a framebuffer and raw touch events.
 - **Settings and the codeplug are stored on the main unit** (its M24M02 EEPROM, first
-  192 KB). The head reaches them over the link: settings cached in RAM and written back
-  when they settle, channels fetched on demand. The main never formats an EEPROM on its
+  192 KB). The head reaches them over the link: settings and the VFO through OpenRTX's
+  `settings.c` / `vfo.c` on a 512-byte NVM area mirrored in RAM and written back when they
+  settle and on shutdown, channels fetched on demand. The main never formats an EEPROM on its
   own: a blank or stock one runs from RAM until `eeinit`, after a backup (`eedump`).
 - **Each half is testable alone.** A PC running `id5100_link.py` plays the missing half:
   `play-main` drives a head with no main attached; `play-head` tunes a main (or the QEMU

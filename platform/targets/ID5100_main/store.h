@@ -17,39 +17,42 @@ extern "C" {
 
 /**
  * Settings and codeplug of the ID-5100, kept in the main unit's M24M02 for
- * the head (link messages SETTINGS_GET/PUT, CPS_READ/WRITE). Portable C: the
+ * the head (link messages NVM_READ/WRITE, CPS_READ/WRITE). Portable C: the
  * EEPROM is reached through the two functions given to store_init(). The
- * main CPU is big-endian, so every field is packed byte by byte and records
- * are stored as the bytes the head sent.
+ * main CPU is big-endian, so every field is packed byte by byte; the head's
+ * NVM area and its records are stored as the bytes the head sent.
  *
  * OpenRTX area, 0x00000-0x2FFFF. The top 64 KB, with Icom's calibration at
  * 0x3FB80, is never written:
  *
- * | Address         | Content                                      |
- * |-----------------|----------------------------------------------|
- * | 0x00000/0x00100 | header, two slots                            |
- * | 0x00200/0x00300 | settings, two slots                          |
- * | 0x00400-0x203FF | 1024 channels, 128-byte slots (94 used)      |
- * | 0x20400-0x283FF | 512 contacts, 64-byte slots (39 used)        |
- * | 0x28400-0x2FFFF | 62 banks, 512-byte slots                     |
+ * | Address         | Content                                       |
+ * |-----------------|-----------------------------------------------|
+ * | 0x00000/0x00100 | header, two slots                             |
+ * | 0x00200-0x003FF | the head's NVM area (settings and VFO), 512 B |
+ * | 0x00400-0x283FF | 1024 channels, 160-byte slots (158 used)      |
+ * | 0x28400-0x2ABFF | 256 contacts, 40-byte slots (39 used)         |
+ * | 0x2AC00-0x2FFFF | 42 banks, 512-byte slots                      |
  *
- * A slot is `tag[4], seq u32, len u16, data[len], crc16` (CRC-16/CCITT-FALSE
- * over tag..data), all in one EEPROM page; the valid slot with the higher seq
- * wins and the next write goes to the other one, so a write cut by a power
- * loss leaves the previous copy. Header tag "ORTX", data `layout u16,
- * ch_count u16, ct_count u16, b_count u16`; settings tag "ORTS", data as the
- * head sent it.
+ * A header slot is `tag[4], seq u32, len u16, data[len], crc16`
+ * (CRC-16/CCITT-FALSE over tag..data), in one EEPROM page; the valid slot
+ * with the higher seq wins and the next write goes to the other one, so a
+ * write cut by a power loss leaves the previous copy. Tag "ORTX", data
+ * `layout u16, ch_count u16, ct_count u16, b_count u16`. The NVM area has no
+ * framing of its own: the head's settings.c keeps two checked copies of the
+ * settings in it and vfo.c checks each slice of the VFO.
  *
- * Without a valid header (blank or stock EEPROM) nothing is written: settings
- * are held in RAM, the codeplug is empty and store_format() (console eeinit)
- * must be run first.
+ * Without a valid header (blank or stock EEPROM) nothing is written: the NVM
+ * area is held in RAM, the codeplug is empty and store_format() (console
+ * eeinit) must be run first. A header of another layout (layout 1: 94-byte
+ * channels, 1024/512/62 slots, a settings record in place of the NVM area)
+ * is reported unsupported and left alone until eeinit.
  */
 
 #define STORE_AREA_END 0x30000u
-#define STORE_LAYOUT 1u
+#define STORE_LAYOUT 2u
 #define STORE_CH_MAX 1024u
-#define STORE_CT_MAX 512u
-#define STORE_B_MAX 62u
+#define STORE_CT_MAX 256u
+#define STORE_B_MAX 42u
 
 /** EEPROM access, 0 on success, negative errno code on failure. */
 struct storeIo {
@@ -58,7 +61,7 @@ struct storeIo {
 };
 
 /**
- * Scan the EEPROM for the OpenRTX area. RAM settings are dropped.
+ * Scan the EEPROM for the OpenRTX area. An NVM area held in RAM is dropped.
  *
  * @param io: EEPROM access.
  */
@@ -66,7 +69,7 @@ void store_init(const struct storeIo *io);
 
 /**
  * Scan again after the EEPROM changed under the store (console eerestore).
- * Settings held in RAM are kept if the area is still not initialised.
+ * An NVM area held in RAM is kept if the area is still not initialised.
  */
 void store_reload();
 
@@ -81,29 +84,33 @@ uint8_t store_state();
 uint16_t store_gen();
 
 /**
- * Write an empty OpenRTX area: header with no records, and the settings held
- * in RAM, if any. Only the console's eeinit calls it, after a backup.
+ * Write an empty OpenRTX area: header with no records, and the NVM area held
+ * in RAM (blank if the head sent none). Only the console's eeinit calls it,
+ * after a backup.
  *
  * @return 0 on success, negative errno code on failure.
  */
 int store_format();
 
 /**
- * Build a SETTINGS body.
+ * Build an NVM_DATA body for an NVM_READ.
  *
- * @param body: output, 2 + LINK_SETTINGS_MAX bytes.
+ * @param offset: offset in the NVM area.
+ * @param len: bytes to read.
+ * @param body: output, LINK_NVM_DATA_HDR_LEN + LINK_NVM_SIZE bytes.
  * @return body length.
  */
-size_t store_settingsGet(uint8_t *body);
+size_t store_nvmRead(uint16_t offset, uint16_t len, uint8_t *body);
 
 /**
- * Store the settings sent by a SETTINGS_PUT.
+ * Store the bytes sent by an NVM_WRITE.
  *
- * @param data: settings bytes.
- * @param n: length.
+ * @param offset: offset in the NVM area.
+ * @param data: bytes.
+ * @param len: length.
  * @return enum link_status; LINK_ST_NOT_INIT means held in RAM only.
  */
-uint8_t store_settingsPut(const uint8_t *data, size_t n);
+uint8_t store_nvmWrite(uint16_t offset, const uint8_t *data, uint16_t len);
 
 /**
  * Build a CPS_RECORD body.

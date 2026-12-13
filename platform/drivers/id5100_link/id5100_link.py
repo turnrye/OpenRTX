@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pyserial>=3.5"]
 # ///
-"""ID-5100 head <-> main link (v2, rtx-level split): reference + bench tool.
+"""ID-5100 head <-> main link (v3, rtx-level split): reference + bench tool.
 
 Each half of the radio can be tested alone:
 
@@ -11,15 +11,16 @@ Each half of the radio can be tested alone:
                    adapter to the head's J3 UART. Answers HELLO, feeds the head RSSI,
                    squelch, battery and clock, and prints every radio configuration the
                    head's OpenRTX UI sends (so you see tuning, mode and tone changes).
-                   Serves settings and a codeplug from --store FILE.json (written back
-                   when the head changes them; a small demo codeplug without it).
+                   Serves the head's NVM area (settings and VFO) and a codeplug from
+                   --store FILE.json (written back when the head changes them; a small
+                   demo codeplug without it).
   play-head PORT   The computer stands in for the HEAD. Talks to the main unit (or the
                    QEMU RX610 model via socket://host:port): tunes it from the command
                    line and prints RSSI / squelch / PTT / battery it reports.
                    Transmit stays disabled unless --allow-tx.
   store PORT ACTION  The computer stands in for the HEAD's storage side: `show` the
-                   settings and codeplug the main holds, `dump OUT.json` them, or
-                   `load IN.json` (replaces the codeplug, writes the settings).
+                   settings, VFO and codeplug the main holds, `dump OUT.json` them, or
+                   `load IN.json` (replaces the codeplug, writes the NVM area).
   enter-loader PORT  Send ENTER_LOADER once: a running head hands over to Icom's
                    resident loader, to be reflashed over the cable.
   selftest         Round-trip tests.
@@ -30,12 +31,12 @@ PORT is a serial device (/dev/tty.usbserial-*) or socket://host:port.
 from __future__ import annotations
 import argparse, json, struct, sys, time
 
-PROTO_VERSION = 2
+PROTO_VERSION = 3
 LINK_BAUD = 38400
 HELLO, RTX_CONFIG, PLATFORM, SET_TIME, SHUTDOWN, PING = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
-SETTINGS_GET, SETTINGS_PUT, CPS_READ, CPS_WRITE = 0x08, 0x09, 0x0A, 0x0B
-HELLO_ACK, RTX_STATUS, M17_INFO, TIME, PONG, ENTER_LOADER = 0x81, 0x82, 0x83, 0x84, 0x86, 0x88
-SETTINGS, CPS_RECORD, STORE_RESULT, STORE_STATE = 0x89, 0x8A, 0x8B, 0x8C
+CPS_READ, CPS_WRITE, NVM_READ, NVM_WRITE = 0x0A, 0x0B, 0x0C, 0x0D
+HELLO_ACK, RTX_STATUS, M17_INFO, TIME, POWER_OFF, PONG, ENTER_LOADER = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x88
+CPS_RECORD, STORE_RESULT, STORE_STATE, NVM_DATA = 0x8A, 0x8B, 0x8C, 0x8D
 NAMES = {v: k for k, v in globals().items() if isinstance(v, int) and k.isupper() and k not in ("PROTO_VERSION", "LINK_BAUD")}
 CFG_BW, CFG_TX_DISABLE, CFG_PTT_DISABLE, CFG_SCAN = 0x03, 0x04, 0x08, 0x10
 CFG_RX_TONE_EN, CFG_TX_TONE_EN, CFG_TONE_EN = 0x20, 0x40, 0x80
@@ -43,14 +44,14 @@ ST_SQL_OPEN, ST_PTT, ST_LSF_OK = 0x01, 0x02, 0x04
 OPMODES = {0: "NONE", 1: "FM", 2: "DMR", 3: "M17"}
 OPSTATUS = {0: "OFF", 1: "RX", 2: "TX"}
 
-# ---- storage (v2): status, state, record kinds and records --------------------------
+# ---- storage (v3): status, state, record kinds and records --------------------------
 OK, NOT_FOUND, NOT_INIT, BAD_REQUEST, IO_ERROR, FULL = range(6)
 STATUS = {OK: "OK", NOT_FOUND: "NOT_FOUND", NOT_INIT: "NOT_INIT", BAD_REQUEST: "BAD_REQUEST", IO_ERROR: "IO_ERROR", FULL: "FULL"}
 STORE_STATES = ["ok", "not-initialised", "unsupported", "failed"]
-K_SETTINGS, K_CHANNEL, K_CONTACT, K_BANK, K_INFO = range(5)
-CHANNEL_LEN, CONTACT_LEN, BANK_HDR_LEN, BANK_MAX_CH, SETTINGS_LEN = 94, 39, 34, 239, 84
-SETTINGS_VERSION, SETTINGS_MAX = 1, 240
-CAPS = {K_CHANNEL: 1024, K_CONTACT: 512, K_BANK: 62}          # what the main's EEPROM holds
+K_NVM, K_CHANNEL, K_CONTACT, K_BANK, K_INFO = range(5)
+CHANNEL_LEN, CONTACT_LEN, BANK_HDR_LEN, BANK_MAX_CH = 158, 39, 34, 239
+NVM_SIZE = 512                                                 # the head's NVM area
+CAPS = {K_CHANNEL: 1024, K_CONTACT: 256, K_BANK: 42}          # what the main's EEPROM holds
 CTCSS = [670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230,
          1273, 1318, 1365, 1413, 1462, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862, 1899,
          1928, 1966, 1995, 2035, 2065, 2107, 2181, 2257, 2291, 2336, 2418, 2503, 2541]
@@ -66,10 +67,12 @@ def _tone(hz):
 
 
 def pack_channel(c: dict) -> bytes:
-    """OpenRTX channel_t as its binary codeplug stores it (little-endian, packed, bit-fields from bit 0)."""
+    """OpenRTX channel_t (codeplug v0.2) as its binary codeplug stores it (little-endian, packed, bit-fields
+    from bit 0): squelch, M17 destination and meta text included."""
     mode = MODES.get(c.get("mode", "FM"), c.get("mode"))
     bw = 1 if c.get("bw", 25) == 25 else 0
-    head = struct.pack("<BBIIIBB32s32s", mode, bw | (4 if c.get("rx_only") else 0), c.get("power", 5000), c["rx"],
+    flags = bw | (4 if c.get("rx_only") else 0) | (c.get("can", 0) & 0x0F) << 3
+    head = struct.pack("<BBIIIBB32s32s", mode, flags, c.get("power", 5000), c["rx"],
                        c.get("tx", c["rx"]), 0, 0, c.get("name", "").encode()[:31], c.get("descr", "").encode()[:31])
     geo = bytes.fromhex(c.get("geo", "00" * 9))
     if mode == MODES["FM"]:
@@ -77,13 +80,16 @@ def pack_channel(c: dict) -> bytes:
         info = bytes([(1 if rt else 0) | _tone(rt) << 1, (1 if tt else 0) | _tone(tt) << 1, 0, 0, 0])
     else:
         info = bytes.fromhex(c.get("info", "00" * 5))
-    return head + geo + info
+    tail = struct.pack("<10s53sB", c.get("m17_dest", "").encode()[:9], c.get("meta", "").encode()[:52], c.get("sql", 3))
+    return head + geo + info + tail
 
 
 def unpack_channel(b: bytes) -> dict:
     mode, flags, power, rx, tx, _, _, name, descr = struct.unpack("<BBIIIBB32s32s", b[:80])
     c = {"name": _str(name), "rx": rx, "tx": tx, "mode": {v: k for k, v in MODES.items()}.get(mode, mode),
          "bw": 25 if flags & 3 == 1 else 12.5, "power": power, "rx_only": bool(flags & 4)}
+    if (flags >> 3) & 0x0F:
+        c["can"] = (flags >> 3) & 0x0F
     if _str(descr):
         c["descr"] = _str(descr)
     if any(b[80:89]):
@@ -93,6 +99,12 @@ def unpack_channel(b: bytes) -> dict:
         c["tx_tone"] = CTCSS[b[90] >> 1] / 10 if b[90] & 1 and b[90] >> 1 < len(CTCSS) else None
     else:
         c["info"] = b[89:94].hex()
+    dest, meta, sql = struct.unpack("<10s53sB", b[94:158])
+    if _str(dest):
+        c["m17_dest"] = _str(dest)
+    if _str(meta):
+        c["meta"] = _str(meta)
+    c["sql"] = sql
     return c
 
 
@@ -113,35 +125,89 @@ def unpack_bank(b: bytes) -> dict:
     return {"name": _str(b[:32]), "channels": list(struct.unpack(f"<{n}H", b[34:34 + 2 * n]))}
 
 
-SETTINGS_FIELDS = ("brightness", "contrast", "sql_level", "vox_level", "utc_timezone", "gps_enabled", "callsign",
-                   "timer_can", "vp_flags", "m17_can_rx", "m17_dest", "show_battery_icon", "gps_set_time", "m17_meta_text")
-SETTINGS_FMT = "<BBBBbB10sBBB10sBB53s"
+# ---- the head's NVM area: master's settings.c and vfo.c, as the head lays them out ----
+NVM_VFO, NVM_SETTINGS_A, NVM_SETTINGS_B = 0x000, 0x100, 0x180  # partitions (store_ID5100_head.c)
+SETTINGS_MAGIC = 0x584E504F                                    # "OPNX"
+CPS_VERSION = 0x0002                                           # codeplug v0.2: the VFO record's version
+SETTINGS_BITS = (("display_timer", 4), ("vp_level", 3), ("vp_phonetic", 1), ("macro_latch", 1), ("gps_enabled", 1),
+                 ("gps_set_time", 1), ("m17_can_rx", 1), ("show_battery_icon", 1), ("high_contrast", 1),
+                 ("crisp_text", 1), ("m17_refl_enabled", 1))
 
 
-def pack_settings(s: dict) -> bytes:
-    """Head settings record: version, settings without the reflector, VFO channel."""
-    v = [s[k].encode() if isinstance(s[k], str) else int(s[k]) for k in SETTINGS_FIELDS]
-    return bytes([SETTINGS_VERSION]) + struct.pack(SETTINGS_FMT, *v) + pack_channel(s["vfo"])
+def crc_ccitt(data: bytes) -> int:
+    """OpenRTX's crc_ccitt() (core/crc.c): poly 0x1021, init 0."""
+    crc = 0
+    for b in data:
+        x = ((crc >> 8) ^ b) & 0xFF
+        x ^= x >> 4
+        crc = ((crc << 8) ^ (x << 12) ^ (x << 5) ^ x) & 0xFFFF
+    return crc
 
 
-def unpack_settings(b: bytes):
-    if len(b) != 1 + SETTINGS_LEN + CHANNEL_LEN or b[0] != SETTINGS_VERSION:
-        return None
-    s = dict(zip(SETTINGS_FIELDS, struct.unpack(SETTINGS_FMT, b[1:1 + SETTINGS_LEN])))
-    for k in ("callsign", "m17_dest", "m17_meta_text"):
-        s[k] = _str(s[k])
-    for k in ("gps_enabled", "m17_can_rx", "show_battery_icon", "gps_set_time"):
-        s[k] = bool(s[k])
-    s["vfo"] = unpack_channel(b[1 + SETTINGS_LEN:])
+def crc_onewire(data: bytes) -> int:
+    """OpenRTX's crc_oneWire() (core/crc.c): poly 0x31, init 0xFF, MSB first."""
+    crc = 0xFF
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x31) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def unpack_settings(b: bytes) -> dict:
+    """OpenRTX's struct settings (core/settings.h), as many fields as b holds."""
+    s = dict(zip(("brightness", "contrast", "vox_level", "utc_timezone"), struct.unpack("<BBBb", b[:4])))
+    s["callsign"] = _str(b[4:16])
+    bits, shift = struct.unpack("<I", b[16:20])[0], 0
+    for name, width in SETTINGS_BITS:
+        v = (bits >> shift) & ((1 << width) - 1)
+        s[name] = bool(v) if width == 1 else v
+        shift += width
+    if len(b) >= 61:                                           # CONFIG_M17_REFLECTOR builds
+        s["m17_refl_host"], s["m17_refl_module"] = _str(b[20:60]), chr(b[60])
     return s
 
 
+def nvm_settings(nvm: bytes):
+    """The settings settings.c would load from the NVM area: the newer valid copy, or None."""
+    best = None
+    for off in (NVM_SETTINGS_A, NVM_SETTINGS_B):
+        magic, length, counter, crc = struct.unpack("<IHHH", nvm[off:off + 10])
+        if magic != SETTINGS_MAGIC or not 20 <= length <= 0x80 - 10:
+            continue
+        hdr = nvm[off:off + 8] + b"\0\0" + nvm[off + 10:off + 10 + length]
+        if crc_ccitt(hdr[:length]) != crc:                     # as settingsCrc16(): length bytes from the header
+            continue
+        if best is None or counter > best[0]:
+            best = (counter, nvm[off + 10:off + 10 + length])
+    return unpack_settings(best[1]) if best else None
+
+
+def nvm_vfo(nvm: bytes):
+    """The VFO vfo.c would load from the NVM area (16-byte slices, each after its CRC-8), or None."""
+    data = bytearray()
+    for i in range(10):                                        # 2 + 158 bytes in 16-byte slices
+        sl = nvm[NVM_VFO + 17 * i:NVM_VFO + 17 * (i + 1)]
+        if crc_onewire(sl[1:]) != sl[0]:
+            return None
+        data += sl[1:]
+    if struct.unpack("<H", data[:2])[0] != CPS_VERSION:
+        return None
+    return unpack_channel(bytes(data[2:160]))
+
+
+def describe_nvm(nvm: bytes) -> dict:
+    return {"settings": nvm_settings(nvm), "vfo": nvm_vfo(nvm)}
+
+
 DEMO_STORE = {
-    "state": "ok", "settings": None, "contacts": [{"name": "ALL", "mode": "M17", "info": "ffffffffffff"}],
+    "state": "ok", "nvm": None, "contacts": [{"name": "ALL", "mode": "M17", "info": "ffffffffffff"}],
     "channels": [{"name": "Simplex 2m", "rx": 146520000, "tx": 146520000, "mode": "FM", "bw": 25, "power": 5000},
                  {"name": "Simplex 70cm", "rx": 446000000, "tx": 446000000, "mode": "FM", "bw": 25, "power": 5000},
                  {"name": "Repeater", "rx": 146940000, "tx": 146340000, "mode": "FM", "bw": 25, "power": 5000,
-                  "tx_tone": 100.0, "rx_tone": None}],
+                  "tx_tone": 100.0, "rx_tone": None, "sql": 5},
+                 {"name": "M17 MEM", "rx": 441112500, "tx": 441112500, "mode": "M17", "bw": 12.5, "power": 5000,
+                  "m17_dest": "M17-MEM C", "meta": "OpenRTX ID-5100", "sql": 3}],
     "banks": [{"name": "Simplex", "channels": [0, 1]}]}
 
 
@@ -154,30 +220,34 @@ class Store:
         self.path = path
         d = json.load(open(path)) if path else json.loads(json.dumps(DEMO_STORE))
         self.state = STORE_STATES.index(d.get("state", "ok"))
-        s = d.get("settings")
-        self.settings = bytes.fromhex(s) if isinstance(s, str) else (pack_settings(s) if s else b"")
+        self.nvm = bytearray(bytes.fromhex(d["nvm"]) if d.get("nvm") else b"\xff" * NVM_SIZE)
+        self.nvm_written = bool(d.get("nvm"))
         self.recs = {k: [pack(x) for x in d.get(name, [])] for k, (name, pack, _) in self.KEYS.items()}
         self.gen = 1
 
     def save(self):
         if not self.path:
             return
-        s = unpack_settings(self.settings) if self.settings else None
-        d = {"state": STORE_STATES[self.state], "settings": s if s or not self.settings else self.settings.hex()}
+        d = {"state": STORE_STATES[self.state], "nvm": self.nvm.hex() if self.nvm_written else None,
+             "decoded": describe_nvm(bytes(self.nvm)) if self.nvm_written else None}
         for k, (name, _, unpack) in self.KEYS.items():
             d[name] = [unpack(r) for r in self.recs[k]]
         json.dump(d, open(self.path, "w"), indent=1)
 
     def handle(self, mtype: int, body: bytes):
         """Replies (type, body) to one storage request, None for other messages."""
-        if mtype == SETTINGS_GET:
-            return SETTINGS, bytes([OK if self.settings else NOT_FOUND, self.state]) + self.settings
-        if mtype == SETTINGS_PUT:
-            st = BAD_REQUEST if not 0 < len(body) <= SETTINGS_MAX else (OK if self.state == 0 else NOT_INIT)
+        if mtype in (NVM_READ, NVM_WRITE):
+            off, n = struct.unpack("<HH", body[:4]) if len(body) >= 4 else (0, 0)
+            ok = 0 < n and off + n <= NVM_SIZE and len(body) in (4, 4 + n)
+            if mtype == NVM_READ:
+                st = (OK if self.nvm_written else NOT_FOUND) if ok else BAD_REQUEST
+                return NVM_DATA, struct.pack("<BBH", st, self.state, off) + (bytes(self.nvm[off:off + n]) if ok else b"")
+            st = BAD_REQUEST if not ok or len(body) != 4 + n else (OK if self.state == 0 else NOT_INIT)
             if st != BAD_REQUEST:
-                self.settings = bytes(body)
+                self.nvm[off:off + n] = body[4:]
+                self.nvm_written = True
                 self.save()
-            return STORE_RESULT, struct.pack("<BBH", st, K_SETTINGS, 0)
+            return STORE_RESULT, struct.pack("<BBH", st, K_NVM, off)
         if mtype not in (CPS_READ, CPS_WRITE) or len(body) < 3:
             return None
         kind, index = struct.unpack("<BH", body[:3])
@@ -347,7 +417,7 @@ def play_main(args):
             if reply:
                 port.write(frame(reply[0], seq, reply[1])); seq += 1
                 st = reply[1][0]
-                print(f"{NAMES[mtype]} {body[:3].hex() if mtype in (CPS_READ, CPS_WRITE) else ''} -> {STATUS.get(st, st)}")
+                print(f"{NAMES[mtype]} {body[:4].hex()} -> {STATUS.get(st, st)}")
             elif mtype == HELLO:
                 print(f"HELLO from head (proto {body[0]}, fw {struct.unpack('<H', body[1:3])[0]})")
                 port.write(frame(HELLO_ACK, seq, struct.pack("<BHB", PROTO_VERSION, 1, 0x01))); seq += 1
@@ -387,9 +457,14 @@ class Requester:
                         return b
         raise TimeoutError(f"no {NAMES[want]} for {NAMES[mtype]}")
 
-    def settings(self):
-        b = self.ask(SETTINGS_GET, b"", SETTINGS)
-        return b[0], b[1], b[2:]
+    def nvm(self):
+        """The head's NVM area: status, storage state, bytes."""
+        data, st, state = bytearray(), OK, 0
+        for off in range(0, NVM_SIZE, 256):
+            b = self.ask(NVM_READ, struct.pack("<HH", off, 256), NVM_DATA)
+            st, state = b[0], b[1]
+            data += b[4:]
+        return st, state, bytes(data)
 
     def read(self, kind, index):
         b = self.ask(CPS_READ, struct.pack("<BH", kind, index), CPS_RECORD, kind, index)
@@ -399,11 +474,11 @@ class Requester:
         return self.ask(CPS_WRITE, struct.pack("<BH", kind, index) + rec, STORE_RESULT, kind, index)[0]
 
     def dump(self) -> dict:
-        st, state, raw = self.settings()
-        s = unpack_settings(raw) if st == OK else None
+        st, state, raw = self.nvm()
         _, info = self.read(K_INFO, 0)
         counts = struct.unpack("<7H", info)
-        d = {"state": STORE_STATES[state] if state < 4 else state, "settings": s if s or st != OK else raw.hex()}
+        d = {"state": STORE_STATES[state] if state < 4 else state, "nvm": raw.hex() if st == OK else None,
+             "decoded": describe_nvm(raw) if st == OK else None}
         for k, (name, _, unpack) in Store.KEYS.items():
             d[name] = []
             for i in range(counts[k - 1]):
@@ -414,11 +489,11 @@ class Requester:
         return d
 
     def load(self, d: dict):
-        s = d.get("settings")
-        if s:
-            raw = bytes.fromhex(s) if isinstance(s, str) else pack_settings(s)
-            st = self.ask(SETTINGS_PUT, raw, STORE_RESULT, K_SETTINGS, 0)[0]
-            print(f"settings: {STATUS.get(st, st)}")
+        if d.get("nvm"):
+            raw = bytes.fromhex(d["nvm"])
+            for off in range(0, NVM_SIZE, 256):
+                st = self.ask(NVM_WRITE, struct.pack("<HH", off, 256) + raw[off:off + 256], STORE_RESULT, K_NVM, off)[0]
+                print(f"NVM area 0x{off:03x}: {STATUS.get(st, st)}")
         st = self.write(K_INFO, 0, struct.pack("<3H", 0, 0, 0))
         if st != OK:
             raise IOError(f"clearing the codeplug: {STATUS.get(st, st)}")
@@ -434,7 +509,7 @@ def store_cmd(args):
     r = Requester(args.port)
     if args.action == "show":
         d = r.dump()
-        print(f"storage {d['state']}; settings: {json.dumps(d['settings'])}")
+        print(f"storage {d['state']}; settings and VFO: {json.dumps(d['decoded'])}")
         for name in ("channels", "contacts", "banks"):
             print(f"{name} ({len(d[name])}):")
             for i, x in enumerate(d[name]):
@@ -505,21 +580,38 @@ def selftest():
     norm = lambda d: {k: v for k, v in d.items() if v not in (None, False)}
     for ch in DEMO_STORE["channels"]:
         rec = pack_channel(ch); assert len(rec) == CHANNEL_LEN
-        assert norm(unpack_channel(rec)) == norm(ch), ch
+        assert norm(unpack_channel(rec)) == norm({"sql": 3, **ch, **({"info": "00" * 5} if ch["mode"] == "M17" else {})}), ch
     assert pack_channel(DEMO_STORE["channels"][2])[89:91] == bytes([0, 1 | 12 << 1])     # TX tone 100.0 = index 12
-    sett = {"brightness": 37, "contrast": 0x87, "sql_level": 4, "vox_level": 0, "utc_timezone": -12, "gps_enabled": True,
-            "callsign": "K0RET", "timer_can": 6, "vp_flags": 0x10, "m17_can_rx": False, "m17_dest": "", "show_battery_icon": False,
-            "gps_set_time": True, "m17_meta_text": "OpenRTX", "vfo": DEMO_STORE["channels"][0]}
-    raw = pack_settings(sett); assert len(raw) == 179 and raw[1] == 37
-    u = unpack_settings(raw); u["vfo"] = norm(u["vfo"]); assert u == sett
+    m17 = pack_channel(DEMO_STORE["channels"][3])
+    assert m17[94:104] == b"M17-MEM C\0" and m17[104:119] == b"OpenRTX ID-5100" and m17[157] == 3
+    # The head's NVM area as settings.c and vfo.c write it: a settings copy in B, the VFO in slices
+    assert crc_onewire(b"\xbe\xef") == 0x92 and crc_ccitt(b"123456789") == 0x31C3
+    nvm = bytearray(b"\xff" * NVM_SIZE)
+    sett = struct.pack("<BBBb12sI", 37, 0x87, 0, -12, b"K0RET", 6 | 5 << 4 | 1 << 9 | 1 << 13 | 1 << 14)
+    hdr = struct.pack("<IHHH", SETTINGS_MAGIC, len(sett), 4, 0) + sett
+    nvm[NVM_SETTINGS_B:NVM_SETTINGS_B + len(hdr)] = hdr[:8] + struct.pack("<H", crc_ccitt(hdr[:len(sett)])) + sett
+    vfo = struct.pack("<H", CPS_VERSION) + pack_channel(DEMO_STORE["channels"][3])
+    for i in range(10):
+        sl = vfo[16 * i:16 * (i + 1)]
+        nvm[17 * i:17 * (i + 1)] = bytes([crc_onewire(sl)]) + sl
+    d = describe_nvm(bytes(nvm))
+    assert d["settings"]["brightness"] == 37 and d["settings"]["utc_timezone"] == -12 and d["settings"]["callsign"] == "K0RET"
+    assert d["settings"]["display_timer"] == 6 and d["settings"]["vp_level"] == 5 and d["settings"]["gps_enabled"]
+    assert d["settings"]["high_contrast"] and d["settings"]["crisp_text"] and not d["settings"]["gps_set_time"]
+    assert norm(d["vfo"]) == norm(dict(DEMO_STORE["channels"][3], info="0000000000"))
+    nvm[5] ^= 1
+    assert describe_nvm(bytes(nvm))["vfo"] is None
     st = Store()
-    assert st.handle(SETTINGS_GET, b"")[1][:2] == bytes([NOT_FOUND, 0])
-    assert st.handle(SETTINGS_PUT, raw)[1][0] == OK and st.handle(SETTINGS_GET, b"")[1][2:] == raw
+    assert st.handle(NVM_READ, struct.pack("<HH", 0, 4))[1] == bytes([NOT_FOUND, 0, 0, 0]) + b"\xff" * 4
+    assert st.handle(NVM_WRITE, struct.pack("<HH", 0x100, 3) + b"OPN")[1] == struct.pack("<BBH", OK, K_NVM, 0x100)
+    assert st.handle(NVM_READ, struct.pack("<HH", 0xFF, 4))[1] == bytes([OK, 0, 0xFF, 0]) + b"\xffOPN"
+    assert st.handle(NVM_READ, struct.pack("<HH", 0x1FF, 2))[1][0] == BAD_REQUEST
     assert unpack_bank(st.handle(CPS_READ, struct.pack("<BH", K_BANK, 0))[1][4:]) == DEMO_STORE["banks"][0]
-    assert st.handle(CPS_READ, struct.pack("<BH", K_CHANNEL, 3))[1][0] == NOT_FOUND
-    assert st.handle(CPS_WRITE, struct.pack("<BH", K_CHANNEL, 3) + pack_channel(sett["vfo"]))[1][0] == OK
-    assert st.handle(CPS_WRITE, struct.pack("<BH", K_CHANNEL, 5) + pack_channel(sett["vfo"]))[1][0] == BAD_REQUEST
-    assert struct.unpack("<7H", st.handle(CPS_READ, struct.pack("<BH", K_INFO, 0))[1][4:])[:3] == (4, 1, 1)
+    assert st.handle(CPS_READ, struct.pack("<BH", K_CHANNEL, 4))[1][0] == NOT_FOUND
+    assert st.handle(CPS_WRITE, struct.pack("<BH", K_CHANNEL, 4) + m17)[1][0] == OK
+    assert st.handle(CPS_WRITE, struct.pack("<BH", K_CHANNEL, 6) + m17)[1][0] == BAD_REQUEST
+    assert st.handle(CPS_WRITE, struct.pack("<BH", K_CHANNEL, 5) + m17[:94])[1][0] == BAD_REQUEST      # a v2 record
+    assert struct.unpack("<7H", st.handle(CPS_READ, struct.pack("<BH", K_INFO, 0))[1][4:])[:3] == (5, 1, 1)
     print("ALL PYTHON TESTS PASS")
 
 
@@ -527,23 +619,24 @@ def crosscheck(inp, out):
     with open(inp, "rb") as fh:
         got = list(Rx().feed(fh.read()))
     names = [NAMES[t] for t, _, _ in got]
-    assert names == ["RTX_CONFIG", "RTX_STATUS", "PING", "CPS_READ", "STORE_STATE"], names
+    assert names == ["RTX_CONFIG", "RTX_STATUS", "PING", "CPS_READ", "STORE_STATE", "NVM_READ"], names
     c = unpack_rtx_config(got[0][2]); s = unpack_rtx_status(got[1][2])
     assert c["rx_freq"] == 146520000 and c["src_addr"] == "K0RET" and s["rssi"] == -97
     assert got[3][2] == struct.pack("<BH", K_BANK, 0x1234) and got[4][2] == struct.pack("<BH", 1, 0xBEEF)
+    assert got[5][2] == struct.pack("<HH", 0x100, 0x80)
     print(f"Python decoded C frames: {names}; {describe_config(c)}")
     st = {"cfg_seq_applied": 1, "op_status": 1, "flags": 0, "rssi": -120, "vbat_mv": 12000, "mic_level": 0}
     rec = struct.pack("<BBH", OK, K_BANK, 0x1234) + pack_bank({"name": "Simplex", "channels": [2, 0, 1]})
     with open(out, "wb") as fh:
         fh.write(frame(HELLO_ACK, 0, struct.pack("<BHB", PROTO_VERSION, 1, 1)) + frame(CPS_RECORD, 1, rec)
-                 + frame(RTX_STATUS, 2, pack_rtx_status(st)))
+                 + frame(NVM_DATA, 2, struct.pack("<BBH", OK, 1, 0x1FD) + b"OPN") + frame(RTX_STATUS, 3, pack_rtx_status(st)))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     pm = sub.add_parser("play-main"); pm.add_argument("port"); pm.add_argument("--ptt", action="store_true")
-    pm.add_argument("--store", help="settings + codeplug JSON (see `store dump`); demo codeplug if omitted")
+    pm.add_argument("--store", help="NVM area + codeplug JSON (see `store dump`); demo codeplug if omitted")
     so = sub.add_parser("store"); so.add_argument("port"); so.add_argument("action", choices=["show", "dump", "load"])
     so.add_argument("file", nargs="?")
     ph = sub.add_parser("play-head"); ph.add_argument("port")

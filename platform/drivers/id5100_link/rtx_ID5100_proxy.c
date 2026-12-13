@@ -68,6 +68,7 @@ static datetime_t mainTime;
 static bool timeValid;
 static datetime_t newTime;
 static bool timePending;
+static bool powerOff;
 
 static void sendFrame(const uint8_t type, const uint8_t *body, const size_t len)
 {
@@ -190,6 +191,10 @@ static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             timeValid = true;
             break;
         }
+
+        case LINK_POWER_OFF:
+            powerOff = true;
+            break;
 
         case LINK_M17_INFO:
             if (len < 4 * LINK_ADDR_LEN + 53)
@@ -450,6 +455,11 @@ void rtxProxy_setTime(const datetime_t time)
 void rtxProxy_shutdown()
 {
     sendFrame(LINK_SHUTDOWN, NULL, 0);
+}
+
+bool rtxProxy_powerOff()
+{
+    return powerOff;
 }
 
 bool rtxProxy_linkUp()

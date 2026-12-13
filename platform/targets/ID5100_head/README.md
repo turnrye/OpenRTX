@@ -5,9 +5,11 @@ OpenRTX for the controller head of the Icom ID-5100: an ST STM32F101VFT6
 the FSMC, two dials, four pots, a resistive touch panel, and a serial link to
 the main unit. The head runs the OpenRTX UI and state; the radio, the settings
 and the codeplug are on the main unit, reached through the rtx and storage
-proxies (`platform/drivers/id5100_link`). Settings load at boot (defaults after
-2 s if the main unit does not answer) and are written back 2 s after they last
-change; channels, contacts and banks are read on demand.
+proxies (`platform/drivers/id5100_link`). Settings and the VFO go through
+OpenRTX's own `settings.c` and `vfo.c` on an NVM device that is a 512-byte area in
+the main unit's EEPROM: read at boot (defaults after 2 s if the main unit does not
+answer), saved 3 s after they last change and on shutdown (POWER_OFF from the main
+unit); channels, contacts and banks are read on demand.
 
 Not tested on hardware yet. In QEMU (`netduino2`) it boots to the main screen
 from a stand-in loader, runs the link against `id5100_link.py play-main`, and
@@ -156,7 +158,5 @@ sh platform/targets/ID5100_head/test/build.sh
 - GPS: powered and configured with the stock PMTK sequence when enabled in
   Settings > GPS (`gps_ID5100.cpp`); only tested against synthetic NMEA in
   QEMU. A GPS time sync goes to the main unit as SET_TIME.
-- Settings and codeplug use the nvmem stubs: nothing is saved yet. The image
-  fits in flash bank 1 (below 0x08080000); the proposed home for settings and
-  codeplug is the end of bank 2, e.g. 0x080B0000-0x080BFFFF (32 pages of 2 KB),
-  which can be erased and written while code runs from bank 1.
+- Settings and codeplug live on the main unit (above); the head's flash keeps
+  none.

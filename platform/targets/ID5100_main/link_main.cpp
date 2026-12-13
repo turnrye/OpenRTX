@@ -36,7 +36,10 @@ constexpr uint16_t FW_VERSION = 1;
 struct link_rx   rx;
 uint8_t          txSeq;
 pthread_mutex_t *rtxMutex;
+// The longest storage reply: a whole bank, or the whole NVM area
 uint8_t          storeBody[LINK_STORE_RESULT_LEN + LINK_CPS_BANK_MAX_LEN];
+static_assert(sizeof(storeBody) >= LINK_NVM_DATA_HDR_LEN + LINK_NVM_SIZE,
+              "storeBody");
 uint8_t          lastStoreState = 0xFF;
 rtxStatus_t      cfg;
 uint8_t          cfgSeqApplied;
@@ -121,14 +124,30 @@ void onStore(uint8_t type, const uint8_t *body, size_t len)
     uint16_t index = 0;
     uint8_t  st;
 
+    uint16_t len16 = 0;
+
     switch(type)
     {
-        case LINK_SETTINGS_GET:
-            send(LINK_SETTINGS, storeBody, store_settingsGet(storeBody));
+        case LINK_NVM_READ:
+            if(!link_unpack_nvm_req(body, len, &index, &len16)
+               || (len != LINK_NVM_REQ_LEN))
+            {
+                link_pack_nvm_data(LINK_ST_BAD_REQUEST, store_state(), index,
+                                   storeBody);
+                send(LINK_NVM_DATA, storeBody, LINK_NVM_DATA_HDR_LEN);
+                return;
+            }
+            send(LINK_NVM_DATA, storeBody,
+                 store_nvmRead(index, len16, storeBody));
             return;
 
-        case LINK_SETTINGS_PUT:
-            st = store_settingsPut(body, len);
+        case LINK_NVM_WRITE:
+            kind = LINK_CPS_NVM;
+            if(!link_unpack_nvm_req(body, len, &index, &len16)
+               || (len != LINK_NVM_REQ_LEN + static_cast<size_t>(len16)))
+                st = LINK_ST_BAD_REQUEST;
+            else
+                st = store_nvmWrite(index, body + LINK_NVM_REQ_LEN, len16);
             break;
 
         case LINK_CPS_READ:
@@ -196,8 +215,10 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             break;
         }
 
-        case LINK_SETTINGS_GET:
-        case LINK_SETTINGS_PUT:
+        // v2's SETTINGS_GET/PUT (0x08/0x09) are not answered: a v2 head
+        // times out and runs on its defaults
+        case LINK_NVM_READ:
+        case LINK_NVM_WRITE:
         case LINK_CPS_READ:
         case LINK_CPS_WRITE:
             onStore(type, body, len);

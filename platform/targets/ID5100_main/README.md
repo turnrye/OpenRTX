@@ -103,21 +103,29 @@ link (LINK_PROTOCOL.md, storage messages). `store.c` keeps them in the M24M02 (I
 
 | Address | Content |
 |---|---|
-| 0x00000 / 0x00100 | header, two copies: tag `ORTX`, layout 1, counts |
-| 0x00200 / 0x00300 | settings, two copies: tag `ORTS`, the head's settings record |
-| 0x00400–0x203FF | 1024 channels, 128-byte slots |
-| 0x20400–0x283FF | 512 contacts, 64-byte slots |
-| 0x28400–0x2FFFF | 62 banks, 512-byte slots (239 channels each) |
+| 0x00000 / 0x00100 | header, two copies: tag `ORTX`, layout 2, counts |
+| 0x00200–0x003FF | the head's NVM area (512 B): its VFO and two copies of its settings |
+| 0x00400–0x283FF | 1024 channels, 160-byte slots (158 used) |
+| 0x28400–0x2ABFF | 256 contacts, 40-byte slots (39 used) |
+| 0x2AC00–0x2FFFF | 42 banks, 512-byte slots (239 channels each) |
 | 0x30000–0x3FFFF | not used by OpenRTX; Icom's calibration at 0x3FB80 |
 
-Each copy is `tag[4], seq u32, len u16, data, crc16` in one page; the newer valid copy
-wins and writes alternate, so a write cut by a power loss leaves the previous one.
+A header copy is `tag[4], seq u32, len u16, data, crc16` in one page; the newer valid
+copy wins and writes alternate, so a write cut by a power loss leaves the previous one.
+The NVM area is stored as the head sends it: the head's `settings.c` keeps two checked
+copies of the settings in it, and `vfo.c` checks each slice of the VFO.
 
 **First boot.** With no valid header (a blank or stock EEPROM) nothing is written: the
-settings the head sends are held in RAM, the codeplug is empty and the head is told
+NVM area the head sends is held in RAM, the codeplug is empty and the head is told
 "not initialised" (STORE_STATE). The flasher runs `eedump` (backup to the PC), then
-`eeinit`; after that settings and codeplug persist. An OpenRTX area of another layout
-version is reported as unsupported and left alone too.
+`eeinit`, which writes the header and the NVM area held in RAM; after that settings and
+codeplug persist. An OpenRTX area of another layout version is reported as unsupported
+and left alone too.
+
+**Layout 1** (link v2: 94-byte channels in 128-byte slots, 512 contacts, 62 banks, the
+head's settings record at 0x00200/0x00300) reads as unsupported: nothing in it is read
+or written. Keep its `eedump` backup, run `eeinit`, and load the codeplug again
+(`id5100_link.py store PORT load`).
 
 ### `eedump` / `eerestore` framing
 

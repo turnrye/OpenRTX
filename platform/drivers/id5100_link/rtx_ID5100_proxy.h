@@ -59,6 +59,12 @@ void rtxProxy_setTime(const datetime_t time);
 void rtxProxy_shutdown();
 
 /**
+ * @return true once the main unit has sent POWER_OFF: the radio is about to
+ * lose power, and the head shuts down.
+ */
+bool rtxProxy_powerOff();
+
+/**
  * @return true while HELLO_ACK has been received and frames keep coming.
  */
 bool rtxProxy_linkUp();

@@ -1,5 +1,5 @@
 /*
- * ID-5100 head <-> main link protocol (v2). Portable C99, no platform
+ * ID-5100 head <-> main link protocol (v3). Portable C99, no platform
  * dependencies: compiled for both the RX610 (big-endian) and the STM32F101.
  * Spec: LINK_PROTOCOL.md.
  */
@@ -10,7 +10,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#define LINK_PROTO_VERSION 2
+#define LINK_PROTO_VERSION 3
 #define LINK_BAUD 38400
 #define LINK_MAX_PAYLOAD 1024
 #define LINK_MAX_ENCODED \
@@ -22,10 +22,12 @@
 #define LINK_CPS_REQ_LEN 3
 #define LINK_STORE_RESULT_LEN 4
 #define LINK_STORE_STATE_LEN 3
-#define LINK_SETTINGS_MAX 240
+#define LINK_NVM_SIZE 512
+#define LINK_NVM_REQ_LEN 4
+#define LINK_NVM_DATA_HDR_LEN 4
 #define LINK_CPS_INFO_LEN 14
 #define LINK_CPS_COUNTS_LEN 6
-#define LINK_CPS_CHANNEL_LEN 94
+#define LINK_CPS_CHANNEL_LEN 158
 #define LINK_CPS_CONTACT_LEN 39
 #define LINK_CPS_BANK_HDR_LEN 34
 #define LINK_CPS_BANK_MAX_CH 239
@@ -38,33 +40,34 @@ enum link_msg {
     LINK_SET_TIME = 0x04,
     LINK_SHUTDOWN = 0x05,
     LINK_PING = 0x06,
-    LINK_SETTINGS_GET = 0x08,
-    LINK_SETTINGS_PUT = 0x09,
     LINK_CPS_READ = 0x0A,
     LINK_CPS_WRITE = 0x0B,
+    LINK_NVM_READ = 0x0C,
+    LINK_NVM_WRITE = 0x0D,
     LINK_HELLO_ACK = 0x81,
     LINK_RTX_STATUS = 0x82,
     LINK_M17_INFO = 0x83,
     LINK_TIME = 0x84,
+    LINK_POWER_OFF = 0x85,
     LINK_PONG = 0x86,
     LINK_ENTER_LOADER = 0x88,
-    LINK_SETTINGS = 0x89,
     LINK_CPS_RECORD = 0x8A,
     LINK_STORE_RESULT = 0x8B,
     LINK_STORE_STATE = 0x8C,
+    LINK_NVM_DATA = 0x8D,
 };
 
 /* Storage reply status */
 enum link_status {
     LINK_ST_OK = 0,
-    LINK_ST_NOT_FOUND = 1,   ///< no such record, or no settings stored
+    LINK_ST_NOT_FOUND = 1,   ///< no such record, or nothing in the NVM area
     LINK_ST_NOT_INIT = 2,    ///< EEPROM not initialised for OpenRTX
     LINK_ST_BAD_REQUEST = 3, ///< malformed, wrong length or index
     LINK_ST_IO_ERROR = 4,    ///< EEPROM did not answer
     LINK_ST_FULL = 5,        ///< no room for another record
 };
 
-/* Storage state (STORE_STATE, SETTINGS) */
+/* Storage state (STORE_STATE, NVM_DATA) */
 enum link_store_state {
     LINK_STORE_OK = 0,          ///< OpenRTX area valid, writes persist
     LINK_STORE_NOT_INIT = 1,    ///< no OpenRTX header: RAM only until eeinit
@@ -72,9 +75,9 @@ enum link_store_state {
     LINK_STORE_FAILED = 3,      ///< EEPROM not answering
 };
 
-/* CPS_READ / CPS_WRITE record kinds */
+/* CPS_READ / CPS_WRITE record kinds, and STORE_RESULT's kind */
 enum link_cps_kind {
-    LINK_CPS_SETTINGS = 0, ///< STORE_RESULT of a SETTINGS_PUT only
+    LINK_CPS_NVM = 0, ///< STORE_RESULT of an NVM_WRITE only, index = offset
     LINK_CPS_CHANNEL = 1,
     LINK_CPS_CONTACT = 2,
     LINK_CPS_BANK = 3,
@@ -373,6 +376,50 @@ size_t link_pack_cps_info(const struct link_cps_info *i, uint8_t *rec);
  */
 bool link_unpack_cps_info(const uint8_t *rec, size_t n,
                           struct link_cps_info *i);
+
+/**
+ * Pack an NVM_READ body, or the head of an NVM_WRITE body (the data follows).
+ * @param offset: offset in the head's NVM area.
+ * @param len: bytes to read or write.
+ * @param body: output, LINK_NVM_REQ_LEN bytes.
+ * @return body length.
+ */
+size_t link_pack_nvm_req(uint16_t offset, uint16_t len, uint8_t *body);
+
+/**
+ * Unpack an NVM_READ or NVM_WRITE body.
+ * @param body: body bytes.
+ * @param n: body length.
+ * @param offset: offset in the head's NVM area.
+ * @param len: bytes to read or write.
+ * @return false if the body is too short, or the range is empty or leaves
+ * the area (LINK_NVM_SIZE); an NVM_WRITE body must also carry len bytes.
+ */
+bool link_unpack_nvm_req(const uint8_t *body, size_t n, uint16_t *offset,
+                         uint16_t *len);
+
+/**
+ * Pack the head of an NVM_DATA body (the data follows).
+ * @param status: enum link_status.
+ * @param state: enum link_store_state.
+ * @param offset: offset of the data in the head's NVM area.
+ * @param body: output, LINK_NVM_DATA_HDR_LEN bytes.
+ * @return body length.
+ */
+size_t link_pack_nvm_data(uint8_t status, uint8_t state, uint16_t offset,
+                          uint8_t *body);
+
+/**
+ * Unpack an NVM_DATA body.
+ * @param body: body bytes.
+ * @param n: body length.
+ * @param status: status.
+ * @param state: storage state.
+ * @param offset: offset of the data.
+ * @return the data length that follows, or -1 if the body is too short.
+ */
+int link_unpack_nvm_data(const uint8_t *body, size_t n, uint8_t *status,
+                         uint8_t *state, uint16_t *offset);
 
 /**
  * Length the record of a CPS_WRITE of a kind must have.

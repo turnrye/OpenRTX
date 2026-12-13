@@ -11,6 +11,7 @@
 #include <peripherals/gpio.h>
 #include <hwconfig.h>
 #include "rtx_ID5100_proxy.h"
+#include "store_ID5100_head.h"
 #include "drivers/GPS/gps_ID5100.h"
 #include "core/gps.h"
 
@@ -70,6 +71,9 @@ void platform_init()
 
 void platform_terminate()
 {
+    /* state_terminate() has saved the settings and the VFO into the NVM
+     * mirror: get them to the main unit before it powers down */
+    id5100Store_flush(1000);
     rtxProxy_shutdown();
     gpsId5100_terminate();
     backlight_terminate();
@@ -105,8 +109,8 @@ bool platform_getPttStatus()
 
 bool platform_pwrButtonStatus()
 {
-    /* The power key is wired to the main unit */
-    return true;
+    /* The power key is wired to the main unit, which sends POWER_OFF */
+    return rtxProxy_powerOff() == false;
 }
 
 void platform_ledOn(led_t led)

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Host test of the M24M02 driver (against a model of the chip on a fake I2C
- * bus) and of the main unit's settings/codeplug store. Run test.sh.
+ * bus) and of the main unit's NVM area and codeplug store. Run test.sh.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -205,6 +205,17 @@ static void testDriver()
 /* ---- store ---- */
 
 static uint8_t body[LINK_STORE_RESULT_LEN + LINK_CPS_BANK_MAX_LEN];
+static uint8_t nvmBody[LINK_NVM_DATA_HDR_LEN + LINK_NVM_SIZE];
+
+/** NVM_READ of the whole area: its data, or NULL; status and state out. */
+static const uint8_t *readNvm(uint8_t *status, uint8_t *state)
+{
+    size_t n = store_nvmRead(0, LINK_NVM_SIZE, nvmBody);
+    uint16_t off;
+    int len = link_unpack_nvm_data(nvmBody, n, status, state, &off);
+    CHECK(off == 0);
+    return (len == LINK_NVM_SIZE) ? &nvmBody[LINK_NVM_DATA_HDR_LEN] : NULL;
+}
 
 static int readRec(uint8_t kind, uint16_t index, const uint8_t **rec,
                    uint8_t *status)
@@ -227,8 +238,8 @@ static void channel(uint8_t *c, int n)
 
 static void testStore()
 {
-    uint8_t st;
-    const uint8_t *rec;
+    uint8_t st, ss;
+    const uint8_t *rec, *area;
     uint8_t set[100], set2[100];
     uint8_t ch[LINK_CPS_CHANNEL_LEN];
     memset(set, 0x11, sizeof(set));
@@ -242,13 +253,13 @@ static void testStore()
             memcpy(chip.mem, "ICOM ID-5100 ...", 16);
         store_init(&io);
         CHECK(store_state() == LINK_STORE_NOT_INIT);
-        size_t n = store_settingsGet(body);
-        CHECK(n == 2 && body[0] == LINK_ST_NOT_FOUND
-              && body[1] == LINK_STORE_NOT_INIT);
-        CHECK(store_settingsPut(set, sizeof(set)) == LINK_ST_NOT_INIT);
-        n = store_settingsGet(body);
-        CHECK(n == 2 + sizeof(set) && body[0] == LINK_ST_OK
-              && memcmp(&body[2], set, sizeof(set)) == 0);
+        area = readNvm(&st, &ss);
+        CHECK(area && area[0] == 0xFF && st == LINK_ST_NOT_FOUND
+              && ss == LINK_STORE_NOT_INIT);
+        CHECK(store_nvmWrite(0x100, set, sizeof(set)) == LINK_ST_NOT_INIT);
+        area = readNvm(&st, &ss);
+        CHECK(area && st == LINK_ST_OK
+              && memcmp(&area[0x100], set, sizeof(set)) == 0);
         CHECK(store_cpsWrite(LINK_CPS_CHANNEL, 0, ch, sizeof(ch))
               == LINK_ST_NOT_INIT);
         CHECK(readRec(LINK_CPS_CHANNEL, 0, &rec, &st) == 0
@@ -256,26 +267,38 @@ static void testStore()
         CHECK(chip.commits == 0);
     }
 
-    /* eeinit: the RAM settings go in with the header */
+    /* eeinit: the NVM area held in RAM goes in with the header */
     uint16_t gen = store_gen();
     CHECK(store_format() == 0);
     CHECK(store_state() == LINK_STORE_OK && store_gen() != gen);
     CHECK(chip.maxWrite < STORE_AREA_END && chip.protWrites == 0);
     store_init(&io);
     CHECK(store_state() == LINK_STORE_OK);
-    store_settingsGet(body);
-    CHECK(body[0] == LINK_ST_OK && memcmp(&body[2], set, sizeof(set)) == 0);
+    area = readNvm(&st, &ss);
+    CHECK(area && st == LINK_ST_OK && ss == LINK_STORE_OK
+          && memcmp(&area[0x100], set, sizeof(set)) == 0 && area[0] == 0xFF);
 
-    /* Settings alternate slots; the newer wins */
-    CHECK(store_settingsPut(set2, sizeof(set2)) == LINK_ST_OK);
+    /* NVM area: written through, unchanged bytes not written again */
+    CHECK(store_nvmWrite(0x180, set2, sizeof(set2)) == LINK_ST_OK);
     int commits = chip.commits;
-    CHECK(store_settingsPut(set2, sizeof(set2)) == LINK_ST_OK);
+    CHECK(store_nvmWrite(0x180, set2, sizeof(set2)) == LINK_ST_OK);
     CHECK(chip.commits == commits); /* unchanged: no write */
     store_init(&io);
-    store_settingsGet(body);
-    CHECK(memcmp(&body[2], set2, sizeof(set2)) == 0);
-    CHECK(store_settingsPut(set, 0) == LINK_ST_BAD_REQUEST);
-    CHECK(store_settingsPut(set, LINK_SETTINGS_MAX + 1) == LINK_ST_BAD_REQUEST);
+    area = readNvm(&st, &ss);
+    CHECK(area && memcmp(&area[0x180], set2, sizeof(set2)) == 0
+          && memcmp(&area[0x100], set, sizeof(set)) == 0);
+    CHECK(store_nvmWrite(0x1F0, set, 0x11) == LINK_ST_BAD_REQUEST);
+    CHECK(store_nvmWrite(0, set, 0) == LINK_ST_BAD_REQUEST);
+    CHECK(store_nvmRead(0x1FF, 2, nvmBody) == LINK_NVM_DATA_HDR_LEN
+          && nvmBody[0] == LINK_ST_BAD_REQUEST);
+    CHECK(chip.mem[0x200 + 0x180] == 0x22 && chip.mem[0x200 + 0x163] == 0x11);
+
+    /* A blank area after eeinit reads as nothing stored */
+    blank(0xFF);
+    store_init(&io);
+    CHECK(store_format() == 0);
+    area = readNvm(&st, &ss);
+    CHECK(area && st == LINK_ST_NOT_FOUND && ss == LINK_STORE_OK);
 
     /* Channels: append, replace, out of range */
     for (int i = 0; i < 3; i++) {
@@ -363,8 +386,25 @@ static void testStore()
     CHECK(readRec(LINK_CPS_CONTACT, 0, &rec, &st) == LINK_CPS_CONTACT_LEN
           && strcmp((const char *)rec, "ALL") == 0); /* no overlap */
 
-    /* Another layout version is left alone */
-    uint8_t slot[20] = { 'O', 'R', 'T', 'X', 0xFF, 0xFF, 0xFF, 0x7F, 8, 0, 9 };
+    /* Banks fill the area up to its end, and no further */
+    memset(bk, 0, sizeof(bk));
+    link_put16(&bk[32], LINK_CPS_BANK_MAX_CH);
+    for (uint16_t i = 1; i < STORE_B_MAX; i++) {
+        snprintf((char *)bk, 32, "B%u", i);
+        CHECK(store_cpsWrite(LINK_CPS_BANK, i, bk, LINK_CPS_BANK_MAX_LEN)
+              == LINK_ST_OK);
+    }
+    CHECK(store_cpsWrite(LINK_CPS_BANK, STORE_B_MAX, bk, LINK_CPS_BANK_MAX_LEN)
+          == LINK_ST_FULL);
+    CHECK(chip.maxWrite == STORE_AREA_END - 1);
+    CHECK(readRec(LINK_CPS_BANK, 0, &rec, &st) == 40
+          && strcmp((const char *)rec, "Simplex") == 0);
+    CHECK(readRec(LINK_CPS_CHANNEL, STORE_CH_MAX - 1, &rec, &st)
+              == LINK_CPS_CHANNEL_LEN
+          && strcmp((const char *)&rec[16], "CH1023") == 0);
+
+    /* A layout 1 area (94-byte channels, settings record) is left alone */
+    uint8_t slot[20] = { 'O', 'R', 'T', 'X', 0xFF, 0xFF, 0xFF, 0x7F, 8, 0, 1 };
     link_put16(&slot[18], link_crc16(slot, 18));
     memcpy(&chip.mem[0x100], slot, sizeof(slot));
     commits = chip.commits;

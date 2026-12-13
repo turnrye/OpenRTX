@@ -140,6 +140,10 @@ def newest(img, a, b, tag):
     return max(s, key=lambda x: x[0])[1] if s else None
 
 
+# Layout 2 (store.h): NVM area, then channel, contact and bank slots
+NVM_ADDR, CH_ADDR, CH_SLOT, CT_ADDR, CT_SLOT, BK_ADDR, BK_SLOT = 0x200, 0x400, 160, 0x28400, 40, 0x2AC00, 512
+
+
 def show(img):
     hdr = newest(img, 0x000, 0x100, b"ORTX")
     if hdr is None:
@@ -147,16 +151,20 @@ def show(img):
         return
     layout, ch, ct, b = struct.unpack("<4H", hdr)
     print(f"OpenRTX area, layout {layout}: {ch} channels, {ct} contacts, {b} banks")
-    s = newest(img, 0x200, 0x300, b"ORTS")
-    print("settings:", (link.unpack_settings(s) or s.hex()) if s else "none")
+    if layout != 2:
+        print("not layout 2: the main reports it unsupported; back it up and run eeinit")
+        return
+    print("NVM area:", link.describe_nvm(img[NVM_ADDR:NVM_ADDR + link.NVM_SIZE]))
     for i in range(ch):
-        print(f"  ch {i:4} {link.unpack_channel(img[0x400 + i * 128:0x400 + i * 128 + 94])}")
+        a = CH_ADDR + i * CH_SLOT
+        print(f"  ch {i:4} {link.unpack_channel(img[a:a + link.CHANNEL_LEN])}")
     for i in range(ct):
-        print(f"  ct {i:4} {link.unpack_contact(img[0x20400 + i * 64:0x20400 + i * 64 + 39])}")
+        a = CT_ADDR + i * CT_SLOT
+        print(f"  ct {i:4} {link.unpack_contact(img[a:a + link.CONTACT_LEN])}")
     for i in range(b):
-        a = 0x28400 + i * 512
+        a = BK_ADDR + i * BK_SLOT
         n = struct.unpack("<H", img[a + 32:a + 34])[0]
-        print(f"  bank {i:2} {link.unpack_bank(img[a:a + 34 + 2 * min(n, 239)])}")
+        print(f"  bank {i:2} {link.unpack_bank(img[a:a + 34 + 2 * min(n, link.BANK_MAX_CH)])}")
 
 
 def main():
