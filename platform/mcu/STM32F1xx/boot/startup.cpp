@@ -56,6 +56,9 @@ void program_startup()
     memcpy(data, etext, edata - data);
     memset(bss_start, 0, bss_end - bss_start);
 
+    // SystemInit() ran before .data was set up, which reset SystemCoreClock
+    SystemCoreClockUpdate();
+
     //Move on to stage 2
     _init();
 
