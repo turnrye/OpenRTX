@@ -43,7 +43,15 @@ Environment:
   MAIN_IMAGE  main full image (openrtx_id5100_main_full.bin)
   QEMU_RX     qemu-system-rx with the id5100-rx610 machine
   QEMU_ARM    qemu-system-arm (default: from PATH)
-  GDB_ARM     ARM gdb (default: arm-miosix-eabi-gdb from PATH)
+  GDB_ARM     ARM gdb (default: arm-miosix-eabi-gdb from PATH, else gdb-multiarch)
+  HEAD_SYSCLK_HZ
+              SysTick clock of the head's QEMU machine, Hz (default: 120000000,
+              netduino2's; 0 leaves SysTick alone). The head image computes its
+              core clock from the RCC registers, which netduino2 does not model,
+              and gets 8 MHz, so its tick would run 15 times fast: every firmware
+              timeout (a 400 ms link reply, the 30 s backlight timer) would be
+              15 times shorter than the bytes and keys that reach the head in
+              real time. SysTick is retuned to 1 kHz at boot.
   OUT         output directory (default: ./id5100_integration)
   PORT_BASE   first of the five TCP ports the run listens on (default: 5755)
   MAIN_ICOUNT main QEMU -icount value (default: shift=4). With sleep=off the
@@ -71,7 +79,9 @@ HEAD_ELF = os.environ["HEAD_ELF"]
 MAIN_IMAGE = os.environ["MAIN_IMAGE"]
 QEMU_RX = os.environ["QEMU_RX"]
 QEMU_ARM = os.environ.get("QEMU_ARM", shutil.which("qemu-system-arm") or "qemu-system-arm")
-GDB_ARM = os.environ.get("GDB_ARM", shutil.which("arm-miosix-eabi-gdb") or "arm-miosix-eabi-gdb")
+GDB_ARM = os.environ.get("GDB_ARM", shutil.which("arm-miosix-eabi-gdb")
+                       or shutil.which("gdb-multiarch") or "arm-miosix-eabi-gdb")
+HEAD_SYSCLK_HZ = int(os.environ.get("HEAD_SYSCLK_HZ", "120000000"))
 OUT = os.path.abspath(os.environ.get("OUT", "id5100_integration"))
 MAIN_ICOUNT = os.environ.get("MAIN_ICOUNT", "shift=4")
 
@@ -318,7 +328,10 @@ def link_tap(stop, log, tap):
             log.write(f"{time.time() - t0:8.2f} tap>main PING\n")
         ready, _, _ = select.select([head, main], [], [], 0.2)
         for s in ready:
-            d = s.recv(4096)
+            try:
+                d = s.recv(4096)
+            except ConnectionResetError:            # a QEMU went away
+                d = b""
             if not d:
                 head.close()
                 main.close()
@@ -509,6 +522,30 @@ class Gdb:
         for c in ["set pagination off", "set confirm off",
                   f"target remote :{GDB_PORT}", "break kbd_getKeys"]:
             self.run(c)
+        if HEAD_SYSCLK_HZ > 0:
+            self.retune_systick()
+
+    def retune_systick(self):
+        """SysTick at 1 kHz on the head's machine (see HEAD_SYSCLK_HZ), before
+        any firmware timing runs: stopped at the first tick interrupt, after
+        bspInit and Miosix's IRQinitialize have both set SysTick up (one
+        67 us tick has run by then). Called at attach and after a reset,
+        which starts the 8 MHz-based tick again.
+
+        Written through the Cortex-M3 addresses: SysTick has no symbol here.
+        """
+        self.run("disable 1")
+        out = self.run("break SysTick_Handler")
+        n = out.split("Breakpoint ", 1)[1].split()[0]
+        self.run("continue")
+        self.run(f"delete {n}")
+        self.run(f"set *(unsigned int *)0xE000E014 = {HEAD_SYSCLK_HZ // 1000}")  # LOAD
+        self.run("set *(unsigned int *)0xE000E018 = 0")                          # VAL
+        load = self.num("*(unsigned int *)0xE000E014")
+        if load != HEAD_SYSCLK_HZ // 1000:
+            raise RuntimeError(f"SysTick LOAD is {load}, not {HEAD_SYSCLK_HZ // 1000}")
+        self.run("enable 1")
+        note(f"head SysTick retuned for a {HEAD_SYSCLK_HZ // 1000000} MHz clock")
 
     def _read(self):
         for line in self.p.stdout:
@@ -556,7 +593,17 @@ class Gdb:
         self.run("continue")
 
     def key(self, mask):
-        """Inject one key press: the next poll returns it, the following 0."""
+        """Inject one key press: the next poll returns it, the following 0.
+
+        The backlight timer is running (its default is 30 s, and a whole
+        EEPROM dump takes longer), so a press may only wake the display:
+        one is sent first then, and the view gets the next.
+        """
+        if self.value("standby") == "true":
+            self.inject(mask)
+        self.inject(mask)
+
+    def inject(self, mask):
         self.run("finish")
         self.run(f"set $r0 = {mask:#x}")
         self.run("continue")
@@ -883,7 +930,7 @@ def power_checks(console, gdb, phase):
     gdb.run("delete 2")
     gdb.run("set var state.settings.brightness = 1")   # gone with the reset
     gdb.run("monitor system_reset")
-    gdb.run("enable 1")
+    gdb.retune_systick()
     gdb.wait_polls(80)
     note(f"head after power-on: linkUp {gdb.value('linkUp')}, "
          f"brightness {gdb.value('state.settings.brightness')}")
