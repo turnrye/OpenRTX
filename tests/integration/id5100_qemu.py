@@ -20,11 +20,13 @@ Checked, in OUT/report.txt:
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
-    the head's channel list, and a setting changed on the head is written to the
-    EEPROM (read back with eedump);
+    the head's channel list, and picking a channel brings its own squelch, M17
+    destination and meta text; a setting changed on the head reaches the main's NVM
+    area once it settles, and one changed just before a POWER_OFF is saved by the
+    head's shutdown; both are in the EEPROM (read back with eedump);
   - after restarting both CPUs on that EEPROM image (QEMU does not save EEPROM
     writes, so the dump stands in for the chip), the head boots with the changed
-    setting and lists the same channels.
+    settings and lists the same channels, with their own fields.
 Screenshots (PNG) and logs go to OUT.
 
 Environment:
@@ -34,6 +36,7 @@ Environment:
   QEMU_ARM    qemu-system-arm (default: from PATH)
   GDB_ARM     ARM gdb (default: arm-miosix-eabi-gdb from PATH)
   OUT         output directory (default: ./id5100_integration)
+  PORT_BASE   first of the five TCP ports the run listens on (default: 5755)
   MAIN_ICOUNT main QEMU -icount value (default: shift=4). With sleep=off the
               main's clock races ahead while it idles and floods the head
               with TIME and RTX_STATUS frames, so keep sleep on.
@@ -63,18 +66,20 @@ GDB_ARM = os.environ.get("GDB_ARM", shutil.which("arm-miosix-eabi-gdb") or "arm-
 OUT = os.path.abspath(os.environ.get("OUT", "id5100_integration"))
 MAIN_ICOUNT = os.environ.get("MAIN_ICOUNT", "shift=4")
 
-LINK_PORT, CONSOLE_PORT, NMEA_PORT, GDB_PORT, TAP_PORT = 5755, 5756, 5757, 3758, 5758
+PORT_BASE = int(os.environ.get("PORT_BASE", "5755"))
+LINK_PORT, CONSOLE_PORT, NMEA_PORT, TAP_PORT, GDB_PORT = range(PORT_BASE, PORT_BASE + 5)
 MON = os.path.join(OUT, "main_monitor.sock")
 
 KEY_ENTER, KEY_ESC, KEY_UP, KEY_DOWN = 0x1000, 0x2000, 0x4000, 0x8000
 # Main menu rows (MenuView.cpp MAIN_MENU, head with CONFIG_GPS) and ViewIds.
 MENU_ROW_CHANNELS, MENU_ROW_GPS = 1, 3
-VIEW_TUNER, VIEW_MAIN_MENU = 0, 1
-EE_SIZE, CAL_ADDR, CAL_LEN = 0x40000, 0x3FB80, 588
-TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25, "power": 5000},
-                 {"name": "Simplex 70cm", "rx": 446000000, "mode": "FM", "bw": 25, "power": 5000},
+VIEW_TUNER, VIEW_MAIN_MENU, VIEW_CHANNELS = 0, 1, 13
+EE_SIZE, CAL_ADDR, CAL_LEN, NVM_ADDR = 0x40000, 0x3FB80, 588, 0x200
+TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25, "power": 5000,
+                  "sql": 6, "m17_dest": "K0RET", "meta": "Per-channel meta"},
+                 {"name": "Simplex 70cm", "rx": 446000000, "mode": "FM", "bw": 25, "power": 5000, "sql": 1},
                  {"name": "W4BS rpt", "rx": 146820000, "tx": 146220000, "mode": "FM", "bw": 25,
-                  "power": 5000, "tx_tone": 107.2}]
+                  "power": 5000, "tx_tone": 107.2, "sql": 9}]
 
 report = []
 checks = []
@@ -150,10 +155,11 @@ def feed_gps(stop, log):
 # ---- link tap: forwards head <-> main and logs every frame ---------------------
 
 LINK_NAMES = {0x01: "HELLO", 0x02: "RTX_CONFIG", 0x03: "PLATFORM", 0x04: "SET_TIME",
-              0x05: "SHUTDOWN", 0x06: "PING", 0x08: "SETTINGS_GET", 0x09: "SETTINGS_PUT",
-              0x0A: "CPS_READ", 0x0B: "CPS_WRITE", 0x81: "HELLO_ACK", 0x82: "RTX_STATUS",
-              0x83: "M17_INFO", 0x84: "TIME", 0x86: "PONG", 0x88: "ENTER_LOADER",
-              0x89: "SETTINGS", 0x8A: "CPS_RECORD", 0x8B: "STORE_RESULT", 0x8C: "STORE_STATE"}
+              0x05: "SHUTDOWN", 0x06: "PING", 0x0A: "CPS_READ", 0x0B: "CPS_WRITE",
+              0x0C: "NVM_READ", 0x0D: "NVM_WRITE", 0x81: "HELLO_ACK", 0x82: "RTX_STATUS",
+              0x83: "M17_INFO", 0x84: "TIME", 0x85: "POWER_OFF", 0x86: "PONG",
+              0x88: "ENTER_LOADER", 0x8A: "CPS_RECORD", 0x8B: "STORE_RESULT",
+              0x8C: "STORE_STATE", 0x8D: "NVM_DATA"}
 
 
 def uncobs(d):
@@ -212,8 +218,12 @@ def describe(p):
     if t in (0x8A, 0x8B) and len(body) >= 4:
         st, kind, idx = struct.unpack("<BBH", body[:4])
         return f"{name} {link.STATUS.get(st, st)} kind {kind} index {idx} ({len(body) - 4} bytes)"
-    if t == 0x89 and len(body) >= 2:
-        return f"{name} {link.STATUS.get(body[0], body[0])} state {body[1]} ({len(body) - 2} bytes)"
+    if t in (0x0C, 0x0D) and len(body) >= 4:
+        off, n = struct.unpack("<HH", body[:4])
+        return f"{name} offset {off:#05x} len {n}"
+    if t == 0x8D and len(body) >= 4:
+        st, state, off = struct.unpack("<BBH", body[:4])
+        return f"{name} {link.STATUS.get(st, st)} state {state} offset {off:#05x} ({len(body) - 4} bytes)"
     if t == 0x8C and len(body) == 3:
         st, gen = struct.unpack("<BH", body)
         return f"{name} {link.STORE_STATES[st] if st < 4 else st} gen {gen}"
@@ -225,6 +235,7 @@ class Tap:
 
     def __init__(self):
         self.out = queue.Queue()
+        self.to_head = queue.Queue()
         self.replies = queue.Queue()
         self.seq = 0x40
 
@@ -240,9 +251,20 @@ class Tap:
                 t, b = self.replies.get(timeout=0.5)
             except queue.Empty:
                 continue
-            if t == want and struct.unpack("<BH", b[1:4]) == (kind, index):
+            if t == want and (struct.unpack("<BH", b[1:4]) == (kind, index) if t != link.NVM_DATA
+                              else struct.unpack("<H", b[2:4])[0] == index):
                 return b
         raise RuntimeError(f"no reply to {LINK_NAMES[mtype]} {kind}/{index}")
+
+    def nvm(self):
+        """The head's NVM area as the main holds it (NVM_READ)."""
+        b = self.request(link.NVM_READ, struct.pack("<HH", 0, link.NVM_SIZE), link.NVM_DATA, 0, 0)
+        return b[4:] if b[0] in (link.OK, link.NOT_FOUND) and len(b) == 4 + link.NVM_SIZE else None
+
+    def send_head(self, mtype, body=b""):
+        """Send a frame to the head, as the main would."""
+        self.seq = (self.seq + 1) & 0xFF
+        self.to_head.put(link.frame(mtype, self.seq, body))
 
 
 def link_tap(stop, log, tap):
@@ -268,12 +290,18 @@ def link_tap(stop, log, tap):
     ping_at = t0 + 3.0
     import select
     while not stop.is_set():
-        while not tap.out.empty():
+        # Frames of the test go in between whole forwarded frames only
+        while not tap.out.empty() and not bufs[head]:
             f = tap.out.get()
             main.sendall(f)
             p = uncobs(f[:-1])
             log.write(f"{time.time() - t0:8.2f} tap>main {describe(p)}\n")
-        if time.time() >= ping_at:                 # main's receive counters
+        while not tap.to_head.empty() and not bufs[main]:
+            f = tap.to_head.get()
+            head.sendall(f)
+            p = uncobs(f[:-1])
+            log.write(f"{time.time() - t0:8.2f} tap>head {describe(p)}\n")
+        if time.time() >= ping_at and not bufs[head]:   # main's receive counters
             ping_at += 5.0
             c = crc16(bytes([0x06, 0xEE]))
             raw = bytes([0x06, 0xEE, c & 0xFF, c >> 8])
@@ -295,7 +323,7 @@ def link_tap(stop, log, tap):
                     continue
                 ok = crc16(p[:-2]) == (p[-2] | p[-1] << 8)
                 text = describe(p) if ok else f"BAD CRC {p.hex()}"
-                if ok and s is main and p[0] in (0x8A, 0x8B):
+                if ok and s is main and p[0] in (0x8A, 0x8B, 0x8D):
                     tap.replies.put((p[0], p[2:-2]))
                 key = (peers[s][1], p[0])
                 if p[0] in (0x82, 0x84, 0x8C) and ok and last.get(key) == text[:40]:
@@ -411,16 +439,8 @@ def stock_eeprom(path):
 
 
 def settings_in(img):
-    """The settings record in an EEPROM image (newest valid copy), unpacked."""
-    best = None
-    for a in (0x200, 0x300):
-        if img[a:a + 4] != b"ORTS":
-            continue
-        seq, n = struct.unpack("<IH", img[a + 4:a + 10])
-        if n <= 244 and struct.unpack("<H", img[a + 10 + n:a + 12 + n])[0] == crc16(img[a:a + 10 + n]):
-            if best is None or seq > best[0]:
-                best = (seq, img[a + 10:a + 10 + n])
-    return link.unpack_settings(best[1]) if best else None
+    """The settings in the NVM area of an EEPROM image (newer valid copy), unpacked."""
+    return link.nvm_settings(img[NVM_ADDR:NVM_ADDR + link.NVM_SIZE])
 
 
 class Gdb:
@@ -608,6 +628,35 @@ def open_channels(gdb):
     open_menu_row(gdb, MENU_ROW_CHANNELS)
 
 
+def pick_channel(gdb, row):
+    """Pick a channel from the Channels view: it becomes the radio's channel.
+
+    The view is left first, so its saved position can be reset to row 0.
+    """
+    while gdb.num("nav.depth") > 1:
+        gdb.key(KEY_ESC)
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_CHANNELS}].selected = 0")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_CHANNELS}].top = 0")
+    open_channels(gdb)
+    for k in [KEY_DOWN] * row + [KEY_ENTER]:
+        gdb.key(k)
+    gdb.wait_polls(40)
+
+
+def channel_fields(gdb, label):
+    """Pick each test channel and check the per-channel fields it brings."""
+    for i, ch in enumerate(TEST_CODEPLUG):
+        pick_channel(gdb, i)
+        sql = gdb.num("state.channel.sqlLevel")
+        dest = gdb.value("(char *)state.channel.m17_dest")
+        meta = gdb.value("(char *)state.channel.M17_meta_text")
+        note(f"{label}: channel {i} picked: index {gdb.value('state.channel_index')}, "
+             f"sql {sql}, dest {dest}, meta {meta}")
+        check(f"{label}: channel {i} ({ch['name']}) brings its squelch, destination and meta text",
+              sql == ch["sql"] and dest.endswith(f'"{ch.get("m17_dest", "")}"')
+              and meta.endswith(f'"{ch.get("meta", "")}"'))
+
+
 def radio_checks(sys_, console, gdb):
     """Tuning, squelch, time and GPS (the checks from before storage)."""
     for hz, name in [(146520000, "02_tune_146520"), (446000000, "03_tune_446000")]:
@@ -693,9 +742,12 @@ def storage_checks(sys_, console, gdb, stock):
     # A setting changed on the head settles and is written back
     gdb.run("set var state.settings.brightness = 37")
     gdb.run("set var state.settings.utc_timezone = -10")
+    gdb.run("set var state.settings.crispText = 1")
     gdb.wait_polls(240)
-    note(f"head settings written: putInFlight {gdb.value('putInFlight')}, "
-         f"blob[1] {gdb.value('blob[1]')}")
+    s = link.nvm_settings(sys_.tap.nvm() or b"")
+    note(f"head settings at the main: {s}")
+    check("head setting written back to the main's NVM area once settled",
+          s is not None and s["brightness"] == 37 and s["utc_timezone"] == -10 and s["crisp_text"])
 
     open_channels(gdb)
     gdb.screenshot("07_channels")
@@ -703,14 +755,29 @@ def storage_checks(sys_, console, gdb, stock):
     names = channel_names(gdb)
     note(f"head channel list from the main: {names}")
     check("head channel list populated from the main", names == [c["name"] for c in TEST_CODEPLUG])
+    channel_fields(gdb, "head")
+
+    # A setting changed just before the main powers the radio down: the head's
+    # shutdown saves it (state_terminate) and writes it back before SHUTDOWN
+    gdb.run("set var state.settings.brightness = 55")
+    gdb.wait_polls(8)
+    gdb.run("disable 1")                        # no more key polls: the UI stops
+    gdb.run("break rtxProxy_shutdown")
+    sys_.tap.send_head(link.POWER_OFF)
+    gdb.run("continue")
+    note(f"head stopped in rtxProxy_shutdown: devStatus {gdb.value('state.devStatus')}, "
+         f"dirty {gdb.value('dirty')}, inFlight {gdb.value('inFlight')}")
+    s = link.nvm_settings(sys_.tap.nvm() or b"")
+    check("setting changed just before POWER_OFF reached the main's NVM area",
+          s is not None and s["brightness"] == 55 and s["utc_timezone"] == -10)
 
     after = console.dump()
     path = os.path.join(OUT, "eeprom_after.bin")
     open(path, "wb").write(after)
     s = settings_in(after)
-    note(f"settings in the EEPROM: brightness {s and s['brightness']}, timezone {s and s['utc_timezone']}")
-    check("head setting written to the main's EEPROM", s is not None and s["brightness"] == 37
-          and s["utc_timezone"] == -10)
+    note(f"settings in the EEPROM: {s}")
+    check("head settings written to the main's EEPROM", s is not None and s["brightness"] == 55
+          and s["utc_timezone"] == -10 and s["crisp_text"])
     check("calibration untouched", after[CAL_ADDR:CAL_ADDR + CAL_LEN] == stock[CAL_ADDR:CAL_ADDR + CAL_LEN])
     check("nothing written past the OpenRTX area", after[0x30000:] == stock[0x30000:])
     return path
@@ -751,14 +818,17 @@ def main():
             gdb.wait_polls(80)
             note("main eest after restart: " + console.cmd("eest"))
             note(f"head after restart: brightness {gdb.value('state.settings.brightness')}, "
-                 f"timezone {gdb.value('state.settings.utc_timezone')}, storeState {gdb.value('storeState')}")
-            check("setting persisted on the main across a restart",
-                  gdb.num("state.settings.brightness") == 37
-                  and gdb.num("state.settings.utc_timezone") == -10)
+                 f"timezone {gdb.value('state.settings.utc_timezone')}, "
+                 f"crisp {gdb.value('state.settings.crispText')}, storeState {gdb.value('storeState')}")
+            check("settings persisted on the main across a restart",
+                  gdb.num("state.settings.brightness") == 55
+                  and gdb.num("state.settings.utc_timezone") == -10
+                  and gdb.num("state.settings.crispText") == 1)
             open_channels(gdb)
             gdb.screenshot("08_channels_after_restart")
             check("head channel list from the main after a restart",
                   channel_names(gdb) == [c["name"] for c in TEST_CODEPLUG])
+            channel_fields(gdb, "after restart")
         except Exception as e:
             check(f"restart phase ran to the end ({e})", False)
         finally:
