@@ -19,50 +19,51 @@ namespace
 {
 
 // Port H: SUB link
-constexpr uint8_t SCSCK = 0x01;   // PH0 out, idle high
-constexpr uint8_t SCTXD = 0x04;   // PH2 out, idle high
-constexpr uint8_t SCTXS = 0x08;   // PH3 out, TX key request
-constexpr uint8_t SCTRG = 0x20;   // PH5 out, low for a whole frame
-constexpr uint8_t SCACK = 0x40;   // PH6 in, SUB ready
-constexpr uint8_t SCRES = 0x80;   // PH7, low holds the SUB in reset
+constexpr uint8_t SCSCK = 0x01; // PH0 out, idle high
+constexpr uint8_t SCTXD = 0x04; // PH2 out, idle high
+constexpr uint8_t SCTXS = 0x08; // PH3 out, TX key request
+constexpr uint8_t SCTRG = 0x20; // PH5 out, low for a whole frame
+constexpr uint8_t SCACK = 0x40; // PH6 in, SUB ready
+constexpr uint8_t SCRES = 0x80; // PH7, low holds the SUB in reset
 
 // Shared serial bus
-constexpr uint8_t P7_IOEN  = 0x10;  // P74
-constexpr uint8_t P7_CK    = 0x20;  // P75
-constexpr uint8_t P7_DATA  = 0x40;  // P76
-constexpr uint8_t P3_IOSTB = 0x04;  // P32
-constexpr uint8_t PG_AUSTB = 0x01;  // PG0, SC-1445 CSN
-constexpr uint8_t PG_AURES = 0x02;  // PG1, SC-1445 NRST
+constexpr uint8_t P7_IOEN = 0x10;  // P74
+constexpr uint8_t P7_CK = 0x20;    // P75
+constexpr uint8_t P7_DATA = 0x40;  // P76
+constexpr uint8_t P3_IOSTB = 0x04; // P32
+constexpr uint8_t PG_AUSTB = 0x01; // PG0, SC-1445 CSN
+constexpr uint8_t PG_AURES = 0x02; // PG1, SC-1445 NRST
 
 // R2A20169 and M61545
-constexpr uint8_t P6_DA_STB  = 0x08;  // P63
-constexpr uint8_t P6_DA_CK   = 0x10;  // P64
+constexpr uint8_t P6_DA_STB = 0x08;   // P63
+constexpr uint8_t P6_DA_CK = 0x10;    // P64
 constexpr uint8_t P6_DA_DATA = 0x20;  // P65
-constexpr uint8_t P8_VOL_CK   = 0x01; // P80
+constexpr uint8_t P8_VOL_CK = 0x01;   // P80
 constexpr uint8_t P8_VOL_DATA = 0x02; // P81
 
 /** About half a microsecond: keeps every bus at or below 1 Mbit/s. */
 inline void halfBit()
 {
-    for(volatile int i = 0; i < 8; i++) ;
+    for (volatile int i = 0; i < 8; i++)
+        ;
 }
 
 /** Mask interrupts (PSW.I) for the length of a byte on the SUB link. */
 inline uint32_t irqSave()
 {
     uint32_t psw;
-    asm volatile("mvfc psw, %0\n\tclrpsw i" : "=r"(psw) :: "memory");
+    asm volatile("mvfc psw, %0\n\tclrpsw i" : "=r"(psw)::"memory");
     return psw;
 }
 
 inline void irqRestore(uint32_t psw)
 {
-    asm volatile("mvtc %0, psw" :: "r"(psw) : "memory", "cc");
+    asm volatile("mvtc %0, psw" ::"r"(psw) : "memory", "cc");
 }
 
 inline void setBits(uint8_t port, uint8_t mask, bool on)
 {
-    if(on)
+    if (on)
         PORT_DR(port) |= mask;
     else
         PORT_DR(port) &= static_cast<uint8_t>(~mask);
@@ -71,9 +72,8 @@ inline void setBits(uint8_t port, uint8_t mask, bool on)
 /** Wait up to about 10 ms for SCACK to read the given level. */
 bool waitAck(bool level)
 {
-    for(int i = 0; i < 1000; i++)
-    {
-        if(((PORT_PORT(PH) & SCACK) != 0) == level)
+    for (int i = 0; i < 1000; i++) {
+        if (((PORT_PORT(PH) & SCACK) != 0) == level)
             return true;
 
         delayUs(10);
@@ -86,8 +86,7 @@ bool waitAck(bool level)
 void subByte(uint8_t b)
 {
     uint32_t psw = irqSave();
-    for(int i = 0; i < 8; i++)
-    {
+    for (int i = 0; i < 8; i++) {
         setBits(PH, SCSCK, false);
         setBits(PH, SCTXD, (b & 1) != 0);
         halfBit();
@@ -101,8 +100,7 @@ void subByte(uint8_t b)
 /** One byte on DATA/CK, MSB first. */
 void serialByte(uint8_t b)
 {
-    for(int i = 0; i < 8; i++)
-    {
+    for (int i = 0; i < 8; i++) {
         setBits(7, P7_CK, false);
         setBits(7, P7_DATA, (b & 0x80) != 0);
         halfBit();
@@ -114,27 +112,28 @@ void serialByte(uint8_t b)
 
 bool expanderEnabled = false;
 
-}  // namespace
+} // namespace
 
 void subRelease()
 {
-    PORT_DR(PH)  = static_cast<uint8_t>((PORT_DR(PH) | SCSCK | SCTXD | SCTRG) & ~SCTXS);
-    PORT_DDR(PH) = static_cast<uint8_t>((PORT_DDR(PH) | SCSCK | SCTXD | SCTXS | SCTRG) & ~SCRES);
+    PORT_DR(PH) = static_cast<uint8_t>((PORT_DR(PH) | SCSCK | SCTXD | SCTRG)
+                                       & ~SCTXS);
+    PORT_DDR(PH) = static_cast<uint8_t>(
+        (PORT_DDR(PH) | SCSCK | SCTXD | SCTXS | SCTRG) & ~SCRES);
 }
 
 bool subSend(const uint8_t *frame, size_t n)
 {
-    if(!waitAck(true))
+    if (!waitAck(true))
         return false;
 
     setBits(PH, SCTRG, false);
-    if(!waitAck(false))
-    {
+    if (!waitAck(false)) {
         setBits(PH, SCTRG, true);
         return false;
     }
 
-    for(size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++)
         subByte(frame[i]);
 
     setBits(PH, SCTXD | SCTRG, true);
@@ -148,7 +147,7 @@ void subTxKey(bool on)
 
 void expanderLoad(const uint8_t w[3])
 {
-    for(int i = 0; i < 3; i++)
+    for (int i = 0; i < 3; i++)
         serialByte(w[i]);
 
     setBits(7, P7_CK | P7_DATA, false);
@@ -156,8 +155,7 @@ void expanderLoad(const uint8_t w[3])
     halfBit();
     setBits(3, P3_IOSTB, false);
 
-    if(!expanderEnabled)
-    {
+    if (!expanderEnabled) {
         setBits(7, P7_IOEN, true);
         expanderEnabled = true;
     }
@@ -183,8 +181,7 @@ void sc1445Run(bool run)
 void r2a20169Write(uint8_t ch, uint8_t val)
 {
     // 4-bit channel LSB first, then the value MSB first, then a load pulse
-    for(int i = 0; i < 12; i++)
-    {
+    for (int i = 0; i < 12; i++) {
         bool bit = (i < 4) ? ((ch >> i) & 1) : ((val >> (11 - i)) & 1);
         setBits(6, P6_DA_CK, false);
         setBits(6, P6_DA_DATA, bit);
@@ -203,8 +200,7 @@ void m61545Write(uint8_t a, uint8_t b)
     // A[6:0] B[6:0] 0 0 1 1, MSB first within each field
     uint32_t word = (static_cast<uint32_t>(a & 0x7F) << 11)
                   | (static_cast<uint32_t>(b & 0x7F) << 4) | 0x3;
-    for(int i = 17; i >= 0; i--)
-    {
+    for (int i = 17; i >= 0; i--) {
         setBits(8, P8_VOL_DATA, false);
         setBits(8, P8_VOL_CK, false);
         setBits(8, P8_VOL_DATA, ((word >> i) & 1) != 0);
@@ -216,18 +212,19 @@ void m61545Write(uint8_t a, uint8_t b)
     setBits(8, P8_VOL_CK | P8_VOL_DATA, false);
 }
 
-BitI2c::BitI2c(uint8_t port, uint8_t scl, uint8_t sda) : port(port),
-    sclMask(static_cast<uint8_t>(1u << scl)), sdaMask(static_cast<uint8_t>(1u << sda))
+BitI2c::BitI2c(uint8_t port, uint8_t scl, uint8_t sda) :
+    port(port), sclMask(static_cast<uint8_t>(1u << scl)),
+    sdaMask(static_cast<uint8_t>(1u << sda))
 {
 }
 
 void BitI2c::init()
 {
-    PORT_DR(port)  &= static_cast<uint8_t>(~sdaMask);     // SDA low when driven
-    PORT_DDR(port) &= static_cast<uint8_t>(~sdaMask);     // released
-    PORT_DR(port)  |= sclMask;
+    PORT_DR(port) &= static_cast<uint8_t>(~sdaMask);  // SDA low when driven
+    PORT_DDR(port) &= static_cast<uint8_t>(~sdaMask); // released
+    PORT_DR(port) |= sclMask;
     PORT_DDR(port) |= sclMask;
-    PORT_ICR(port) |= sdaMask;                            // input buffer on
+    PORT_ICR(port) |= sdaMask; // input buffer on
 
     // Bus recovery, as the stock firmware: clock out a stuck slave
     start();
@@ -244,7 +241,7 @@ void BitI2c::scl(bool high)
 
 void BitI2c::sda(bool high)
 {
-    if(high)
+    if (high)
         PORT_DDR(port) &= static_cast<uint8_t>(~sdaMask);
     else
         PORT_DDR(port) |= sdaMask;
@@ -274,8 +271,7 @@ void BitI2c::stop()
 
 bool BitI2c::write(uint8_t b)
 {
-    for(int i = 0; i < 8; i++)
-    {
+    for (int i = 0; i < 8; i++) {
         sda((b & 0x80) != 0);
         scl(true);
         scl(false);
@@ -293,8 +289,7 @@ uint8_t BitI2c::read(bool ack)
 {
     uint8_t b = 0;
     sda(true);
-    for(int i = 0; i < 8; i++)
-    {
+    for (int i = 0; i < 8; i++) {
         scl(true);
         b = static_cast<uint8_t>((b << 1) | (sdaIn() ? 1 : 0));
         scl(false);
@@ -310,29 +305,40 @@ uint8_t BitI2c::read(bool ack)
 namespace
 {
 
-BitI2c          eeBus(5, 7, 6);         // ECK = P57, ESIO = P56
+BitI2c eeBus(5, 7, 6); // ECK = P57, ESIO = P56
 pthread_mutex_t eeMutex = PTHREAD_MUTEX_INITIALIZER;
-bool            eeReady = false;
+bool eeReady = false;
 
-void eeStart(void *ctx)            { static_cast<BitI2c *>(ctx)->start(); }
-void eeStop(void *ctx)             { static_cast<BitI2c *>(ctx)->stop(); }
-bool eeWrite(void *ctx, uint8_t b) { return static_cast<BitI2c *>(ctx)->write(b); }
-uint8_t eeRead(void *ctx, bool ack){ return static_cast<BitI2c *>(ctx)->read(ack); }
+void eeStart(void *ctx)
+{
+    static_cast<BitI2c *>(ctx)->start();
+}
+void eeStop(void *ctx)
+{
+    static_cast<BitI2c *>(ctx)->stop();
+}
+bool eeWrite(void *ctx, uint8_t b)
+{
+    return static_cast<BitI2c *>(ctx)->write(b);
+}
+uint8_t eeRead(void *ctx, bool ack)
+{
+    return static_cast<BitI2c *>(ctx)->read(ack);
+}
 
-const m24m02Bus eeOps = {eeStart, eeStop, eeWrite, eeRead, &eeBus};
+const m24m02Bus eeOps = { eeStart, eeStop, eeWrite, eeRead, &eeBus };
 
 /** Take the EEPROM bus, initialising it on first use. */
 void eeLock()
 {
     pthread_mutex_lock(&eeMutex);
-    if(!eeReady)
-    {
+    if (!eeReady) {
         eeBus.init();
         eeReady = true;
     }
 }
 
-}  // namespace
+} // namespace
 
 int eepromRead(uint32_t addr, uint8_t *buf, size_t n)
 {
@@ -350,4 +356,4 @@ int eepromWrite(uint32_t addr, const uint8_t *buf, size_t n)
     return ret;
 }
 
-}  // namespace id5100
+} // namespace id5100

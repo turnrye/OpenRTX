@@ -138,6 +138,6 @@ int eepromRead(uint32_t addr, uint8_t *buf, size_t n);
  */
 int eepromWrite(uint32_t addr, const uint8_t *buf, size_t n);
 
-}  // namespace id5100
+} // namespace id5100
 
-#endif  // ID5100_BUS_HPP
+#endif // ID5100_BUS_HPP

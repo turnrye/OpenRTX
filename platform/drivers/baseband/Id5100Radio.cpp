@@ -19,32 +19,33 @@ namespace id5100
 namespace
 {
 
-constexpr uint8_t  P3_L_SQL   = 0x02;  // P31, high = noise (squelch closed)
-constexpr uint8_t  P3_R_SQL   = 0x80;  // P37
-constexpr uint8_t  P8_L_UNLK  = 0x08;  // P83, low = PLL A unlocked
-constexpr uint8_t  P8_R_UNLK  = 0x04;  // P82
-constexpr unsigned AN_L_RSSI  = 13;
-constexpr unsigned AN_R_RSSI  = 2;
-constexpr uint8_t  SQL_DEBOUNCE = 3;    // polls of 10 ms
-constexpr long long SUB_BOOT_MS = 150;  // SUB init time after reset release
+constexpr uint8_t P3_L_SQL = 0x02;  // P31, high = noise (squelch closed)
+constexpr uint8_t P3_R_SQL = 0x80;  // P37
+constexpr uint8_t P8_L_UNLK = 0x08; // P83, low = PLL A unlocked
+constexpr uint8_t P8_R_UNLK = 0x04; // P82
+constexpr unsigned AN_L_RSSI = 13;
+constexpr unsigned AN_R_RSSI = 2;
+constexpr uint8_t SQL_DEBOUNCE = 3;    // polls of 10 ms
+constexpr long long SUB_BOOT_MS = 150; // SUB init time after reset release
 
 // Calibration block offsets (from the start of the block at 0x3FB80)
-constexpr uint16_t CAL_TRIM    = 0x000;
-constexpr uint16_t CAL_TXPWR   = 0x002;
-constexpr uint16_t CAL_SMETER  = 0x198;
+constexpr uint16_t CAL_TRIM = 0x000;
+constexpr uint16_t CAL_TXPWR = 0x002;
+constexpr uint16_t CAL_SMETER = 0x198;
 constexpr uint16_t CAL_SQUELCH = 0x1B6;
 
 // Squelch and S-meter frequency segments
-constexpr uint32_t SEG_BP[4] = {136999999, 174000000, 399999999, 450000000};
+constexpr uint32_t SEG_BP[4] = { 136999999, 174000000, 399999999, 450000000 };
 
 // Stock volume knob map, (knob, M61545 code) anchors, interpolated between
-constexpr uint8_t VOL_MAP[][2] = {{3, 127}, {4, 93}, {5, 90}, {64, 31},
-                                  {127, 16}, {251, 1}, {255, 0}};
+constexpr uint8_t VOL_MAP[][2] = { { 3, 127 }, { 4, 93 },   { 5, 90 },
+                                   { 64, 31 }, { 127, 16 }, { 251, 1 },
+                                   { 255, 0 } };
 
 unsigned segment(uint32_t hz)
 {
     unsigned s = 0;
-    while(s < 4 && SEG_BP[s] <= hz)
+    while (s < 4 && SEG_BP[s] <= hz)
         s++;
 
     return s;
@@ -52,16 +53,15 @@ unsigned segment(uint32_t hz)
 
 uint8_t volumeCode(uint8_t knob)
 {
-    if(knob < VOL_MAP[0][0])
+    if (knob < VOL_MAP[0][0])
         return 127;
 
-    for(size_t i = 1; i < sizeof(VOL_MAP) / sizeof(VOL_MAP[0]); i++)
-    {
-        if(knob <= VOL_MAP[i][0])
-        {
+    for (size_t i = 1; i < sizeof(VOL_MAP) / sizeof(VOL_MAP[0]); i++) {
+        if (knob <= VOL_MAP[i][0]) {
             int k0 = VOL_MAP[i - 1][0], c0 = VOL_MAP[i - 1][1];
-            int k1 = VOL_MAP[i][0],     c1 = VOL_MAP[i][1];
-            return static_cast<uint8_t>(c0 + (c1 - c0) * (knob - k0) / (k1 - k0));
+            int k1 = VOL_MAP[i][0], c1 = VOL_MAP[i][1];
+            return static_cast<uint8_t>(c0
+                                        + (c1 - c0) * (knob - k0) / (k1 - k0));
         }
     }
 
@@ -70,7 +70,7 @@ uint8_t volumeCode(uint8_t knob)
 
 long long subReleasedAt = 0;
 
-}  // namespace
+} // namespace
 
 uint8_t Calibration::refTrim(Band band) const
 {
@@ -79,31 +79,31 @@ uint8_t Calibration::refTrim(Band band) const
 
 uint8_t Calibration::squelch(Band band, uint32_t hz, bool narrow) const
 {
-    if(!valid)
+    if (!valid)
         return 0x60;
 
-    return raw[CAL_SQUELCH + static_cast<unsigned>(band) * 10
-               + (narrow ? 5 : 0) + segment(hz)];
+    return raw[CAL_SQUELCH + static_cast<unsigned>(band) * 10 + (narrow ? 5 : 0)
+               + segment(hz)];
 }
 
 void Calibration::smeter(Band band, uint32_t hz, uint8_t pts[3]) const
 {
-    static const uint8_t def[3] = {40, 90, 160};
-    const uint8_t *p = valid ? &raw[CAL_SMETER + static_cast<unsigned>(band) * 15
-                                    + segment(hz) * 3]
-                             : def;
+    static const uint8_t def[3] = { 40, 90, 160 };
+    const uint8_t *p = valid ?
+                         &raw[CAL_SMETER + static_cast<unsigned>(band) * 15
+                              + segment(hz) * 3] :
+                         def;
     std::memcpy(pts, p, 3);
 }
 
 bool Receiver::tune(uint32_t hz)
 {
-    if(hz < 118000000 || hz > 550000000)
+    if (hz < 118000000 || hz > 550000000)
         return false;
 
     radio.lock();
-    if(!radio.subActive)
-    {
-        radio.sub.invalidate();     // first frame carries the whole image
+    if (!radio.subActive) {
+        radio.sub.invalidate(); // first frame carries the whole image
         radio.subActive = true;
     }
     freq = hz;
@@ -115,7 +115,7 @@ bool Receiver::tune(uint32_t hz)
 void Receiver::disable()
 {
     radio.lock();
-    freq    = 0;
+    freq = 0;
     sqlOpen = false;
     radio.apply();
     radio.unlock();
@@ -139,7 +139,7 @@ void Receiver::setSquelchLevel(uint8_t level)
 
 int Receiver::rssi() const
 {
-    if(freq == 0)
+    if (freq == 0)
         return -127;
 
     // 8-bit reading through the three S-meter points onto the stock display
@@ -150,14 +150,14 @@ int Receiver::rssi() const
     radio.cal.smeter(band, freq, p);
 
     int u;
-    if(v <= p[0])
+    if (v <= p[0])
         u = 0;
-    else if(v <= p[1])
+    else if (v <= p[1])
         u = 28 * (v - p[0]) / ((p[1] > p[0]) ? (p[1] - p[0]) : 1);
     else
         u = 28 + 42 * (v - p[1]) / ((p[2] > p[1]) ? (p[2] - p[1]) : 1);
 
-    if(u > 224)
+    if (u > 224)
         u = 224;
 
     // Display units to dBm: an estimate (S0 at 0, about S9+40 at full scale)
@@ -207,45 +207,46 @@ void Radio::init()
     subRelease();
     subReleasedAt = getTick();
 
-    sc1445Write(0, 0);              // CSN high, then the reset release
+    sc1445Write(0, 0); // CSN high, then the reset release
     sc1445Run(true);
     static const uint8_t initRegs[0x15] = {
-        0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0x8E,
-        0x02, 0x02, 0x44
+        0x01, 0, 0, 0, 0, 0, 0,    0,    0,    0,   0x20,
+        0,    0, 0, 0, 0, 0, 0x8E, 0x02, 0x02, 0x44
     };
-    for(uint8_t r = 0; r < sizeof(initRegs); r++)
+    for (uint8_t r = 0; r < sizeof(initRegs); r++)
         sc1445Write(r, initRegs[r]);
     delayMs(2);
     sc1445Write(0, 0x03);
 
     // FM receive mode registers
     static const uint8_t rxRegs[][2] = {
-        {0x00, 0x1F}, {0x01, 0x60}, {0x02, 0x34}, {0x03, 0x0E}, {0x04, 0x1C},
-        {0x05, 0x01}, {0x14, 0x45}, {0x06, 0x00}, {0x07, 0x00}, {0x08, 0x00},
-        {0x09, 0x00}, {0x0E, 0x00}, {0x0F, 0x00}
+        { 0x00, 0x1F }, { 0x01, 0x60 }, { 0x02, 0x34 }, { 0x03, 0x0E },
+        { 0x04, 0x1C }, { 0x05, 0x01 }, { 0x14, 0x45 }, { 0x06, 0x00 },
+        { 0x07, 0x00 }, { 0x08, 0x00 }, { 0x09, 0x00 }, { 0x0E, 0x00 },
+        { 0x0F, 0x00 }
     };
-    for(auto &rv : rxRegs)
+    for (auto &rv : rxRegs)
         sc1445Write(rv[0], rv[1]);
 
-    static const uint8_t expInit[3] = {0xA9, 0x11, 0x22};
+    static const uint8_t expInit[3] = { 0xA9, 0x11, 0x22 };
     expanderLoad(expInit);
     std::memcpy(expWord, expInit, 3);
 
-    cal.valid = (eepromRead(Calibration::EEPROM_ADDR, cal.raw, Calibration::SIZE) == 0);
-    if(cal.valid)
-    {
+    cal.valid =
+        (eepromRead(Calibration::EEPROM_ADDR, cal.raw, Calibration::SIZE) == 0);
+    if (cal.valid) {
         bool blank = true;
-        for(uint16_t i = 0; i < Calibration::SIZE && blank; i++)
+        for (uint16_t i = 0; i < Calibration::SIZE && blank; i++)
             blank = (cal.raw[i] == 0xFF);
         cal.valid = !blank;
     }
 
     m61545Write(127, 127);
-    for(uint8_t ch = 1; ch <= 12; ch++)
-        r2a20169Write(ch, 0x00);        // BPF, ATT, TX_MUTE (RX), fan off
+    for (uint8_t ch = 1; ch <= 12; ch++)
+        r2a20169Write(ch, 0x00); // BPF, ATT, TX_MUTE (RX), fan off
 
     pthread_attr_t attr;
-    pthread_t      t;
+    pthread_t t;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 1536);
     pthread_create(&t, &attr, threadFunc, this);
@@ -253,52 +254,47 @@ void Radio::init()
 
 void Radio::apply()
 {
-    if(!subActive)
+    if (!subActive)
         return;
 
-    while(getTick() < subReleasedAt + SUB_BOOT_MS)
+    while (getTick() < subReleasedAt + SUB_BOOT_MS)
         sleepFor(0, 10);
 
-    const Receiver *rx[2] = {&rxA, &rxB};
-    for(const Receiver *r : rx)
-    {
+    const Receiver *rx[2] = { &rxA, &rxB };
+    for (const Receiver *r : rx) {
         // In TX mode the SUB itself moves the TX band's PLL to f_TX
         sub.setRx(r->band, r->freq);
-        sub.setSquelchOpen(r->band, r->enabled()
-                           && (r->hwSql ? r->sqlOpen : r->audioOn));
+        sub.setSquelchOpen(
+            r->band, r->enabled() && (r->hwSql ? r->sqlOpen : r->audioOn));
         sub.setAudio(r->band, r->enabled() && r->audioOn);
     }
     sub.setTrim(cal.refTrim(Band::A), cal.refTrim(Band::B));
 
     uint8_t frame[SUB_FRAME_MAX];
-    size_t  n;
-    while((n = sub.nextFrame(frame)) != 0)
+    size_t n;
+    while ((n = sub.nextFrame(frame)) != 0)
         subSend(frame, n);
 
     uint8_t exp[3];
     expanderWords(rxA.freq, rxB.freq, rxA.narrow, rxB.narrow, txFreq, exp);
-    if(std::memcmp(exp, expWord, 3) != 0)
-    {
+    if (std::memcmp(exp, expWord, 3) != 0) {
         expanderLoad(exp);
         std::memcpy(expWord, exp, 3);
     }
 
     // Noise squelch thresholds (SC-1445 regs 8/9) and BPF tuning (R2A20169)
-    static const uint8_t bpfCh[2][4] = {{1, 2, 3, 4}, {10, 9, 8, 7}};
-    for(const Receiver *r : rx)
-    {
-        unsigned b   = static_cast<unsigned>(r->band);
-        int      sql = 0;
-        if(r->enabled())
-        {
+    static const uint8_t bpfCh[2][4] = { { 1, 2, 3, 4 }, { 10, 9, 8, 7 } };
+    for (const Receiver *r : rx) {
+        unsigned b = static_cast<unsigned>(r->band);
+        int sql = 0;
+        if (r->enabled()) {
             int base = cal.squelch(r->band, r->freq, r->narrow);
-            if(r->sqlKnob > 37)
+            if (r->sqlKnob > 37)
                 base += (r->sqlKnob - 37) * (255 - base) / 91;
             sql = (base > 255) ? 255 : base;
         }
 
-        if(sql != sqlReg[b])
-        {
+        if (sql != sqlReg[b]) {
             sc1445Write(static_cast<uint8_t>(8 + b), static_cast<uint8_t>(sql));
             sqlReg[b] = sql;
         }
@@ -306,9 +302,8 @@ void Radio::apply()
         // The stock firmware interpolates the BPF from the sensitivity
         // calibration; until that table is decoded use mid-scale.
         int bpf = r->enabled() ? 0x80 : 0;
-        if(bpf != bpfReg[b])
-        {
-            for(uint8_t ch : bpfCh[b])
+        if (bpf != bpfReg[b]) {
+            for (uint8_t ch : bpfCh[b])
                 r2a20169Write(ch, static_cast<uint8_t>(bpf));
             bpfReg[b] = bpf;
         }
@@ -321,9 +316,8 @@ void Radio::applyVolume()
 {
     uint8_t a = (rxA.enabled() && rxA.audioOn) ? rxA.volume : 127;
     uint8_t b = (rxB.enabled() && rxB.audioOn) ? rxB.volume : 127;
-    int     v = (a << 8) | b;
-    if(v != volReg)
-    {
+    int v = (a << 8) | b;
+    if (v != volReg) {
         m61545Write(a, b);
         volReg = v;
     }
@@ -332,34 +326,30 @@ void Radio::applyVolume()
 void Radio::poll()
 {
     uint8_t p3 = PORT_PORT(3);
-    bool    changed = false;
-    Receiver *rx[2] = {&rxA, &rxB};
-    for(Receiver *r : rx)
-    {
+    bool changed = false;
+    Receiver *rx[2] = { &rxA, &rxB };
+    for (Receiver *r : rx) {
         bool open = (p3 & ((r->band == Band::A) ? P3_L_SQL : P3_R_SQL)) == 0;
-        if(!r->enabled() || open == r->sqlOpen)
-        {
+        if (!r->enabled() || open == r->sqlOpen) {
             r->sqlCount = 0;
             continue;
         }
 
-        if(++r->sqlCount >= SQL_DEBOUNCE)
-        {
-            r->sqlOpen  = open;
+        if (++r->sqlCount >= SQL_DEBOUNCE) {
+            r->sqlOpen = open;
             r->sqlCount = 0;
-            changed     = true;
+            changed = true;
         }
     }
 
-    if(changed)
+    if (changed)
         apply();
 }
 
 void *Radio::threadFunc(void *arg)
 {
     Radio *radio = static_cast<Radio *>(arg);
-    for(;;)
-    {
+    for (;;) {
         radio->lock();
         radio->poll();
         radio->unlock();
@@ -372,16 +362,15 @@ void *Radio::threadFunc(void *arg)
 bool Radio::transmit(uint32_t hz)
 {
 #ifndef CONFIG_ID5100_TX
-    (void) hz;
+    (void)hz;
     return false;
 #else
-    if(hz != 0 && !txAllowed(hz))
+    if (hz != 0 && !txAllowed(hz))
         return false;
 
     lock();
     bool ok = true;
-    if(hz != 0 && txFreq == 0)
-    {
+    if (hz != 0 && txFreq == 0) {
         // Key: TX PLL pre-tune, TX rows on the expander, wait for lock,
         // then the SUB raises the PA rails; TX_MUTE released last.
         txFreq = hz;
@@ -390,21 +379,18 @@ bool Radio::transmit(uint32_t hz)
         apply();
         sleepFor(0, 35);
         uint8_t unlk = (hz < 400000000) ? P8_L_UNLK : P8_R_UNLK;
-        if((PORT_PORT(8) & unlk) == 0)
-        {
-            ok = false;     // PLL not locked: stay in receive
-        }
-        else
-        {
+        if ((PORT_PORT(8) & unlk) == 0) {
+            ok = false; // PLL not locked: stay in receive
+        } else {
             subTxKey(true);
             r2a20169Write(11, 0xFF);
             unsigned b = (hz < 400000000) ? 0 : 1;
-            sc1445Write(static_cast<uint8_t>(0x0E + b), cal.valid ? cal.raw[CAL_TXPWR + b * 6] : 0);
+            sc1445Write(static_cast<uint8_t>(0x0E + b),
+                        cal.valid ? cal.raw[CAL_TXPWR + b * 6] : 0);
         }
     }
 
-    if((hz == 0 || !ok) && txFreq != 0)
-    {
+    if ((hz == 0 || !ok) && txFreq != 0) {
         // Unkey in the stock order: TX_MUTE and APC, PA rails, TX mode
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
@@ -422,4 +408,4 @@ bool Radio::transmit(uint32_t hz)
 #endif
 }
 
-}  // namespace id5100
+} // namespace id5100
