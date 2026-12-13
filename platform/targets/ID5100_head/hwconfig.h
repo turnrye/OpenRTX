@@ -50,7 +50,8 @@ extern const struct Adc adc1;
 
 /* Screen has adjustable contrast (panel cmd 0x81) */
 #define CONFIG_SCREEN_CONTRAST
-#define CONFIG_DEFAULT_CONTRAST 115 /* chosen on the bench; stock init is 0x87 */
+#define CONFIG_DEFAULT_CONTRAST \
+    115 /* chosen on the bench; stock init is 0x87 */
 
 /* Screen has adjustable brightness (DAC driven backlight) */
 #define CONFIG_SCREEN_BRIGHTNESS
