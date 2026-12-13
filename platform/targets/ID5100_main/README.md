@@ -63,11 +63,28 @@ word 31 of the 32-word table whose address is at 0xFFFFBFE8.
 | 0xFFF00500 | code |
 | 0xFFFFBFE8 / EC / F0 | fixed-table pointer, interrupt-table pointer, `Icom Inc\0` |
 
-The startup does two things before anything else:
+The startup does three things before anything else:
 
-- jumps to the boot block's loader if the application asked for it (RAM word
-  `recovery_request` = "LOAD");
+- jumps to the boot block's loader (0xFFFFC650) if the application asked for it (RAM
+  word `recovery_request` = "LOAD");
+- jumps there too if the PC holds the [DATA] line in break from power-on and then lets
+  go (below);
 - copies `.data` and starts Miosix.
+
+**[DATA] break.** RX232 (PC6/RxD5) is the output of the MAX3221 (IC318), an inverting
+RS-232 receiver on 3VS, which PCON switches. With the supply good (PDV high) the startup
+raises PCON and polls PC6: idle, an open jack or a closed port read high and end the
+check at once (PCON low again after the few ms 3VS takes to rise). Low for at least
+200 ms, then high within at least 120 s, starts Icom's loader, which then takes the
+stock updater or the flasher on [DATA]. This needs none of OpenRTX's code, so it works
+when OpenRTX hangs at power-on:
+
+```
+openrtx-flasher id5100 flash-main openrtx_id5100_main_full.bin --enter-loader break --port PORT --write
+```
+
+It holds the break, asks for the DC cable to be unplugged for a minute and plugged in
+again, and lets go two seconds after you confirm.
 
 PCON (P55), which holds the radio's supply rails on, stays low until `power.cpp`
 decides the radio comes on (see Power).

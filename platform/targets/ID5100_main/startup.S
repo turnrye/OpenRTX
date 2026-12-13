@@ -22,6 +22,16 @@
 #define BOOT_LOADER_ENTRY 0xFFFFC650   /* boot-block loader branch        */
 #define RECOVERY_MAGIC    0x4C4F4144   /* "LOAD": app asked for the loader */
 
+/* [DATA] break: PC6 = RxD5 = RX232, the MAX3221 (IC318) output. It runs from
+ * 3VS, which PCON (P55) switches, and inverts: RS-232 idle (or an open jack)
+ * reads 1, a break (TX at space) reads 0. A poll is 4 instructions, so at
+ * least 4 ICLK (49.152 MHz): BREAK_MIN >= 200 ms, BREAK_WAIT >= 120 s.      */
+#define P1_PORT    0x0008C041          /* bit 1: PDV, 1 = supply OK        */
+#define P5_DDR     0x0008C005          /* bit 5: PCON; P5.DR at +0x20      */
+#define PC_PORT    0x0008C04C          /* bit 6: RxD5                      */
+#define BREAK_MIN  2457600             /* polls low before it counts       */
+#define BREAK_WAIT 1474560000          /* polls waiting for the release    */
+
 /* ---------------------------------------------------------------------- */
 /* Interrupt table (INTB), 256 weak entries: define isr_vector_N in C.    */
 /* ---------------------------------------------------------------------- */
@@ -114,9 +124,34 @@ _PowerON_Reset:
 	bne	1f
 	mov.l	#0, r2
 	mov.l	r2, [r1]
-	mov.l	#BOOT_LOADER_ENTRY, r1
-	jmp	r1
+	bra	9f
 1:
+	/* Recovery from the PC, before any of our code can hang: [DATA] held
+	 * in break from reset for BREAK_MIN polls, then let go. PCON is on
+	 * while this polls: without a break, the few ms 3VS takes to rise. */
+	mov.l	#P1_PORT, r1
+	btst	#1, [r1].b
+	beq	10f			/* supply failing: the loader would stall */
+	mov.l	#P5_DDR, r1
+	bset	#5, 0x20[r1].b
+	bset	#5, [r1].b
+	mov.l	#PC_PORT, r2
+	mov.l	#BREAK_MIN, r3
+6:	btst	#6, [r2].b
+	bne	11f			/* idle, no cable: boot */
+	sub	#1, r3
+	bne	6b
+	mov.l	#BREAK_WAIT, r3
+7:	btst	#6, [r2].b
+	bne	9f			/* released: loader, SCI5 sees no break */
+	sub	#1, r3
+	bne	7b
+11:	bclr	#5, 0x20[r1].b		/* PCON off again, as after reset */
+	bclr	#5, [r1].b
+	bra	10f
+9:	mov.l	#BOOT_LOADER_ENTRY, r1
+	jmp	r1
+10:
 	/* Copy .data from its flash load image to RAM. */
 	mov.l	#__data_start, r1
 	mov.l	#__data_load, r2
