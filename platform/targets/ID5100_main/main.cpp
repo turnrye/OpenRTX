@@ -18,9 +18,9 @@ static pthread_mutex_t rtxMutex;
 
 static void *rtxThread(void *arg)
 {
-    (void) arg;
+    (void)arg;
     rtx_init(&rtxMutex);
-    for(;;)
+    for (;;)
         rtx_task();
 
     return nullptr;
@@ -33,7 +33,7 @@ int main()
     pthread_mutex_init(&rtxMutex, nullptr);
 
     pthread_attr_t attr;
-    pthread_t      t;
+    pthread_t t;
     pthread_attr_init(&attr);
     // The radio driver runs in this thread too: more than RTX_THREAD_STKSIZE
     pthread_attr_setstacksize(&attr, 4096);

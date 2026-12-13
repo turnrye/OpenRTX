@@ -21,30 +21,42 @@ namespace miosix
  */
 void IRQbspInit()
 {
-    static const uint8_t pf[10] = {0x02, 0x00, 0x00, 0x07, 0xFF,
-                                   0x50, 0x8A, 0x00, 0x20, 0x06};
-    for(unsigned i = 0; i < sizeof(pf); i++)
+    static const uint8_t pf[10] = { 0x02, 0x00, 0x00, 0x07, 0xFF,
+                                    0x50, 0x8A, 0x00, 0x20, 0x06 };
+    for (unsigned i = 0; i < sizeof(pf); i++)
         PORT_PF(i) = pf[i];
 
     static const uint8_t port[18][2] = {
-        {0x00, 0x00}, {0x00, 0x01}, {0x00, 0x00}, {0x00, 0x04},  /* P0..P3 */
-        {0x00, 0x00}, {0x27, 0xB7}, {0x03, 0x3F}, {0x00, 0x71},  /* P4..P7 */
-        {0x00, 0x23}, {0x00, 0x00}, {0x00, 0xFF}, {0x00, 0xFF},  /* P8..PB */
-        {0x00, 0x17}, {0x00, 0x00}, {0x00, 0x00}, {0x00, 0x07},  /* PC..PF */
-        {0x00, 0xFB}, {0x25, 0xAD}                               /* PG, PH */
+        { 0x00, 0x00 }, /* P0 */
+        { 0x00, 0x01 }, /* P1 */
+        { 0x00, 0x00 }, /* P2 */
+        { 0x00, 0x04 }, /* P3 */
+        { 0x00, 0x00 }, /* P4 */
+        { 0x27, 0xB7 }, /* P5 */
+        { 0x03, 0x3F }, /* P6 */
+        { 0x00, 0x71 }, /* P7 */
+        { 0x00, 0x23 }, /* P8 */
+        { 0x00, 0x00 }, /* P9 */
+        { 0x00, 0xFF }, /* PA */
+        { 0x00, 0xFF }, /* PB */
+        { 0x00, 0x17 }, /* PC */
+        { 0x00, 0x00 }, /* PD */
+        { 0x00, 0x00 }, /* PE */
+        { 0x00, 0x07 }, /* PF */
+        { 0x00, 0xFB }, /* PG */
+        { 0x25, 0xAD }, /* PH */
     };
-    for(unsigned i = 0; i < 18; i++)
-    {
-        PORT_DR(i)  = port[i][0];
+    for (unsigned i = 0; i < 18; i++) {
+        PORT_DR(i) = port[i][0];
         PORT_DDR(i) = port[i][1];
     }
 
     /* Input buffers: SCI1 RxD (P25), SCI5 RxD (PC6), squelch, PTT, lock */
-    PORT_ICR(2)  |= 0x20;
+    PORT_ICR(2) |= 0x20;
     PORT_ICR(PC) |= 0x40;
-    PORT_ICR(3)  |= 0x82;           /* P31 L_SQL, P37 R_SQL */
-    PORT_ICR(8)  |= 0x5C;           /* P82/P83 unlock, P84/P86 PTT */
-    PORT_ICR(PH) |= 0x52;           /* SUB SCRXD, SCTXI, SCACK */
+    PORT_ICR(3) |= 0x82;  /* P31 L_SQL, P37 R_SQL */
+    PORT_ICR(8) |= 0x5C;  /* P82/P83 unlock, P84/P86 PTT */
+    PORT_ICR(PH) |= 0x52; /* SUB SCRXD, SCTXI, SCACK */
 }
 
 void bspInit2()
@@ -65,4 +77,4 @@ void reboot()
     miosix_private::IRQsystemReboot();
 }
 
-}  // namespace miosix
+} // namespace miosix

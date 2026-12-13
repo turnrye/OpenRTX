@@ -10,16 +10,15 @@
 #include "peripherals/rtc.h"
 #include "adc_rx610.h"
 
-static const hwInfo_t hwInfo =
-{
-    .name        = "ID-5100",
-    .hw_version  = 0,
-    .uhf_band    = 1,
-    .vhf_band    = 1,
+static const hwInfo_t hwInfo = {
+    .name = "ID-5100",
+    .hw_version = 0,
+    .uhf_band = 1,
+    .vhf_band = 1,
     .uhf_maxFreq = 450,
     .uhf_minFreq = 420,
     .vhf_maxFreq = 148,
-    .vhf_minFreq = 144
+    .vhf_minFreq = 144,
 };
 
 void platform_init()
@@ -34,7 +33,7 @@ void platform_terminate()
 /** Supply voltage from VIN (AN8); the divider ratio is still to be measured. */
 uint16_t platform_getVbat()
 {
-    return (uint16_t) ((adc_rx610_read(8) * 20000u) / 1023u);
+    return (uint16_t)((adc_rx610_read(8) * 20000u) / 1023u);
 }
 
 uint8_t platform_getMicLevel()
@@ -65,17 +64,17 @@ bool platform_pwrButtonStatus()
 
 void platform_ledOn(led_t led)
 {
-    (void) led;
+    (void)led;
 }
 
 void platform_ledOff(led_t led)
 {
-    (void) led;
+    (void)led;
 }
 
 void platform_beepStart(uint16_t freq)
 {
-    (void) freq;
+    (void)freq;
 }
 
 void platform_beepStop()
