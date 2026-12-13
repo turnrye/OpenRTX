@@ -38,6 +38,13 @@ struct Calibration {
 
     /** The three S-meter ADC points (8-bit) of a band at a frequency. */
     void smeter(Band band, uint32_t hz, uint8_t pts[3]) const;
+
+    /**
+     * RX band-pass filter varactor settings of a band at a frequency
+     * (R2A20169 ch 1-4 for band A, 10-7 for band B), interpolated from the
+     * tracking table: per band, 3 ranges of 3 points {4 D/A bytes, u32 Hz}.
+     */
+    void bpf(Band band, uint32_t hz, uint8_t out[4]) const;
 };
 
 class Radio;
@@ -217,6 +224,19 @@ public:
         return cal.valid;
     }
 
+    /**
+     * @return SUB frames sent and frames the SUB did not acknowledge
+     *         (diagnostics).
+     */
+    unsigned subFramesSent() const
+    {
+        return subSent;
+    }
+    unsigned subFramesFailed() const
+    {
+        return subFailed;
+    }
+
 private:
     friend class Receiver;
     Radio();
@@ -245,6 +265,8 @@ private:
     int sqlReg[2] = { -1, -1 };
     int bpfReg[2] = { -1, -1 };
     int volReg = -1;
+    unsigned subSent = 0;
+    unsigned subFailed = 0;
 };
 
 } // namespace id5100

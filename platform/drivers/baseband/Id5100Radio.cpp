@@ -6,6 +6,8 @@
  * ID-5100 main unit radio section, see Id5100Radio.hpp. Register values and
  * sequences follow the stock MAIN firmware.
  */
+#include <climits>
+#include <cstdint>
 #include <cstring>
 #include "Id5100Radio.hpp"
 #include "Id5100Bus.hpp"
@@ -32,6 +34,7 @@ constexpr long long SUB_BOOT_MS = 150; // SUB init time after reset release
 constexpr uint16_t CAL_TRIM = 0x000;
 constexpr uint16_t CAL_TXPWR = 0x002;
 constexpr uint16_t CAL_SMETER = 0x198;
+constexpr uint16_t CAL_BPF = 0x108;
 constexpr uint16_t CAL_SQUELCH = 0x1B6;
 
 // Squelch and S-meter frequency segments
@@ -94,6 +97,60 @@ void Calibration::smeter(Band band, uint32_t hz, uint8_t pts[3]) const
                               + segment(hz) * 3] :
                          def;
     std::memcpy(pts, p, 3);
+}
+
+void Calibration::bpf(Band band, uint32_t hz, uint8_t out[4]) const
+{
+    if (!valid) {
+        std::memset(out, 0x80, 4);
+        return;
+    }
+
+    // Each point: 4 D/A bytes then the frequency, big-endian Hz
+    auto point = [&](unsigned r, unsigned p) {
+        return &raw[CAL_BPF + static_cast<unsigned>(band) * 72 + r * 24 + p * 8];
+    };
+    auto pointHz = [&](const uint8_t *pt) {
+        return (static_cast<uint32_t>(pt[4]) << 24)
+             | (static_cast<uint32_t>(pt[5]) << 16)
+             | (static_cast<uint32_t>(pt[6]) << 8) | pt[7];
+    };
+
+    // The range whose span holds hz, else the nearest one
+    unsigned r = 0;
+    uint32_t best = UINT32_MAX;
+    for (unsigned i = 0; i < 3; i++) {
+        uint32_t lo = pointHz(point(i, 0)), hi = pointHz(point(i, 2));
+        uint32_t d = (hz < lo) ? (lo - hz) : (hz > hi) ? (hz - hi) : 0;
+        if (d < best) {
+            best = d;
+            r = i;
+        }
+    }
+
+    // Bracketing points; clamp outside the range
+    const uint8_t *a = point(r, 0), *b = point(r, 1);
+    if (hz > pointHz(b)) {
+        a = b;
+        b = point(r, 2);
+    }
+
+    uint32_t fa = pointHz(a), fb = pointHz(b);
+    if (hz <= fa || fb <= fa) {
+        std::memcpy(out, a, 4);
+        return;
+    }
+    if (hz >= fb) {
+        std::memcpy(out, b, 4);
+        return;
+    }
+
+    uint32_t num = (hz - fa) / 1000, den = (fb - fa) / 1000;
+    for (int i = 0; i < 4; i++)
+        out[i] = static_cast<uint8_t>(a[i]
+                                      + (static_cast<int>(b[i]) - a[i])
+                                            * static_cast<int>(num)
+                                            / static_cast<int>(den));
 }
 
 bool Receiver::tune(uint32_t hz)
@@ -272,8 +329,12 @@ void Radio::apply()
 
     uint8_t frame[SUB_FRAME_MAX];
     size_t n;
-    while ((n = sub.nextFrame(frame)) != 0)
-        subSend(frame, n);
+    while ((n = sub.nextFrame(frame)) != 0) {
+        if (subSend(frame, n))
+            subSent++;
+        else
+            subFailed++;
+    }
 
     uint8_t exp[3];
     expanderWords(rxA.freq, rxB.freq, rxA.narrow, rxB.narrow, txFreq, exp);
@@ -299,13 +360,16 @@ void Radio::apply()
             sqlReg[b] = sql;
         }
 
-        // The stock firmware interpolates the BPF from the sensitivity
-        // calibration; until that table is decoded use mid-scale.
-        int bpf = r->enabled() ? 0x80 : 0;
-        if (bpf != bpfReg[b]) {
-            for (uint8_t ch : bpfCh[b])
-                r2a20169Write(ch, static_cast<uint8_t>(bpf));
-            bpfReg[b] = bpf;
+        // BPF varactors from the tracking calibration, 0 when off
+        uint8_t bpf[4] = { 0, 0, 0, 0 };
+        if (r->enabled())
+            cal.bpf(r->band, r->freq, bpf);
+        int key = static_cast<int>((static_cast<uint32_t>(bpf[0]) << 24)
+                                   | (bpf[1] << 16) | (bpf[2] << 8) | bpf[3]);
+        if (key != bpfReg[b]) {
+            for (int i = 0; i < 4; i++)
+                r2a20169Write(bpfCh[b][i], bpf[i]);
+            bpfReg[b] = key;
         }
     }
 
