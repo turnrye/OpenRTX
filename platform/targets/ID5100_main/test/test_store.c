@@ -418,10 +418,37 @@ static void testStore()
           && calIntact());
 }
 
+/* ---- power state ---- */
+
+static void testPower()
+{
+    /* Stock EEPROM: on, and nothing written */
+    blank(0x00);
+    store_init(&io);
+    int commits = chip.commits;
+    CHECK(store_powerOn());
+    store_setPowerOn(false);
+    CHECK(store_powerOn() && chip.commits == commits);
+
+    /* eeinit writes "on"; off is written once and read back */
+    CHECK(store_format() == 0);
+    CHECK(store_powerOn() && chip.mem[0xFF] == 1);
+    store_setPowerOn(false);
+    commits = chip.commits;
+    store_setPowerOn(false);
+    CHECK(!store_powerOn() && chip.mem[0xFF] == 0 && chip.commits == commits);
+    store_init(&io);
+    CHECK(!store_powerOn() && store_state() == LINK_STORE_OK);
+    store_setPowerOn(true);
+    store_init(&io);
+    CHECK(store_powerOn() && chip.mem[0xFF] == 1);
+}
+
 int main()
 {
     testDriver();
     testStore();
+    testPower();
     printf(fails ? "FAILED %d\n" : "ALL STORE TESTS PASS\n", fails);
     return fails != 0;
 }

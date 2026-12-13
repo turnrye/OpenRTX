@@ -28,6 +28,7 @@ extern "C" {
  * | Address         | Content                                       |
  * |-----------------|-----------------------------------------------|
  * | 0x00000/0x00100 | header, two slots                             |
+ * | 0x000FF         | power state: 0 after a power-off by the key   |
  * | 0x00200-0x003FF | the head's NVM area (settings and VFO), 512 B |
  * | 0x00400-0x283FF | 1024 channels, 160-byte slots (158 used)      |
  * | 0x28400-0x2ABFF | 256 contacts, 40-byte slots (39 used)         |
@@ -84,8 +85,22 @@ uint8_t store_state();
 uint16_t store_gen();
 
 /**
- * Write an empty OpenRTX area: header with no records, and the NVM area held
- * in RAM (blank if the head sent none). Only the console's eeinit calls it,
+ * @return false if the radio was last switched off by the key; true
+ * otherwise, and while the area is not initialised.
+ */
+bool store_powerOn();
+
+/**
+ * Remember the power state for the next DC connect; nothing is written while
+ * the area is not initialised.
+ *
+ * @param on: false when switched off by the key.
+ */
+void store_setPowerOn(bool on);
+
+/**
+ * Write an empty OpenRTX area: header with no records, the NVM area held in
+ * RAM (blank if the head sent none) and the power state "on". Only the console's eeinit calls it,
  * after a backup.
  *
  * @return 0 on success, negative errno code on failure.

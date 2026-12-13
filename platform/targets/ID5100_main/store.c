@@ -13,6 +13,7 @@
 
 #define HDR_A 0x00000u
 #define HDR_B 0x00100u
+#define POWER_ADDR 0x000FFu /* last byte of the first header page */
 #define NVM_BASE 0x00200u
 #define CH_BASE 0x00400u
 #define CT_BASE 0x28400u
@@ -31,6 +32,7 @@ _Static_assert(CH_BASE + STORE_CH_MAX * CH_SLOT == CT_BASE, "channels");
 _Static_assert(CT_BASE + STORE_CT_MAX * CT_SLOT == BK_BASE, "contacts");
 _Static_assert(BK_BASE + STORE_B_MAX * BK_SLOT == STORE_AREA_END, "banks");
 _Static_assert(NVM_BASE + LINK_NVM_SIZE == CH_BASE, "NVM area");
+_Static_assert(HDR_A + SLOT_HEAD + HDR_LEN + 2u <= POWER_ADDR, "power state");
 _Static_assert(CH_SLOT >= LINK_CPS_CHANNEL_LEN, "channel slot");
 _Static_assert(CT_SLOT >= LINK_CPS_CONTACT_LEN, "contact slot");
 _Static_assert(BK_SLOT >= LINK_CPS_BANK_MAX_LEN, "bank slot");
@@ -50,6 +52,7 @@ static uint32_t hdrSeq;
 static uint32_t hdrNext;           /* address of the older header slot */
 static uint8_t nvm[LINK_NVM_SIZE]; /* the head's NVM area, as in the EEPROM */
 static bool nvmWritten;            /* the area holds something */
+static bool powerOn;               /* not switched off by the key */
 static uint8_t page[256];
 
 static uint32_t get32(const uint8_t *p)
@@ -151,6 +154,7 @@ void store_reload()
     struct slot s;
 
     state = LINK_STORE_NOT_INIT;
+    powerOn = true;
     counts[0] = counts[1] = counts[2] = 0;
     hdrSeq = 0;
     hdrNext = HDR_A;
@@ -190,6 +194,10 @@ void store_reload()
     for (size_t i = 0; i < sizeof(nvm); i++)
         nvmWritten |= (nvm[i] != 0xFF);
 
+    uint8_t power;
+    if (io->read(POWER_ADDR, &power, 1) == 0)
+        powerOn = (power != 0);
+
     state = LINK_STORE_OK;
 }
 
@@ -208,6 +216,19 @@ uint8_t store_state()
 uint16_t store_gen()
 {
     return gen;
+}
+
+bool store_powerOn()
+{
+    return powerOn;
+}
+
+void store_setPowerOn(bool on)
+{
+    uint8_t b = on ? 1 : 0;
+    if ((state == LINK_STORE_OK) && (on != powerOn)
+        && (io->write(POWER_ADDR, &b, 1) == 0))
+        powerOn = on;
 }
 
 static int writeHeader(const uint16_t *c)
@@ -243,12 +264,15 @@ int store_format()
     }
 
     /* Both copies, so an older valid one can never come back; then the NVM
-     * area held in RAM, blank if the head sent none */
+     * area held in RAM, blank if the head sent none, and the power state */
+    static const uint8_t on = 1;
     int ret = writeHeader(zero);
     if (ret == 0)
         ret = writeHeader(zero);
     if (ret == 0)
         ret = io->write(NVM_BASE, nvm, sizeof(nvm));
+    if (ret == 0)
+        ret = io->write(POWER_ADDR, &on, 1);
     if (ret < 0)
         return ret;
 
