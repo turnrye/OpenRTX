@@ -18,12 +18,13 @@ void delayMs(unsigned int mseconds);
 void delayUs(unsigned int useconds)
 {
     volatile unsigned int n = (rx610_iclkHz() / 4000000u) * useconds;
-    while(n--) ;
+    while (n--)
+        ;
 }
 
 void delayMs(unsigned int mseconds)
 {
-    for(unsigned int i = 0; i < mseconds; i++)
+    for (unsigned int i = 0; i < mseconds; i++)
         delayUs(1000);
 }
 }

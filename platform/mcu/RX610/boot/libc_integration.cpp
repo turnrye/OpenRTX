@@ -14,8 +14,8 @@ extern "C" {
 
 _ssize_t _write_r(struct _reent *ptr, int fd, const void *buf, size_t cnt)
 {
-    (void) buf;
-    if(fd == STDOUT_FILENO || fd == STDERR_FILENO)
+    (void)buf;
+    if (fd == STDOUT_FILENO || fd == STDERR_FILENO)
         return cnt;
 
     ptr->_errno = EBADF;
@@ -24,13 +24,12 @@ _ssize_t _write_r(struct _reent *ptr, int fd, const void *buf, size_t cnt)
 
 _ssize_t _read_r(struct _reent *ptr, int fd, void *buf, size_t cnt)
 {
-    (void) buf;
-    (void) cnt;
-    if(fd == STDIN_FILENO)
+    (void)buf;
+    (void)cnt;
+    if (fd == STDIN_FILENO)
         return 0;
 
     ptr->_errno = EBADF;
     return -1;
 }
-
 }
