@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Icom ID-5100 main unit (Renesas RX610)
 
 The radio half of OpenRTX on the ID-5100. The UI runs on the controller head
