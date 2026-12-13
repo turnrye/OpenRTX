@@ -22,6 +22,7 @@
  *     eedump [addr len]     EEPROM backup, binary with a CRC-32 (README)
  *     eerestore             EEPROM restore, hex lines (README)
  *     eeinit [force]        write an empty OpenRTX area, after an eedump
+ *     memdump rom|dflash [off len]  on-chip flash, same framing as eedump
  */
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +62,20 @@ uint32_t dumpEnd;
 uint32_t dumpCrc;
 bool dumpFull;
 bool dumped;    // a whole-EEPROM eedump finished this session
+const volatile uint8_t *dumpMem; // memdump: on-chip flash, else EEPROM
+bool dumpDflash;                 // memdump dflash: DFLRE to restore at the end
+
+// On-chip flash for memdump (R01UH0032EJ0120 §26, §27). Named regions only:
+// an arbitrary address could be an I/O register that a read disturbs.
+constexpr uintptr_t ROM_START = 0xFFF00000;
+constexpr uint32_t ROM_SIZE = 0x100000;
+constexpr uintptr_t DFLASH_START = 0x00100000;
+constexpr uint32_t DFLASH_SIZE = 0x8000;
+// DFLRE (§27.2.4): reads of data blocks DB0-DB3 are off after reset; a word
+// write with key 2Dh in the upper byte sets them.
+volatile uint16_t *const DFLRE = reinterpret_cast<volatile uint16_t *>(0x007FC440);
+constexpr uint16_t DFLRE_ALL = 0x2D0F;
+constexpr uint16_t DFLRE_NONE = 0x2D00;
 
 bool restoring; // eerestore: lines are W/END
 uint32_t restoreWritten;
@@ -172,6 +187,55 @@ void dumpCmd(char *args)
     dumpEnd = addr + len;
     dumpCrc = 0;
     dumpFull = (addr == 0 && len == M24M02_SIZE);
+    dumpMem = nullptr;
+    dumpDflash = false;
+}
+
+/** memdump rom|dflash [off len]: read-only, console_poll() sends it. */
+void memdumpCmd(char *args)
+{
+    uintptr_t base;
+    uint32_t size;
+    bool dflash = false;
+    char *rest;
+    if (std::strncmp(args, "rom", 3) == 0 && (args[3] == '\0' || args[3] == ' ')) {
+        base = ROM_START;
+        size = ROM_SIZE;
+        rest = args + 3;
+    } else if (std::strncmp(args, "dflash", 6) == 0
+               && (args[6] == '\0' || args[6] == ' ')) {
+        base = DFLASH_START;
+        size = DFLASH_SIZE;
+        dflash = true;
+        rest = args + 6;
+    } else {
+        puts5("?\r\n");
+        return;
+    }
+
+    unsigned long off = 0;
+    unsigned long len = size;
+    if (rest[0] != '\0' && std::sscanf(rest, "%lx %lx", &off, &len) != 2) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (off >= size || len == 0 || len > size - off) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (dflash)
+        *DFLRE = DFLRE_ALL;
+
+    putsf("MEMDUMP %08lX %05lX\r\n", base + off, len);
+    dumping = true;
+    dumpAddr = base + off;
+    dumpEnd = base + off + len;
+    dumpCrc = 0;
+    dumpFull = false;
+    dumpMem = reinterpret_cast<const volatile uint8_t *>(base);
+    dumpDflash = dflash;
 }
 
 /** One chunk of the dump; a read failure ends it with a bad CRC line. */
@@ -182,7 +246,12 @@ void dumpChunk()
     if (n > DUMP_CHUNK)
         n = DUMP_CHUNK;
 
-    if (id5100::eepromRead(dumpAddr, buf, n) < 0) {
+    if (dumpMem != nullptr) {
+        // dumpAddr is the CPU address; dumpMem is the region's base
+        uintptr_t base = reinterpret_cast<uintptr_t>(dumpMem);
+        for (uint32_t i = 0; i < n; i++)
+            buf[i] = dumpMem[dumpAddr - base + i];
+    } else if (id5100::eepromRead(dumpAddr, buf, n) < 0) {
         dumping = false;
         puts5("\r\nEEDUMP ERR IO\r\n");
         return;
@@ -195,7 +264,13 @@ void dumpChunk()
     dumpAddr += n;
     if (dumpAddr == dumpEnd) {
         dumping = false;
-        putsf("EEDUMP CRC32 %08lX\r\n", dumpCrc);
+        if (dumpDflash) {
+            *DFLRE = DFLRE_NONE;
+            dumpDflash = false;
+        }
+        putsf(dumpMem != nullptr ? "MEMDUMP CRC32 %08lX\r\n"
+                                 : "EEDUMP CRC32 %08lX\r\n",
+              dumpCrc);
         if (dumpFull)
             dumped = true;
     }
@@ -354,6 +429,11 @@ void run(char *cmd)
 
     if (isCmd(cmd, "eedump")) {
         dumpCmd(cmd[6] == ' ' ? cmd + 7 : cmd + 6);
+        return;
+    }
+
+    if (isCmd(cmd, "memdump")) {
+        memdumpCmd(cmd[7] == ' ' ? cmd + 8 : cmd + 7);
         return;
     }
 

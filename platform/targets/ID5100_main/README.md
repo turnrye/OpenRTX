@@ -137,6 +137,7 @@ QEMU does not model software standby: there the CPU waits in WAIT for the same i
 | `eedump [addr len]` | stream the EEPROM out (backup), see below |
 | `eerestore` | write a backup back, see below |
 | `eeinit [force]` | write an empty OpenRTX area; refused until a whole `eedump` has run since power-up, unless `force` |
+| `memdump rom\|dflash [off len]` | stream on-chip flash out, read only, see below |
 
 ## Settings and codeplug (EEPROM)
 
@@ -192,6 +193,23 @@ or `EEDUMP ERR IO\r\n` in place of the CRC line if the EEPROM stops answering (t
 bytes sent so far are then short). Read the header line, then exactly `length` bytes
 whatever they contain, then the CRC line. A whole dump (`eedump` with no range) takes
 about 70 s at 38400 baud and allows `eeinit` until the next power-up.
+
+**On-chip flash** - `memdump rom\r` sends the program flash (0xFFF00000, 1 MB, Icom's
+boot block included) and `memdump dflash\r` the data flash (0x00100000, 32 KB);
+`memdump rom OOOOO LLLLL\r` takes an offset and length in hex. Same framing as `eedump`,
+with an 8-digit address:
+
+```
+MEMDUMP FFF00000 100000\r\n     address and length, hex
+<length raw bytes>
+MEMDUMP CRC32 XXXXXXXX\r\n       CRC-32 (as zlib.crc32) of the raw bytes
+```
+
+Only these two regions can be read, never an arbitrary address. Data-flash reads are off
+after reset; `memdump dflash` turns them on (DFLRE, hardware manual §27.2.4) for the dump
+only. Erased data-flash cells read as undefined values, not 0xFF (§27), so the dump
+alone can't tell an erased block from data. The whole ROM takes about 4½ minutes at
+38400 baud.
 
 **Restore** - send `eerestore\r`; the radio answers `EERESTORE READY\r\n` and then takes
 one line at a time, answering each before the next is sent:
