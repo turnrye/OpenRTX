@@ -102,7 +102,7 @@ static volatile uint32_t isrCount;
 static volatile uint16_t lastTGRA; /* the previous capture: for the delta */
 static volatile uint16_t lastWidth;
 static volatile uint8_t lastLevel;
-#define CAP_N 48
+#define CAP_N 160
 static volatile uint16_t capW[CAP_N]; /* the width of each level run */
 static volatile uint8_t capL[CAP_N];  /* its level */
 static volatile uint8_t capWr;
@@ -341,6 +341,8 @@ const uint8_t *micKeys_state()
     out[9] = (uint8_t)((fa >> 8) & 0xFFu);
     out[10] = (uint8_t)((fa >> 16) & 0xFFu);
     out[11] = (uint8_t)((fa >> 24) & 0xFFu);
+    out[12] = frame[0]; /* the last decoded frame's payload bytes */
+    out[13] = frame[1];
     return out;
 }
 
