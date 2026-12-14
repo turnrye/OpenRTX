@@ -622,6 +622,9 @@ void run(char *cmd)
                       ks[0], ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8),
                       ks[4], ks[5], poll, fa, getTick());
         puts5(out2);
+        std::snprintf(out2, sizeof(out2), "frame %02X %02X\r\n", ks[12],
+                      ks[13]);
+        puts5(out2);
         for (unsigned i = 0; i < n; i++) {
             std::snprintf(out2, sizeof(out2), "  %2u: %5u %s\r\n", i, w[i],
                           lv[i] ? "HIGH" : "LOW");
