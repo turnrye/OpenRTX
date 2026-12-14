@@ -89,6 +89,7 @@ static volatile uint8_t frame[2];
 static uint8_t keyBits;      /* bit per index: 1 = held */
 static uint8_t keyEvents[8]; /* 1 = a press edge to consume, 2 = a release */
 static long long frameAt;
+static volatile unsigned pollCount; /* the heartbeat: is the poll running? */
 static bool micOn;
 static bool micPresent;
 
@@ -265,6 +266,8 @@ void micKeys_disable()
 
 void micKeys_poll()
 {
+    pollCount++;
+
     /* The MICSEL gating: enable/disable with the mic's presence. */
     bool present = (PORT_PORT(0xC) & 0x20u) == 0;
     if (present != micPresent) {
@@ -319,13 +322,21 @@ bool micKeys_held(unsigned idx)
 
 const uint8_t *micKeys_state()
 {
-    static uint8_t out[6];
+    static uint8_t out[12];
     out[0] = keyBits;
     out[1] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
     out[2] = (uint8_t)(isrCount & 0xFFu);
     out[3] = (uint8_t)((isrCount >> 8) & 0xFFu);
     out[4] = (*(volatile uint8_t *)0x8C042u >> 7) & 1u; /* the live P27 */
     out[5] = (uint8_t)(lastWidth & 0xFFu);
+    out[6] = (uint8_t)(pollCount & 0xFFu);
+    out[7] = (uint8_t)((pollCount >> 8) & 0xFFu);
+    /* the last consumed frame's time + the poll heartbeat, for the bench */
+    uint32_t fa = (uint32_t)frameAt;
+    out[8] = (uint8_t)(fa & 0xFFu);
+    out[9] = (uint8_t)((fa >> 8) & 0xFFu);
+    out[10] = (uint8_t)((fa >> 16) & 0xFFu);
+    out[11] = (uint8_t)((fa >> 24) & 0xFFu);
     return out;
 }
 

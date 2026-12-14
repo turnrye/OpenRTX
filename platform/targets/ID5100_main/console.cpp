@@ -49,6 +49,7 @@ extern "C" uint32_t recovery_request; /* the ELF symbol: _recovery_request */
 extern "C" {
 #include "mic_keys.h"
 }
+#include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
 #include "store.h"
 extern "C" {
@@ -611,10 +612,15 @@ void run(char *cmd)
         uint16_t w[48];
         bool lv[48];
         unsigned n = micKeys_capture(w, lv, 48);
+        unsigned poll = (unsigned)ks[6] | ((unsigned)ks[7] << 8);
+        unsigned long fa = (unsigned long)ks[8] | ((unsigned long)ks[9] << 8)
+                         | ((unsigned long)ks[10] << 16)
+                         | ((unsigned long)ks[11] << 24);
         std::snprintf(out2, sizeof(out2),
-                      "mick bits=%02X st=%02X isr=%u last=%u/%u\r\n", ks[0],
-                      ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8), ks[4],
-                      ks[5]);
+                      "mick bits=%02X st=%02X isr=%u last=%u/%u poll=%u "
+                      "fat=%lu now=%lld\r\n",
+                      ks[0], ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8),
+                      ks[4], ks[5], poll, fa, getTick());
         puts5(out2);
         for (unsigned i = 0; i < n; i++) {
             std::snprintf(out2, sizeof(out2), "  %2u: %5u %s\r\n", i, w[i],
