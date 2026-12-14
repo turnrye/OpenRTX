@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "console.h"
+#include "interfaces/platform.h"
 #include "link_main.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
@@ -562,6 +563,13 @@ void run(char *cmd)
         r->setBandwidth(w2[0] == 'n');
     else if (std::strcmp(w0, "audio") == 0 && (r = pick(w1)) && w2)
         r->setAudio(std::strcmp(w2, "on") == 0);
+    else if (std::strcmp(w0, "mick") == 0) {
+        // The HM-207's resistance-coded key line, raw and classified
+        char out2[48];
+        std::snprintf(out2, sizeof(out2), "mick an15=%u key=%d\r\n",
+                      adc_rx610_read(15), platform_getMicKey());
+        puts5(out2);
+    }
     else if (std::strcmp(w0, "bkeep") == 0 && w1)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
     else if (std::strcmp(w0, "st") == 0)
