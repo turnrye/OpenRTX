@@ -129,13 +129,48 @@ void display_terminate()
  * Panel fb:      page-mode, out[page*WIDTH + x], bit (y & 7) = row in the page.
  *
  * WIDTH (320) is a multiple of 8, so a row never straddles a source byte: the
- * source bit for pixel (x,y) is bit (x & 7) of byte (x + y*WIDTH)/8.
+ * 8 rows of a page and 8 columns make an 8x8 bit block, transposed in one go.
  */
 static uint8_t panelPage[ID5100_LCD_WIDTH];
+
+/**
+ * Transpose an 8x8 bit block (Hacker's Delight, transpose8).
+ *
+ * @param in: 8 row bytes, column x in bit x.
+ * @param out: 8 column bytes, row y in bit y.
+ */
+static void transpose8(const uint8_t in[8], uint8_t *out)
+{
+    uint32_t lo = in[0] | (in[1] << 8) | (in[2] << 16)
+                | ((uint32_t)in[3] << 24);
+    uint32_t hi = in[4] | (in[5] << 8) | (in[6] << 16)
+                | ((uint32_t)in[7] << 24);
+    uint32_t t;
+
+    t = (lo ^ (lo >> 7)) & 0x00AA00AA;
+    lo ^= t ^ (t << 7);
+    t = (hi ^ (hi >> 7)) & 0x00AA00AA;
+    hi ^= t ^ (t << 7);
+
+    t = (lo ^ (lo >> 14)) & 0x0000CCCC;
+    lo ^= t ^ (t << 14);
+    t = (hi ^ (hi >> 14)) & 0x0000CCCC;
+    hi ^= t ^ (t << 14);
+
+    /* Columns 0-3 in left, 4-7 in right, one byte each */
+    const uint32_t left = (lo & 0x0F0F0F0F) | ((hi << 4) & 0xF0F0F0F0);
+    const uint32_t right = ((lo >> 4) & 0x0F0F0F0F) | (hi & 0xF0F0F0F0);
+
+    for (uint8_t i = 0; i < 4; i++) {
+        out[i] = (uint8_t)(left >> (8 * i));
+        out[i + 4] = (uint8_t)(right >> (8 * i));
+    }
+}
 
 void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
 {
     const uint8_t *src = (const uint8_t *)fb;
+    const uint16_t rowBytes = ID5100_LCD_WIDTH / 8;
 
     /* The panel is written a whole page (8 rows) at a time */
     uint8_t startPage = startRow / 8;
@@ -144,15 +179,12 @@ void display_renderRows(uint8_t startRow, uint8_t endRow, void *fb)
         endPage = ID5100_LCD_PAGES;
 
     for (uint8_t page = startPage; page < endPage; page++) {
-        for (uint16_t x = 0; x < ID5100_LCD_WIDTH; x++) {
-            uint8_t col = 0;
-            for (uint8_t b = 0; b < 8; b++) {
-                uint16_t y = (uint16_t)(page * 8 + b);
-                uint32_t idx = (uint32_t)x + (uint32_t)y * ID5100_LCD_WIDTH;
-                if (src[idx >> 3] & (1u << (idx & 7)))
-                    col |= (uint8_t)(1u << b);
-            }
-            panelPage[x] = col;
+        const uint8_t *rows = &src[page * 8 * rowBytes];
+        for (uint16_t xb = 0; xb < rowBytes; xb++) {
+            uint8_t block[8];
+            for (uint8_t b = 0; b < 8; b++)
+                block[b] = rows[b * rowBytes + xb];
+            transpose8(block, &panelPage[xb * 8]);
         }
 
         id5100_lcd_render_page(page, panelPage);
