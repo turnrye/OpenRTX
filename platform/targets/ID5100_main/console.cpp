@@ -40,6 +40,9 @@ extern "C" {
 #include "Id5100Bus.hpp"
 #include "M24M02.h"
 #include "adc_rx610.h"
+extern "C" {
+#include "mic_keys.h"
+}
 #include "interfaces/arch_registers.h"
 #include "store.h"
 extern "C" {
@@ -564,13 +567,15 @@ void run(char *cmd)
     else if (std::strcmp(w0, "audio") == 0 && (r = pick(w1)) && w2)
         r->setAudio(std::strcmp(w2, "on") == 0);
     else if (std::strcmp(w0, "mick") == 0) {
-        // The HM-207's resistance-coded key line, raw and classified
-        char out2[48];
-        std::snprintf(out2, sizeof(out2), "mick an15=%u key=%d\r\n",
-                      adc_rx610_read(15), platform_getMicKey());
+        // The mic key lines: AN15 (dumb mics) and the serial decoder (HM-207)
+        char out2[80];
+        const uint8_t *kb = micKeys_bits();
+        std::snprintf(out2, sizeof(out2),
+                      "mick an15=%u key=%d serial=%02X%02X%02X%02X\r\n",
+                      adc_rx610_read(15), platform_getMicKey(), kb[0], kb[1],
+                      kb[2], kb[3]);
         puts5(out2);
-    }
-    else if (std::strcmp(w0, "bkeep") == 0 && w1)
+    } else if (std::strcmp(w0, "bkeep") == 0 && w1)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
     else if (std::strcmp(w0, "st") == 0)
         status();
