@@ -16,6 +16,10 @@
 #include "drivers/GPS/gps_ID5100.h"
 #include "drivers/touch/touch_ID5100.h"
 #include "icom_loader.h"
+#include "id5100_ports.h"
+#ifdef CONFIG_UI_STATS
+#include "ui_stats_ID5100.h"
+#endif
 
 /*
  * The head is core/peer's UI: the radio, the settings that belong to it, the
@@ -26,6 +30,7 @@ enum {
     LINK_BAUD = 38400,
     LINK_RATE = LINK_BAUD / 10, ///< 8N1
     POTS_MS = 100,              ///< The pots, ten times a second
+    STATS_MS = 1000,            ///< Debug heads: UI timing, once a second
 };
 
 static const struct gpsDevice gps = {
@@ -86,13 +91,44 @@ static void poll(long long now)
         peer_setValue(PEER_KNOB_SQL_B, pot(ADC_R_SQL_CH));
         potsAt = now;
     }
+
+#ifdef CONFIG_UI_STATS
+    static long long statsAt;
+    static uint8_t body[96];
+    if ((now - statsAt) >= STATS_MS) {
+        peer_sendTarget(ID5100_PORT_DEBUG_STATS, body, uiStats_report(body));
+        statsAt = now;
+    }
+#else
+    (void)now;
+#endif
+}
+
+/** Debug heads: the main unit taps the touch panel. */
+static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
+{
+    switch (port) {
+#ifdef CONFIG_ID5100_DEBUG
+        case ID5100_PORT_DEBUG_TAP:
+            if (len >= 6)
+                touch_inject(payload[0] | (payload[1] << 8),
+                             payload[2] | (payload[3] << 8),
+                             payload[4] | (payload[5] << 8));
+            break;
+#endif
+
+        default:
+            (void)payload;
+            (void)len;
+            break;
+    }
 }
 
 static const struct peerTarget target = {
     .poll = poll,
     .onValue = NULL,
     .onSetTime = NULL,
-    .onFrame = NULL,
+    .onFrame = onFrame,
     .onConfigure = NULL,
     .store = NULL,
 };
