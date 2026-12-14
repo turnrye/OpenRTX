@@ -67,12 +67,15 @@
 #define TPU5_TGRA REG16(0x88168) /* the captured interval = the pulse width */
 #define TPU_TSTR REG8(0x88100)   /* bit5: the TPU5 count start */
 
-/* The stock's cell windows, in timer counts. */
-#define W_SHORT_MIN 0x0E66
-#define W_SHORT_MAX 0x1801
-#define W_BIT1_MAX 0x219A
-#define W_START_MIN 0x2B33
-#define W_START_MAX 0x34CD
+/* The stock's cell windows, in stock timer counts (the stock's TPU5 ran
+ * at a quarter of our PCLK/1 clock, so ours scale by 4 -- bench-verified:
+ * the mic's cells land at 19310/20660/21535 (short), 30038 (long) and
+ * 48631 (start) of our counts, exactly 4x inside stock's windows). */
+#define W_SHORT_MIN (0x0E66u * 4u)
+#define W_SHORT_MAX (0x1801u * 4u)
+#define W_BIT1_MAX (0x219Au * 4u)
+#define W_START_MIN (0x2B33u * 4u)
+#define W_START_MAX (0x34CDu * 4u)
 
 #define KEY_EXPIRY_MS 24
 

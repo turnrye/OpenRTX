@@ -608,9 +608,9 @@ void run(char *cmd)
         // activity, and the recent edge widths (the pulse structure)
         char out2[96];
         const uint8_t *ks = micKeys_state();
-        uint16_t w[16];
-        bool lv[16];
-        unsigned n = micKeys_capture(w, lv, 16);
+        uint16_t w[48];
+        bool lv[48];
+        unsigned n = micKeys_capture(w, lv, 48);
         std::snprintf(out2, sizeof(out2),
                       "mick bits=%02X st=%02X isr=%u last=%u/%u\r\n", ks[0],
                       ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8), ks[4],
