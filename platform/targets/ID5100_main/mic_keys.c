@@ -301,7 +301,7 @@ const uint8_t *micKeys_state()
     out[1] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
     out[2] = (uint8_t)(isrCount & 0xFFu);
     out[3] = (uint8_t)((isrCount >> 8) & 0xFFu);
-    out[4] = lastLevel ? 1 : 0;
+    out[4] = (*(volatile uint8_t *)0x8C042u >> 7) & 1u; /* the live P27 */
     out[5] = (uint8_t)(lastWidth & 0xFFu);
     return out;
 }
