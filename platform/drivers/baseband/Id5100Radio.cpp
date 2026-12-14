@@ -28,8 +28,8 @@ constexpr uint8_t P8_R_UNLK = 0x04; // P82
 constexpr unsigned AN_L_RSSI = 13;
 constexpr unsigned AN_R_RSSI = 2;
 constexpr uint8_t SQL_DEBOUNCE = 3;    // polls of 10 ms
-constexpr long long SUB_BOOT_MS = 150;  // SUB init time after reset release
-constexpr long long SUB_INIT_MS = 400;  // after the ping, as stock leaves
+constexpr long long SUB_BOOT_MS = 150; // SUB init time after reset release
+constexpr long long SUB_INIT_MS = 400; // after the ping, as stock leaves
 
 // Calibration block offsets (from the start of the block at 0x3FB80)
 constexpr uint16_t CAL_TRIM = 0x000;

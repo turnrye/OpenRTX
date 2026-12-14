@@ -291,7 +291,7 @@ private:
     int volReg = -1;
     unsigned subSent = 0;
     unsigned subFailed = 0;
-    bool subPinged = false; ///< The power-on ping FB 01 FE has been sent.
+    bool subPinged = false;  ///< The power-on ping FB 01 FE has been sent.
     bool bandBKeptOn = true; ///< Band B powered while parked, as stock runs.
 };
 
