@@ -606,9 +606,9 @@ void run(char *cmd)
         bool lv[16];
         unsigned n = micKeys_capture(w, lv, 16);
         std::snprintf(out2, sizeof(out2),
-                      "mick bits=%02X st=%02X isr=%u last=%u/%u\r\n",
-                      ks[0], ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8),
-                      ks[4], ks[5]);
+                      "mick bits=%02X st=%02X isr=%u last=%u/%u\r\n", ks[0],
+                      ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8), ks[4],
+                      ks[5]);
         puts5(out2);
         for (unsigned i = 0; i < n; i++) {
             std::snprintf(out2, sizeof(out2), "  %2u: %5u %s\r\n", i, w[i],

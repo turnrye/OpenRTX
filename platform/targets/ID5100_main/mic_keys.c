@@ -43,8 +43,8 @@
 /* The capture timer: the TMR unit at 0x88160. */
 #define TMR2_CTRL REG8(0x88164)  /* 0x41 runs it (bit0 RUN, bit6 config) */
 #define TMR2_TCNT REG16(0x88166) /* cleared by software on reset */
-#define TMR2_CAP  REG16(0x88168) /* the elapsed count = the pulse width */
-#define TMR_TSSR  REG8(0x88100)  /* bit5: the timer module start */
+#define TMR2_CAP REG16(0x88168)  /* the elapsed count = the pulse width */
+#define TMR_TSSR REG8(0x88100)   /* bit5: the timer module start */
 
 /* The stock's cell windows, in timer counts. */
 #define W_SHORT_MIN 0x0E66
@@ -108,8 +108,7 @@ __attribute__((interrupt)) void isr_vector_133()
 {
     isrCount++;
     lastWidth = TMR2_CAP;
-    lastLevel = (uint8_t)((*(volatile uint8_t *) 0x8C042u
-                           & 0x80u) != 0);
+    lastLevel = (uint8_t)((*(volatile uint8_t *)0x8C042u & 0x80u) != 0);
     capW[capWr] = lastWidth;
     capL[capWr] = lastLevel;
     capWr = (uint8_t)((capWr + 1) % CAP_N);
@@ -184,7 +183,7 @@ __attribute__((interrupt)) void isr_vector_133()
 
 void micKeys_enable()
 {
-    uint8_t pcr = *(volatile uint8_t *) 0x8C04Cu; /* PORT C input */
+    uint8_t pcr = *(volatile uint8_t *)0x8C04Cu; /* PORT C input */
     bool present = (pcr & 0x20u) == 0;           /* MICSEL low = seated */
     if (present == micOn)
         return;
