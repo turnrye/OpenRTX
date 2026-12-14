@@ -7,6 +7,7 @@
  * packed by id5100_link, never memcpy'd: this CPU is big-endian.
  */
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include "link_main.h"
 #include "console.h"
@@ -22,6 +23,7 @@ extern "C" {
 }
 #include "store.h"
 #include "power.h"
+#include "interfaces/arch_registers.h"
 #include "sci_rx610.h"
 #include "Id5100Sub.hpp"
 #include "Id5100Radio.hpp"
@@ -34,6 +36,26 @@ constexpr int STATUS_MS = 100;
 constexpr int TIME_MS = 1000;
 constexpr int SHUTDOWN_MS = 2000; // the head's answer to POWER_OFF
 constexpr uint16_t FW_VERSION = 1;
+
+/** What the last head relay did, kept across its reset for the console. */
+struct RelayStats {
+    uint32_t magic;
+    uint32_t toHead;       // bytes from [DATA] to the head
+    uint32_t toPc;         // bytes from the head to [DATA]
+    uint16_t errors[2][2]; // [DATA], head: overrun, framing
+    uint32_t ms;           // how long it ran
+    uint8_t why;           // 'E' end message, 'I' idle
+    uint8_t lastToHead[16];
+    uint8_t lastToPc[16];
+};
+
+constexpr uint32_t RELAY_MAGIC = 0x52454C59; // "RELY"
+RelayStats relayStats __attribute__((section(".noinit")));
+
+void keep(uint8_t *last, uint32_t count, uint8_t c)
+{
+    last[count % 16] = c;
+}
 
 struct link_rx rx;
 uint8_t txSeq;
@@ -251,13 +273,19 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
  * both ways unchanged. The head's RAM flasher ends with "EXIT " (reset into the
  * new image), "RESET" or "ERROR"; two seconds after any of them, or after a
  * minute with no byte either way, this CPU resets. Does not return.
+ *
+ * Every interrupt stays masked and both SCIs are polled: nothing else runs, so
+ * no byte is lost to a masked receive interrupt and no frame reaches the head
+ * with a gap in it. Time is kept by polling the kernel tick's compare flag.
  */
 [[noreturn]] static void relayToHead()
 {
     static const uint8_t stockEnter[] = { 0xFE, 0x00, 0x00, 0x01, 0xFD };
     static const char *const ends[] = { "EXIT ", "RESET", "ERROR" };
-    constexpr long long IDLE_MS = 60000; // the head's erase alone takes ~20 s
-    constexpr long long END_MS = 2000;
+    constexpr uint32_t IDLE_MS = 60000; // the head's erase alone takes ~20 s
+    constexpr uint32_t END_MS = 2000;
+
+    asm volatile("clrpsw i" ::: "memory");
 
     // Link frames the head sent before it leaves are not for the PC
     while (sci_getc(LINK_SCI) >= 0)
@@ -269,32 +297,84 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
     for (uint8_t b : stockEnter)
         sci_putc(LINK_SCI, b);
 
+    // What the PC sent since its 34 84 02, then the receivers themselves
+    int c;
+    while ((c = sci_getc(UPDATE_SCI)) >= 0)
+        sci_putc(LINK_SCI, static_cast<uint8_t>(c));
+
+    RelayStats &st = relayStats;
+    std::memset(&st, 0, sizeof(st));
+    st.magic = RELAY_MAGIC;
+
     char tail[5] = { 0, 0, 0, 0, 0 };
-    long long last = getTick();
-    long long endAt = 0;
+    uint32_t idle = 0;
+    uint32_t toEnd = 0;
+    ICU_IR(VECT_CMT0_CMI0) = 0;
     for (;;) {
-        bool moved = false;
-        int c;
-        while ((c = sci_getc(UPDATE_SCI)) >= 0) {
+        if ((c = sci_pollGetc(UPDATE_SCI)) >= 0) {
             sci_putc(LINK_SCI, static_cast<uint8_t>(c));
-            moved = true;
+            keep(st.lastToHead, st.toHead++, c);
+            idle = 0;
+        } else if (c < -1) {
+            st.errors[0][(c == SCI_OVERRUN) ? 0 : 1]++;
         }
 
-        while ((c = sci_getc(LINK_SCI)) >= 0) {
+        if ((c = sci_pollGetc(LINK_SCI)) < -1)
+            st.errors[1][(c == SCI_OVERRUN) ? 0 : 1]++;
+        if (c >= 0) {
             sci_putc(UPDATE_SCI, static_cast<uint8_t>(c));
+            keep(st.lastToPc, st.toPc++, c);
             std::memmove(tail, tail + 1, sizeof(tail) - 1);
             tail[sizeof(tail) - 1] = static_cast<char>(c);
             for (const char *e : ends)
-                if ((endAt == 0) && (std::memcmp(tail, e, sizeof(tail)) == 0))
-                    endAt = getTick() + END_MS;
-            moved = true;
+                if ((toEnd == 0) && (std::memcmp(tail, e, sizeof(tail)) == 0))
+                    toEnd = END_MS;
+            idle = 0;
         }
 
-        const long long now = getTick();
-        if (moved)
-            last = now;
-        if (((endAt != 0) && (now >= endAt)) || (now - last > IDLE_MS))
-            power_reset();
+        // One compare match a millisecond (TICK_FREQ)
+        if (ICU_IR(VECT_CMT0_CMI0) != 0) {
+            ICU_IR(VECT_CMT0_CMI0) = 0;
+            st.ms++;
+            if (((toEnd != 0) && (--toEnd == 0)) || (++idle > IDLE_MS)) {
+                st.why = (toEnd == 0 && idle <= IDLE_MS) ? 'E' : 'I';
+                power_reset();
+            }
+        }
+    }
+}
+
+void link_relayReport(void (*put)(const char *))
+{
+    const RelayStats &st = relayStats;
+    if (st.magic != RELAY_MAGIC) {
+        put("no relay since power-on\r\n");
+        return;
+    }
+
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "relay %lu ms end=%c toHead=%lu toPc=%lu\r\n",
+                  static_cast<unsigned long>(st.ms), st.why ? st.why : '?',
+                  static_cast<unsigned long>(st.toHead),
+                  static_cast<unsigned long>(st.toPc));
+    put(out);
+    std::snprintf(out, sizeof(out),
+                  "errors data ovr=%u fe=%u head ovr=%u fe=%u\r\n",
+                  st.errors[0][0], st.errors[0][1], st.errors[1][0],
+                  st.errors[1][1]);
+    put(out);
+    const uint8_t *last[2] = { st.lastToHead, st.lastToPc };
+    const uint32_t count[2] = { st.toHead, st.toPc };
+    for (int d = 0; d < 2; d++) {
+        int n = std::snprintf(out, sizeof(out), "%s",
+                              d ? "lastToPc" : "lastToHead");
+        for (uint32_t i = (count[d] > 16) ? count[d] - 16 : 0; i < count[d];
+             i++)
+            n += std::snprintf(out + n, sizeof(out) - n, " %02X",
+                               last[d][i % 16]);
+        std::snprintf(out + n, sizeof(out) - n, "\r\n");
+        put(out);
     }
 }
 

@@ -22,6 +22,7 @@
 #define SCR_RE 0x10u
 #define SSR_TDRE 0x80u
 #define SSR_RDRF 0x40u
+#define SSR_ORER 0x20u
 #define SSR_ERRORS 0x38u /* ORER, FER, PER */
 #define VECT_ERI(ch) (214 + 4 * (ch))
 #define VECT_RXI(ch) (215 + 4 * (ch))
@@ -83,6 +84,23 @@ int sci_getc(int ch)
 
     uint8_t c = r->buf[r->tail];
     r->tail = (uint16_t)((r->tail + 1u) & (RING - 1u));
+    return c;
+}
+
+int sci_pollGetc(int ch)
+{
+    uint8_t ssr = SCI_SSR(ch);
+    if (ssr & SSR_ERRORS) {
+        (void)SCI_RDR(ch);
+        SCI_SSR(ch) = (uint8_t)(ssr & ~(SSR_ERRORS | SSR_RDRF));
+        return (ssr & SSR_ORER) ? SCI_OVERRUN : SCI_FRAMING;
+    }
+
+    if ((ssr & SSR_RDRF) == 0)
+        return -1;
+
+    uint8_t c = SCI_RDR(ch);
+    SCI_SSR(ch) &= (uint8_t)~SSR_RDRF;
     return c;
 }
 

@@ -18,4 +18,12 @@
  */
 void link_run(pthread_mutex_t *rtxMutex);
 
+/**
+ * Print what the last head relay did (34 84 02): bytes each way, receive
+ * errors, the last bytes and why it ended. Kept across the reset that ends it.
+ *
+ * @param put: prints one line.
+ */
+void link_relayReport(void (*put)(const char *));
+
 #endif /* LINK_MAIN_H */

@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "console.h"
+#include "link_main.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
 extern "C" {
@@ -562,6 +563,8 @@ void run(char *cmd)
         r->setAudio(std::strcmp(w2, "on") == 0);
     else if (std::strcmp(w0, "st") == 0)
         status();
+    else if (std::strcmp(w0, "relay") == 0)
+        link_relayReport(puts5);
     else
         ok = false;
 

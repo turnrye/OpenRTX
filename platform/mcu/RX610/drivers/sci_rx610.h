@@ -42,6 +42,20 @@ void sci_putc(int ch, uint8_t c);
 int sci_getc(int ch);
 
 /**
+ * Read a byte straight from the receiver, for use with interrupts masked:
+ * the ring and the hook are bypassed. A receive error is cleared and the
+ * byte dropped.
+ *
+ * @param ch: SCI channel.
+ * @return the byte, -1 if none is waiting, SCI_OVERRUN or SCI_FRAMING
+ * (framing or parity) after a receive error.
+ */
+#define SCI_OVERRUN (-2)
+#define SCI_FRAMING (-3)
+
+int sci_pollGetc(int ch);
+
+/**
  * Called from the RXI interrupt for every received byte, before buffering.
  * Weak, default does nothing.
  *
