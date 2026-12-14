@@ -22,9 +22,12 @@
  * a mismatch resets the decode. Each payload byte nibble-decodes to (key
  * index 0-7 in the high nibble, pressed in the low), two keys per frame.
  *
- * Cell windows in capture-timer counts at PCLK/1 (49.152 MHz): the short
- * cell 0x0E66..0x1801 (75-125 us) = bit 0; 0x1802..0x219A (125-175 us) =
- * bit 1; the start cell 0x2B33..0x34CD (225-275 us). The timer wraps every
+ * The cells are pulse PERIODS, captured by the TPU5: TIOCA5 (P27, the
+ * sliced mic data) input-captures the free-running TCNT into TGRA at every
+ * rising edge, so the value at each interrupt is the interval since the
+ * previous edge, in PCLK/1 counts (49.152 MHz): the short cell
+ * 0x0E66..0x1801 (75-125 us) = bit 0; 0x1800..0x219A (125-175 us) = bit 1;
+ * the start cell 0x2B33..0x34CD (225-275 us). The counter wraps every
  * 1.333 ms and its overflow (IR 136) resets the decode -- the frame-gap
  * resync.
  *
@@ -40,15 +43,19 @@
 #include "mic_keys.h"
 #include "interfaces/arch_registers.h"
 
-/* The capture timer: the TMR unit 1 (the TMR2/TMR3 pair, cascaded into a
- * 16-bit counter). Its module clock is gated by MSTPCRA bit 4 and must be
- * released before any timer register write takes effect. */
+/* The capture timer is TPU channel 5: TIOCA5 (P27, the sliced mic data)
+ * input-captures the free-running 16-bit TCNT into TGRA at every rising
+ * edge and raises IR 133; the counter overflow raises IR 136. So the TGRA
+ * value at each interrupt is the interval since the previous edge -- the
+ * pulse period, in PCLK/1 counts (49.152 MHz; the counter wraps at 1.333
+ * ms). The TPU unit 0's module clock is gated by MSTPCRA bit 13 and must be
+ * released before any TPU register write takes effect. */
 #define SYSTEM_MSTPCRA REG32(0x00080010u)
-#define MSTPCRA_TMR_UNIT1 (1u << 4) /* the TMR2/TMR3 module stop */
-#define TMR2_CTRL REG8(0x88164)     /* the stock writes 0x41 here on enable */
-#define TMR2_TCNT REG16(0x88166)    /* cleared (word) by the reset helper */
-#define TMR2_CAP REG16(0x88168)     /* the counter = the pulse width */
-#define TMR_TSSR REG8(0x88100)      /* bit5: the timer module start */
+#define MSTPCRA_TPU_UNIT0 (1u << 13) /* the TPU0-TPU5 module stop */
+#define TPU5_TIER REG8(0x88164)  /* the stock writes 0x41: TGRA irq + ovf irq */
+#define TPU5_TCNT REG16(0x88166) /* cleared (word) by the reset helper */
+#define TPU5_TGRA REG16(0x88168) /* the captured interval = the pulse width */
+#define TPU_TSTR REG8(0x88100)   /* bit5: the TPU5 count start */
 
 /* The stock's cell windows, in timer counts. */
 #define W_SHORT_MIN 0x0E66
@@ -83,7 +90,7 @@ static volatile uint8_t capWr;
 
 static void micReset()
 {
-    TMR2_TCNT = 0;
+    TPU5_TCNT = 0; /* the stock's reset helper: FUN_fff37eae */
     armed = 0;
     qualCnt = 0;
 }
@@ -111,7 +118,7 @@ static void decodeFrame()
 __attribute__((interrupt)) void isr_vector_133()
 {
     isrCount++;
-    lastWidth = TMR2_CAP;
+    lastWidth = TPU5_TGRA;
     lastLevel = (uint8_t)((*(volatile uint8_t *)0x8C042u & 0x80u) != 0);
     capW[capWr] = lastWidth;
     capL[capWr] = lastLevel;
@@ -129,7 +136,7 @@ __attribute__((interrupt)) void isr_vector_133()
     if (frameReady != 0)
         return;
 
-    uint16_t w = TMR2_CAP;
+    uint16_t w = TPU5_TGRA;
 
     if (armed == 0) {
         /* Three qualifying short cells, then a start cell, arms the decode. */
@@ -197,21 +204,23 @@ void micKeys_enable()
 
     /* Stock's enable, FUN_fff37d0e, in order: mask, the timer, the flags,
      * the IER, unmask -- then the port's pin-interrupt bit and the module
-     * start. Two additions stock does not need: release the TMR unit 1's
+     * start. Two additions stock does not need: release the TPU unit 0's
      * module stop first (Smalight's boot does it for every module; miosix
      * never does, and a stopped module ignores register writes), and arm
      * IPR 133 (Smalight's dispatch layer arms every vector; miosix does not,
-     * and 0 disables the interrupt on RX). */
+     * and 0 disables the interrupt on RX). The TPU5's TCR is left at its
+     * reset value, exactly as stock leaves it: PCLK/1, input capture on the
+     * rising edge, normal mode. */
     __asm volatile("clrpsw i" ::: "memory");
-    SYSTEM_MSTPCRA &= ~MSTPCRA_TMR_UNIT1;
-    TMR2_CTRL = 0x41;           /* run, config */
+    SYSTEM_MSTPCRA &= ~MSTPCRA_TPU_UNIT0;
+    TPU5_TIER = 0x41;           /* TGRA capture irq + counter ovf irq */
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) |= 0x20u;      /* byte 0x87210, bit 5: enable IR 133 */
     ICU_IPR(133) = 5;           /* miosix never arms it; 0 = disabled */
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) |= 0x80u;       /* the P27 pin interrupt on */
-    TMR_TSSR |= 0x20u;          /* the timer module start */
+    TPU_TSTR |= 0x20u;          /* the TPU5 count start */
 }
 
 void micKeys_disable()
@@ -222,13 +231,13 @@ void micKeys_disable()
 
     /* Stock's disable, FUN_fff37d4f. */
     __asm volatile("clrpsw i" ::: "memory");
-    TMR2_CTRL = 0x40;
+    TPU5_TIER = 0x40;
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) &= (uint8_t)~0x20u;
     ICU_IPR(133) = 0;
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) &= (uint8_t)~0x80u;
-    TMR_TSSR &= (uint8_t)~0x20u;
+    TPU_TSTR &= (uint8_t)~0x20u;
 }
 
 void micKeys_poll()
