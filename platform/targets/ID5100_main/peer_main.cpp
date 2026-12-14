@@ -10,7 +10,9 @@
 #include <cstring>
 #include "peer_main.h"
 #include "chardev_rx610.h"
+#include "console.h"
 #include "hwconfig.h"
+#include "id5100_ports.h"
 #include "store.h"
 #include "core/peer.h"
 #include "core/state.h"
@@ -100,6 +102,16 @@ static void onSetTime(const datetime_t *t)
     rtc_setTime(*t);
 }
 
+/** Settings > Restart into Loader on the head. */
+static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
+{
+    (void)payload;
+    (void)len;
+
+    if (port == ID5100_PORT_LOADER)
+        enterBootloader();
+}
+
 static int areaRead(uint8_t area, uint32_t offset, uint8_t *data, size_t len)
 {
     return (area == 0) ? store_uiRead(offset, data, len) : -EINVAL;
@@ -116,7 +128,7 @@ static const struct peerStoreOps storeOps = {
 };
 
 static const struct peerTarget target = {
-    poll, onValue, onSetTime, nullptr, peerMain_configure, &storeOps,
+    poll, onValue, onSetTime, onFrame, peerMain_configure, &storeOps,
 };
 
 void peerMain_configure()
