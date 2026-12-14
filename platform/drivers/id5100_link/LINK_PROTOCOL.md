@@ -66,7 +66,7 @@ sqlLevel u8, rxTone u16, txTone u16, m17_can u8, m17_flags u8, src_addr[10], dst
 | type | name | body |
 |---|---|---|
 | 0x81 | HELLO_ACK | `proto_ver u8, fw_ver u16, caps u8` (bit0 FM, bit1 M17) |
-| 0x82 | RTX_STATUS | `cfg_seq_applied u8, opStatus u8, flags u8, rssi i32, vbat_mV u16, mic_level u8` |
+| 0x82 | RTX_STATUS | `cfg_seq_applied u8, opStatus u8, flags u8, rssi i32, vbat_mV u16, mic_level u8`; flags: b0 = squelch open, b1 = PTT, b2 = LSF OK, b3 = the mic's UP key held, b4 = the mic's DOWN key held |
 | 0x83 | M17_INFO | `dst[10], src[10], link[10], refl[10], meta_text[53]` - on change (later) |
 | 0x84 | TIME | `datetime` (7 bytes) - every second |
 | 0x85 | POWER_OFF | empty - the radio is about to lose power: the head shuts down, saving its settings, and answers SHUTDOWN |

@@ -420,10 +420,25 @@ void link_run(pthread_mutex_t *mutex)
         struct link_rtx_status s = {};
         s.cfg_seq_applied = cfgSeqApplied;
         s.op_status = st->opStatus;
-        s.flags =
-            static_cast<uint8_t>((rtx_rxSquelchOpen() ? LINK_ST_SQL_OPEN : 0)
-                                 | (platform_getPttStatus() ? LINK_ST_PTT : 0)
-                                 | (st->lsfOk ? LINK_ST_LSF_OK : 0));
+        // The mic's resistance-coded key line (stock FUN_fff3f6b8): two
+        // consecutive identical valid readings make a key state.
+        static int micPrev = 0;
+        static unsigned micCount = 0;
+        int mic = platform_getMicKey();
+        if (mic == micPrev && (mic == 2 || mic == 3))
+            micCount++;
+        else {
+            micPrev = mic;
+            micCount = 1;
+        }
+        bool micUp = (micCount >= 2) && (mic == 2); // bench: swap if reversed
+        bool micDown = (micCount >= 2) && (mic == 3);
+
+        s.flags = static_cast<uint8_t>(
+            (rtx_rxSquelchOpen() ? LINK_ST_SQL_OPEN : 0)
+            | (platform_getPttStatus() ? LINK_ST_PTT : 0)
+            | (st->lsfOk ? LINK_ST_LSF_OK : 0) | (micUp ? LINK_ST_MIC_UP : 0)
+            | (micDown ? LINK_ST_MIC_DOWN : 0));
         s.rssi = rtx_getRssi();
         s.vbat_mv = platform_getVbat();
         s.mic_level = platform_getMicLevel();

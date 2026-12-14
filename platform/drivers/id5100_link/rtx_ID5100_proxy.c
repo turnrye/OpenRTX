@@ -71,6 +71,7 @@ static rssi_t rssi = -121;
 static bool pttOn;
 static uint16_t vbat;
 static uint8_t micLevel;
+static uint8_t micKeys;
 
 static datetime_t mainTime;
 static bool timeValid;
@@ -181,6 +182,7 @@ static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             pttOn = (s.flags & LINK_ST_PTT) != 0;
             vbat = s.vbat_mv;
             micLevel = s.mic_level;
+            micKeys = s.flags & (LINK_ST_MIC_UP | LINK_ST_MIC_DOWN);
             break;
         }
 
@@ -452,6 +454,11 @@ int rtx_addPacketTx(struct pktDesc *packet)
 uint16_t rtxProxy_getVbat()
 {
     return vbat;
+}
+
+uint8_t rtxProxy_getMicKeys()
+{
+    return micKeys;
 }
 
 uint8_t rtxProxy_getMicLevel()

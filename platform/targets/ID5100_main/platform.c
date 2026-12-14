@@ -43,11 +43,6 @@ uint16_t platform_getVbat()
     return (uint16_t)((adc_rx610_read(8) * 25270u) / 1023u);
 }
 
-uint8_t platform_getMicLevel()
-{
-    return 0;
-}
-
 uint8_t platform_getVolumeLevel()
 {
     return 0;
@@ -58,10 +53,54 @@ int8_t platform_getChSelector()
     return 0;
 }
 
-/** MIC_PTT (P86), low when pressed. */
+/**
+ * MIC_PTT (P86), HIGH when pressed.
+ *
+ * The mic's PTT switch (J100.4 shorted to GND) turns the Q102 inverter OFF,
+ * and R324 (100k to 3.29 V) pulls the sense node HIGH; idle or no mic, Q102
+ * is ON and holds the node LOW (stock FUN_fff39e1a reads it the same way).
+ * This is the opposite of H_PTT (P84, the Bluetooth unit's PTT), which is
+ * active-low.
+ */
 bool platform_getPttStatus()
 {
-    return (PORT_PORT(8) & 0x40) == 0;
+    return (PORT_PORT(8) & 0x40) != 0;
+}
+
+/**
+ * The HM-207's key line (J100.2, MICU/D): one wire, resistance-coded, read
+ * on AN15 (P97). Each key loads the 4.7 k pull-up differently.
+ *
+ * Thresholds are stock's (FUN_fff3f6b8):
+ *   < 62    key #3 (the heaviest load)
+ *   62-123  key #2
+ *   124-774 invalid / a key transition
+ *   775-898 mic present, no key pressed
+ *   >= 899  no mic / the line high
+ *
+ * @return 0 (no key), 2 or 3 (a key is held), or -1 (no mic).
+ */
+int platform_getMicKey()
+{
+    unsigned v = adc_rx610_read(15);
+
+    if (v >= 899)
+        return -1; // no mic
+    if (v >= 775)
+        return 0;  // mic present, no key
+    if (v >= 124)
+        return 0;  // between keys: treat as no key
+    if (v >= 62)
+        return 2;
+    return 3;
+}
+
+/**
+ * The mic audio level: the VOX comparator's drive (AN9, P91), 8-bit.
+ */
+uint8_t platform_getMicLevel()
+{
+    return adc_rx610_read(9) >> 2;
 }
 
 bool platform_pwrButtonStatus()

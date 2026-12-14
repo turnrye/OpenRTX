@@ -109,6 +109,8 @@ enum link_cps_kind {
 #define LINK_ST_SQL_OPEN 0x01
 #define LINK_ST_PTT 0x02
 #define LINK_ST_LSF_OK 0x04
+#define LINK_ST_MIC_UP 0x08   ///< the HM-207's UP key is held
+#define LINK_ST_MIC_DOWN 0x10 ///< the HM-207's DOWN key is held
 
 /* HELLO_ACK caps */
 #define LINK_CAP_FM 0x01

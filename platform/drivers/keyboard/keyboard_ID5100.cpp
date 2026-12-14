@@ -11,6 +11,8 @@ extern "C" {
 #include "interfaces/keyboard.h"
 }
 #include "hwconfig.h"
+#include "rtx_ID5100_proxy.h"
+#include "id5100_link.h"
 
 /*
  * Icom ID-5100 head front panel keys.
@@ -114,6 +116,13 @@ void kbd_terminate()
 keyboard_t kbd_getKeys()
 {
     keyboard_t keys = 0;
+
+    /* The HM-207's resistance-coded keys arrive as RTX_STATUS flags; held
+     * flags become held keys, so the input layer's long-press and repeat
+     * step the VFO like the stock mic does. */
+    uint8_t mic = rtxProxy_getMicKeys();
+    keys |= ((mic & LINK_ST_MIC_UP) ? KEY_UP : 0)
+          | ((mic & LINK_ST_MIC_DOWN) ? KEY_DOWN : 0);
 
     int16_t left = dialCount[0];
     if (left > lastCount[0])

@@ -34,6 +34,14 @@ uint16_t rtxProxy_getVbat();
 uint8_t rtxProxy_getMicLevel();
 
 /**
+ * The HM-207's keys as they arrived in the last RTX_STATUS: LINK_ST_MIC_UP
+ * and/or LINK_ST_MIC_DOWN while held.
+ *
+ * @return the flag bits.
+ */
+uint8_t rtxProxy_getMicKeys();
+
+/**
  * @return true if the main unit reports PTT pressed.
  */
 bool rtxProxy_getPtt();
