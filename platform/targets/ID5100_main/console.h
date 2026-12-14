@@ -22,4 +22,16 @@ void console_poll();
  */
 bool console_relayAsked();
 
+/**
+ * Send a string on the [DATA] port (SCI5).
+ */
+void puts5(const char *s);
+
+/**
+ * Run one CAT command (FT-991A cut-out: FA/FB/MD/SQ/SM/TX/ID/AI/PS/IF), the
+ * ';' already stripped; answers on the [DATA] port. False when the line does
+ * not look like CAT, so the text console can have it.
+ */
+bool catRun(char *line, size_t len);
+
 #endif /* CONSOLE_H */

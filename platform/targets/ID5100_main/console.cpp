@@ -46,6 +46,12 @@ extern "C" {
 
 using namespace id5100;
 
+void puts5(const char *s)
+{
+    while (*s)
+        sci_putc(UPDATE_SCI, static_cast<uint8_t>(*s++));
+}
+
 namespace
 {
 
@@ -85,12 +91,6 @@ constexpr uint16_t DFLRE_NONE = 0x2D00;
 bool restoring; // eerestore: lines are W/END
 uint32_t restoreWritten;
 uint32_t restoreSkipped;
-
-void puts5(const char *s)
-{
-    while (*s)
-        sci_putc(UPDATE_SCI, static_cast<uint8_t>(*s++));
-}
 
 Receiver *pick(const char *s)
 {
@@ -620,7 +620,13 @@ void console_poll()
 
     int c;
     while (!dumping && (c = sci_getc(UPDATE_SCI)) >= 0) {
-        if (c == '\r' || c == '\n') {
+        if (c == ';') {
+            // CAT: two letters and parameters, answered on the same port
+            line[lineLen] = '\0';
+            if (lineLen > 0 && !catRun(line, lineLen))
+                puts5("?;");
+            lineLen = 0;
+        } else if (c == '\r' || c == '\n') {
             line[lineLen] = '\0';
             if (lineLen > 0)
                 run(line);
