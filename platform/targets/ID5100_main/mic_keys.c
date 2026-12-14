@@ -5,39 +5,39 @@
  *
  * The HM-207 keypad's serial protocol, decoded the way the stock MAIN does.
  *
- * The mic's key IC emits a pulse-width-coded stream on J100.8 (MICIN); the
- * radio's IC101 slicer conditions it onto 98_DATA = P27, which idles high.
- * Stock decodes it with the P27 pin interrupt (ICU IR 133) and a capture
- * timer, and this is that decoder, transcribed from the stock code:
+ * The mic's key IC emits a pulse-position-coded stream on J100.8 (MICIN);
+ * the radio's IC101 slicer conditions it onto 98_DATA = P27 = TIOCA5. The
+ * TPU5 free-runs at PCLK/1 and input-captures each rising edge into TGRA,
+ * raising IR 133; the ISR differences successive captures into cell widths
+ * (the stock resets the counter on its overflow interrupt instead -- same
+ * measurement, and our wrap-aware delta needs no second interrupt).
  *
- *   enable:   FUN_fff37d0e   disable: FUN_fff37d4f
- *   ISR:      FUN_fff37d7b   reset:   FUN_fff37eae
- *   consumer: FUN_fff37c60/cb2 (the expiry and the nibble decode)
+ * The cells: ~19310 counts (~0.39 ms) idle/repeat, ~48631 (~0.99 ms) the
+ * frame start, and three data symbols -- ~20660 (~0.42 ms) the bit 0 and
+ * the marker, ~21534 (~0.44 ms) the marker, ~30037 (~0.61 ms) the bit 1.
+ * A frame is 8 nibbles of 4 data cells plus a marker, then the counter
+ * wrap (1.333 ms) of idle: the nibbles form two payload bytes sent twice
+ * ([b0, b1, b0, b1]). The bench-labeled pass (each key held, the code
+ * stable, the stream stopping on release) gives the matrix codes:
  *
- * Frame: after 3 qualifying short cells, a start cell arms the decode; then
- * 10 edges per byte -- 8 data edges (1-4, 6-9) shift one bit each, MSB
- * first, and 2 marker edges (5, 10, short-window only) carry no data, edge
- * 10 advancing the byte. Four bytes complete the frame; the two payload
- * bytes are each transmitted twice (byte 0 == byte 2, byte 1 == byte 3), and
- * a mismatch resets the decode. Each payload byte nibble-decodes to (key
- * index 0-7 in the high nibble, pressed in the low), two keys per frame.
+ *   UP 0x12   DOWN 0x02   VFO/MR 0x38   HOME/CALL 0x34   MAIN/DUAL 0x32
+ *   F-1 0x18  F-2 0x14    CLR 0x04      ENT 0x08
  *
- * The cells are pulse PERIODS, captured by the TPU5: TIOCA5 (P27, the
- * sliced mic data) input-captures the free-running TCNT into TGRA at every
- * rising edge, so the value at each interrupt is the interval since the
- * previous edge, in PCLK/1 counts (49.152 MHz): the short cell
- * 0x0E66..0x1801 (75-125 us) = bit 0; 0x1800..0x219A (125-175 us) = bit 1;
- * the start cell 0x2B33..0x34CD (225-275 us). The counter wraps every
- * 1.333 ms and its overflow (IR 136) resets the decode -- the frame-gap
- * resync.
+ * -- a 3x3 matrix in the bits of b1 (rows in bits 5:4, columns one-hot in
+ * bits 3:1). The first payload byte reads 0x08 on every observed frame;
+ * its role is not yet known, so it is only logged.
+ *
+ * While a key is held the mic repeats its frame about every 51 ms; release
+ * is silence, so held keys expire (stock's model: its keys expire 24 of its
+ * ticks after the last frame -- 240 ms here) and the release surfaces as
+ * an event. The expiry fires per key, so concurrent holds survive each
+ * other's frames.
  *
  * One deliberate deviation from stock: stock runs under the Smalight OS,
  * which arms every interrupt priority at boot; miosix does not, and an IPR
- * left at 0 disables the interrupt on RX. So the decoder sets IPR 133.
- *
- * Key states expire 24 ms after the last frame (stock's timing, ticked here
- * from the radio poll), keeping bit 7 of each state byte (stock's sticky
- * bit).
+ * left at 0 disables the interrupt on RX. So the decoder sets the TPU4/5
+ * group's IPR (0x56 -- the groups are indexed by source GROUP, not vector
+ * number; vector 133's group is 0x56 per the vector table).
  */
 
 #include "mic_keys.h"
@@ -89,11 +89,17 @@ static volatile uint8_t edgeCnt, byteIdx, armed, qualCnt;
 static volatile uint8_t frameReady;
 static volatile uint8_t frame[2];
 
-/* The decoded key state: 8 indices; the events for the consumer. */
-static uint8_t keyBits;      /* bit per index: 1 = held */
-static uint8_t keyEvents[8]; /* 1 = a press edge to consume, 2 = a release */
-static long long frameAt;
-static volatile unsigned pollCount; /* the heartbeat: is the poll running? */
+/* The bench-labeled matrix codes: the frame's second payload byte. The
+ * key indices (MIC_UP..) are shared with consumers via mic_keys.h. */
+static const uint8_t micCodes[MIC_KEY_N] = {
+    0x12, 0x02, 0x38, 0x34, 0x32, 0x18, 0x14, 0x04, 0x08,
+};
+
+/* The decoded key state: bit n = key n held; the events for the consumer. */
+static uint16_t keyBits;
+static uint8_t keyEvents[MIC_KEY_N]; /* 1 = press to consume, 2 = release */
+static long long lastSeen[MIC_KEY_N];
+static volatile unsigned pollCount;  /* the heartbeat: is the poll running? */
 static bool micOn;
 static bool micPresent;
 
@@ -115,22 +121,19 @@ static void micReset()
 
 static void decodeFrame()
 {
-    for (unsigned i = 0; i < 2; i++) {
-        uint8_t b = frame[i];
-        uint8_t idx = (b >> 4) & 7, val = b & 0x0F;
-        uint8_t bit = (uint8_t)(1u << idx);
-        uint8_t was = (uint8_t)(keyBits & bit);
-
-        if ((val != 0) == (was != 0))
+    /* The frame's second byte is the held key's matrix code; the mic
+     * repeats it while the key stays down and goes silent on release. */
+    for (unsigned i = 0; i < MIC_KEY_N; i++) {
+        if (frame[1] != micCodes[i])
             continue;
-
-        if (val)
-            keyBits |= bit;
-        else
-            keyBits &= (uint8_t)~bit;
-
-        keyEvents[idx] = val ? 1 : 2;
+        uint16_t bit = (uint16_t)(1u << i);
+        if ((keyBits & bit) == 0)
+            keyEvents[i] = 1;
+        keyBits |= bit;
+        lastSeen[i] = getTick();
+        return;
     }
+    /* An unknown code (the DTMF pad, one day): logged, not decoded. */
 }
 
 __attribute__((interrupt)) void isr_vector_133()
@@ -282,22 +285,24 @@ void micKeys_poll()
             micKeys_disable();
     }
 
-    /* The frame consumer: decode + the expiry (stock FUN_fff37c60/cb2). */
+    /* The frame consumer (stock FUN_fff37c60/cb2's role). */
     if (frameReady != 0) {
         decodeFrame();
         frameReady = 0;
         micReset();
-        frameAt = getTick();
         return;
     }
 
-    /* The expiry: 24 ms after the last frame, the held keys release. */
-    if (keyBits != 0 && getTick() - frameAt > KEY_EXPIRY_MS) {
-        for (unsigned i = 0; i < 8; i++) {
-            uint8_t bit = (uint8_t)(1u << i);
-            if ((keyBits & bit) != 0) {
+    /* The expiry: the mic's silence after the last repeat frame is the
+     * key-up; 240 ms after it, the held keys release. Per-key, so two
+     * concurrently held keys do not expire each other. */
+    if (keyBits != 0) {
+        long long now = getTick();
+        for (unsigned i = 0; i < MIC_KEY_N; i++) {
+            uint16_t bit = (uint16_t)(1u << i);
+            if ((keyBits & bit) != 0 && now - lastSeen[i] > KEY_EXPIRY_MS) {
                 keyEvents[i] = 2;
-                keyBits &= (uint8_t)~bit;
+                keyBits &= (uint16_t)~bit;
             }
         }
     }
@@ -305,7 +310,7 @@ void micKeys_poll()
 
 bool micKeys_pressed(unsigned idx)
 {
-    if (idx > 7 || keyEvents[idx] != 1)
+    if (idx >= MIC_KEY_N || keyEvents[idx] != 1)
         return false;
     keyEvents[idx] = 0;
     return true;
@@ -313,7 +318,7 @@ bool micKeys_pressed(unsigned idx)
 
 bool micKeys_released(unsigned idx)
 {
-    if (idx > 7 || keyEvents[idx] != 2)
+    if (idx >= MIC_KEY_N || keyEvents[idx] != 2)
         return false;
     keyEvents[idx] = 0;
     return true;
@@ -321,28 +326,28 @@ bool micKeys_released(unsigned idx)
 
 bool micKeys_held(unsigned idx)
 {
-    return idx <= 7 && (keyBits & (1u << idx)) != 0;
+    return idx < MIC_KEY_N && (keyBits & (1u << idx)) != 0;
 }
 
 const uint8_t *micKeys_state()
 {
-    static uint8_t out[12];
-    out[0] = keyBits;
-    out[1] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
-    out[2] = (uint8_t)(isrCount & 0xFFu);
-    out[3] = (uint8_t)((isrCount >> 8) & 0xFFu);
-    out[4] = (*(volatile uint8_t *)0x8C042u >> 7) & 1u; /* the live P27 */
-    out[5] = (uint8_t)(lastWidth & 0xFFu);
-    out[6] = (uint8_t)(pollCount & 0xFFu);
-    out[7] = (uint8_t)((pollCount >> 8) & 0xFFu);
-    /* the last consumed frame's time + the poll heartbeat, for the bench */
-    uint32_t fa = (uint32_t)frameAt;
-    out[8] = (uint8_t)(fa & 0xFFu);
-    out[9] = (uint8_t)((fa >> 8) & 0xFFu);
-    out[10] = (uint8_t)((fa >> 16) & 0xFFu);
-    out[11] = (uint8_t)((fa >> 24) & 0xFFu);
-    out[12] = frame[0]; /* the last decoded frame's payload bytes */
-    out[13] = frame[1];
+    static uint8_t out[15];
+    out[0] = (uint8_t)(keyBits & 0xFFu); /* bit n = key n held, 9 keys */
+    out[1] = (uint8_t)((keyBits >> 8) & 0x01u);
+    out[2] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
+    out[3] = (uint8_t)(isrCount & 0xFFu);
+    out[4] = (uint8_t)((isrCount >> 8) & 0xFFu);
+    out[5] = (*(volatile uint8_t *)0x8C042u >> 7) & 1u; /* the live P27 */
+    out[6] = (uint8_t)(lastWidth & 0xFFu);
+    out[7] = (uint8_t)(pollCount & 0xFFu);
+    out[8] = (uint8_t)((pollCount >> 8) & 0xFFu);
+    uint32_t fa = (uint32_t)lastSeen[MIC_UP];
+    out[9] = (uint8_t)(fa & 0xFFu);
+    out[10] = (uint8_t)((fa >> 8) & 0xFFu);
+    out[11] = (uint8_t)((fa >> 16) & 0xFFu);
+    out[12] = (uint8_t)((fa >> 24) & 0xFFu);
+    out[13] = frame[0]; /* the last decoded frame's payload bytes */
+    out[14] = frame[1];
     return out;
 }
 

@@ -20,19 +20,35 @@ extern "C" {
  */
 void micKeys_poll();
 
-/** @return true once, when key idx (0-7) was just pressed. */
+/* The decoded keys, in bench-labeled matrix-code order. */
+enum {
+    MIC_UP = 0,
+    MIC_DOWN,
+    MIC_VFOMR,
+    MIC_HOMECALL,
+    MIC_MAINDUAL,
+    MIC_F1,
+    MIC_F2,
+    MIC_CLR,
+    MIC_ENT,
+    MIC_KEY_N
+};
+
+/** @return true once, when key idx (0..MIC_KEY_N-1) was just pressed. */
 bool micKeys_pressed(unsigned idx);
 
-/** @return true once, when key idx (0-7) was just released. */
+/** @return true once, when key idx (0..MIC_KEY_N-1) was just released. */
 bool micKeys_released(unsigned idx);
 
-/** @return true while key idx (0-7) is held. */
+/** @return true while key idx (0..MIC_KEY_N-1) is held. */
 bool micKeys_held(unsigned idx);
 
 /**
- * @return six status bytes: [0] = the key bits (bit n = key n held), [1] =
- * bit0 = enabled, bit1 = a frame is waiting, [2..3] = the ISR entry count,
- * [4] = the last edge's level, [5] = the last edge's width (low byte).
+ * @return a 15-byte status packet: [0..1] the held-key bits (bit n = key
+ * n), [2] bit0 enabled / bit1 a frame is waiting, [3..4] the ISR entry
+ * count, [5] the live P27 level, [6] the last cell width's low byte,
+ * [7..8] the poll heartbeat, [9..12] the last frame's tick, [13..14] the
+ * last frame's payload bytes.
  */
 const uint8_t *micKeys_state();
 
