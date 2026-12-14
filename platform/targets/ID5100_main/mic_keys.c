@@ -78,7 +78,10 @@
 #define W_START_MIN (0x2B33u * 4u)
 #define W_START_MAX (0x34CDu * 4u)
 
-#define KEY_EXPIRY_MS 24
+/* Stock expires keys 24 of ITS ticks after the last frame; our frames repeat
+ * about every 53 ms while a key is held, so the expiry must outlast several
+ * missed frames -- 240 ms of our millisecond tick. */
+#define KEY_EXPIRY_MS 240
 
 /* The decode state, all touched from the ISR. */
 static volatile uint8_t buf[4];
