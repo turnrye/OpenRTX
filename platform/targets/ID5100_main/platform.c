@@ -33,10 +33,14 @@ void platform_terminate()
     power_off();
 }
 
-/** Supply voltage from VIN (AN8); the divider ratio is still to be measured. */
+/**
+ * Supply voltage from VIN (AN8). Full scale from one bench point (14.15 V at the
+ * supply read 11.20 V with the old 20 V guess); a second point would separate
+ * the divider ratio from any diode drop ahead of it.
+ */
 uint16_t platform_getVbat()
 {
-    return (uint16_t)((adc_rx610_read(8) * 20000u) / 1023u);
+    return (uint16_t)((adc_rx610_read(8) * 25270u) / 1023u);
 }
 
 uint8_t platform_getMicLevel()
