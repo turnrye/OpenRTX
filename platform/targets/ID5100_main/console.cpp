@@ -30,6 +30,7 @@
 #include <cstring>
 #include "console.h"
 #include "interfaces/platform.h"
+#include "head_relay.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
 extern "C" {
@@ -82,6 +83,8 @@ constexpr uint32_t DUMP_CHUNK = 128; // per poll, so the link keeps going
 constexpr size_t LINE_DATA = 64;     // eerestore bytes per line
 
 uint32_t window; // last three bytes, for the updater sequence
+// 34 84 02 seen: the main loop relays [DATA] to the head
+volatile bool relayAsked;
 char line[160];
 size_t lineLen;
 
@@ -590,6 +593,8 @@ void run(char *cmd)
         enterBootloader();
     else if (std::strcmp(w0, "st") == 0)
         status();
+    else if (std::strcmp(w0, "relay") == 0)
+        headRelay_report(puts5);
     else
         ok = false;
 
@@ -599,15 +604,23 @@ void run(char *cmd)
 } // namespace
 
 /**
- * SCI5 receive hook: the stock updater sequence, from the interrupt. 34 84 00
- * hands this CPU to Icom's loader.
+ * SCI5 receive hook: the stock updater sequences, from the interrupt. 34 84 00
+ * hands this CPU to Icom's loader; 34 84 02 asks for the head's update to be
+ * relayed (the main loop does it). While relaying, the bytes are the head's update
+ * and are not matched.
  */
 extern "C" void sci_rxHook(int ch, uint8_t c)
 {
-    if (ch != UPDATE_SCI)
+    if ((ch != UPDATE_SCI) || relayAsked)
         return;
 
     window = ((window << 8) | c) & 0xFFFFFFu;
+    if (window == 0x348402u) {
+        sci_putc(UPDATE_SCI, 0xAA);
+        relayAsked = true;
+        return;
+    }
+
     if (window == 0x348400u) {
         asm volatile("clrpsw i" ::: "memory");
         sci_putc(UPDATE_SCI, 0xAA);
@@ -615,6 +628,11 @@ extern "C" void sci_rxHook(int ch, uint8_t c)
         for (;;)
             ;
     }
+}
+
+bool console_relayAsked()
+{
+    return relayAsked;
 }
 
 void console_init()

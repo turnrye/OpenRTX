@@ -104,10 +104,14 @@ static void poll(long long now)
 #endif
 }
 
-/** Debug heads: the main unit taps the touch panel. */
+/** The main unit sends the head to Icom's loader, to update it. */
 static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
 {
     switch (port) {
+        case ID5100_PORT_LOADER:
+            icomLoader_enter();
+            break;
+
 #ifdef CONFIG_ID5100_DEBUG
         case ID5100_PORT_DEBUG_TAP:
             if (len >= 6)
@@ -170,6 +174,13 @@ void platform_init()
     chardev_init(&mainDev);
     peer_init(links, 1, &target);
     nvm_init();
+}
+
+void platform_enterBootloader()
+{
+    /* Settings > Restart into Loader: ask the main unit to reset itself
+     * into Icom's update loader, ready for the flasher over [DATA] */
+    peer_sendTarget(ID5100_PORT_LOADER, NULL, 0);
 }
 
 void platform_terminate()
