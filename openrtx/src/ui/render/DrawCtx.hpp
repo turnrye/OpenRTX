@@ -22,7 +22,7 @@ namespace ortxui
 /**
  * Drawing surface over the gfx* backend: colours are semantic roles resolved
  * through the active theme, and drawing is clipped to the part of the screen
- * being painted (the whole screen, or one band).
+ * being painted (the rows to repaint, of the screen or of one band).
  */
 class DrawCtx
 {
@@ -55,7 +55,7 @@ public:
     void popClip();
 
     /**
-     * Fill the whole screen.
+     * Fill the part of the screen being painted.
      *
      * @param bg: colour role.
      */
