@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The main unit in core/peer's radio role: it masters the state and serves
- * the head the readings and the storage.
+ * the head the readings, the mic's keys and the storage.
  */
 #include <cerrno>
 #include <cstring>
@@ -13,9 +13,11 @@
 #include "console.h"
 #include "hwconfig.h"
 #include "id5100_ports.h"
+#include "mic_keys.h"
 #include "store.h"
 #include "core/peer.h"
 #include "core/state.h"
+#include "interfaces/keyboard.h"
 #include "interfaces/platform.h"
 #include "rtx/rtx.h"
 #include "Id5100Radio.hpp"
@@ -45,11 +47,34 @@ static rtxStatus_t cfg;
 static long long timeAt;
 
 /**
- * Every tick of the peer thread: publish the radio's readings and the time.
+ * The HM-207's keys as OpenRTX keys: UP and DOWN step the VFO like the stock
+ * mic's, ENT and CLR are ENTER and ESC, the rest the function keys.
+ */
+static uint32_t micKeys()
+{
+    static const uint32_t map[MIC_KEY_N] = {
+        KEY_UP, KEY_DOWN, KEY_F3,  KEY_F4,    KEY_F5,
+        KEY_F1, KEY_F2,   KEY_ESC, KEY_ENTER,
+    };
+
+    uint32_t keys = 0;
+    for (unsigned k = 0; k < MIC_KEY_N; k++) {
+        if (micKeys_held(k))
+            keys |= map[k];
+    }
+
+    return keys;
+}
+
+/**
+ * Every tick of the peer thread: publish the radio's readings, the time and
+ * the mic's keys.
  */
 static void poll(long long now)
 {
     static long long readingsAt;
+
+    peer_setKeys(0, micKeys());
 
     if ((now - readingsAt) >= READINGS_MS) {
         const rtxStatus_t *st = rtx_getStatus();
