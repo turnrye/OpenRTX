@@ -59,6 +59,9 @@ void enterBootloader()
     for (;;) {
     } /* the reset comes; nothing answers after this point */
 }
+extern "C" {
+#include "mic_keys.h"
+}
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
 #include "store.h"
@@ -587,13 +590,76 @@ void run(char *cmd)
         r->setBandwidth(w2[0] == 'n');
     else if (std::strcmp(w0, "audio") == 0 && (r = pick(w1)) && w2)
         r->setAudio(std::strcmp(w2, "on") == 0);
-    else if (std::strcmp(w0, "bkeep") == 0 && w1)
+    else if (std::strcmp(w0, "miccap") == 0) {
+        // A 3 s tight-loop capture of P27 (98_DATA) transitions: the pulse
+        // widths of one mic-key press, printed as loop-count deltas.
+        static struct {
+            uint32_t t;
+            bool lvl;
+        } edges[200];
+        unsigned n = 0;
+        bool lastL = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
+        uint32_t t = 0;
+        for (; t < 150000000u && n < 200u; t++) {
+            bool l = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
+            if (l != lastL) {
+                edges[n].t = t;
+                edges[n].lvl = l;
+                n++;
+                lastL = l;
+            }
+        }
+        char out3[64];
+        std::snprintf(out3, sizeof(out3), "miccap %u edges in %lu loops\r\n", n,
+                      static_cast<unsigned long>(t));
+        puts5(out3);
+        uint32_t prev = 0;
+        for (unsigned i = 0; i < n && i < 60u; i++) {
+            std::snprintf(out3, sizeof(out3), "  %3u: +%6lu %s\r\n", i,
+                          static_cast<unsigned long>(edges[i].t - prev),
+                          edges[i].lvl ? "HIGH" : "LOW");
+            puts5(out3);
+            prev = edges[i].t;
+        }
+    } else if (std::strcmp(w0, "mick") == 0) {
+        // The HM-207's serial decoder: the key bits, the state, the ISR
+        // activity, and the recent edge widths (the pulse structure)
+        char out2[96];
+        const uint8_t *ks = micKeys_state();
+        uint16_t w[48];
+        bool lv[48];
+        unsigned n = micKeys_capture(w, lv, 48);
+        unsigned bits = (unsigned)ks[0] | ((unsigned)ks[1] << 8);
+        unsigned isr = (unsigned)ks[3] | ((unsigned)ks[4] << 8);
+        unsigned poll = (unsigned)ks[7] | ((unsigned)ks[8] << 8);
+        unsigned long fa = (unsigned long)ks[9] | ((unsigned long)ks[10] << 8)
+                         | ((unsigned long)ks[11] << 16)
+                         | ((unsigned long)ks[12] << 24);
+        std::snprintf(out2, sizeof(out2),
+                      "mick bits=%03X st=%02X isr=%u last=%u/%u poll=%u "
+                      "fat=%lu now=%lld frame=%02X%02X\r\n",
+                      bits, ks[2], isr, ks[5], ks[6], poll, fa, getTick(),
+                      ks[13], ks[14]);
+        puts5(out2);
+        for (unsigned i = 0; i < n; i++) {
+            std::snprintf(out2, sizeof(out2), "  %2u: %5u %s\r\n", i, w[i],
+                          lv[i] ? "HIGH" : "LOW");
+            puts5(out2);
+        }
+    } else if (std::strcmp(w0, "bkeep") == 0 && w1)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
     else if (std::strcmp(w0, "bootloader") == 0)
         enterBootloader();
     else if (std::strcmp(w0, "st") == 0)
         status();
-    else if (std::strcmp(w0, "relay") == 0)
+    else if (std::strcmp(w0, "micforce") == 0 && w1) {
+        // Drive the HM-207's nine decoded keys by hand (bit n = key n, in
+        // the MIC_UP..MIC_ENT order of mic_keys.h); 0 releases the
+        // override. The bench's labeled key pass and the QEMU harness's
+        // end-to-end mic-key check both use it.
+        micKeys_force(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        puts5("micforce ok\r\n");
+    } else if (std::strcmp(w0, "relay") == 0)
         headRelay_report(puts5);
     else
         ok = false;
