@@ -57,8 +57,15 @@
  * group"). The TPU4/TPU5 group's IPR is 0x55 (the vector table's TCI4U/
  * TGI5A rows carry IPR55); a write to the wrong group's IPR clobbers an
  * unrelated peripheral's interrupt priority. */
+/* The ICU's IPRs are indexed by interrupt SOURCE GROUP, not by vector
+ * number (RX610 manual 10.2.4: "IPRi is provided for each interrupt source
+ * group"). The TPU4/TPU5 capture group's IPR is 0x55 (the vector table's
+ * TCI4U/TGI5A rows carry IPR55). Group 0x85 is the SCI5 -- the console
+ * UART, whose interrupts the miosix driver runs at priority 5; writing
+ * that register at all was a bug, and 0 there (level 0 = prohibited)
+ * killed the console. */
 #define ICU_IPR_TPU45 ICU_IPR(0x55)
-#define ICU_IPR_MISC85 ICU_IPR(0x85) /* the group this code wrote by mistake */
+#define ICU_IPR_SCI5 ICU_IPR(0x85)
 #define TPU5_TIOR REG8(0x88162)  /* the IOA field: the TGRA capture source */
 #define TPU5_TIER REG8(0x88164)  /* the stock writes 0x41: TGRA irq + ovf irq */
 #define TPU5_TCNT REG16(0x88166) /* cleared (word) by the reset helper */
@@ -229,12 +236,12 @@ void micKeys_enable()
     TPU5_TIER = 0x41;           /* TGRA capture irq + counter ovf irq */
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
-    ICU_IER(133) |= 0x20u;      /* byte 0x87210, bit 5: enable IR 133 */
-    ICU_IPR_MISC85 = 5;         /* restore the register this code clobbered */
-    ICU_IPR_TPU45 = 5;          /* the TPU4/5 group: priority 5, like the SCI */
+    ICU_IPR_SCI5 = 5;  /* restore: the console's group, the miosix's value */
+    ICU_IPR_TPU45 = 5; /* the IPR before the IER: the manual's rule (10.2.4) */
+    ICU_IER(133) |= 0x20u; /* byte 0x87210, bit 5: enable IR 133 */
     __asm volatile("setpsw i" ::: "memory");
-    PORT_ICR(2) |= 0x80u;       /* the P27 pin interrupt on */
-    TPU_TSTR |= 0x20u;          /* the TPU5 count start */
+    PORT_ICR(2) |= 0x80u;  /* the P27 pin interrupt on */
+    TPU_TSTR |= 0x20u;     /* the TPU5 count start */
 }
 
 void micKeys_disable()
@@ -248,7 +255,7 @@ void micKeys_disable()
     TPU5_TIER = 0x40;
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) &= (uint8_t)~0x20u;
-    ICU_IPR_TPU45 = 0;
+    ICU_IPR_TPU45 = 0; /* level 0 = prohibited */
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) &= (uint8_t)~0x80u;
     TPU_TSTR &= (uint8_t)~0x20u;
