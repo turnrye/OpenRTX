@@ -42,6 +42,7 @@
 
 #include "mic_keys.h"
 #include "interfaces/arch_registers.h"
+#include "interfaces/delays.h" /* getTick: long long -- no implicit int! */
 
 /* The capture timer is TPU channel 5: TIOCA5 (P27, the sliced mic data)
  * input-captures the free-running 16-bit TCNT into TGRA at every rising
