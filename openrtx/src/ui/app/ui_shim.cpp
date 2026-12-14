@@ -15,6 +15,7 @@
 #include "core/event.h"
 #include "core/input.h"
 #include "core/graphics.h"
+#include "core/ui_stats.h"
 #include "interfaces/delays.h"
 #include "interfaces/display.h"
 #include "interfaces/keyboard.h"
@@ -128,11 +129,15 @@ static void drawScreen(Paint paint, int16_t top = 0, int16_t bottom = INT16_MAX)
         const Rect rows = { 0, static_cast<int16_t>(first),
                             static_cast<uint16_t>(GFX_SCREEN_WIDTH),
                             static_cast<uint16_t>(end - first) };
+        uiStats_begin(UI_STAGE_PAINT);
         DrawCtx d(rows);
         d.clearScreen(Sem::Background);
         paint(d);
+        uiStats_end(UI_STAGE_PAINT, 0);
+        uiStats_begin(UI_STAGE_FLUSH);
         gfx_renderRows(static_cast<uint16_t>(first),
                        static_cast<uint16_t>(end));
+        uiStats_end(UI_STAGE_FLUSH, static_cast<uint16_t>(end - first));
     }
 }
 
@@ -512,12 +517,15 @@ static bool handleTouch(long long now, bool *sync_rtx)
 {
     struct touchPoint point = { 0, 0 };
     const bool touched = touch_getPoint(&point);
+
     if (!touched && touch_cancelled())
         gesture.cancel();
 
     Event ev;
     if (!gesture.update(touched, { point.x, point.y }, ev))
         return false;
+
+    uiStats_event();
 
     if (exitStandby(now))
         return true;
@@ -670,6 +678,8 @@ static void handleTick(long long now, bool *sync_rtx)
             return;
         }
 #endif
+        if (key)
+            uiStats_event();
         if (key && !filterKey(msg, now))
             return;
 
@@ -712,8 +722,10 @@ static void updatePttGate(bool *sync_rtx)
 
 extern "C" void ui_updateFSM(bool *sync_rtx)
 {
+    uiStats_begin(UI_STAGE_INPUT);
     handleTick(getTick(), sync_rtx);
     updatePttGate(sync_rtx);
+    uiStats_end(UI_STAGE_INPUT, 0);
 }
 
 extern "C" void ui_updateGUI()
@@ -735,7 +747,9 @@ extern "C" void ui_updateGUI()
     if (view == nullptr)
         return;
 
+    uiStats_begin(UI_STAGE_SYNC);
     view->syncFromState(lastState);
+    uiStats_end(UI_STAGE_SYNC, 0);
 
     Screen &screen = view->screen();
     if (!screen.dirty())
