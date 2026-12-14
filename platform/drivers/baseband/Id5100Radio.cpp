@@ -14,6 +14,9 @@
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
 #include "adc_rx610.h"
+extern "C" {
+#include "mic_keys.h"
+}
 
 namespace id5100
 {
@@ -423,6 +426,8 @@ void Radio::applyVolume()
 
 void Radio::poll()
 {
+    micKeys_poll();
+
     uint8_t p3 = PORT_PORT(3);
     bool changed = false;
     Receiver *rx[2] = { &rxA, &rxB };

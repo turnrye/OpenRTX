@@ -70,6 +70,34 @@ bool platform_getPttStatus()
 }
 
 /**
+ * The HM-207's key line (J100.2, MICU/D): one wire, resistance-coded, read
+ * on AN15 (P97). Each key loads the 4.7 k pull-up differently.
+ *
+ * Thresholds are stock's (FUN_fff3f6b8):
+ *   < 62    key #3 (the heaviest load)
+ *   62-123  key #2
+ *   124-774 invalid / a key transition
+ *   775-898 mic present, no key pressed
+ *   >= 899  no mic / the line high
+ *
+ * @return 0 (no key), 2 or 3 (a key is held), or -1 (no mic).
+ */
+int platform_getMicKey()
+{
+    unsigned v = adc_rx610_read(15);
+
+    if (v >= 899)
+        return -1; // no mic
+    if (v >= 775)
+        return 0;  // mic present, no key
+    if (v >= 124)
+        return 0;  // between keys: treat as no key
+    if (v >= 62)
+        return 2;
+    return 3;
+}
+
+/**
  * The mic audio level: the VOX comparator's drive (AN9, P91), 8-bit.
  */
 uint8_t platform_getMicLevel()
