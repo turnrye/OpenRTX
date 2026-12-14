@@ -16,4 +16,10 @@ void console_init();
  */
 void console_poll();
 
+/**
+ * @return true once the [DATA] port asked (34 84 02, answered AA) for the head's
+ * update to be relayed to it.
+ */
+bool console_relayAsked();
+
 #endif /* CONSOLE_H */

@@ -53,7 +53,8 @@ constexpr uintptr_t BOOT_LOADER_CORE = 0xFFFFC7AE;
 constexpr uint32_t DUMP_CHUNK = 128; // per poll, so the link keeps going
 constexpr size_t LINE_DATA = 64;     // eerestore bytes per line
 
-uint32_t window; // last three bytes, for the updater sequence
+uint32_t window;          // last three bytes, for the updater sequence
+volatile bool relayAsked; // 34 84 02 seen: link_run relays [DATA] to the head
 char line[160];
 size_t lineLen;
 
@@ -569,13 +570,24 @@ void run(char *cmd)
 
 } // namespace
 
-/** SCI5 receive hook: the stock updater sequence, from the interrupt. */
+/**
+ * SCI5 receive hook: the stock updater sequences, from the interrupt. 34 84 00
+ * hands this CPU to Icom's loader; 34 84 02 asks for the head's update to be
+ * relayed (link_run does it). While relaying, the bytes are the head's update
+ * and are not matched.
+ */
 extern "C" void sci_rxHook(int ch, uint8_t c)
 {
-    if (ch != UPDATE_SCI)
+    if ((ch != UPDATE_SCI) || relayAsked)
         return;
 
     window = ((window << 8) | c) & 0xFFFFFFu;
+    if (window == 0x348402u) {
+        sci_putc(UPDATE_SCI, 0xAA);
+        relayAsked = true;
+        return;
+    }
+
     if (window == 0x348400u) {
         asm volatile("clrpsw i" ::: "memory");
         sci_putc(UPDATE_SCI, 0xAA);
@@ -583,6 +595,11 @@ extern "C" void sci_rxHook(int ch, uint8_t c)
         for (;;)
             ;
     }
+}
+
+bool console_relayAsked()
+{
+    return relayAsked;
 }
 
 void console_init()

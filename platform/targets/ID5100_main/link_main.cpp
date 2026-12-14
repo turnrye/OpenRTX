@@ -245,6 +245,59 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
 
 } // namespace
 
+/**
+ * Relay the head's update between the [DATA] port and the head, as the stock
+ * main does after 34 84 02: send the head to Icom's loader, then pass bytes
+ * both ways unchanged. The head's RAM flasher ends with "EXIT " (reset into the
+ * new image), "RESET" or "ERROR"; two seconds after any of them, or after a
+ * minute with no byte either way, this CPU resets. Does not return.
+ */
+[[noreturn]] static void relayToHead()
+{
+    static const uint8_t stockEnter[] = { 0xFE, 0x00, 0x00, 0x01, 0xFD };
+    static const char *const ends[] = { "EXIT ", "RESET", "ERROR" };
+    constexpr long long IDLE_MS = 60000; // the head's erase alone takes ~20 s
+    constexpr long long END_MS = 2000;
+
+    // Link frames the head sent before it leaves are not for the PC
+    while (sci_getc(LINK_SCI) >= 0)
+        ;
+
+    // An OpenRTX head takes ENTER_LOADER, a stock one its update frame; each
+    // ignores the other's
+    send(LINK_ENTER_LOADER, nullptr, 0);
+    for (uint8_t b : stockEnter)
+        sci_putc(LINK_SCI, b);
+
+    char tail[5] = { 0, 0, 0, 0, 0 };
+    long long last = getTick();
+    long long endAt = 0;
+    for (;;) {
+        bool moved = false;
+        int c;
+        while ((c = sci_getc(UPDATE_SCI)) >= 0) {
+            sci_putc(LINK_SCI, static_cast<uint8_t>(c));
+            moved = true;
+        }
+
+        while ((c = sci_getc(LINK_SCI)) >= 0) {
+            sci_putc(UPDATE_SCI, static_cast<uint8_t>(c));
+            std::memmove(tail, tail + 1, sizeof(tail) - 1);
+            tail[sizeof(tail) - 1] = static_cast<char>(c);
+            for (const char *e : ends)
+                if ((endAt == 0) && (std::memcmp(tail, e, sizeof(tail)) == 0))
+                    endAt = getTick() + END_MS;
+            moved = true;
+        }
+
+        const long long now = getTick();
+        if (moved)
+            last = now;
+        if (((endAt != 0) && (now >= endAt)) || (now - last > IDLE_MS))
+            power_reset();
+    }
+}
+
 void link_run(pthread_mutex_t *mutex)
 {
     struct link_rtx_status last = {};
@@ -261,6 +314,9 @@ void link_run(pthread_mutex_t *mutex)
         int c;
         while ((c = sci_getc(LINK_SCI)) >= 0)
             link_rx_byte(&rx, static_cast<uint8_t>(c));
+
+        if (console_relayAsked())
+            relayToHead();
 
         console_poll();
 

@@ -182,6 +182,18 @@ static void irqOn(unsigned irq, uint8_t edge)
         asm volatile("wait" ::: "memory");
 }
 
+void power_reset()
+{
+    offMarker = 0;
+    asm volatile("clrpsw i" ::: "memory");
+    for (unsigned v = 0; v < 256; v += 8)
+        ICU_IER(v) = 0;
+
+    miosix_private::IRQsystemReboot();
+    for (;;)
+        ;
+}
+
 void power_init()
 {
     bool woke = (offMarker == OFF_MAGIC);

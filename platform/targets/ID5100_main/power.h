@@ -39,6 +39,13 @@ bool power_keyOff();
  */
 void power_off();
 
+/**
+ * Reset the CPU with the supply kept on: the radio comes straight back on.
+ * Interrupts are masked and every interrupt enable cleared first, as before
+ * the reset in standby. Does not return.
+ */
+void power_reset() __attribute__((noreturn));
+
 #ifdef __cplusplus
 }
 #endif

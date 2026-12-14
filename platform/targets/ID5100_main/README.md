@@ -121,8 +121,12 @@ QEMU does not model software standby: there the CPU waits in WAIT for the same i
   - Miosix's main thread: head link on SCI1 (radio, settings, codeplug) and the [DATA]
     port on SCI5.
 - **[DATA] port** (SCI5, 38400 8N1). The bytes `34 84 00` hand over to Icom's loader, as
-  the stock firmware does, so the PC update tool always works. Text lines drive a debug
-  console:
+  the stock firmware does, so the PC update tool always works. `34 84 02` updates the
+  head through this port, as stock does: the main answers `AA`, sends the head both
+  OpenRTX's `ENTER_LOADER` and stock's `FE 00 00 01 FD` (each head ignores the other),
+  then passes bytes both ways unchanged until the head's loader ends with `EXIT `,
+  `RESET` or `ERROR`, or nothing moves for a minute; 2 s later it resets. Text lines
+  drive a debug console:
 
 | Command | Action |
 |---|---|
@@ -177,8 +181,8 @@ or written. Keep its `eedump` backup, run `eeinit`, and load the codeplug again
 ### `eedump` / `eerestore` framing
 
 The [DATA] port carries text lines ending in `\r\n` from the radio; commands end in `\r`
-(or `\n`). Hex is upper case. The port must never send `34 84 00` (that enters the
-updater), so data towards the radio is hex text.
+(or `\n`). Hex is upper case. The port must never send `34 84 00` or `34 84 02` (they
+enter the updater or the head relay), so data towards the radio is hex text.
 
 **Backup** - send `eedump\r` (or `eedump AAAAA LLLLL\r` for a range, hex). The radio
 answers:
