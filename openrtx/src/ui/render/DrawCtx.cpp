@@ -17,7 +17,7 @@ namespace ortxui
 
 DrawCtx::DrawCtx(const Rect &bounds) : clipRect(bounds)
 {
-    gfx_resetClipRect();
+    gfx_setClipRect(bounds.x, bounds.y, bounds.w, bounds.h);
 }
 
 /**
