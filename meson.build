@@ -678,12 +678,17 @@ foreach f : openrtx_src
 endforeach
 
 id5100_head_inc = ['platform/targets/ID5100_head',
+                   'platform/targets/ID5100_main',
                    'platform/drivers/display',
                    'platform/drivers/chardev'] + peer_inc
 id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_PEER_UI': '',
                    'CONFIG_PEER_LINKS': '1'} + peer_def
 # The stock clock: the 9.8304MHz crystal (X1), PLL x2 -> 19.6608MHz
 id5100_head_def += {'HSE_VALUE': '9830400', 'CONFIG_STM32F1_PLL_MUL': '2'}
+if get_option('id5100_debug')
+  id5100_head_def += {'CONFIG_ID5100_DEBUG': '', 'CONFIG_UI_STATS': ''}
+  id5100_head_src += ['platform/targets/ID5100_head/ui_stats.c']
+endif
 
 id5100_head_src += stm32f101_src + ui_src
 id5100_head_inc += openrtx_inc + stm32f101_inc
