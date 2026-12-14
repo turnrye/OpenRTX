@@ -52,6 +52,7 @@
  * released before any TPU register write takes effect. */
 #define SYSTEM_MSTPCRA REG32(0x00080010u)
 #define MSTPCRA_TPU_UNIT0 (1u << 13) /* the TPU0-TPU5 module stop */
+#define TPU5_TIOR REG8(0x88162)  /* the IOA field: the TGRA capture source */
 #define TPU5_TIER REG8(0x88164)  /* the stock writes 0x41: TGRA irq + ovf irq */
 #define TPU5_TCNT REG16(0x88166) /* cleared (word) by the reset helper */
 #define TPU5_TGRA REG16(0x88168) /* the captured interval = the pulse width */
@@ -213,6 +214,10 @@ void micKeys_enable()
      * rising edge, normal mode. */
     __asm volatile("clrpsw i" ::: "memory");
     SYSTEM_MSTPCRA &= ~MSTPCRA_TPU_UNIT0;
+    /* The TGRA input capture from the TIOCA5 pin, rising edge: the TIOR's
+     * IOA field (table 15.20). Reset value 0 = output compare, which never
+     * captures -- stock's boot sets this once, outside FUN_fff37d0e. */
+    TPU5_TIOR = 0x08;
     TPU5_TIER = 0x41;           /* TGRA capture irq + counter ovf irq */
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
