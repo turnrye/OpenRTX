@@ -45,7 +45,7 @@ and drop/count bad frames. **All multi-byte fields little-endian**, packed byte 
 |---|---|---|
 | 0x01 | HELLO | `proto_ver u8, fw_ver u16` - resent every 200 ms until HELLO_ACK |
 | 0x02 | RTX_CONFIG | see below (42 bytes) |
-| 0x03 | PLATFORM | `volume u8` (head pot -> main audio volume) |
+| 0x03 | PLATFORM | `vol_a u8, vol_b u8, sql_a u8, sql_b u8` (the head's four pots; a 1-byte body is the legacy form: band A volume only) |
 | 0x04 | SET_TIME | `datetime` (7 bytes) |
 | 0x05 | SHUTDOWN | empty - main powers the radio down |
 | 0x06 | PING | empty |

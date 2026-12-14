@@ -112,7 +112,8 @@ void console_diag(void)
 
     /* 2. Which divisor does this SCI really need? */
     for (;;) {
-        for (unsigned i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        for (unsigned i = 0; i < sizeof(candidates) / sizeof(candidates[0]);
+             i++) {
             SCI5_SCR = 0;
             SCI5_SMR = 0x00; /* async, 8N1, PCLK/1 */
             SCI5_SEMR = candidates[i].semr;

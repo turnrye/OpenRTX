@@ -216,10 +216,24 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
         }
 
         case LINK_PLATFORM:
+            // The head's four pots: per-band volume and squelch knob. A
+            // 1-byte body (band A volume) is the legacy form.
             if (len >= 1)
                 id5100::Radio::instance()
                     .receiver(id5100::Band::A)
                     .setVolume(body[0]);
+            if (len >= 2)
+                id5100::Radio::instance()
+                    .receiver(id5100::Band::B)
+                    .setVolume(body[1]);
+            if (len >= 3)
+                id5100::Radio::instance()
+                    .receiver(id5100::Band::A)
+                    .setSquelchLevel(body[2]);
+            if (len >= 4)
+                id5100::Radio::instance()
+                    .receiver(id5100::Band::B)
+                    .setSquelchLevel(body[3]);
             break;
 
         case LINK_SET_TIME: {

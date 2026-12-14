@@ -96,6 +96,24 @@ uint8_t platform_getVolumeLevel()
     return adc_getRawSample(&adc1, ADC_L_VOL_CH) >> 4;
 }
 
+uint8_t platform_getVolumeLevelB()
+{
+    /* Band B [VOL] potentiometer */
+    return adc_getRawSample(&adc1, ADC_R_VOL_CH) >> 4;
+}
+
+uint8_t platform_getSqlLevel()
+{
+    /* Band A [SQL] potentiometer */
+    return adc_getRawSample(&adc1, ADC_L_SQL_CH) >> 4;
+}
+
+uint8_t platform_getSqlLevelB()
+{
+    /* Band B [SQL] potentiometer */
+    return adc_getRawSample(&adc1, ADC_R_SQL_CH) >> 4;
+}
+
 int8_t platform_getChSelector()
 {
     return 0;

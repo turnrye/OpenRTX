@@ -60,7 +60,7 @@ static uint8_t cfgSeq;
 static bool cfgPending;
 static long long cfgSentAt;
 
-static uint8_t volume = 0xFF;
+static uint8_t volume[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
 static long long volumeAt;
 #ifdef CONFIG_UI_STATS
 static long long statsAt;
@@ -397,10 +397,15 @@ void rtx_task()
         }
 
         if ((now - volumeAt) >= VOLUME_PERIOD_MS) {
-            uint8_t vol = platform_getVolumeLevel();
-            if (vol != volume) {
-                sendFrame(LINK_PLATFORM, &vol, 1);
-                volume = vol;
+            /* The head's four pots: per-band volume and squelch knob. A
+             * 1-byte body (band A volume only) is the legacy form. */
+            uint8_t pots[4] = { platform_getVolumeLevel(),
+                                platform_getVolumeLevelB(),
+                                platform_getSqlLevel(),
+                                platform_getSqlLevelB() };
+            if (memcmp(pots, volume, sizeof(pots)) != 0) {
+                sendFrame(LINK_PLATFORM, pots, sizeof(pots));
+                memcpy(volume, pots, sizeof(pots));
             }
 
             volumeAt = now;

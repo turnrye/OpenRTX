@@ -94,6 +94,21 @@ uint8_t platform_getMicLevel();
 uint8_t platform_getVolumeLevel();
 
 /**
+ * Band B [VOL] potentiometer, as platform_getVolumeLevel() is band A's.
+ */
+uint8_t platform_getVolumeLevelB();
+
+/**
+ * Band A [SQL] potentiometer, 0-255 as the driver's squelch knob.
+ */
+uint8_t platform_getSqlLevel();
+
+/**
+ * Band B [SQL] potentiometer.
+ */
+uint8_t platform_getSqlLevelB();
+
+/**
  * This function reads and returns the current channel selector level.
  */
 int8_t platform_getChSelector();

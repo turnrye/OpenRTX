@@ -51,6 +51,9 @@ static bool initialised;
 static bool haveLast;
 static struct touchPoint last;
 
+/* The soft-key strip below the LCD: -1 when no touch, else the zone 0-4 */
+static int8_t stripZone = -1;
+
 #ifdef CONFIG_ID5100_DEBUG
 /* Injected touch, set by the link (rtx thread), read by the UI thread */
 static volatile bool injected;
@@ -210,6 +213,7 @@ bool touch_getPoint(struct touchPoint *point)
 
     if (gpio_readPin(TOUCH_PIRQ) != 0) {
         haveLast = false;
+        stripZone = -1;
         return false;
     }
 
@@ -219,6 +223,7 @@ bool touch_getPoint(struct touchPoint *point)
 
     if (gpio_readPin(TOUCH_PIRQ) != 0) {
         haveLast = false;
+        stripZone = -1;
         return false;
     }
 
@@ -233,12 +238,31 @@ bool touch_getPoint(struct touchPoint *point)
     int32_t sx = 319 - interp(x, xRawA, xRawB, 11, 308);
     int32_t sy = 151 - interp(y, yRawA, yRawB, 35, 140);
 
+    /* The touch panel is taller than the LCD: rows 128-151 are the soft-key
+     * strip under the display (the printed labels), not screen rows. A raw
+     * all-zero reading is no touch at all (an emulator's unconnected pen
+     * reads this), so it is neither a strip zone nor a screen touch. */
+    if (x1 == 0 && y == 0) {
+        stripZone = -1;
+        return false;
+    }
+    if (sy >= CONFIG_SCREEN_HEIGHT) {
+        stripZone = (int8_t)clamp(sx * 5 / 320, 5);
+        return false; // not a screen touch
+    }
+    stripZone = -1;
+
     last.x = clamp(sx * CONFIG_SCREEN_WIDTH / 320, CONFIG_SCREEN_WIDTH);
     last.y = clamp(sy * CONFIG_SCREEN_HEIGHT / 152, CONFIG_SCREEN_HEIGHT);
     haveLast = true;
 
     *point = last;
     return true;
+}
+
+int8_t touch_stripZone()
+{
+    return stripZone;
 }
 
 bool touch_cancelled(void)
