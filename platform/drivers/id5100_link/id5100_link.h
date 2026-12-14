@@ -38,6 +38,8 @@
 #define LINK_CPS_BANK_HDR_LEN 34
 #define LINK_CPS_BANK_MAX_CH 239
 #define LINK_CPS_BANK_MAX_LEN (LINK_CPS_BANK_HDR_LEN + 2 * LINK_CPS_BANK_MAX_CH)
+#define LINK_DEBUG_STATS_LEN 77
+#define LINK_DEBUG_TAP_LEN 6
 
 enum link_msg {
     LINK_HELLO = 0x01,
@@ -50,6 +52,7 @@ enum link_msg {
     LINK_CPS_WRITE = 0x0B,
     LINK_NVM_READ = 0x0C,
     LINK_NVM_WRITE = 0x0D,
+    LINK_DEBUG_STATS = 0x0E,
     LINK_HELLO_ACK = 0x81,
     LINK_RTX_STATUS = 0x82,
     LINK_M17_INFO = 0x83,
@@ -61,6 +64,7 @@ enum link_msg {
     LINK_STORE_RESULT = 0x8B,
     LINK_STORE_STATE = 0x8C,
     LINK_NVM_DATA = 0x8D,
+    LINK_DEBUG_TAP = 0x8E,
 };
 
 /* Storage reply status */

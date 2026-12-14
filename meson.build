@@ -656,6 +656,10 @@ id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/drivers/display',
                    'platform/drivers/id5100_link']
 id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}
+if get_option('id5100_debug')
+  id5100_head_def += {'CONFIG_ID5100_DEBUG': '', 'CONFIG_UI_STATS': ''}
+  id5100_head_src += ['platform/targets/ID5100_head/ui_stats.c']
+endif
 
 id5100_head_src += stm32f101_src + ui_src
 id5100_head_inc += openrtx_inc + stm32f101_inc

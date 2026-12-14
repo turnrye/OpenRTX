@@ -53,6 +53,7 @@ and drop/count bad frames. **All multi-byte fields little-endian**, packed byte 
 | 0x0B | CPS_WRITE | `kind u8, index u16, record` - answered by STORE_RESULT |
 | 0x0C | NVM_READ | `offset u16, len u16` - answered by NVM_DATA |
 | 0x0D | NVM_WRITE | `offset u16, len u16, data[len]` - answered by STORE_RESULT (kind 0, index = offset) |
+| 0x0E | DEBUG_STATS | UI timing, every second while linked - debug heads only, see Debug |
 
 RTX_CONFIG body (the configuration half of `rtxStatus_t`):
 `cfg_seq u8, opMode u8, flags u8, rxFrequency u32, txFrequency u32, txPower_mW u32,
@@ -75,6 +76,7 @@ sqlLevel u8, rxTone u16, txTone u16, m17_can u8, m17_flags u8, src_addr[10], dst
 | 0x8B | STORE_RESULT | `status u8, kind u8, index u16` |
 | 0x8C | STORE_STATE | `store_state u8, cps_gen u16` - every second and on change |
 | 0x8D | NVM_DATA | `status u8, store_state u8, offset u16, data[len]` (no data when status is BAD_REQUEST) |
+| 0x8E | DEBUG_TAP | `x u16, y u16, hold_ms u16` - debug heads only, see Debug |
 
 RTX_STATUS `flags`: bit0 squelch open, bit1 PTT pressed, bit2 lsfOk. Sent at 10 Hz and on
 change. `datetime` = `hour, minute, second, day, date, month, year` (one byte each, as
@@ -144,6 +146,29 @@ Codeplug records are fetched on demand through a 12-record cache plus the last b
   never keys the transmitter directly.
 - Link loss (no frame for 2 s): the main keeps receiving on the last configuration, stays
   TX-capable only on that configuration, and re-enters the HELLO handshake.
+
+## Debug
+For the bench, in heads built with `-Did5100_debug=true`; the main ignores DEBUG_STATS. **DEBUG_STATS** (77 bytes) is the head's
+UI loop over the window since the last one, times in microseconds:
+`core_hz u32, window_ms u16, window_cycles u32, loops u16, loop_max u32`, then for each
+stage input, sync, paint and flush `count u16, avg u32, max u32`, then `rows u16,
+busy u32, events u16, event_max u32, event_last u32, tap u32, flash_acr u8`.
+
+- `loops`: UI loop passes; `loop_max` the longest time between two, which is how
+  long the touch panel can go unread.
+- Stages: input (touch, keys and the event, `ui_updateFSM`), sync (the view takes the
+  radio state), paint (the dirty rows drawn), flush (sent to the display). `rows`:
+  rows flushed. `busy`: the four stages' total.
+- `window_cycles`: DWT cycles in the window. The counter keeps running while the core
+  sleeps, so this is not a CPU load; use `busy` against `window_ms` for the UI's share.
+- `events`: input events whose screen was flushed in the same loop pass, `event_*` from
+  the event to the end of that flush. `tap`: the last DEBUG_TAP, from its release to
+  the end of the flush (0 if none).
+- `flash_acr`: the flash wait states (bits 0-2) and prefetch (bit 4).
+
+**DEBUG_TAP** presses the touch panel at `x, y` (screen coordinates) for `hold_ms`,
+then releases it, as a finger would. Only heads built with `-Did5100_debug=true`
+answer it.
 
 ## Reserved
 0x07 / 0x87 PKT_TX / PKT_RX for `rtx_addPacketTx/Rx` (M17 data), not used yet.
