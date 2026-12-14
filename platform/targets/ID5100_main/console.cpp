@@ -566,14 +566,45 @@ void run(char *cmd)
         r->setBandwidth(w2[0] == 'n');
     else if (std::strcmp(w0, "audio") == 0 && (r = pick(w1)) && w2)
         r->setAudio(std::strcmp(w2, "on") == 0);
-    else if (std::strcmp(w0, "mick") == 0) {
-        // The mic key lines: AN15 (dumb mics) and the serial decoder (HM-207)
+    else if (std::strcmp(w0, "miccap") == 0) {
+        // A 3 s tight-loop capture of P27 (98_DATA) transitions: the pulse
+        // widths of one mic-key press, printed as loop-count deltas.
+        static struct {
+            uint32_t t;
+            bool lvl;
+        } edges[200];
+        unsigned n = 0;
+        bool lastL = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
+        uint32_t t = 0;
+        for (; t < 150000000u && n < 200u; t++) {
+            bool l = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
+            if (l != lastL) {
+                edges[n].t = t;
+                edges[n].lvl = l;
+                n++;
+                lastL = l;
+            }
+        }
+        char out3[64];
+        std::snprintf(out3, sizeof(out3), "miccap %u edges in %lu loops\r\n", n,
+                      static_cast<unsigned long>(t));
+        puts5(out3);
+        uint32_t prev = 0;
+        for (unsigned i = 0; i < n && i < 60u; i++) {
+            std::snprintf(out3, sizeof(out3), "  %3u: +%6lu %s\r\n", i,
+                          static_cast<unsigned long>(edges[i].t - prev),
+                          edges[i].lvl ? "HIGH" : "LOW");
+            puts5(out3);
+            prev = edges[i].t;
+        }
+    } else if (std::strcmp(w0, "mick") == 0) {
+        // The mic key inputs: the HM-207's serial decoder and the AN15
+        // resistance line (dumb mics)
         char out2[80];
-        const uint8_t *kb = micKeys_bits();
+        const uint8_t *ks = micKeys_state();
         std::snprintf(out2, sizeof(out2),
-                      "mick an15=%u key=%d serial=%02X%02X%02X%02X\r\n",
-                      adc_rx610_read(15), platform_getMicKey(), kb[0], kb[1],
-                      kb[2], kb[3]);
+                      "mick bits=%02X st=%02X an15=%u key=%d\r\n", ks[0], ks[1],
+                      adc_rx610_read(15), platform_getMicKey());
         puts5(out2);
     } else if (std::strcmp(w0, "bkeep") == 0 && w1)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);

@@ -3,166 +3,260 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The HM-207 keypad's serial protocol, decoded from the stock MAIN firmware.
+ * The HM-207 keypad's serial protocol, decoded the way the stock MAIN does.
  *
- * The mic's key IC emits a pulse-width-coded frame on J100.8; the radio's
- * IC101 slicer conditions it onto 98_DATA = P27 (PIDR2.7). Stock decodes it
- * with a pin interrupt and a capture timer (FUN_fff37d7b); this decoder polls
- * the pin from the 1 kHz tick instead -- the bit cells are far longer than a
- * tick.
+ * The mic's key IC emits a pulse-width-coded stream on J100.8 (MICIN); the
+ * radio's IC101 slicer conditions it onto 98_DATA = P27, which idles high.
+ * Stock decodes it with the P27 pin interrupt (ICU IR 133) and a capture
+ * timer, and this is that decoder, transcribed from the stock code:
  *
- * Frame: 32 bits, MSB first, one bit per pulse; the pulse WIDTH carries the
- * bit (two cells). The two payload bytes are each transmitted twice (byte 0
- * == byte 2 and byte 1 == byte 3 validate the frame). The payload
- * nibble-decodes: high nibble = key index 0-7, low nibble = pressed. Two keys
- * per frame; the key states live in a 4-byte map (stock 0x1129D..0x112A0).
+ *   enable:   FUN_fff37d0e   disable: FUN_fff37d4f
+ *   ISR:      FUN_fff37d7b   reset:   FUN_fff37eae
+ *   consumer: FUN_fff37c60/cb2 (the expiry and the nibble decode)
  *
- * Cell widths, from stock's capture windows (0x0E65..0x1802 short,
- * 0x2B32..0x34CE long timer counts): about 10 and 30 ms; a pulse longer than
- * the idle window is a frame gap. The exact widths calibrate on the bench.
+ * Frame: after 3 qualifying short cells, a start cell arms the decode; then
+ * 10 edges per byte -- 8 data edges (1-4, 6-9) shift one bit each, MSB
+ * first, and 2 marker edges (5, 10, short-window only) carry no data, edge
+ * 10 advancing the byte. Four bytes complete the frame; the two payload
+ * bytes are each transmitted twice (byte 0 == byte 2, byte 1 == byte 3), and
+ * a mismatch resets the decode. Each payload byte nibble-decodes to (key
+ * index 0-7 in the high nibble, pressed in the low), two keys per frame.
+ *
+ * Cell windows in capture-timer counts at PCLK/1 (49.152 MHz): the short
+ * cell 0x0E66..0x1801 (75-125 us) = bit 0; 0x1802..0x219A (125-175 us) =
+ * bit 1; the start cell 0x2B33..0x34CD (225-275 us). The timer wraps every
+ * 1.333 ms and its overflow (IR 136) resets the decode -- the frame-gap
+ * resync.
+ *
+ * Key states expire 24 ms after the last frame, keeping bit 7 of each state
+ * byte (stock's sticky bit).
  */
 
 #include "mic_keys.h"
 #include "interfaces/arch_registers.h"
 
-#define P27_PIDR 0x8C042u /* port 2 input register, bit 7 */
-#define P27_BIT 0x80
+/* The capture timer: the TMR unit at 0x88160. */
+#define TMR2_CTRL REG8(0x88164)  /* 0x41 runs it (bit0 RUN, bit6 config) */
+#define TMR2_TCNT REG16(0x88166) /* cleared by software on reset */
+#define TMR2_CAP REG16(0x88168)  /* the elapsed count = the pulse width */
+#define TMR_TSSR REG8(0x88100)   /* bit5: the timer module start */
 
-/* Cell windows in tick milliseconds: short and long bit cells. Wide on
- * purpose; the bench calibrates. */
-#define SHORT_MIN 3
-#define SHORT_MAX 22
-#define LONG_MIN 23
-#define LONG_MAX 60
-#define IDLE_MIN 150 /* ms of one level: end of frame */
+/* The stock's cell windows, in timer counts. */
+#define W_SHORT_MIN 0x0E66
+#define W_SHORT_MAX 0x1801
+#define W_BIT1_MAX 0x219A
+#define W_START_MIN 0x2B33
+#define W_START_MAX 0x34CD
 
-/* The decoded key-state bits: 8 indices, stock 0x1129D..A0 layout. */
-static uint8_t keyBits[4];
-static bool frameValid;
+#define KEY_EXPIRY_MS 24
 
-/* The decoder's run state. */
-static unsigned runLen;   /* ticks of the current level */
-static bool runLevel;     /* its level */
-static unsigned bitCount; /* bits of the frame in progress */
-static uint8_t frame[4];  /* ...shifted MSB first */
-static unsigned frameMs;  /* how long the frame has been sitting decoded */
+static volatile uint8_t buf[4];
+static volatile uint8_t edgeCnt, byteIdx, armed, qualCnt;
+static volatile uint8_t frameReady;
+static volatile uint8_t frame[2];
 
-/* The last key events, consumed by the caller each tick. */
-static bool pressed[8];
-static bool released[8];
+/* The decoded key state: 8 indices; the events for the consumer. */
+static uint8_t keyBits;      /* bit per index: 1 = held */
+static uint8_t keyEvents[8]; /* 1 = a press edge to consume, 2 = a release */
+static long long frameAt;
+static bool micOn;
+static bool micPresent;
 
-static bool pinLevel()
+static void micReset()
 {
-    return (*(volatile uint8_t *)P27_PIDR & P27_BIT) != 0;
+    TMR2_TCNT = 0;
+    armed = 0;
+    qualCnt = 0;
 }
 
-static void decodeByte(uint8_t b)
+static void decodeFrame()
 {
-    uint8_t idx = b >> 4, val = b & 0x0F;
-    if (idx > 7)
-        return;
+    for (unsigned i = 0; i < 2; i++) {
+        uint8_t b = frame[i];
+        uint8_t idx = (b >> 4) & 7, val = b & 0x0F;
+        uint8_t bit = (uint8_t)(1u << idx);
+        uint8_t was = (uint8_t)(keyBits & bit);
 
-    bool was = (keyBits[idx >> 1] & ((idx & 1) ? 0x0F : 0xF0)) != 0;
-    bool now = (val != 0);
-    if (now == was)
-        return;
+        if ((val != 0) == (was != 0))
+            continue;
 
-    if (idx & 1)
-        keyBits[idx >> 1] = (keyBits[idx >> 1] & 0xF0) | val;
-    else
-        keyBits[idx >> 1] = (keyBits[idx >> 1] & 0x0F) | (uint8_t)(val << 4);
+        if (val)
+            keyBits |= bit;
+        else
+            keyBits &= (uint8_t)~bit;
 
-    (now ? pressed : released)[idx] = true;
-}
-
-static void frameDone()
-{
-    /* The doubled-byte redundancy: the two payload bytes are each sent
-     * twice, so byte 0 == byte 2 and byte 1 == byte 3 (stock A1==A3, A2==A4). */
-    if (bitCount == 32 && frame[0] == frame[2] && frame[1] == frame[3]) {
-        decodeByte(frame[0]);
-        decodeByte(frame[1]);
-        frameValid = true;
-        frameMs = 0;
+        keyEvents[idx] = val ? 1 : 2;
     }
-    bitCount = 0;
+}
+
+__attribute__((interrupt)) void isr_vector_133()
+{
+    /* The timer overflow: the counter wrapped (1.333 ms): the frame-gap
+     * resync. */
+    if ((ICU_IR(136) & 1) != 0) {
+        ICU_IR(136) = (uint8_t)~1u;
+        micReset();
+        return;
+    }
+
+    /* The previous frame is unconsumed: drop this edge, no reset. */
+    if (frameReady != 0)
+        return;
+
+    uint16_t w = TMR2_CAP;
+
+    if (armed == 0) {
+        /* Three qualifying short cells, then a start cell, arms the decode. */
+        if (w >= W_SHORT_MIN && w <= W_SHORT_MAX) {
+            if (qualCnt < 3)
+                qualCnt++;
+            return;
+        }
+        if (qualCnt < 3) {
+            micReset();
+            return;
+        }
+        if (w >= W_START_MIN && w <= W_START_MAX) {
+            edgeCnt = 0;
+            byteIdx = 0;
+            armed = 1;
+            return;
+        }
+        micReset();
+        return;
+    }
+
+    edgeCnt++;
+    if (edgeCnt == 5 || edgeCnt == 10) {
+        /* The marker edges: no data, short window only. */
+        if (w < W_SHORT_MIN || w > W_SHORT_MAX) {
+            micReset();
+            return;
+        }
+        if (edgeCnt == 10) {
+            edgeCnt = 0;
+            byteIdx++;
+        }
+    } else {
+        /* The data edges: the width carries the bit. */
+        if (w >= W_SHORT_MIN && w <= W_SHORT_MAX)
+            buf[byteIdx] = (uint8_t)(buf[byteIdx] << 1);
+        else if (w >= 0x1802 && w <= W_BIT1_MAX)
+            buf[byteIdx] = (uint8_t)((buf[byteIdx] << 1) | 1u);
+        else {
+            micReset();
+            return;
+        }
+    }
+
+    if (edgeCnt == 9 && byteIdx >= 3) {
+        if (buf[0] == buf[2] && buf[1] == buf[3]) {
+            frame[0] = buf[0];
+            frame[1] = buf[1];
+            frameReady = 1;
+        }
+        micReset();
+    }
+}
+
+void micKeys_enable()
+{
+    uint8_t pcr = *(volatile uint8_t *)0x8C04Cu; /* PORT C input */
+    bool present = (pcr & 0x20u) == 0;           // MICSEL low = the mic seated
+    if (present == micOn)
+        return;
+    micOn = present;
+    if (!present)
+        return;
+
+    /* Stock's enable, FUN_fff37d0e, in order. The stock code masks, spins
+     * until the I-bit reads 0 (the RX600's required sync), configures, and
+     * unmasks; the spin is unnecessary here because clrpsw is itself the
+     * synchronisation, but the masking order is kept. */
+    __asm volatile("clrpsw i" ::: "memory");
+    TMR2_CTRL = 0x41;           /* run, config */
+    ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
+    ICU_IR(133) = (uint8_t)~1u;
+    ICU_IER(133) |= 0x20u;      /* byte 0x87210, bit 5: enable IR 133 */
+    __asm volatile("setpsw i" ::: "memory");
+    PORT_ICR(2) |= 0x80u;       /* the P27 pin interrupt on */
+    TMR_TSSR |= 0x20u;          /* the timer module start */
+}
+
+void micKeys_disable()
+{
+    if (!micOn)
+        return;
+    micOn = false;
+
+    /* Stock's disable, FUN_fff37d4f. */
+    __asm volatile("clrpsw i" ::: "memory");
+    TMR2_CTRL = 0x40;
+    ICU_IR(133) = (uint8_t)~1u;
+    ICU_IER(133) &= (uint8_t)~0x20u;
+    __asm volatile("setpsw i" ::: "memory");
+    PORT_ICR(2) &= (uint8_t)~0x80u;
+    TMR_TSSR &= (uint8_t)~0x20u;
 }
 
 void micKeys_poll()
 {
-    bool level = (*(volatile uint8_t *)P27_PIDR & P27_BIT) != 0;
+    /* The MICSEL gating: enable/disable with the mic's presence. */
+    bool present = (PORT_PORT(0xC) & 0x20u) == 0;
+    if (present != micPresent) {
+        micPresent = present;
+        if (present)
+            micKeys_enable();
+        else
+            micKeys_disable();
+    }
 
-    runLen++;
-    if (level == runLevel)
-        return;
-
-    /* The level ended: its run length classifies the cell. */
-    unsigned w = runLen;
-    runLevel = level;
-    runLen = 1;
-
-    if (w >= IDLE_MIN) { /* the line idled: close any frame */
-        frameDone();
+    /* The frame consumer: decode + the expiry (stock FUN_fff37c60/cb2). */
+    if (frameReady != 0) {
+        decodeFrame();
+        frameReady = 0;
+        micReset();
+        frameAt = getTick();
         return;
     }
 
-    bool bit;
-    if (w >= SHORT_MIN && w <= SHORT_MAX)
-        bit = false;
-    else if (w >= LONG_MIN && w <= LONG_MAX)
-        bit = true;
-    else
-        return; /* an unclassified pulse: ignore */
-
-    if (bitCount < 32) {
-        frame[bitCount / 8] = (uint8_t)((frame[bitCount / 8] << 1)
-                                        | (bit ? 1 : 0));
-        bitCount++;
-        if (bitCount == 32)
-            frameDone();
-    }
-}
-
-void micKeys_tick()
-{
-    /* Expire the key states when the stream goes idle (stock expires after
-     * ~24 ticks without a frame), and age the decoded frame. */
-    if (frameValid && ++frameMs > 24) {
-        for (unsigned i = 0; i < 8; i++)
-            if (keyBits[i >> 1] & ((i & 1) ? 0x0F : 0xF0)) {
-                released[i] = true;
-                if (i & 1)
-                    keyBits[i >> 1] &= 0xF0;
-                else
-                    keyBits[i >> 1] &= 0x0F;
+    /* The expiry: 24 ms after the last frame, the held keys release. */
+    if (keyBits != 0 && getTick() - frameAt > KEY_EXPIRY_MS) {
+        for (unsigned i = 0; i < 8; i++) {
+            uint8_t bit = (uint8_t)(1u << i);
+            if ((keyBits & bit) != 0) {
+                keyEvents[i] = 2;
+                keyBits &= (uint8_t)~bit;
             }
-        frameValid = false;
+        }
     }
 }
 
 bool micKeys_pressed(unsigned idx)
 {
-    if (idx > 7 || !pressed[idx])
+    if (idx > 7 || keyEvents[idx] != 1)
         return false;
-    pressed[idx] = false;
+    keyEvents[idx] = 0;
     return true;
 }
 
 bool micKeys_released(unsigned idx)
 {
-    if (idx > 7 || !released[idx])
+    if (idx > 7 || keyEvents[idx] != 2)
         return false;
-    released[idx] = false;
+    keyEvents[idx] = 0;
     return true;
 }
 
 bool micKeys_held(unsigned idx)
 {
-    return idx <= 7 && frameValid
-        && (keyBits[idx >> 1] & ((idx & 1) ? 0x0F : 0xF0)) != 0;
+    return idx <= 7 && (keyBits & (1u << idx)) != 0;
 }
 
-const uint8_t *micKeys_bits()
+const uint8_t *micKeys_state()
 {
-    return keyBits;
+    static uint8_t out[2];
+    out[0] = keyBits;
+    out[1] = (uint8_t)((micOn ? 1 : 0) | (frameReady ? 2 : 0));
+    return out;
 }

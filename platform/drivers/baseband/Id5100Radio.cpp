@@ -427,7 +427,6 @@ void Radio::applyVolume()
 void Radio::poll()
 {
     micKeys_poll();
-    micKeys_tick();
 
     uint8_t p3 = PORT_PORT(3);
     bool changed = false;
