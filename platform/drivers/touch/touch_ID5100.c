@@ -11,6 +11,9 @@
 #include "peripherals/gpio.h"
 #include "hwconfig.h"
 #include "drivers/touch/touch_ID5100.h"
+#ifdef CONFIG_ID5100_DEBUG
+#include "ui_stats_ID5100.h"
+#endif
 
 /*
  * ID-5100 head resistive touch panel. The controller (UC6528 in the service
@@ -50,6 +53,57 @@ static struct touchPoint last;
 
 /* The soft-key strip below the LCD: -1 when no touch, else the zone */
 static int8_t stripZone = -1;
+
+#ifdef CONFIG_ID5100_DEBUG
+/* Injected touch, set by the link (rtx thread), read by the UI thread */
+static volatile bool injected;
+static volatile bool injLift; ///< Answer one untouched sample first
+static volatile int16_t injX, injY;
+static volatile long long injUntil;
+
+void touch_inject(const int16_t x, const int16_t y, const uint16_t holdMs)
+{
+    injected = false;
+    injX = x;
+    injY = y;
+    injUntil = getTick() + holdMs;
+    injLift = true;
+    injected = true;
+}
+
+/**
+ * Answer for an injected touch, if one is in progress.
+ *
+ * @param point: the injected point while it is held.
+ * @param touched: whether it is held.
+ * @return true while an injected touch decides the answer.
+ */
+static bool injectedPoint(struct touchPoint *point, bool *touched)
+{
+    if (!injected)
+        return false;
+
+    /* A touch in progress ends first, as the finger lifts to tap */
+    if (injLift) {
+        injLift = false;
+        *touched = false;
+        return true;
+    }
+
+    const long long now = getTick();
+    if (now < injUntil) {
+        point->x = injX;
+        point->y = injY;
+        *touched = true;
+        return true;
+    }
+
+    injected = false;
+    uiStats_tapReleased((uint32_t)(now - injUntil));
+    *touched = false;
+    return true;
+}
+#endif
 
 static void writeBit(const bool bit)
 {
@@ -150,6 +204,12 @@ bool touch_getPoint(struct touchPoint *point)
 {
     if (!initialised)
         init();
+
+#ifdef CONFIG_ID5100_DEBUG
+    bool touched;
+    if (injectedPoint(point, &touched))
+        return touched;
+#endif
 
     if (gpio_readPin(TOUCH_PIRQ) != 0) {
         haveLast = false;
