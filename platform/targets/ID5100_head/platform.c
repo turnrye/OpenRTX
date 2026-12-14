@@ -92,25 +92,25 @@ uint8_t platform_getMicLevel()
 
 uint8_t platform_getVolumeLevel()
 {
-    /* Band A [VOL] potentiometer, 12-bit -> 8-bit */
+    /* Band A [VOL] pot, the left knob's INNER control, 12-bit -> 8-bit */
     return adc_getRawSample(&adc1, ADC_L_VOL_CH) >> 4;
 }
 
 uint8_t platform_getVolumeLevelB()
 {
-    /* Band B [VOL] potentiometer */
+    /* Band B [VOL] pot, the right knob's INNER control */
     return adc_getRawSample(&adc1, ADC_R_VOL_CH) >> 4;
 }
 
 uint8_t platform_getSqlLevel()
 {
-    /* Band A [SQL] potentiometer */
+    /* Band A [SQL] pot, the left knob's OUTER ring */
     return adc_getRawSample(&adc1, ADC_L_SQL_CH) >> 4;
 }
 
 uint8_t platform_getSqlLevelB()
 {
-    /* Band B [SQL] potentiometer */
+    /* Band B [SQL] pot, the right knob's OUTER ring */
     return adc_getRawSample(&adc1, ADC_R_SQL_CH) >> 4;
 }
 

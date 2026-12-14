@@ -23,11 +23,21 @@ extern "C" {
  * Links:   USART3 -> main unit, USART2 -> GPS.
  */
 
+/*
+ * The two knob assemblies are concentric, one per side: the larger OUTER ring
+ * is the [SQL] control and the smaller INNER knob is [VOL]. Left side is band
+ * A (L_ nets), right side is band B (R_ nets). Ring assignments per the AA4TE
+ * ID-5100A Programming Guide
+ * (routersandrepeaters.net/docs/ID-5100A-Programming-Guide.pdf) and Icom's
+ * Basic Manual panel description ("SQUELCH CONTROL [SQL]", "VOLUME CONTROL
+ * [VOL]"); the pot sections carry the same [VOL]/[SQL] names as the nets
+ * L/R_VOLV and L/R_SQLV (service manual port table, p.4-8).
+ */
 enum adcChannel {
-    ADC_R_VOL_CH = 10, ///< Band B [VOL] potentiometer
-    ADC_R_SQL_CH = 11, ///< Band B [SQL] potentiometer
-    ADC_L_VOL_CH = 12, ///< Band A [VOL] potentiometer
-    ADC_L_SQL_CH = 13, ///< Band A [SQL] potentiometer
+    ADC_R_VOL_CH = 10, ///< Band B [VOL] pot, the right INNER knob
+    ADC_R_SQL_CH = 11, ///< Band B [SQL] pot, the right OUTER ring
+    ADC_L_VOL_CH = 12, ///< Band A [VOL] pot, the left INNER knob
+    ADC_L_SQL_CH = 13, ///< Band A [SQL] pot, the left OUTER ring
     ADC_TEMP_CH = 14,  ///< LCD controller temperature sense
 };
 
