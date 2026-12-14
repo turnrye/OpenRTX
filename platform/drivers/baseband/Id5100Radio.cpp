@@ -317,6 +317,20 @@ void Radio::apply()
     while (getTick() < subReleasedAt + SUB_BOOT_MS)
         sleepFor(0, 10);
 
+    // The SUB boots into a gate loop that only exits on the stock main's
+    // power-on ping FB 01 FE (SUB 0x41D8 gate, 0x470E dispatch: only FB 01
+    // returns 2 and leaves the loop). Everything sent before it is stored in
+    // the register file but never applied: no PLL programming, no port
+    // fan-out, no hello. Send it once, then the first register image applies.
+    if (!subPinged) {
+        static const uint8_t ping[3] = { 0xFB, 0x01, 0xFE };
+        if (subSend(ping, sizeof(ping)))
+            subSent++;
+        else
+            subFailed++;
+        subPinged = true;
+    }
+
     const Receiver *rx[2] = { &rxA, &rxB };
     for (const Receiver *r : rx) {
         // In TX mode the SUB itself moves the TX band's PLL to f_TX

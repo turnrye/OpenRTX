@@ -267,6 +267,7 @@ private:
     int volReg = -1;
     unsigned subSent = 0;
     unsigned subFailed = 0;
+    bool subPinged = false; ///< The power-on ping FB 01 FE has been sent.
 };
 
 } // namespace id5100
