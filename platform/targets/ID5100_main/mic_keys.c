@@ -52,6 +52,13 @@
  * released before any TPU register write takes effect. */
 #define SYSTEM_MSTPCRA REG32(0x00080010u)
 #define MSTPCRA_TPU_UNIT0 (1u << 13) /* the TPU0-TPU5 module stop */
+/* The ICU's IPRs are indexed by interrupt SOURCE GROUP, not by vector
+ * number (RX610 manual 10.2.4: "IPRi is provided for each interrupt source
+ * group"). The TPU4/TPU5 group's IPR is 0x55 (the vector table's TCI4U/
+ * TGI5A rows carry IPR55); a write to the wrong group's IPR clobbers an
+ * unrelated peripheral's interrupt priority. */
+#define ICU_IPR_TPU45 ICU_IPR(0x55)
+#define ICU_IPR_MISC85 ICU_IPR(0x85) /* the group this code wrote by mistake */
 #define TPU5_TIOR REG8(0x88162)  /* the IOA field: the TGRA capture source */
 #define TPU5_TIER REG8(0x88164)  /* the stock writes 0x41: TGRA irq + ovf irq */
 #define TPU5_TCNT REG16(0x88166) /* cleared (word) by the reset helper */
@@ -123,7 +130,8 @@ __attribute__((interrupt)) void isr_vector_133()
     lastLevel = (uint8_t)((*(volatile uint8_t *)0x8C042u & 0x80u) != 0);
     capW[capWr] = lastWidth;
     capL[capWr] = lastLevel;
-    capWr = (uint8_t)((capWr + 1) % CAP_N);
+    if (++capWr >= CAP_N)
+        capWr = 0;
 
     /* The timer overflow: the counter wrapped (1.333 ms): the frame-gap
      * resync. */
@@ -222,7 +230,8 @@ void micKeys_enable()
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) |= 0x20u;      /* byte 0x87210, bit 5: enable IR 133 */
-    ICU_IPR(133) = 5;           /* miosix never arms it; 0 = disabled */
+    ICU_IPR_MISC85 = 5;         /* restore the register this code clobbered */
+    ICU_IPR_TPU45 = 5;          /* the TPU4/5 group: priority 5, like the SCI */
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) |= 0x80u;       /* the P27 pin interrupt on */
     TPU_TSTR |= 0x20u;          /* the TPU5 count start */
@@ -239,7 +248,7 @@ void micKeys_disable()
     TPU5_TIER = 0x40;
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) &= (uint8_t)~0x20u;
-    ICU_IPR(133) = 0;
+    ICU_IPR_TPU45 = 0;
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) &= (uint8_t)~0x80u;
     TPU_TSTR &= (uint8_t)~0x20u;
@@ -323,7 +332,8 @@ unsigned micKeys_capture(uint16_t widths[], bool levels[], unsigned max)
         widths[n] = capW[i];
         levels[n] = capL[i] != 0;
         n++;
-        i = (uint8_t)((i + 1) % CAP_N);
+        if (++i >= CAP_N)
+            i = 0;
         if (i == capWr)
             break;
     }
