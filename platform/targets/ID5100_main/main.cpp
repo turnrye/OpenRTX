@@ -17,6 +17,7 @@
 #include "interfaces/nvmem.h"
 #include "interfaces/platform.h"
 #include "console.h"
+#include "head_relay.h"
 #include "peer_main.h"
 #include "store.h"
 #include "power.h"
@@ -102,6 +103,9 @@ int main()
     bool poweringOff = false;
     for (;;) {
         peer_task();
+
+        if (console_relayAsked())
+            headRelay_run();
 
         console_poll();
         state_task();
