@@ -23,9 +23,17 @@ void puts5(const char *s);
 
 /**
  * Reset into Icom's update loader (the recovery magic that _PowerON_Reset
- * checks, then a watchdog-forced internal reset), for the console's
- * 'bootloader' command.
+ * checks, then a watchdog-forced internal reset). The console's
+ * 'bootloader' command and the CAT 'LD;' command both come here; the
+ * [DATA]-break escape remains the last-resort path.
  */
 void enterBootloader();
+
+/**
+ * Run one CAT command (FT-991A cut-out: FA/FB/MD/SQ/SM/TX/ID/AI/PS/IF), the
+ * ';' already stripped; answers on the [DATA] port. False when the line does
+ * not look like CAT, so the text console can have it.
+ */
+bool catRun(char *line, size_t len);
 
 #endif /* CONSOLE_H */
