@@ -28,7 +28,8 @@ constexpr uint8_t P8_R_UNLK = 0x04; // P82
 constexpr unsigned AN_L_RSSI = 13;
 constexpr unsigned AN_R_RSSI = 2;
 constexpr uint8_t SQL_DEBOUNCE = 3;    // polls of 10 ms
-constexpr long long SUB_BOOT_MS = 150; // SUB init time after reset release
+constexpr long long SUB_BOOT_MS = 150;  // SUB init time after reset release
+constexpr long long SUB_INIT_MS = 400;  // after the ping, as stock leaves
 
 // Calibration block offsets (from the start of the block at 0x3FB80)
 constexpr uint16_t CAL_TRIM = 0x000;
@@ -200,7 +201,11 @@ int Receiver::rssi() const
         return -127;
 
     // 8-bit reading through the three S-meter points onto the stock display
-    // scale 0/28/70, then up to 224
+    // scale 0/28/70, then up to 224. The reading rises with signal strength
+    // when both bands' VCO rails are powered, as stock always runs them
+    // (bench 2026-12-14: a nearby handheld takes AN13 from ~108 to ~173).
+    // With band B's rail off the reading runs the other way — one more
+    // reason band B is kept powered while parked.
     unsigned an = (band == Band::A) ? AN_L_RSSI : AN_R_RSSI;
     int v = adc_rx610_read(an) >> 2;
     uint8_t p[3];
@@ -309,6 +314,14 @@ void Radio::init()
     pthread_create(&t, &attr, threadFunc, this);
 }
 
+void Radio::setBandBKeptOn(bool on)
+{
+    pthread_mutex_lock(&mutex);
+    bandBKeptOn = on;
+    apply();
+    pthread_mutex_unlock(&mutex);
+}
+
 void Radio::apply()
 {
     if (!subActive)
@@ -329,6 +342,12 @@ void Radio::apply()
         else
             subFailed++;
         subPinged = true;
+
+        // Stock leaves about 400 ms between the ping and the first register
+        // frame (FUN_fff62e9b: SC-1445 init and mode registers, the
+        // expanders, then the main loop). The SUB's own init chain runs
+        // once the gate opens; give it the same room.
+        sleepFor(0, SUB_INIT_MS);
     }
 
     const Receiver *rx[2] = { &rxA, &rxB };
@@ -351,7 +370,8 @@ void Radio::apply()
     }
 
     uint8_t exp[3];
-    expanderWords(rxA.freq, rxB.freq, rxA.narrow, rxB.narrow, txFreq, exp);
+    expanderWords(rxA.freq, rxB.freq, rxA.narrow, rxB.narrow, txFreq, exp,
+                  bandBKeptOn);
     if (std::memcmp(exp, expWord, 3) != 0) {
         expanderLoad(exp);
         std::memcpy(expWord, exp, 3);

@@ -16,6 +16,7 @@
  *     vol a|b <0-255>       volume knob
  *     bw a|b n|w            narrow (12.5 kHz) or wide (25 kHz)
  *     audio a|b on|off      audio path gate
+ *     bkeep on|off          keep band B's rail and VCOs on while parked (stock does)
  *     st                    receiver status
  *     time [YY MM DD hh mm ss]   read or set the RTC
  *     eest                  settings/codeplug store state
@@ -561,6 +562,8 @@ void run(char *cmd)
         r->setBandwidth(w2[0] == 'n');
     else if (std::strcmp(w0, "audio") == 0 && (r = pick(w1)) && w2)
         r->setAudio(std::strcmp(w2, "on") == 0);
+    else if (std::strcmp(w0, "bkeep") == 0 && w1)
+        Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
     else if (std::strcmp(w0, "st") == 0)
         status();
     else if (std::strcmp(w0, "relay") == 0)

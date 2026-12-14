@@ -180,7 +180,7 @@ size_t subEncode(uint8_t idx, const uint8_t *data, size_t n, uint8_t *out)
 }
 
 void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
-                   uint32_t txHz, uint8_t out[3])
+                   uint32_t txHz, uint8_t out[3], bool keepB)
 {
     bool txA = (txHz != 0) && (txHz < 400000000);
     bool txB = (txHz != 0) && !txA;
@@ -194,7 +194,11 @@ void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
         eB = TX_E_B[segment(TX_BP, txHz)];
 
     bool onA = (rxA != 0) || txA;
-    bool onB = (rxB != 0) || txB;
+    bool onB = (rxB != 0) || txB || keepB;
+    if (keepB && (rxB == 0)) {
+        // Parked but powered, as stock runs band B: its V and U VCOs on
+        eB = E_VVCOC | E_UVCOC | E_VR5C | E_UR5C;
+    }
 
     // IC317: R_R5C R_400S R_UR5C R_VR5C L_UR5C L_400S L_VR5C L_R5C
     out[0] = static_cast<uint8_t>(

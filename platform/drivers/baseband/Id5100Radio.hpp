@@ -186,6 +186,14 @@ public:
      * the housekeeping thread.
      */
     void init();
+    /**
+     * Keep band B's 5 V rail and VCOs on while it is parked, as the stock
+     * firmware runs it (both receivers are never off). Bench experiment for
+     * a shared rail or LO buffer.
+     *
+     * @param on: true to keep band B powered.
+     */
+    void setBandBKeptOn(bool on);
 
     /**
      * @param band: receiver.
@@ -284,6 +292,7 @@ private:
     unsigned subSent = 0;
     unsigned subFailed = 0;
     bool subPinged = false; ///< The power-on ping FB 01 FE has been sent.
+    bool bandBKeptOn = true; ///< Band B powered while parked, as stock runs.
 };
 
 } // namespace id5100

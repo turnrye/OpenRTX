@@ -135,7 +135,7 @@ size_t subEncode(uint8_t idx, const uint8_t *data, size_t n, uint8_t *out);
  * @param out: three bytes.
  */
 void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
-                   uint32_t txHz, uint8_t out[3]);
+                   uint32_t txHz, uint8_t out[3], bool keepB = false);
 
 /**
  * Check whether a frequency is one we allow the radio to transmit on.
