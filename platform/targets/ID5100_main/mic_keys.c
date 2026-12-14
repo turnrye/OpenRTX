@@ -91,6 +91,7 @@ static bool micPresent;
 
 /* The diagnostics: is the ISR alive, and what did the last edges look like? */
 static volatile uint32_t isrCount;
+static volatile uint16_t lastTGRA; /* the previous capture: for the delta */
 static volatile uint16_t lastWidth;
 static volatile uint8_t lastLevel;
 #define CAP_N 48
@@ -100,7 +101,6 @@ static volatile uint8_t capWr;
 
 static void micReset()
 {
-    TPU5_TCNT = 0; /* the stock's reset helper: FUN_fff37eae */
     armed = 0;
     qualCnt = 0;
 }
@@ -128,17 +128,20 @@ static void decodeFrame()
 __attribute__((interrupt)) void isr_vector_133()
 {
     isrCount++;
-    lastWidth = TPU5_TGRA;
     lastLevel = (uint8_t)((*(volatile uint8_t *)0x8C042u & 0x80u) != 0);
-    capW[capWr] = lastWidth;
+    uint16_t now = TPU5_TGRA;
+    uint16_t w = (uint16_t)(now - lastTGRA); /* the wrap-aware delta */
+    lastTGRA = now;
+    lastWidth = w;
+    capW[capWr] = w;
     capL[capWr] = lastLevel;
     if (++capWr >= CAP_N)
         capWr = 0;
 
-    /* The timer overflow: the counter wrapped (1.333 ms): the frame-gap
-     * resync. */
-    if ((ICU_IR(136) & 1u) != 0) {
-        ICU_IR(136) = (uint8_t)~1u;
+    /* A delta beyond the longest start window means the line went quiet
+     * for a whole counter wrap: the frame-gap resync (stock uses the
+     * overflow interrupt for this; the delta does the same job). */
+    if (w > W_START_MAX) {
         micReset();
         return;
     }
@@ -146,8 +149,6 @@ __attribute__((interrupt)) void isr_vector_133()
     /* The previous frame is unconsumed: drop this edge, no reset. */
     if (frameReady != 0)
         return;
-
-    uint16_t w = TPU5_TGRA;
 
     if (armed == 0) {
         /* Three qualifying short cells, then a start cell, arms the decode. */
@@ -226,9 +227,12 @@ void micKeys_enable()
     SYSTEM_MSTPCRA &= ~MSTPCRA_TPU_UNIT0;
     /* The TGRA input capture from the TIOCA5 pin, rising edge: the TIOR's
      * IOA field (table 15.20). Reset value 0 = output compare, which never
-     * captures -- stock's boot sets this once, outside FUN_fff37d0e. */
+     * captures -- stock's boot sets this once, outside FUN_fff37d0e.
+     * Unlike stock we do NOT enable the overflow interrupt (stock's 0x41):
+     * the ISR measures each cell as the wrap-aware delta of successive
+     * captures, which needs the counter free-running without resets. */
     TPU5_TIOR = 0x08;
-    TPU5_TIER = 0x41;           /* TGRA capture irq + counter ovf irq */
+    TPU5_TIER = 0x01;           /* TGRA capture irq only */
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IPR_SCI5 = 5; /* restore: the console's group, the miosix's value */
