@@ -92,12 +92,28 @@ public:
     void setBandwidth(bool narrow);
 
     /**
+     * @return true for the 12.5 kHz IF filter, false for 25 kHz.
+     */
+    bool isNarrow() const
+    {
+        return narrow;
+    }
+
+    /**
      * Set the noise squelch level as the stock SQL knob does: 0..37 is the
      * calibrated threshold, higher values tighten it up to 255.
      *
      * @param level: knob position, 0-255.
      */
     void setSquelchLevel(uint8_t level);
+
+    /**
+     * @return the knob position, 0-255.
+     */
+    uint8_t squelchLevel() const
+    {
+        return sqlKnob;
+    }
 
     /**
      * @return true when the (debounced) noise squelch is open.
