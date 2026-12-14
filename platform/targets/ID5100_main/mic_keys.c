@@ -28,8 +28,13 @@
  * 1.333 ms and its overflow (IR 136) resets the decode -- the frame-gap
  * resync.
  *
- * Key states expire 24 ms after the last frame, keeping bit 7 of each state
- * byte (stock's sticky bit).
+ * One deliberate deviation from stock: stock runs under the Smalight OS,
+ * which arms every interrupt priority at boot; miosix does not, and an IPR
+ * left at 0 disables the interrupt on RX. So the decoder sets IPR 133.
+ *
+ * Key states expire 24 ms after the last frame (stock's timing, ticked here
+ * from the radio poll), keeping bit 7 of each state byte (stock's sticky
+ * bit).
  */
 
 #include "mic_keys.h"
@@ -38,8 +43,8 @@
 /* The capture timer: the TMR unit at 0x88160. */
 #define TMR2_CTRL REG8(0x88164)  /* 0x41 runs it (bit0 RUN, bit6 config) */
 #define TMR2_TCNT REG16(0x88166) /* cleared by software on reset */
-#define TMR2_CAP REG16(0x88168)  /* the elapsed count = the pulse width */
-#define TMR_TSSR REG8(0x88100)   /* bit5: the timer module start */
+#define TMR2_CAP  REG16(0x88168) /* the elapsed count = the pulse width */
+#define TMR_TSSR  REG8(0x88100)  /* bit5: the timer module start */
 
 /* The stock's cell windows, in timer counts. */
 #define W_SHORT_MIN 0x0E66
@@ -50,6 +55,7 @@
 
 #define KEY_EXPIRY_MS 24
 
+/* The decode state, all touched from the ISR. */
 static volatile uint8_t buf[4];
 static volatile uint8_t edgeCnt, byteIdx, armed, qualCnt;
 static volatile uint8_t frameReady;
@@ -61,6 +67,15 @@ static uint8_t keyEvents[8]; /* 1 = a press edge to consume, 2 = a release */
 static long long frameAt;
 static bool micOn;
 static bool micPresent;
+
+/* The diagnostics: is the ISR alive, and what did the last edges look like? */
+static volatile uint32_t isrCount;
+static volatile uint16_t lastWidth;
+static volatile uint8_t lastLevel;
+#define CAP_N 48
+static volatile uint16_t capW[CAP_N]; /* the width of each level run */
+static volatile uint8_t capL[CAP_N];  /* its level */
+static volatile uint8_t capWr;
 
 static void micReset()
 {
@@ -91,9 +106,17 @@ static void decodeFrame()
 
 __attribute__((interrupt)) void isr_vector_133()
 {
+    isrCount++;
+    lastWidth = TMR2_CAP;
+    lastLevel = (uint8_t)((*(volatile uint8_t *) 0x8C042u
+                           & 0x80u) != 0);
+    capW[capWr] = lastWidth;
+    capL[capWr] = lastLevel;
+    capWr = (uint8_t)((capWr + 1) % CAP_N);
+
     /* The timer overflow: the counter wrapped (1.333 ms): the frame-gap
      * resync. */
-    if ((ICU_IR(136) & 1) != 0) {
+    if ((ICU_IR(136) & 1u) != 0) {
         ICU_IR(136) = (uint8_t)~1u;
         micReset();
         return;
@@ -161,23 +184,25 @@ __attribute__((interrupt)) void isr_vector_133()
 
 void micKeys_enable()
 {
-    uint8_t pcr = *(volatile uint8_t *)0x8C04Cu; /* PORT C input */
-    bool present = (pcr & 0x20u) == 0;           // MICSEL low = the mic seated
+    uint8_t pcr = *(volatile uint8_t *) 0x8C04Cu; /* PORT C input */
+    bool present = (pcr & 0x20u) == 0;           /* MICSEL low = seated */
     if (present == micOn)
         return;
     micOn = present;
     if (!present)
         return;
 
-    /* Stock's enable, FUN_fff37d0e, in order. The stock code masks, spins
-     * until the I-bit reads 0 (the RX600's required sync), configures, and
-     * unmasks; the spin is unnecessary here because clrpsw is itself the
-     * synchronisation, but the masking order is kept. */
+    /* Stock's enable, FUN_fff37d0e, in order: mask, the timer, the flags,
+     * the IER, unmask -- then the port's pin-interrupt bit and the module
+     * start. One addition stock does not need: miosix never arms IPR 133
+     * (Smalight's dispatch layer does it for every vector), and 0 disables
+     * the interrupt on RX, so set the priority. */
     __asm volatile("clrpsw i" ::: "memory");
     TMR2_CTRL = 0x41;           /* run, config */
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) |= 0x20u;      /* byte 0x87210, bit 5: enable IR 133 */
+    ICU_IPR(133) = 5;           /* miosix never arms it; 0 = disabled */
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) |= 0x80u;       /* the P27 pin interrupt on */
     TMR_TSSR |= 0x20u;          /* the timer module start */
@@ -194,6 +219,7 @@ void micKeys_disable()
     TMR2_CTRL = 0x40;
     ICU_IR(133) = (uint8_t)~1u;
     ICU_IER(133) &= (uint8_t)~0x20u;
+    ICU_IPR(133) = 0;
     __asm volatile("setpsw i" ::: "memory");
     PORT_ICR(2) &= (uint8_t)~0x80u;
     TMR_TSSR &= (uint8_t)~0x20u;
@@ -255,8 +281,31 @@ bool micKeys_held(unsigned idx)
 
 const uint8_t *micKeys_state()
 {
-    static uint8_t out[2];
+    static uint8_t out[6];
     out[0] = keyBits;
-    out[1] = (uint8_t)((micOn ? 1 : 0) | (frameReady ? 2 : 0));
+    out[1] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
+    out[2] = (uint8_t)(isrCount & 0xFFu);
+    out[3] = (uint8_t)((isrCount >> 8) & 0xFFu);
+    out[4] = lastLevel ? 1 : 0;
+    out[5] = (uint8_t)(lastWidth & 0xFFu);
     return out;
+}
+
+unsigned micKeys_capture(uint16_t widths[], bool levels[], unsigned max)
+{
+    /* The recent edge widths, oldest first: the caller reads while the ISR
+     * keeps filling, so a torn read of one entry is possible and harmless. */
+    unsigned n = 0;
+    unsigned i = capWr;
+    while (n < max) {
+        if (capW[i] == 0)
+            break;
+        widths[n] = capW[i];
+        levels[n] = capL[i] != 0;
+        n++;
+        i = (uint8_t)((i + 1) % CAP_N);
+        if (i == capWr)
+            break;
+    }
+    return n;
 }

@@ -30,10 +30,21 @@ bool micKeys_released(unsigned idx);
 bool micKeys_held(unsigned idx);
 
 /**
- * @return two status bytes: [0] = the key bits (bit n = key n held), [1] =
- * bit0 = enabled, bit1 = a frame is waiting.
+ * @return six status bytes: [0] = the key bits (bit n = key n held), [1] =
+ * bit0 = enabled, bit1 = a frame is waiting, [2..3] = the ISR entry count,
+ * [4] = the last edge's level, [5] = the last edge's width (low byte).
  */
 const uint8_t *micKeys_state();
+
+/**
+ * The recent edge widths from the ISR, oldest first.
+ *
+ * @param widths: the pulse widths in capture-timer counts.
+ * @param levels: the level after each edge.
+ * @param max: the arrays' size.
+ * @return how many entries were filled.
+ */
+unsigned micKeys_capture(uint16_t widths[], bool levels[], unsigned max);
 
 #ifdef __cplusplus
 }

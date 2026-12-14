@@ -598,14 +598,23 @@ void run(char *cmd)
             prev = edges[i].t;
         }
     } else if (std::strcmp(w0, "mick") == 0) {
-        // The mic key inputs: the HM-207's serial decoder and the AN15
-        // resistance line (dumb mics)
-        char out2[80];
+        // The HM-207's serial decoder: the key bits, the state, the ISR
+        // activity, and the recent edge widths (the pulse structure)
+        char out2[96];
         const uint8_t *ks = micKeys_state();
+        uint16_t w[16];
+        bool lv[16];
+        unsigned n = micKeys_capture(w, lv, 16);
         std::snprintf(out2, sizeof(out2),
-                      "mick bits=%02X st=%02X an15=%u key=%d\r\n", ks[0], ks[1],
-                      adc_rx610_read(15), platform_getMicKey());
+                      "mick bits=%02X st=%02X isr=%u last=%u/%u\r\n",
+                      ks[0], ks[1], (unsigned)ks[2] | ((unsigned)ks[3] << 8),
+                      ks[4], ks[5]);
         puts5(out2);
+        for (unsigned i = 0; i < n; i++) {
+            std::snprintf(out2, sizeof(out2), "  %2u: %5u %s\r\n", i, w[i],
+                          lv[i] ? "HIGH" : "LOW");
+            puts5(out2);
+        }
     } else if (std::strcmp(w0, "bkeep") == 0 && w1)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
     else if (std::strcmp(w0, "st") == 0)
