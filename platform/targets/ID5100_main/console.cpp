@@ -632,7 +632,13 @@ void console_poll()
 
     int c;
     while (!dumping && (c = sci_getc(UPDATE_SCI)) >= 0) {
-        if (c == '\r' || c == '\n') {
+        if (c == ';') {
+            // CAT: two letters and parameters, answered on the same port
+            line[lineLen] = '\0';
+            if (lineLen > 0 && !catRun(line, lineLen))
+                puts5("?;");
+            lineLen = 0;
+        } else if (c == '\r' || c == '\n') {
             line[lineLen] = '\0';
             if (lineLen > 0)
                 run(line);
