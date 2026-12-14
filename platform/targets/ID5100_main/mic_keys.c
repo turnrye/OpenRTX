@@ -40,11 +40,15 @@
 #include "mic_keys.h"
 #include "interfaces/arch_registers.h"
 
-/* The capture timer: the TMR unit at 0x88160. */
-#define TMR2_CTRL REG8(0x88164)  /* 0x41 runs it (bit0 RUN, bit6 config) */
-#define TMR2_TCNT REG16(0x88166) /* cleared by software on reset */
-#define TMR2_CAP REG16(0x88168)  /* the elapsed count = the pulse width */
-#define TMR_TSSR REG8(0x88100)   /* bit5: the timer module start */
+/* The capture timer: the TMR unit 1 (the TMR2/TMR3 pair, cascaded into a
+ * 16-bit counter). Its module clock is gated by MSTPCRA bit 4 and must be
+ * released before any timer register write takes effect. */
+#define SYSTEM_MSTPCRA REG32(0x00080010u)
+#define MSTPCRA_TMR_UNIT1 (1u << 4) /* the TMR2/TMR3 module stop */
+#define TMR2_CTRL REG8(0x88164)     /* the stock writes 0x41 here on enable */
+#define TMR2_TCNT REG16(0x88166)    /* cleared (word) by the reset helper */
+#define TMR2_CAP REG16(0x88168)     /* the counter = the pulse width */
+#define TMR_TSSR REG8(0x88100)      /* bit5: the timer module start */
 
 /* The stock's cell windows, in timer counts. */
 #define W_SHORT_MIN 0x0E66
@@ -193,10 +197,13 @@ void micKeys_enable()
 
     /* Stock's enable, FUN_fff37d0e, in order: mask, the timer, the flags,
      * the IER, unmask -- then the port's pin-interrupt bit and the module
-     * start. One addition stock does not need: miosix never arms IPR 133
-     * (Smalight's dispatch layer does it for every vector), and 0 disables
-     * the interrupt on RX, so set the priority. */
+     * start. Two additions stock does not need: release the TMR unit 1's
+     * module stop first (Smalight's boot does it for every module; miosix
+     * never does, and a stopped module ignores register writes), and arm
+     * IPR 133 (Smalight's dispatch layer arms every vector; miosix does not,
+     * and 0 disables the interrupt on RX). */
     __asm volatile("clrpsw i" ::: "memory");
+    SYSTEM_MSTPCRA &= ~MSTPCRA_TMR_UNIT1;
     TMR2_CTRL = 0x41;           /* run, config */
     ICU_IR(136) = (uint8_t)~1u; /* clear both flags */
     ICU_IR(133) = (uint8_t)~1u;
