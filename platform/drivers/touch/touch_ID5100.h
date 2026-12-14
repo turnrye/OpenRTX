@@ -33,6 +33,16 @@ enum touchId5100Strip {
  */
 int8_t touchId5100_stripZone();
 
+/**
+ * Inject a touch, as if the panel were pressed at a point and released after
+ * a time. Debug builds only (CONFIG_ID5100_DEBUG).
+ *
+ * @param x: column, in screen coordinates.
+ * @param y: row, in screen coordinates.
+ * @param holdMs: how long the point is held.
+ */
+void touch_inject(int16_t x, int16_t y, uint16_t holdMs);
+
 #ifdef __cplusplus
 }
 #endif
