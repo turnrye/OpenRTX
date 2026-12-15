@@ -22,6 +22,7 @@
 #include "rtx/rtx.h"
 #include "Id5100Radio.hpp"
 #include "Id5100Sub.hpp"
+#include "dtmf_ID5100.h"
 extern "C" {
 #include "peripherals/rtc.h"
 }
@@ -48,22 +49,64 @@ static long long timeAt;
 
 /**
  * The HM-207's keys as OpenRTX keys: UP and DOWN step the VFO like the stock
- * mic's, ENT and CLR are ENTER and ESC, the rest the function keys.
+ * mic's, ENT and CLR are ENTER and ESC, the rest the function keys. On the
+ * DTMF pad the digits, * and # are the keypad's; A-D have no UI key. While
+ * the transmitter is keyed the pad sends its tones instead (sendDtmf()).
  */
-static uint32_t micKeys()
+static uint32_t micKeys(const bool transmitting)
 {
     static const uint32_t map[MIC_KEY_N] = {
-        KEY_UP, KEY_DOWN, KEY_F3,  KEY_F4,    KEY_F5,
-        KEY_F1, KEY_F2,   KEY_ESC, KEY_ENTER,
+        KEY_UP,   KEY_DOWN, KEY_F3,   KEY_F4,    KEY_F5, // the nine keys
+        KEY_F1,   KEY_F2,   KEY_ESC,  KEY_ENTER,         //
+        KEY_1,    KEY_2,    KEY_3,    0,                 // 1 2 3 A
+        KEY_4,    KEY_5,    KEY_6,    0,                 // 4 5 6 B
+        KEY_7,    KEY_8,    KEY_9,    0,                 // 7 8 9 C
+        KEY_STAR, KEY_0,    KEY_HASH, 0,                 // * 0 # D
     };
 
     uint32_t keys = 0;
     for (unsigned k = 0; k < MIC_KEY_N; k++) {
+        if (transmitting && (k >= MIC_1))
+            continue;
         if (micKeys_held(k))
             keys |= map[k];
     }
 
     return keys;
+}
+
+/**
+ * While keyed, the DTMF pad's held key sends its tone pair; the pad is laid
+ * out as the DTMF matrix, so a key's row and column are its tones'. As
+ * stock does (tone-encode.md 5.3), the mic is off the modulator while a
+ * tone sounds and comes back 150 ms after the last.
+ */
+static void sendDtmf(const bool transmitting, const long long now)
+{
+    static constexpr long long MIC_BACK_MS = 150;
+    static long long toneEndAt;
+    static bool micOff;
+
+    for (unsigned k = MIC_1; transmitting && (k < MIC_KEY_N); k++) {
+        if (!micKeys_held(k))
+            continue;
+
+        if (!micOff) {
+            Radio::instance().setMicPass(false);
+            micOff = true;
+        }
+
+        const unsigned i = k - MIC_1;
+        dtmf_start(static_cast<uint8_t>(i / 4), static_cast<uint8_t>(i % 4));
+        toneEndAt = now;
+        return;
+    }
+
+    dtmf_stop();
+    if (micOff && (!transmitting || ((now - toneEndAt) >= MIC_BACK_MS))) {
+        Radio::instance().setMicPass(true);
+        micOff = false;
+    }
 }
 
 /**
@@ -74,7 +117,9 @@ static void poll(long long now)
 {
     static long long readingsAt;
 
-    peer_setKeys(0, micKeys());
+    const bool transmitting = Radio::instance().transmitting();
+    peer_setKeys(0, micKeys(transmitting));
+    sendDtmf(transmitting, now);
 
     if ((now - readingsAt) >= READINGS_MS) {
         const rtxStatus_t *st = rtx_getStatus();
