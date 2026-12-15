@@ -61,6 +61,7 @@ void enterBootloader()
 }
 extern "C" {
 #include "mic_keys.h"
+#include "ctcss_ID5100.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
