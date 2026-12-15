@@ -75,6 +75,13 @@ void platform_init();
 void platform_terminate();
 
 /**
+ * Restart the radio into its firmware update loader, ready to be reflashed.
+ * Only targets defining CONFIG_BOOTLOADER_ENTRY implement it; the UI offers
+ * it in the settings menu on those alone.
+ */
+void platform_enterBootloader();
+
+/**
  * This function reads and returns the current battery voltage in millivolt.
  */
 uint16_t platform_getVbat();
