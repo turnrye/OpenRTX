@@ -90,13 +90,17 @@ static volatile uint8_t frameReady;
 static volatile uint8_t frame[2];
 
 /* The bench-labeled matrix codes: the frame's second payload byte. The
- * key indices (MIC_UP..) are shared with consumers via mic_keys.h. */
+ * key indices (MIC_UP..) are shared with consumers via mic_keys.h. The
+ * DTMF pad (bench, 2026-12-15) is a 4x4 matrix of its own: rows 7..4 in
+ * bits 6:4, columns one-hot in bits 3:0. */
 static const uint8_t micCodes[MIC_KEY_N] = {
     0x12, 0x02, 0x38, 0x34, 0x32, 0x18, 0x14, 0x04, 0x08,
+    0x78, 0x74, 0x72, 0x71, 0x68, 0x64, 0x62, 0x61, 0x58,
+    0x54, 0x52, 0x51, 0x48, 0x44, 0x42, 0x41,
 };
 
 /* The decoded key state: bit n = key n held; the events for the consumer. */
-static uint16_t keyBits;
+static uint32_t keyBits;
 static uint8_t keyEvents[MIC_KEY_N]; /* 1 = press to consume, 2 = release */
 static long long lastSeen[MIC_KEY_N];
 static volatile unsigned pollCount;  /* the heartbeat: is the poll running? */
@@ -105,7 +109,7 @@ static bool micPresent;
 
 /* The diagnostics: is the ISR alive, and what did the last edges look like? */
 static volatile bool forceValid; /* the bench/QEMU override */
-static volatile uint16_t forceBits;
+static volatile uint32_t forceBits;
 static volatile uint32_t isrCount;
 static volatile uint16_t lastTGRA; /* the previous capture: for the delta */
 static volatile uint16_t lastWidth;
@@ -128,14 +132,14 @@ static void decodeFrame()
     for (unsigned i = 0; i < MIC_KEY_N; i++) {
         if (frame[1] != micCodes[i])
             continue;
-        uint16_t bit = (uint16_t)(1u << i);
+        uint32_t bit = 1ul << i;
         if ((keyBits & bit) == 0)
             keyEvents[i] = 1;
         keyBits |= bit;
         lastSeen[i] = getTick();
         return;
     }
-    /* An unknown code (the DTMF pad, one day): logged, not decoded. */
+    /* An unknown code: logged (mick), not decoded. */
 }
 
 __attribute__((interrupt)) void isr_vector_133()
@@ -301,16 +305,16 @@ void micKeys_poll()
     if (keyBits != 0) {
         long long now = getTick();
         for (unsigned i = 0; i < MIC_KEY_N; i++) {
-            uint16_t bit = (uint16_t)(1u << i);
+            uint32_t bit = 1ul << i;
             if ((keyBits & bit) != 0 && now - lastSeen[i] > KEY_EXPIRY_MS) {
                 keyEvents[i] = 2;
-                keyBits &= (uint16_t)~bit;
+                keyBits &= ~bit;
             }
         }
     }
 }
 
-void micKeys_force(uint16_t bits)
+void micKeys_force(uint32_t bits)
 {
     /* bits == 0 releases the override back to the decoder's own state. */
     forceBits = bits;
@@ -335,16 +339,16 @@ bool micKeys_released(unsigned idx)
 
 bool micKeys_held(unsigned idx)
 {
-    /* The bench and the QEMU harness can drive the nine keys by hand
-     * (the console's micforce): the override wins while it is valid. */
-    uint16_t bits = forceValid ? forceBits : keyBits;
-    return idx < MIC_KEY_N && (bits & (1u << idx)) != 0;
+    /* The bench and the QEMU harness can drive the keys by hand (the
+     * console's micforce): the override wins while it is valid. */
+    uint32_t bits = forceValid ? forceBits : keyBits;
+    return idx < MIC_KEY_N && (bits & (1ul << idx)) != 0;
 }
 
 const uint8_t *micKeys_state()
 {
     static uint8_t out[15];
-    uint16_t bits = forceValid ? forceBits : keyBits;
+    uint32_t bits = forceValid ? forceBits : keyBits;
     out[0] = (uint8_t)(bits & 0xFFu); /* bit n = key n held, 9 keys */
     out[1] = (uint8_t)((bits >> 8) & 0x01u);
     out[2] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
