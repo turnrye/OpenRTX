@@ -163,6 +163,7 @@ void peerMain_configure()
 
 #ifdef CONFIG_ID5100_TX
     Radio::instance().setTxPower(cfg.txPower);
+    Radio::instance().setTxTone((cfg.txToneEn != 0) ? cfg.txTone : 0);
     bool txOk = txAllowed(cfg.txFrequency);
 #else
     bool txOk = false;
