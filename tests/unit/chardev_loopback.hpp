@@ -15,11 +15,13 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <mutex>
 
 /**
  * Two character devices wired to each other, for the tests of what runs on a
  * link: bytes written to one end are read from the other. A test can hold the
- * bytes back, as a slow line would, and change them on the way.
+ * bytes back, as a slow line would, and change them on the way. Each end may
+ * be used from its own thread.
  */
 class LoopbackPair
 {
@@ -104,6 +106,7 @@ private:
     End ends[2];
     Side sides[2];
     struct chardev devs[2];
+    std::mutex lock; ///< Guards the ends
 };
 
 #endif // CHARDEV_LOOPBACK_H

@@ -1,0 +1,665 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <atomic>
+#include <map>
+#include <memory>
+#include <thread>
+#include <vector>
+
+extern "C" {
+#include "core/cps.h"
+}
+#include "core/peer.h"
+#include "core/settings.h"
+#include "core/state.h"
+#include "interfaces/delays.h"
+#include "cps_records.h"
+#include "RadioNode.hpp"
+#include "UiNode.hpp"
+#include "chardev_loopback.hpp"
+
+using namespace peer;
+
+static constexpr uint32_t LINE_RATE = 3840; // 38400 baud, 8N1
+static constexpr long long STEP_MS = 5;     // Peer thread period
+static constexpr long long UI_MS = 25;      // UI thread period
+
+// What the radio's target hooks saw
+static int configured;
+static int lastKnob = -1;
+
+static void onConfigure()
+{
+    configured++;
+}
+
+static void onValue(enum peerValue v, int32_t x)
+{
+    if (v == PEER_KNOB_VOL)
+        lastKnob = x;
+}
+
+/**
+ * A radio and two UIs, each UI on its own line. UI 1 is the front one.
+ * Time is simulated: each step runs every peer thread once, and each UI
+ * thread every UI_MS.
+ */
+struct Rig {
+    Rig() : now(1000)
+    {
+        configured = 0;
+        lastKnob = -1;
+
+        rst = blankState();
+        rst.channel.rx_frequency = 146520000;
+        rst.channel.tx_frequency = 146520000;
+        rst.vfo_channel = rst.channel;
+        s1 = blankState();
+        s2 = blankState();
+        s2.channel.rx_frequency = 430000000;
+
+        pthread_mutex_init(&rm, nullptr);
+        pthread_mutex_init(&m1, nullptr);
+        pthread_mutex_init(&m2, nullptr);
+
+        rlinks[0] = { w1.end(0), LINE_RATE, PEER_LINK_FRONT, 0 };
+        rlinks[1] = { w2.end(0), LINE_RATE, 0, 1 };
+        ulink1 = { w1.end(1), LINE_RATE, 0, 0 };
+        ulink2 = { w2.end(1), LINE_RATE, 0, 0 };
+
+        memset(&rtarget, 0, sizeof(rtarget));
+        rtarget.onConfigure = onConfigure;
+        rtarget.onValue = onValue;
+
+        bootRadio(0x1234);
+        u1.reset(new UiNode(&ulink1, 1, nullptr, s1));
+        u2.reset(new UiNode(&ulink2, 1, nullptr, s2));
+    }
+
+    ~Rig()
+    {
+        u1.reset();
+        u2.reset();
+        radio.reset();
+    }
+
+    static state_t blankState()
+    {
+        state_t s;
+        memset(&s, 0, sizeof(s));
+        s.channel = cps_getDefaultChannel();
+        s.vfo_channel = s.channel;
+        s.settings = default_settings;
+        return s;
+    }
+
+    void bootRadio(const uint32_t epoch)
+    {
+        radio.reset();
+        radio.reset(new RadioNode(rlinks, 2, &rtarget, rst, rm, epoch));
+    }
+
+    void step()
+    {
+        radio->task(now);
+        u1->task(now);
+        u2->task(now);
+
+        if ((now % UI_MS) == 0) {
+            pthread_mutex_lock(&m1);
+            u1->sync();
+            pthread_mutex_unlock(&m1);
+            pthread_mutex_lock(&m2);
+            u2->sync();
+            pthread_mutex_unlock(&m2);
+        }
+
+        now += STEP_MS;
+    }
+
+    void run(const long long ms)
+    {
+        const long long end = now + ms;
+        while (now < end)
+            step();
+    }
+
+    LoopbackPair w1, w2;
+    struct peerLink rlinks[2];
+    struct peerLink ulink1, ulink2;
+    struct peerTarget rtarget;
+    state_t rst, s1, s2;
+    pthread_mutex_t rm, m1, m2;
+    std::unique_ptr<RadioNode> radio;
+    std::unique_ptr<UiNode> u1, u2;
+    long long now;
+};
+
+TEST_CASE("Peer UIs take the radio's state when they link", "[peer]")
+{
+    Rig r;
+
+    REQUIRE(r.u1->synced() == false);
+    r.run(500);
+
+    REQUIRE(r.u1->synced());
+    REQUIRE(r.u2->synced());
+    REQUIRE(r.s1.channel.rx_frequency == 146520000);
+    REQUIRE(r.s2.channel.rx_frequency == 146520000);
+    REQUIRE(r.rst.channel.rx_frequency == 146520000);
+}
+
+TEST_CASE("Peer UI busy at boot takes the radio's state, never sends its own",
+          "[peer]")
+{
+    Rig r;
+
+    // The UI thread is held up (a head waits for its settings at boot) while
+    // the whole state arrives: its own boot state must not go to the radio
+    for (int i = 0; i < 200; i++) {
+        r.radio->task(r.now);
+        r.u1->task(r.now);
+        r.u2->task(r.now);
+        r.now += STEP_MS;
+    }
+    r.run(500);
+
+    REQUIRE(r.u2->synced());
+    REQUIRE(r.rst.channel.rx_frequency == 146520000);
+    REQUIRE(r.s2.channel.rx_frequency == 146520000);
+    REQUIRE(r.s1.channel.rx_frequency == 146520000);
+}
+
+TEST_CASE("Peer UI change reaches the radio and the other UI", "[peer]")
+{
+    Rig r;
+    r.run(500);
+    int before = configured;
+
+    r.s1.channel.rx_frequency = 146550000;
+    r.s1.channel.tx_frequency = 146550000;
+    r.run(200);
+
+    REQUIRE(r.rst.channel.rx_frequency == 146550000);
+    REQUIRE(r.s2.channel.rx_frequency == 146550000);
+    REQUIRE(r.s1.channel.rx_frequency == 146550000);
+    REQUIRE(configured > before);
+}
+
+TEST_CASE("Peer change made on the radio reaches every UI", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 7;
+    strcpy(r.rst.settings.callsign, "N0RYE");
+    pthread_mutex_unlock(&r.rm);
+    r.run(200);
+
+    REQUIRE(r.s1.channel.sqlLevel == 7);
+    REQUIRE(r.s2.channel.sqlLevel == 7);
+    REQUIRE(strcmp(r.s1.settings.callsign, "N0RYE") == 0);
+}
+
+TEST_CASE("Peer fast dial on one UI keeps up and never jumps back", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    // 40 detents a second for three seconds, 12.5 kHz each
+    uint32_t f = 146520000;
+    for (int i = 0; i < 120; i++) {
+        f += 12500;
+        r.s1.channel.rx_frequency = f;
+        r.s1.channel.tx_frequency = f;
+        r.run(25);
+        // The UI shows what it set, whatever echo arrived meanwhile
+        REQUIRE(r.s1.channel.rx_frequency == f);
+    }
+
+    r.run(100);
+    REQUIRE(r.rst.channel.rx_frequency == f);
+    REQUIRE(r.s2.channel.rx_frequency == f);
+}
+
+TEST_CASE("Peer edits of different fields on two UIs both apply", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    uint32_t f = 146520000;
+    for (int i = 0; i < 60; i++) {
+        f += 12500;
+        r.s1.channel.rx_frequency = f;
+        if (i == 30)
+            r.s2.channel.sqlLevel = 9;
+        r.run(25);
+    }
+    r.run(200);
+
+    REQUIRE(r.rst.channel.rx_frequency == f);
+    REQUIRE(r.rst.channel.sqlLevel == 9);
+    REQUIRE(r.s1.channel.sqlLevel == 9);
+    REQUIRE(r.s2.channel.sqlLevel == 9);
+    REQUIRE(r.s2.channel.rx_frequency == f);
+}
+
+TEST_CASE("Peer edits of one field on two UIs converge on the radio's",
+          "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    r.s1.channel.rx_frequency = 147000000;
+    r.s2.channel.rx_frequency = 145000000;
+    r.run(500);
+
+    REQUIRE(r.s1.channel.rx_frequency == r.rst.channel.rx_frequency);
+    REQUIRE(r.s2.channel.rx_frequency == r.rst.channel.rx_frequency);
+}
+
+TEST_CASE("Peer UI takes the state of a rebooted radio", "[peer]")
+{
+    Rig r;
+    r.run(500);
+    r.s1.channel.sqlLevel = 4;
+    r.run(200);
+    REQUIRE(r.rst.channel.sqlLevel == 4);
+
+    // The radio reboots with other values: its versions start again
+    r.rst.channel.sqlLevel = 2;
+    r.rst.channel.rx_frequency = 433000000;
+    r.bootRadio(0x9999);
+    r.run(3000);
+
+    REQUIRE(r.u1->synced());
+    REQUIRE(r.s1.channel.sqlLevel == 2);
+    REQUIRE(r.s1.channel.rx_frequency == 433000000);
+}
+
+TEST_CASE("Peer values cross both ways", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    r.radio->setValue(PEER_RSSI, -80);
+    r.radio->setValue(PEER_VBAT, 13800);
+    r.u1->setValue(PEER_KNOB_VOL, 100);
+    r.run(300);
+
+    REQUIRE(r.u1->value(PEER_RSSI) == -80);
+    REQUIRE(r.u2->value(PEER_VBAT) == 13800);
+    REQUIRE(r.radio->value(PEER_KNOB_VOL) == 100);
+    REQUIRE(lastKnob == 100);
+
+    datetime_t t = { 12, 30, 15, 2, 15, 12, 26 };
+    datetime_t got;
+    r.radio->setTime(t);
+    r.run(300);
+    REQUIRE(r.u1->time(got));
+    REQUIRE(got.minute == 30);
+    REQUIRE(got.year == 26);
+}
+
+TEST_CASE("Peer key events go to the front UI only", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    r.radio->setKeys(0, 0x4000);
+    r.run(100);
+    REQUIRE(r.u1->keys() == 0x4000);
+    REQUIRE(r.u2->keys() == 0);
+
+    r.radio->setKeys(0, 0);
+    r.run(100);
+    REQUIRE(r.u1->keys() == 0);
+}
+
+TEST_CASE("Peer link loss drops the mirror and relinks", "[peer]")
+{
+    Rig r;
+    r.run(500);
+    r.radio->setValue(PEER_RSSI, -70);
+    r.run(200);
+    REQUIRE(r.u1->value(PEER_RSSI) == -70);
+
+    r.w1.hold(0, true);
+    r.w1.hold(1, true);
+    r.run(2500);
+    REQUIRE(r.u1->synced() == false);
+    REQUIRE(r.u1->value(PEER_RSSI) == 0);
+
+    r.w1.inFlight(0).clear();
+    r.w1.inFlight(1).clear();
+    r.w1.hold(0, false);
+    r.w1.hold(1, false);
+    r.run(1000);
+    REQUIRE(r.u1->synced());
+    REQUIRE(r.u1->value(PEER_RSSI) == -70);
+}
+
+TEST_CASE("Peer UI silent long enough to be dropped links again", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    // UI 1 stops, as a halted or resetting processor would: the radio drops
+    // the link, then the UI talks again and both sides end up linked
+    r.w1.hold(1, true);
+    for (int i = 0; i < 600; i++) {
+        r.radio->task(r.now);
+        r.u2->task(r.now);
+        r.now += STEP_MS;
+    }
+    r.w1.hold(1, false);
+    r.run(3000);
+
+    REQUIRE(r.u1->linkUp());
+    REQUIRE(r.u1->synced());
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 8;
+    pthread_mutex_unlock(&r.rm);
+    r.run(300);
+    REQUIRE(r.s1.channel.sqlLevel == 8);
+}
+
+TEST_CASE("Peer UI edit made across a dropped link still applies", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    // UI 1 is halted, its clock with it, long enough for the radio to drop
+    // it. Its clock says no time passed, so it pings no sooner than it
+    // would have, and the user's change goes out first, on a link the radio
+    // dropped
+    const long long halted = 3000;
+    r.now += halted;
+    r.s1.channel.rx_frequency = 145000000;
+    for (long long t = 0; t < 3000; t += STEP_MS) {
+        r.radio->task(r.now);
+        r.u1->task(r.now - halted);
+        r.u2->task(r.now);
+        if ((r.now % UI_MS) == 0) {
+            pthread_mutex_lock(&r.m1);
+            r.u1->sync();
+            pthread_mutex_unlock(&r.m1);
+        }
+
+        r.now += STEP_MS;
+    }
+
+    REQUIRE(r.u1->synced());
+    REQUIRE(r.s1.channel.rx_frequency == 145000000);
+    REQUIRE(r.rst.channel.rx_frequency == 145000000);
+}
+
+TEST_CASE("Peer UI edit is kept when a resync arrives before it is proposed",
+          "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    // The UI changes the frequency, then the radio's periodic resync of the
+    // channel arrives before the UI thread runs again
+    r.s1.channel.rx_frequency = 145000000;
+    for (int i = 0; i < 1200; i++) {
+        r.radio->task(r.now);
+        r.u1->task(r.now);
+        r.u2->task(r.now);
+        r.now += STEP_MS;
+    }
+    r.run(300);
+
+    REQUIRE(r.s1.channel.rx_frequency == 145000000);
+    REQUIRE(r.rst.channel.rx_frequency == 145000000);
+    REQUIRE(r.s2.channel.rx_frequency == 145000000);
+}
+
+TEST_CASE("Peer lost delta heals", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    // Every frame the radio sends UI 2 from now is corrupted, for a while
+    size_t from = r.w2.written(0);
+    r.w2.corrupt(0, [from](uint8_t b, size_t pos) {
+        return (pos >= from) ? static_cast<uint8_t>(b ^ 0x5A) : b;
+    });
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 6;
+    pthread_mutex_unlock(&r.rm);
+    r.run(200);
+    REQUIRE(r.s1.channel.sqlLevel == 6);
+    REQUIRE(r.s2.channel.sqlLevel != 6);
+
+    r.w2.corrupt(0, nullptr);
+    r.run(6000);
+    REQUIRE(r.s2.channel.sqlLevel == 6);
+}
+
+TEST_CASE("Peer power off waits for the UIs", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    r.radio->powerOff(r.now);
+    r.run(100);
+    REQUIRE(r.u1->powerOffAsked());
+    REQUIRE(r.u2->powerOffAsked());
+    REQUIRE(r.radio->powerOffDone(r.now) == false);
+
+    r.u1->shutdown();
+    r.u2->shutdown();
+    r.run(100);
+    REQUIRE(r.radio->powerOffDone(r.now));
+}
+
+TEST_CASE("Peer target frames cross", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    const uint8_t msg[] = { 1, 2, 3 };
+    REQUIRE(r.u1->sendTarget(PEER_PORT_TARGET, msg, sizeof(msg)) == 0);
+    REQUIRE(r.u1->sendTarget(PEER_PORT_STATE, msg, sizeof(msg)) == -EINVAL);
+}
+
+// The radio's storage of the storage tests: records by kind and index, and
+// one settings area per UI
+static std::map<uint32_t, std::vector<uint8_t>> records;
+static std::vector<uint8_t> areas[2];
+static uint16_t generation = 7;
+
+static int storeRead(uint8_t kind, uint32_t index, uint8_t *data, size_t *len)
+{
+    auto it = records.find((kind << 16) | index);
+    if (it == records.end())
+        return -ENOENT;
+    if (it->second.size() > *len)
+        return -EINVAL;
+
+    memcpy(data, it->second.data(), it->second.size());
+    *len = it->second.size();
+    return 0;
+}
+
+static int storeWrite(uint8_t kind, uint32_t index, const uint8_t *data,
+                      size_t len)
+{
+    records[(kind << 16) | index] = std::vector<uint8_t>(data, data + len);
+    generation++;
+    return 0;
+}
+
+static int areaRead(uint8_t area, uint32_t offset, uint8_t *data, size_t len)
+{
+    if (areas[area].empty())
+        return -ENOENT;
+    if ((offset + len) > areas[area].size())
+        return -EINVAL;
+
+    memcpy(data, &areas[area][offset], len);
+    return 0;
+}
+
+static int areaWrite(uint8_t area, uint32_t offset, const uint8_t *data,
+                     size_t len)
+{
+    if (areas[area].empty())
+        areas[area].assign(PEER_STORE_DATA_MAX, 0xFF);
+    if ((offset + len) > areas[area].size())
+        return -EINVAL;
+
+    memcpy(&areas[area][offset], data, len);
+    return 0;
+}
+
+static uint8_t storeState()
+{
+    return 0;
+}
+
+static uint16_t storeGeneration()
+{
+    return generation;
+}
+
+static const struct peerStoreOps storeOps = {
+    storeRead, storeWrite, areaRead, areaWrite, storeState, storeGeneration,
+};
+
+TEST_CASE("Peer storage requests reach the radio's store", "[peer]")
+{
+    Rig r;
+    records.clear();
+    areas[0].clear();
+    areas[1].clear();
+    r.rtarget.store = &storeOps;
+
+    // Real time: the radio and the UI each on a thread of their own
+    std::atomic<bool> running(true);
+    std::thread radio([&]() {
+        while (running) {
+            r.radio->task(getTick());
+            sleepFor(0, 1);
+        }
+    });
+    std::thread ui([&]() {
+        while (running) {
+            r.u1->task(getTick());
+            sleepFor(0, 1);
+        }
+    });
+
+    long long until = getTick() + 2000;
+    while (!r.u1->linkUp() && (getTick() < until))
+        sleepFor(0, 5);
+    REQUIRE(r.u1->linkUp());
+
+    // A channel written, then read back through its record
+    channel_t ch = cps_getDefaultChannel();
+    ch.rx_frequency = 145500000;
+    strcpy(ch.name, "Calling");
+    uint8_t rec[CPS_RECORD_CHANNEL_LEN];
+    cpsRecord_packChannel(&ch, rec);
+    size_t len = sizeof(rec);
+    REQUIRE(r.u1->store(true, PEER_KIND_CHANNEL, 3, rec, &len, 1000) == 0);
+
+    uint8_t back[CPS_RECORD_CHANNEL_LEN];
+    len = sizeof(back);
+    REQUIRE(r.u1->store(false, PEER_KIND_CHANNEL, 3, back, &len, 1000) == 0);
+    REQUIRE(len == CPS_RECORD_CHANNEL_LEN);
+    channel_t got;
+    cpsRecord_unpackChannel(back, &got);
+    REQUIRE(got.rx_frequency == 145500000);
+    REQUIRE(strcmp(got.name, "Calling") == 0);
+
+    len = sizeof(back);
+    REQUIRE(r.u1->store(false, PEER_KIND_CHANNEL, 4, back, &len, 1000)
+            == -ENOENT);
+
+    // The settings area of this UI, and not the other's
+    uint8_t blk[16];
+    memset(blk, 0x42, sizeof(blk));
+    len = sizeof(blk);
+    REQUIRE(r.u1->store(true, PEER_KIND_NVM, 0x100, blk, &len, 1000) == 0);
+    REQUIRE(areas[0].size() == PEER_STORE_DATA_MAX);
+    REQUIRE(areas[0][0x100] == 0x42);
+    REQUIRE(areas[1].empty());
+
+    // The generation reaches the UI
+    until = getTick() + 3000;
+    uint16_t gen = 0;
+    while ((r.u1->storeState(&gen) != 0 || gen != generation)
+           && (getTick() < until))
+        sleepFor(0, 10);
+    REQUIRE(gen == generation);
+
+    running = false;
+    radio.join();
+    ui.join();
+}
+
+TEST_CASE("Peer storage request without a radio times out", "[peer]")
+{
+    LoopbackPair w;
+    struct peerLink link = { w.end(1), LINE_RATE, 0, 0 };
+    state_t st = Rig::blankState();
+    UiNode ui(&link, 1, nullptr, st);
+
+    uint8_t buf[16];
+    size_t len = sizeof(buf);
+    long long start = getTick();
+    REQUIRE(ui.store(false, PEER_KIND_NVM, 0, buf, &len, 200) == -ETIMEDOUT);
+    REQUIRE((getTick() - start) >= 200);
+}
+
+TEST_CASE("Codeplug records round-trip a channel and a contact", "[peer]")
+{
+    channel_t ch = cps_getDefaultChannel();
+    ch.mode = 3;
+    ch.bandwidth = 2;
+    ch.m17_can = 9;
+    ch.power = 50000;
+    ch.rx_frequency = 433475000;
+    ch.tx_frequency = 438475000;
+    ch.ch_location.ch_lon_int = -89;
+    ch.m17.mode = 1;
+    ch.m17.encr = 2;
+    ch.m17.contact_index = 513;
+    strcpy(ch.name, "Memphis M17");
+    strcpy(ch.m17_dest, "ALL");
+    ch.sqlLevel = 4;
+
+    uint8_t rec[CPS_RECORD_CHANNEL_LEN];
+    cpsRecord_packChannel(&ch, rec);
+    REQUIRE(rec[6] == (433475000 & 0xFF)); // little-endian on every CPU
+
+    channel_t back;
+    memset(&back, 0, sizeof(back));
+    cpsRecord_unpackChannel(rec, &back);
+    REQUIRE(memcmp(&ch, &back, sizeof(ch)) == 0);
+
+    contact_t c;
+    memset(&c, 0, sizeof(c));
+    strcpy(c.name, "N0RYE");
+    c.mode = 3;
+    c.info.m17.address[0] = 0x12;
+    uint8_t crec[CPS_RECORD_CONTACT_LEN];
+    cpsRecord_packContact(&c, crec);
+    contact_t cback;
+    memset(&cback, 0, sizeof(cback));
+    cpsRecord_unpackContact(crec, &cback);
+    REQUIRE(memcmp(&c, &cback, sizeof(c)) == 0);
+}
