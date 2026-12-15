@@ -72,6 +72,13 @@ SubRegs::SubRegs() : shadowValid(false)
         shadow[i] = 0;
 }
 
+uint32_t SubRegs::get32(size_t idx) const
+{
+    return (static_cast<uint32_t>(regs[idx]) << 24)
+         | (static_cast<uint32_t>(regs[idx + 1]) << 16)
+         | (static_cast<uint32_t>(regs[idx + 2]) << 8) | regs[idx + 3];
+}
+
 void SubRegs::put32(size_t idx, uint32_t v)
 {
     regs[idx] = static_cast<uint8_t>(v >> 24);
@@ -94,7 +101,13 @@ void SubRegs::setRx(Band band, uint32_t hz)
     put32(a ? 0x08 : 0x0C, hz);
 
     // 0x17: b0-2 band A LO mode, b4-6 band B LO mode; PLL SW bits only in
-    // the reverse-heterodyne set, which we don't use.
+    // the reverse-heterodyne set, which we don't use. While this band
+    // transmits, its mode is the TX one setTx() put there.
+    const bool txMode = (regs[0x1E] & 0x01) != 0;
+    const bool txA = get32(0x10) < 400000000;
+    if (txMode && (txA == a))
+        return;
+
     uint8_t shift = a ? 0 : 4;
     regs[0x17] = static_cast<uint8_t>((regs[0x17] & ~(0x0F << shift))
                                       | (mode << shift));
@@ -227,7 +240,7 @@ void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
 
     bool onA = (rxA != 0) || txA;
     bool onB = (rxB != 0) || txB || keepB;
-    if (keepB && (rxB == 0)) {
+    if (keepB && (rxB == 0) && !txB) {
         // Parked but powered, as stock runs band B: its V and U VCOs on
         eB = E_VVCOC | E_UVCOC | E_VR5C | E_UR5C;
     }

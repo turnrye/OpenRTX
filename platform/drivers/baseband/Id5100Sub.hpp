@@ -122,6 +122,7 @@ public:
     }
 
 private:
+    uint32_t get32(size_t idx) const;
     void put32(size_t idx, uint32_t v);
 
     uint8_t regs[SUB_REGS];
