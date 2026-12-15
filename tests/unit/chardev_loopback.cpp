@@ -53,6 +53,7 @@ ssize_t LoopbackPair::read(const struct chardev *dev, void *data,
                            const size_t len)
 {
     const Side *s = static_cast<const Side *>(dev->data);
+    std::lock_guard<std::mutex> guard(s->pair->lock);
     End &from = s->pair->ends[1 - s->index];
     uint8_t *out = static_cast<uint8_t *>(data);
     size_t n = 0;
@@ -72,6 +73,7 @@ ssize_t LoopbackPair::write(const struct chardev *dev, const void *data,
                             const size_t len)
 {
     const Side *s = static_cast<const Side *>(dev->data);
+    std::lock_guard<std::mutex> guard(s->pair->lock);
     End &to = s->pair->ends[s->index];
     const uint8_t *in = static_cast<const uint8_t *>(data);
 

@@ -202,6 +202,32 @@ endif
 xpowerslib_proj = subproject('XPowersLib')
 
 ##
+## core/peer: OpenRTX on several processors of one radio, carried by
+## rtxlink. Built only by the targets and tests running it; a target takes
+## the radio role with CONFIG_PEER_RADIO or a UI's with CONFIG_PEER_UI.
+## nanopb encodes its messages.
+##
+nanopb_proj = subproject('nanopb')
+peer_core_src = ['openrtx/src/core/peer/peer.pb.c',
+                 'openrtx/src/core/peer/Groups.cpp',
+                 'openrtx/src/core/peer/Outbox.cpp',
+                 'openrtx/src/core/peer/Node.cpp',
+                 'openrtx/src/core/peer/RadioNode.cpp',
+                 'openrtx/src/core/peer/UiNode.cpp',
+                 'openrtx/src/core/peer/cps_records.c']
+peer_core_src += nanopb_proj.get_variable('nanopb_src')
+peer_src = peer_core_src + ['openrtx/src/core/peer/peer.cpp']
+# A UI also runs its rtx stage and its storage through the radio
+peer_ui_src = ['openrtx/src/core/peer/rtx_peer.cpp',
+               'openrtx/src/core/peer/peer_storage.c']
+peer_inc = ['openrtx/src/core/peer', nanopb_proj.get_variable('nanopb_inc')]
+peer_def = nanopb_proj.get_variable('nanopb_def')
+peer_args = []
+foreach k, v : peer_def
+  peer_args += '-D@0@'.format(k)
+endforeach
+
+##
 ## RTOS
 ##
 subdir('lib/miosix-kernel')
@@ -1664,6 +1690,15 @@ m17_reflector_link_test = executable('m17_reflector_link_test',
                                      kwargs  : unit_test_opts)
 
 
+
+peer_test = executable('peer_test',
+                       sources : unit_test_src + peer_core_src +
+                                 ['tests/unit/peer.cpp',
+                                  'tests/unit/chardev_loopback.cpp'],
+                       kwargs  : unit_test_opts +
+                                 {'c_args' : linux_c_args + peer_args,
+                                  'cpp_args' : linux_cpp_args + peer_args,
+                                  'include_directories' : linux_inc + peer_inc})
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -1718,3 +1753,4 @@ test('M17 Jitter Buffer Test', m17_jitter_buffer_test)
 test('M17 Reflector Client Test', m17_reflector_client_test)
 test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
+test('Peer Test', peer_test)
