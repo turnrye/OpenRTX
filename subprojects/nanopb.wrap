@@ -1,0 +1,5 @@
+[wrap-git]
+url = https://github.com/nanopb/nanopb.git
+revision = cad3c18ef15a663e30e3e43e3a752b66378adec1
+depth = 1
+patch_directory = nanopb
