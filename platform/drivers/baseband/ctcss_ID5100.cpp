@@ -154,8 +154,11 @@ bool ctcss_rxTone(uint16_t deciHz)
     return ctcss.toneDetected(static_cast<uint8_t>(idx));
 }
 
+/* The vector table names the handlers in C: as C++ functions they were
+ * never linked, and neither the tone nor the sampler ever ran. */
+
 /** TGI0A: step the tone table into the D/A. */
-__attribute__((interrupt)) void isr_vector_104()
+extern "C" __attribute__((interrupt)) void isr_vector_104()
 {
     if (toneOn) {
         toneIdx = (uint8_t)((toneIdx + 1) & 0x0F);
@@ -164,7 +167,7 @@ __attribute__((interrupt)) void isr_vector_104()
 }
 
 /** TGI1A: take one sample of the receiver's tone line. */
-__attribute__((interrupt)) void isr_vector_111()
+extern "C" __attribute__((interrupt)) void isr_vector_111()
 {
     /* AN12, the discriminator's tone-filter output: 10-bit unsigned,
      * centered for the detector. */
