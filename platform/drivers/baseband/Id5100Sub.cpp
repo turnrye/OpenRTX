@@ -114,14 +114,15 @@ void SubRegs::setMicMuteBit(uint8_t bit)
 
 void SubRegs::setTxMode(bool tx)
 {
-    /* Reg 0x1E b0 is the TX permit. Reg 0x19 b1 is MICMUTE, and the
-     * service manual's label is the true one -- H = MUTE, settled on the
-     * bench 2026-12-14: with the bit set during a keyed carrier the mic
-     * stays silent. Stock mutes the mic in RX and clears the bit at
-     * key-up (the 7.6 recipe's FC 19 00) so the mic drives the modulator.
+    /* Reg 0x1E b0 is the TX permit -- the only bit here. Reg 0x19 b1 is
+     * the MICMUTE net into IC104's series switch, and the bench settled
+     * its polarity live (2026-12-14): keyed, speaking, flipping the bit
+     * by radio command -- the voice is on the air with the bit SET. The
+     * service manual's "H = Mute" label is backwards; stock's value is 1
+     * in receive and transmit alike, so this never touches the bit: the
+     * init image's 1 simply stays.
      */
     regs[0x1E] = static_cast<uint8_t>((regs[0x1E] & ~0x01) | (tx ? 0x01 : 0));
-    regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (tx ? 0 : 0x02));
 }
 
 void SubRegs::setTrim(uint8_t a, uint8_t b)
