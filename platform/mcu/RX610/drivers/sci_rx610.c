@@ -8,6 +8,7 @@
  */
 #include "sci_rx610.h"
 #include "interfaces/arch_registers.h"
+#include "interfaces/delays.h"
 
 #define SCI_BASE(ch) (0x00088240u + (unsigned)(ch) * 8u)
 #define SCI_SMR(ch) REG8(SCI_BASE(ch) + 0u)
@@ -16,6 +17,7 @@
 #define SCI_TDR(ch) REG8(SCI_BASE(ch) + 3u)
 #define SCI_SSR(ch) REG8(SCI_BASE(ch) + 4u)
 #define SCI_RDR(ch) REG8(SCI_BASE(ch) + 5u)
+#define SCI_SCMR(ch) REG8(SCI_BASE(ch) + 6u)
 #define SCI_SEMR(ch) REG8(SCI_BASE(ch) + 7u)
 #define SCR_RIE 0x40u
 #define SCR_TE 0x20u
@@ -26,6 +28,12 @@
 #define SSR_ERRORS 0x38u /* ORER, FER, PER */
 #define VECT_ERI(ch) (214 + 4 * (ch))
 #define VECT_RXI(ch) (215 + 4 * (ch))
+/* The ICU's IPRs are indexed by interrupt SOURCE GROUP, not by vector
+ * number (RX610 manual 10.2.4). The SCI3 rows of the vector table
+ * (manual table 10.4, /tmp/rx610_layout.txt lines 13907-13913): ERI3 =
+ * vector 226 (0xFFF00388, IER1C.IEN2), RXI3 = vector 227 (0xFFF0038C,
+ * IER1C.IEN3), both in group IPR 0x83 -- the same group this driver's
+ * ICU_IPR(0x80 + ch) formula picks for every SCI channel. */
 #define SCI_RX_PRIO 5 /* above the kernel tick: never masked */
 #define RING 256      /* power of two */
 
@@ -35,7 +43,7 @@ struct ring {
     volatile uint16_t tail;
 };
 
-static struct ring rings[2]; /* SCI1, SCI5 */
+static struct ring rings[3]; /* SCI1, SCI5, SCI3 */
 
 static struct ring *ringOf(int ch)
 {
@@ -43,6 +51,8 @@ static struct ring *ringOf(int ch)
         return &rings[0];
     if (ch == 5)
         return &rings[1];
+    if (ch == 3)
+        return &rings[2];
     return 0;
 }
 
@@ -60,6 +70,35 @@ void sci_init(int ch, uint8_t brr, uint8_t semr)
     if (r != 0) {
         r->head = r->tail = 0;
         ICU_IPR(0x80 + ch) = SCI_RX_PRIO;
+        ICU_IER(VECT_RXI(ch)) |= ICU_IER_BIT(VECT_RXI(ch));
+        ICU_IER(VECT_ERI(ch)) |= ICU_IER_BIT(VECT_ERI(ch));
+        SCI_SCR(ch) = SCR_TE | SCR_RE | SCR_RIE;
+    } else {
+        SCI_SCR(ch) = SCR_TE | SCR_RE;
+    }
+}
+
+void sci_initSync(int ch, uint8_t smr, uint8_t brr, uint8_t scmr, uint8_t semr)
+{
+    SYSTEM_MSTPCRB &= ~(1u << (31 - ch));
+    SCI_SCR(ch) = 0;
+    SCI_SMR(ch) = smr; /* CM set: clock-synchronous, CKS from SMR */
+    SCI_SCMR(ch) = scmr;
+    SCI_BRR(ch) = brr;
+    SCI_SEMR(ch) = semr;
+    (void)SCI_SSR(ch);
+    SCI_SSR(ch) = 0xC0; /* clear error flags */
+    /* One byte time at the sync bit rate before TE/RE, so the divided
+     * clock settles (HW manual 20.6.2, as stock's own init does) */
+    delayUs(20);
+
+    struct ring *r = ringOf(ch);
+    if (r != 0) {
+        r->head = r->tail = 0;
+        /* The IPR before the IER: the manual's rule (10.2.4) */
+        ICU_IPR(0x80 + ch) = SCI_RX_PRIO;
+        ICU_IR(VECT_RXI(ch)) = (uint8_t)~1u;
+        ICU_IR(VECT_ERI(ch)) = (uint8_t)~1u;
         ICU_IER(VECT_RXI(ch)) |= ICU_IER_BIT(VECT_RXI(ch));
         ICU_IER(VECT_ERI(ch)) |= ICU_IER_BIT(VECT_ERI(ch));
         SCI_SCR(ch) = SCR_TE | SCR_RE | SCR_RIE;
@@ -142,6 +181,11 @@ __attribute__((interrupt)) void isr_vector_218(void) /* ERI1 */
     eri(1);
 }
 
+__attribute__((interrupt)) void isr_vector_226(void) /* ERI3 */
+{
+    eri(3);
+}
+
 __attribute__((interrupt)) void isr_vector_234(void) /* ERI5 */
 {
     eri(5);
@@ -150,6 +194,11 @@ __attribute__((interrupt)) void isr_vector_234(void) /* ERI5 */
 __attribute__((interrupt)) void isr_vector_219(void) /* RXI1 */
 {
     rxi(1);
+}
+
+__attribute__((interrupt)) void isr_vector_227(void) /* RXI3 */
+{
+    rxi(3);
 }
 
 __attribute__((interrupt)) void isr_vector_235(void) /* RXI5 */

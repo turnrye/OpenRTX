@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * RX610 SCI, asynchronous 8N1: polled TX, RX through the RXI interrupt into
- * a ring buffer (SCI1 and SCI5).
+ * a ring buffer (SCI1 and SCI5). Clock-synchronous mode (the ID-5100's
+ * SCI3 link to the C5517 DSP) is set up by sci_initSync with the caller's
+ * register values; its bit order and framing live with the caller.
  */
 #ifndef SCI_RX610_H
 #define SCI_RX610_H
@@ -24,6 +26,20 @@ extern "C" {
  * @param semr: serial extended mode register.
  */
 void sci_init(int ch, uint8_t brr, uint8_t semr);
+
+/**
+ * Start an SCI channel in clock-synchronous mode, the CPU as the clock
+ * master: raw SMR/SCMR register values, the bit rate from BRR at the CKS
+ * selected in SMR. RX is interrupt-buffered as in sci_init; TX stays
+ * polled (sci_putc writes TDR and the clocks follow).
+ *
+ * @param ch: channel, 0..6; RX is buffered for 1, 3 and 5.
+ * @param smr: serial mode register, CM set for clock-synchronous.
+ * @param brr: bit rate register.
+ * @param scmr: serial extended mode register (bit order, TxD direction).
+ * @param semr: serial extended mode register.
+ */
+void sci_initSync(int ch, uint8_t smr, uint8_t brr, uint8_t scmr, uint8_t semr);
 
 /**
  * Send one byte, waiting for the transmit buffer.

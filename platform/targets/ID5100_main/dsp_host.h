@@ -1,0 +1,114 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The C5517 DSP of the ID-5100 main unit, over SCI3: the stock firmware's
+ * bring-up, status and announcer beep. Target code, not a portable driver
+ * -- the frame format, the byte-exact ROM tables and the port writes all
+ * come from the stock MAIN image (see dsp_host.md for the sources).
+ */
+#ifndef ID5100_DSP_HOST_H
+#define ID5100_DSP_HOST_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** The stock announcer level table is indexed 0..9 (-7..+2 dB); 7 is the
+ *  power-on value stock resets to after every announcement (0x00). */
+#define DSP_BEEP_LEVEL_DEFAULT 7u
+
+/** The beep's pacing and handshake bounds, in ms. */
+#define DSP_BEEP_FRAME_GAP_MS 10
+#define DSP_BEEP_BUSY_TIMEOUT_MS 1000
+
+/** The last accepted frame plus counters, for the console. Torn reads are
+ *  possible (the SCI3 interrupt updates it): diagnostics only. */
+struct dspDiag {
+    uint8_t started;       /* the bring-up ran */
+    uint8_t present;       /* alive: a status frame arrived in the window */
+    uint8_t ready;         /* the hello reply arrived (stock's 0x14159) */
+    uint8_t status;        /* the last 0x02 frame's first payload byte */
+    uint8_t lastStatus[4]; /* that frame, LEN..payload */
+    uint8_t beepState;     /* the beep sequencer's state, 0 = idle */
+    uint8_t beepLevel;     /* the level the running beep was armed at */
+    uint8_t linkActive;    /* a burst owns SCI3 */
+    uint8_t dspReq;        /* DSP_REQ seen, not yet serviced */
+    uint16_t txFrames;     /* frames staged to the wire */
+    uint16_t rxFrames;     /* hello replies and status frames accepted */
+    uint16_t rxOther;      /* well-formed frames outside the whitelist */
+    uint16_t resyncs;      /* framing anomalies (bad LEN, missing FF) */
+    uint16_t beepsDone;    /* beep sequences completed */
+    uint16_t beepsAbort;   /* aborted: no progress or the busy timed out */
+    uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
+};
+
+/**
+ * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
+ * reset assert, IRQ3 and SCI3 enable, reset release, 110 ms of C5517
+ * self-boot, then the hello frame and stock's two parameter blocks. Sets
+ * the present flag only when the DSP answers within the bounded windows;
+ * with a dead or absent DSP it returns silently (no beep, no hang) after
+ * about half a second. One thread at a time: Radio::init at boot, and the
+ * housekeeping poll for a requested re-run.
+ *
+ * @return true when the DSP answered the hello and pushed a status frame.
+ */
+bool dspHost_start(void);
+
+/**
+ * Arm the stock beep: the announcer level frame, the 38 AMBE clip frames
+ * paced by dspHost_poll, the announce-busy handshake, then the level back
+ * to stock's default. Any thread may arm; the poll runs it.
+ *
+ * @param level: announcer level, 0..9 (the stock table's index).
+ * @return false when the DSP is not present or a beep is already active.
+ */
+bool dspHost_beep(uint8_t level);
+
+/**
+ * The 10 ms pacer, from the radio housekeeping thread: services a pending
+ * DSP_REQ with a filler burst and advances the beep sequence one frame.
+ * Never blocks.
+ */
+void dspHost_poll(void);
+
+/**
+ * Ask the housekeeping thread to re-run the bring-up (the console's
+ * "dsp reset": it must not race the beep sequencer).
+ */
+void dspHost_requestReset(void);
+
+/** True when the bring-up saw life: hello answered and a status frame. */
+bool dspHost_present(void);
+
+/**
+ * The last 0x02 status byte: bit 7 playback busy, bit 6 announce busy.
+ */
+uint8_t dspHost_status(void);
+
+/**
+ * One RXI3 byte, the raw wire byte: bit-reverse it, feed the frame parser,
+ * pick the next byte to clock (the burst engine). Called from the SCI
+ * driver's receive hook, interrupt context.
+ *
+ * @param c: the byte SCI3 received.
+ */
+void dspHost_rxIsr(uint8_t c);
+
+/**
+ * A snapshot for the console.
+ *
+ * @param out: filled with the current counters and state.
+ */
+void dspHost_diag(struct dspDiag *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ID5100_DSP_HOST_H */

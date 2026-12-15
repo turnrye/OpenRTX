@@ -17,6 +17,7 @@
 #include "adc_rx610.h"
 extern "C" {
 #include "mic_keys.h"
+#include "dsp_host.h"
 }
 
 namespace id5100
@@ -275,6 +276,13 @@ void Radio::init()
     subRelease();
     subReleasedAt = getTick();
 
+    // The DSP bring-up, at stock's placement in FUN_fff62e9b: after the
+    // SUB region, before the SC-1445 init, so the C5517's 110 ms of
+    // self-boot overlap nothing and the SC-1445 registers follow as in
+    // stock. With no DSP answering it costs about half a second and the
+    // radio runs on without the beep.
+    dspHost_start();
+
     sc1445Write(0, 0); // CSN high, then the reset release
     sc1445Run(true);
     static const uint8_t initRegs[0x15] = {
@@ -430,6 +438,7 @@ void Radio::applyVolume()
 void Radio::poll()
 {
     micKeys_poll();
+    dspHost_poll(); // the DSP link: REQ filler bursts and the beep pacing
 
     uint8_t p3 = PORT_PORT(3);
     bool changed = false;
