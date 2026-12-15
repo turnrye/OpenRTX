@@ -11,9 +11,9 @@
 
 /*
  * The D/A converter: DA0 (P66) is the DTCS net's drive, summed through
- * an RC ladder into the SC-1445's OP2. Ten bits, the data padded at the
- * LSB end of the 16-bit register (DADPR.DPSEL = 0), so the table's
- * 10-bit values go in shifted left by six.
+ * an RC ladder into the SC-1445's OP2. Ten bits, right-aligned in the
+ * 16-bit register with DADPR.DPSEL = 0 (bench readback: 0x8000 written
+ * reads 0x0000), so the table's 10-bit values go in as they are.
  */
 #define DA_DADR0 REG16(0x000880C0u)
 #define DA_DADR1 REG16(0x000880C2u)
@@ -91,9 +91,9 @@ void ctcss_txStart(uint16_t deciHz)
     /* The D/A starts in module stop (MSTPCRA bit 19): release it before
      * any register write, as the mic's decoder does for the TPU. */
     SYSTEM_MSTPCRA &= ~(1u << 19);
-    DA_DADPR = 0; /* the data padded at the LSB end */
+    DA_DADPR = 0; /* the data right-aligned */
     DA_DACR |= DACR_DAOE0 | DACR_DAE;
-    DA_DADR0 = static_cast<uint16_t>(TONE_SINE[0]) << 6;
+    DA_DADR0 = TONE_SINE[0];
     TPU_TGRA(0) = static_cast<uint16_t>(PCLK_HZ / (16 * hz));
     TPU_TCNT(0) = 0;
     TPU_TCR(0) = 0x20;  /* PCLK/1, clear on TGRA compare match */
@@ -164,7 +164,7 @@ extern "C" __attribute__((interrupt)) void isr_vector_104()
 {
     if (toneOn) {
         toneIdx = (uint8_t)((toneIdx + 1) & 0x0F);
-        DA_DADR0 = static_cast<uint16_t>(TONE_SINE[toneIdx]) << 6;
+        DA_DADR0 = TONE_SINE[toneIdx];
     }
 }
 

@@ -7,7 +7,8 @@
 #include "dtmf_ID5100.h"
 #include "interfaces/arch_registers.h"
 
-/* The D/A converter, as ctcss_ID5100.cpp drives its channel 0 */
+/* The D/A converter, as ctcss_ID5100.cpp drives its channel 0: 10 bits,
+ * right-aligned (DADPR.DPSEL = 0) */
 #define DA_DADR1 REG16(0x000880C2u)
 #define DA_DACR REG8(0x000880C4u)
 #define DA_DADPR REG8(0x000880C5u)
@@ -38,7 +39,7 @@ enum {
     SAMPLE_HZ = 8000,
     SINE_LEN = 64,
     DA_MID = 512,
-    DEFAULT_LEVEL = 120, ///< A first guess: the bench sets it
+    DEFAULT_LEVEL = 255, ///< The whole swing: ~0.95 kHz peak (bench)
     IRQ_PRIO = 5,
 };
 
@@ -58,6 +59,7 @@ static const int8_t SINE[SINE_LEN] = {
 static volatile uint32_t phaseLo, phaseHi;
 static volatile uint32_t stepLo, stepHi;
 static volatile int16_t level = DEFAULT_LEVEL;
+static volatile uint32_t samples;
 static bool sending;
 
 /** The phase step of a tone, in 2^32 per sample. */
@@ -78,7 +80,7 @@ void dtmf_start(uint8_t row, uint8_t col)
     SYSTEM_MSTPCRA &= ~(MSTPCRA_DA | MSTPCRA_TPU0);
     DA_DADPR = 0;
     DA_DACR |= DACR_DAOE1 | DACR_DAE;
-    DA_DADR1 = (uint16_t)(DA_MID << 6);
+    DA_DADR1 = DA_MID;
 
     PORT_DR(PORT_G) |= DTMUTE_BIT;
     PORT_DDR(PORT_G) |= DTMUTE_BIT;
@@ -117,12 +119,18 @@ void dtmf_setLevel(uint16_t counts)
     level = (int16_t)((counts > 255u) ? 255u : counts);
 }
 
+uint32_t dtmf_samples()
+{
+    return samples;
+}
+
 /** TGI2A: one sample of the two tones into the D/A. */
 extern "C" __attribute__((interrupt)) void isr_vector_117()
 {
+    samples++;
     phaseLo += stepLo;
     phaseHi += stepHi;
     int32_t sum = SINE[phaseLo >> 26] + SINE[phaseHi >> 26];
     int32_t v = DA_MID + (sum * level) / 127;
-    DA_DADR1 = (uint16_t)(v << 6);
+    DA_DADR1 = (uint16_t)v;
 }

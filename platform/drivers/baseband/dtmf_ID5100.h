@@ -43,6 +43,11 @@ void dtmf_stop();
  */
 void dtmf_setLevel(uint16_t counts);
 
+/**
+ * @return how many samples the tone sampler has made (diagnostics).
+ */
+uint32_t dtmf_samples();
+
 #ifdef __cplusplus
 }
 #endif

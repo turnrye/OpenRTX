@@ -732,7 +732,22 @@ void run(char *cmd)
         status();
     else if (std::strcmp(w0, "txd") == 0)
         txDiag();
-    else if (std::strcmp(w0, "dtmflvl") == 0 && w1) {
+    else if (std::strcmp(w0, "dtmf") == 0 && w1) {
+        // Run the tone generator by hand: "dtmf R C" or "dtmf off"; then
+        // the sampler's count, the D/A control and channel 1, port G
+        if (std::strcmp(w1, "off") == 0)
+            dtmf_stop();
+        else if (w2)
+            dtmf_start(num(w1), num(w2));
+        char out[80];
+        snprintf(out, sizeof(out),
+                 "dtmf samples %lu DACR %02X DADR1 %04X PGDR %02X\r\n",
+                 static_cast<unsigned long>(dtmf_samples()),
+                 *reinterpret_cast<volatile uint8_t *>(0x880C4),
+                 *reinterpret_cast<volatile uint16_t *>(0x880C2),
+                 *reinterpret_cast<volatile uint8_t *>(0x8C030));
+        puts5(out);
+    } else if (std::strcmp(w0, "dtmflvl") == 0 && w1) {
         // The DTMF tones' level on the D/A, for the bench (one tone's peak)
         dtmf_setLevel(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
         puts5("ok\r\n");
