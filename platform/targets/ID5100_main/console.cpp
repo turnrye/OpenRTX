@@ -129,6 +129,18 @@ Receiver *pick(const char *s)
     return nullptr;
 }
 
+/** The last key-up: the TX band's PLL lock, the LO modes, the expanders. */
+void txDiag()
+{
+    const Radio::TxAttempt &a = Radio::instance().lastTx();
+    char out[96];
+    snprintf(out, sizeof(out),
+             "tx %lu %s after %u ms P8=%02X sub17=%02X exp %02X %02X %02X\r\n",
+             static_cast<unsigned long>(a.hz), a.locked ? "locked" : "UNLOCKED",
+             a.waitedMs, a.p8, a.sub17, a.exp[0], a.exp[1], a.exp[2]);
+    puts5(out);
+}
+
 void status()
 {
     char out[96];
@@ -652,13 +664,57 @@ void run(char *cmd)
         enterBootloader();
     else if (std::strcmp(w0, "st") == 0)
         status();
-    else if (std::strcmp(w0, "micforce") == 0 && w1) {
+    else if (std::strcmp(w0, "txd") == 0)
+        txDiag();
+    else if (std::strcmp(w0, "cal") == 0) {
+        // The TX-relevant calibration bytes: the APC power bytes and the
+        // FM deviation/balance tables the key-up writes feed the SC-1445
+        const id5100::Calibration &c = id5100::Radio::instance().calibration();
+        char out2[96];
+        puts5(c.valid ? "cal valid\r\n" : "cal INVALID\r\n");
+        for (unsigned b = 0; b < 2; b++) {
+            std::snprintf(out2, sizeof(out2),
+                          "b%u pwr %02X %02X fms %02X %02X %02X %02X %02X "
+                          "%02X fmb %02X %02X %02X %02X %02X %02X\r\n",
+                          b, c.raw[0x002 + b * 6], c.raw[0x003 + b * 6],
+                          c.raw[0x040 + b * 6], c.raw[0x041 + b * 6],
+                          c.raw[0x042 + b * 6], c.raw[0x043 + b * 6],
+                          c.raw[0x044 + b * 6], c.raw[0x045 + b * 6],
+                          c.raw[0x07C + b * 6], c.raw[0x07D + b * 6],
+                          c.raw[0x07E + b * 6], c.raw[0x07F + b * 6],
+                          c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
+            puts5(out2);
+        }
+    } else if (std::strcmp(w0, "micforce") == 0 && w1) {
         // Drive the HM-207's nine decoded keys by hand (bit n = key n, in
         // the MIC_UP..MIC_ENT order of mic_keys.h); 0 releases the
         // override. The bench's labeled key pass and the QEMU harness's
         // end-to-end mic-key check both use it.
         micKeys_force(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
         puts5("micforce ok\r\n");
+    } else if (std::strcmp(w0, "micmute") == 0 && w1) {
+        // The MICMUTE polarity experiment, live: with the transmitter
+        // keyed (TX1;), flip the SUB's MICMUTE bit and speak -- which
+        // level lets the mic through is the question under test.
+        int bit = std::atoi(w1);
+        id5100::Radio::instance().micMuteBitPoke(bit ? 1 : 0);
+        puts5(bit ? "micmute bit SET\r\n" : "micmute bit CLEAR\r\n");
+    } else if (std::strcmp(w0, "dtcs") == 0 && w1) {
+        // The CTCSS injection test: square-wave the DTCS net (P66), which
+        // RC-filters into the SC-1445's OP2 summing node -- the modulator
+        // path AFTER the mic chain. Key the transmitter first (TX1;):
+        // a tone on the air means the modulator works and the fault is
+        // upstream, in the mic's analog chain.
+        long ms = std::strtol(w1, nullptr, 10);
+        if (ms < 1 || ms > 30000)
+            ms = 5000;
+        PORT_DDR(6) |= 0x40; /* P66 as an output */
+        for (long i = 0; i < ms * 2; i++) {
+            PORT_DR(6) ^= 0x40;
+            delayUs(500);              /* ~1 kHz */
+        }
+        PORT_DR(6) &= (uint8_t)~0x40u; /* idle low */
+        puts5("dtcs done\r\n");
     } else if (std::strcmp(w0, "relay") == 0)
         headRelay_report(puts5);
     else
