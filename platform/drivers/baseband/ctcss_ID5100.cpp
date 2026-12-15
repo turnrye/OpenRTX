@@ -109,7 +109,9 @@ void ctcss_txStop()
     TPU_TSTR &= (uint8_t)~0x01u;
     TPU_TIER(0) = 0;
     ICU_IER(104) &= (uint8_t)~0x01u;
-    DA_DACR &= (uint8_t)~(DACR_DAOE0 | DACR_DAE);
+    DA_DACR &= (uint8_t)~DACR_DAOE0;
+    if ((DA_DACR & DACR_DAOE1) == 0) // DTMF may still be sending on DA1
+        DA_DACR &= (uint8_t)~DACR_DAE;
 }
 
 void ctcss_rxStart()

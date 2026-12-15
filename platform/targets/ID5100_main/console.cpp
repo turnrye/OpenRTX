@@ -64,6 +64,7 @@ void enterBootloader()
 }
 extern "C" {
 #include "mic_keys.h"
+#include "dtmf_ID5100.h"
 #include "dsp_host.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
@@ -731,7 +732,11 @@ void run(char *cmd)
         status();
     else if (std::strcmp(w0, "txd") == 0)
         txDiag();
-    else if (std::strcmp(w0, "cal") == 0) {
+    else if (std::strcmp(w0, "dtmflvl") == 0 && w1) {
+        // The DTMF tones' level on the D/A, for the bench (one tone's peak)
+        dtmf_setLevel(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        puts5("ok\r\n");
+    } else if (std::strcmp(w0, "cal") == 0) {
         // The TX-relevant calibration bytes: the APC power bytes and the
         // FM deviation/balance tables the key-up writes feed the SC-1445
         const id5100::Calibration &c = id5100::Radio::instance().calibration();
@@ -751,11 +756,11 @@ void run(char *cmd)
             puts5(out2);
         }
     } else if (std::strcmp(w0, "micforce") == 0 && w1) {
-        // Drive the HM-207's nine decoded keys by hand (bit n = key n, in
-        // the MIC_UP..MIC_ENT order of mic_keys.h); 0 releases the
-        // override. The bench's labeled key pass and the QEMU harness's
-        // end-to-end mic-key check both use it.
-        micKeys_force(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        // Drive the HM-207's decoded keys by hand (bit n = key n, in the
+        // order of mic_keys.h); 0 releases the override. The bench's
+        // labeled key pass and the QEMU harness's end-to-end mic-key check
+        // both use it.
+        micKeys_force(static_cast<uint32_t>(std::strtoul(w1, nullptr, 0)));
         puts5("micforce ok\r\n");
     } else if (std::strcmp(w0, "micmute") == 0 && w1) {
         // The MICMUTE polarity experiment, live: with the transmitter
