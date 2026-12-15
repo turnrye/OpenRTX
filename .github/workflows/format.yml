@@ -33,3 +33,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gettext
           ./scripts/update_pot.sh --check
+
+  check-peer-proto:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+      - name: Set up meson
+        run: pipx install meson
+      - name: Check the generated code of core/peer is up to date
+        run: ./scripts/gen_peer_proto.sh --check

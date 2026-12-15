@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# nanopb sizes: strings and byte fields are fixed buffers, one more than the
+# longest text for the terminator.
+Channel.name          max_size:33
+Channel.descr         max_size:33
+Channel.m17_dest      max_size:11
+Channel.m17_meta_text max_size:54
+Settings.callsign     max_size:13
+Settings.refl_host    max_size:41
+Values.m17_dst        max_size:11
+Values.m17_src        max_size:11
+Values.m17_link       max_size:11
+Values.m17_refl       max_size:11
+Values.m17_meta       max_size:54
+StoreReq.data         max_size:512
+StoreReply.data       max_size:512
