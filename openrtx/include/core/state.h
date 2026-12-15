@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include "core/cps.h"
 #include "core/gps.h"
+#include "rtx/rtx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -100,6 +101,15 @@ void state_task();
  * Reset the fields of radio state containing user settings and VFO channel.
  */
 void state_resetSettingsAndVfo();
+
+/**
+ * Fill the configuration half of an rtx status from the state: the channel,
+ * the tone, the PTT gate, the M17 settings and the reflector. The fields the
+ * rtx reports are left as they are. The caller holds what guards the status.
+ *
+ * @param cfg: filled with the configuration.
+ */
+void state_rtxConfig(rtxStatus_t *cfg);
 
 #ifdef __cplusplus
 } // extern "C"
