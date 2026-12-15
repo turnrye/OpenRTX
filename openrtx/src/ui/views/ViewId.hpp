@@ -22,30 +22,32 @@ namespace ortxui
  * target lacks keep their id but cannot be built.
  */
 enum class ViewId : uint8_t {
-    Tuner,          ///< Home screen: the tuners
-    MainMenu,       ///< Main menu
-    SettingsMenu,   ///< Settings menu
-    Macro,          ///< Macro menu, shown while MONI is held
-    Info,           ///< Info
-    About,          ///< About
-    Display,        ///< Settings > Display
-    TimeDate,       ///< Settings > Time & Date
-    Accessibility,  ///< Settings > Accessibility
-    Fm,             ///< Settings > FM
-    Radio,          ///< Settings > Radio
-    M17,            ///< Settings > M17
-    Defaults,       ///< Settings > Default Settings
-    Channels,       ///< Channel browser
-    Contacts,       ///< Contact browser
-    Banks,          ///< Bank browser
-    TextInput,      ///< Modal text editor
-    Picker,         ///< Character picker of the text editor
-    Gps,            ///< GPS status
-    GpsSettings,    ///< Settings > GPS
-    Messages,       ///< Message inbox
-    MessageDetail,  ///< One message
-    MessageCompose, ///< Compose form
-    Count,          ///< Number of screens
+    Tuner,           ///< Home screen: the tuners
+    MainMenu,        ///< Main menu
+    SettingsMenu,    ///< Settings menu
+    Macro,           ///< Macro menu, shown while MONI is held
+    Info,            ///< Info
+    About,           ///< About
+    Display,         ///< Settings > Display
+    TimeDate,        ///< Settings > Time & Date
+    Accessibility,   ///< Settings > Accessibility
+    Fm,              ///< Settings > FM
+    Radio,           ///< Settings > Radio
+    M17,             ///< Settings > M17
+    Defaults,        ///< Settings > Default Settings
+    Channels,        ///< Channel browser
+    Contacts,        ///< Contact browser
+    Banks,           ///< Bank browser
+    TextInput,       ///< Modal text editor
+    Picker,          ///< Character picker of the text editor
+    Gps,             ///< GPS status
+    GpsSettings,     ///< Settings > GPS
+    Messages,        ///< Message inbox
+    MessageDetail,   ///< One message
+    MessageCompose,  ///< Compose form
+    EnterBootloader, ///< Settings > Restart into Loader (ID5100 head); last,
+                     ///< so the ids before it keep their values
+    Count,           ///< Number of screens
 };
 
 /** Number of screens, as an array size. */
