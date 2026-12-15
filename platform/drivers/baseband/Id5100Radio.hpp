@@ -248,6 +248,15 @@ public:
     void micMuteBitPoke(uint8_t bit);
 
     /**
+     * The configured TX power, in mW, picked by the head's channel state.
+     * The cal block carries three hardware levels (High/Mid/Low as
+     * stock's PHL..PLH items); the closest one is keyed.
+     *
+     * @param mw: power in mW (0 keeps the High level).
+     */
+    void setTxPower(uint32_t mw);
+
+    /**
      * @param band: receiver.
      * @return the SC-1445 squelch threshold last written, -1 if none.
      */
@@ -297,6 +306,7 @@ private:
     pthread_mutex_t mutex;
     SubRegs sub;
     Calibration cal;
+    uint32_t txPowerMw = 0; ///< configured power, mW; 0 = High
     Receiver rxA;
     Receiver rxB;
     uint32_t txFreq = 0;

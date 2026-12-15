@@ -106,6 +106,7 @@ void applyConfig(const struct link_rtx_config *c)
     std::memcpy(cfg.destination_address, c->dst_addr, LINK_ADDR_LEN);
 
 #ifdef CONFIG_ID5100_TX
+    id5100::Radio::instance().setTxPower(c->tx_power_mw);
     bool txOk = id5100::txAllowed(cfg.txFrequency);
 #else
     bool txOk = false;
