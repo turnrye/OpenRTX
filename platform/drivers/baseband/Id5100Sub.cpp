@@ -103,6 +103,17 @@ void SubRegs::setRx(Band band, uint32_t hz)
 void SubRegs::setTx(uint32_t hz)
 {
     put32(0x10, hz);
+
+    /* The SUB computes the TX PLL's LO from f_TX and the LO mode field of
+     * the TX band (reg 0x17). Without this, a UHF key inherited the parked
+     * band's mode 0 and asked for 446 + IF -- outside the UHF VCO, and the
+     * lock never came (bench: P8 bit 2 low through every key attempt).
+     * The unkey's apply() restores the receive modes via setRx. */
+    bool a = hz < 400000000;
+    uint8_t mode = LO_MODE[segment(a ? LO_BP_A : LO_BP_B, hz)];
+    uint8_t shift = a ? 0 : 4;
+    regs[0x17] = static_cast<uint8_t>((regs[0x17] & ~(0x0F << shift))
+                                      | (mode << shift));
 }
 
 void SubRegs::setMicMuteBit(uint8_t bit)
