@@ -129,6 +129,8 @@ typedef struct
     const char* noChannels;
     const char* noContacts;
     const char* resetSettings;
+    const char* enterBootloader;
+    const char* toLoader;
     const char* areYouSure;
     const char* hintOkCancel;
     const char* hintConfirmReset;
