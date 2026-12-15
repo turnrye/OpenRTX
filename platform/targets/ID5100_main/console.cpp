@@ -62,6 +62,7 @@ void enterBootloader()
 extern "C" {
 #include "mic_keys.h"
 #include "ctcss_ID5100.h"
+#include "dtmf_ID5100.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
@@ -667,7 +668,27 @@ void run(char *cmd)
         status();
     else if (std::strcmp(w0, "txd") == 0)
         txDiag();
-    else if (std::strcmp(w0, "cal") == 0) {
+    else if (std::strcmp(w0, "dtmf") == 0 && w1) {
+        // Run the tone generator by hand: "dtmf R C" or "dtmf off"; then
+        // the sampler's count, the D/A control and channel 1, port G
+        if (std::strcmp(w1, "off") == 0)
+            dtmf_stop();
+        else if (w2)
+            dtmf_start(num(w1), num(w2));
+        char out[80];
+        snprintf(out, sizeof(out),
+                 "dtmf samples %lu DACR %02X DADR1 %04X PGDR %02X\r\n",
+                 static_cast<unsigned long>(dtmf_samples()),
+                 *reinterpret_cast<volatile uint8_t *>(0x880C4),
+                 *reinterpret_cast<volatile uint16_t *>(0x880C2),
+                 *reinterpret_cast<volatile uint8_t *>(0x8C030));
+        puts5(out);
+    } else if (std::strcmp(w0, "dtmflvl") == 0 && w1) {
+        // The DTMF level, for the bench, until the next key-up sets the
+        // calibration's (one tone's peak in D/A counts, about)
+        dtmf_setLevel(static_cast<uint8_t>(std::strtoul(w1, nullptr, 0)));
+        puts5("ok\r\n");
+    } else if (std::strcmp(w0, "cal") == 0) {
         // The TX-relevant calibration bytes: the APC power bytes and the
         // FM deviation/balance tables the key-up writes feed the SC-1445
         const id5100::Calibration &c = id5100::Radio::instance().calibration();
@@ -691,11 +712,11 @@ void run(char *cmd)
         Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));
         puts5("txpwr ok\r\n");
     } else if (std::strcmp(w0, "micforce") == 0 && w1) {
-        // Drive the HM-207's nine decoded keys by hand (bit n = key n, in
-        // the MIC_UP..MIC_ENT order of mic_keys.h); 0 releases the
-        // override. The bench's labeled key pass and the QEMU harness's
-        // end-to-end mic-key check both use it.
-        micKeys_force(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        // Drive the HM-207's decoded keys by hand (bit n = key n, in the
+        // order of mic_keys.h); 0 releases the override. The bench's
+        // labeled key pass and the QEMU harness's end-to-end mic-key check
+        // both use it.
+        micKeys_force(static_cast<uint32_t>(std::strtoul(w1, nullptr, 0)));
         puts5("micforce ok\r\n");
     } else if (std::strcmp(w0, "micmute") == 0 && w1) {
         // The MICMUTE polarity experiment, live: with the transmitter
