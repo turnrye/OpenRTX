@@ -182,13 +182,13 @@ bool cmdTX(char *args, size_t len)
     if (len != 1)
         return false;
 
-    Radio &radio = Radio::instance();
+    id5100::Radio &radio = id5100::Radio::instance();
     if (args[0] == '0') {
-        radio.ptt(0);
+        radio.transmit(0);
         return true;
     }
     if (args[0] == '1') {
-        radio.ptt(catTxFreq);
+        radio.transmit(catTxFreq);
         return true;
     }
     return false;

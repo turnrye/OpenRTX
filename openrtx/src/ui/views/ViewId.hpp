@@ -35,7 +35,6 @@ enum class ViewId : uint8_t {
     Radio,           ///< Settings > Radio
     M17,             ///< Settings > M17
     Defaults,        ///< Settings > Default Settings
-    EnterBootloader, ///< Settings > Restart into Loader (ID5100 head)
     Channels,        ///< Channel browser
     Contacts,        ///< Contact browser
     Banks,           ///< Bank browser
@@ -46,6 +45,8 @@ enum class ViewId : uint8_t {
     Messages,        ///< Message inbox
     MessageDetail,   ///< One message
     MessageCompose,  ///< Compose form
+    EnterBootloader, ///< Settings > Restart into Loader (ID5100 head); last,
+                     ///< so the ids before it keep their values
     Count,           ///< Number of screens
 };
 

@@ -17,9 +17,8 @@ namespace ortxui
 static constexpr uint8_t LINE_GAP = 6;
 
 /** Height of the prompt line. */
-static constexpr int16_t PROMPT_H = (sizeClass() >= SizeClass::Regular)
-                                       ? 18
-                                       : 14;
+static constexpr int16_t PROMPT_H = (sizeClass() >= SizeClass::Regular) ? 18 :
+                                                                          14;
 
 /** Height of the hint line. */
 static constexpr int16_t HINT_H = 12;

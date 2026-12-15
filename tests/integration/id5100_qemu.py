@@ -664,7 +664,7 @@ class System:
         self.stop = threading.Event()
 
         # The link tap logs the link; sci-log would only add every TDR byte.
-        machine = (f"id5100-rx610,sub-log={OUT}/main_sub{phase}.log,pin-p3=0x83,pin-p8=0x4C,"
+        machine = (f"id5100-rx610,sub-log={OUT}/main_sub{phase}.log,pin-p3=0x83,pin-p8=0x0C,"
                    f"eeprom={eeprom}")
         serial = ["-serial", "null", "-serial", f"tcp::{LINK_PORT},server=on,wait=off"]
         serial += ["-serial", "null"] * 3
