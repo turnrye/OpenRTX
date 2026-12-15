@@ -51,6 +51,14 @@ public:
     void setTx(uint32_t hz);
 
     /**
+     * Write reg 0x19's MICMUTE bit raw (a bench diagnostic: which level
+     * passes the mic is the question under test).
+     *
+     * @param bit: 1 sets the bit, 0 clears it.
+     */
+    void setMicMuteBit(uint8_t bit);
+
+    /**
      * Reg 0x1A b5, DTCS_SEL: the tone ladder's filter switch, set while
      * a CTCSS/DTCS tone is being sent.
      *
@@ -114,6 +122,7 @@ public:
     }
 
 private:
+    uint32_t get32(size_t idx) const;
     void put32(size_t idx, uint32_t v);
 
     uint8_t regs[SUB_REGS];
