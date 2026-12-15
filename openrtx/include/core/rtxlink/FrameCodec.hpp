@@ -11,7 +11,6 @@
 #error This header is C++ only!
 #endif
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -28,6 +27,8 @@ class FrameCodec
 {
 public:
     static constexpr uint8_t SOH = 0x01;
+    static constexpr size_t HEADER_SIZE = 4; ///< SOH, port and length
+    static constexpr size_t CRC_SIZE = 2;
     /// A DAT block: 1024 data bytes, 2 of sequence
     static constexpr size_t MAX_PAYLOAD = 1026;
     /// Longest time from the SOH to the CRC
@@ -43,9 +44,26 @@ public:
     };
 
     /**
-     * Constructor.
+     * Bytes a frame of a given payload length takes, header and CRC included:
+     * the size of each buffer a codec is given.
+     *
+     * @param payload: payload length.
+     * @return frame size.
      */
-    FrameCodec();
+    static constexpr size_t frameSize(const size_t payload)
+    {
+        return HEADER_SIZE + payload + CRC_SIZE;
+    }
+
+    /**
+     * Constructor. Each link sizes its frames: a computer link carries DAT
+     * blocks, a link between two processors of one radio short messages.
+     *
+     * @param rx: buffer of the frame being received, frameSize(maxPayload).
+     * @param tx: buffer of the frame being sent, frameSize(maxPayload).
+     * @param maxPayload: longest payload, at most MAX_PAYLOAD.
+     */
+    FrameCodec(uint8_t *rx, uint8_t *tx, const size_t maxPayload);
 
     /**
      * Destructor.
@@ -57,7 +75,7 @@ public:
      *
      * @param port: service of the frame.
      * @param payload: payload.
-     * @param size: payload length, at most MAX_PAYLOAD.
+     * @param size: payload length, at most the codec's longest payload.
      * @return frame size, zero if the payload is too long.
      */
     size_t encode(const uint8_t port, const uint8_t *payload,
@@ -70,7 +88,7 @@ public:
      */
     const uint8_t *encoded() const
     {
-        return txBuf.data();
+        return txBuf;
     }
 
     /**
@@ -126,6 +144,17 @@ public:
      */
     size_t payloadSize() const;
 
+    /**
+     * Get the number of frames dropped since the codec started: frames failing
+     * their CRC, announcing too long a payload, or taking too long.
+     *
+     * @return dropped frames.
+     */
+    uint32_t dropped() const
+    {
+        return drops;
+    }
+
 private:
     /**
      * Drop the bytes held up to the next SOH found from a position: the
@@ -153,15 +182,13 @@ private:
      */
     void dropReady(const long long now);
 
-    static constexpr size_t HEADER_SIZE = 4; ///< SOH, port and length
-    static constexpr size_t CRC_SIZE = 2;
-    static constexpr size_t MAX_SIZE = HEADER_SIZE + MAX_PAYLOAD + CRC_SIZE;
-
-    long long start;                     ///< Time the SOH of the frame arrived
-    size_t len;                          ///< Bytes of the frame received so far
-    size_t ready;                        ///< Frame read, dropped next
-    std::array<uint8_t, MAX_SIZE> rxBuf; ///< Frame being received
-    std::array<uint8_t, MAX_SIZE> txBuf; ///< Frame being sent
+    uint8_t *const rxBuf;    ///< Frame being received
+    uint8_t *const txBuf;    ///< Frame being sent
+    const size_t maxPayload; ///< Longest payload of this link
+    long long start;         ///< Time the SOH of the frame arrived
+    size_t len;              ///< Bytes of the frame received so far
+    size_t ready;            ///< Frame read, dropped next
+    uint32_t drops;          ///< Frames dropped
 };
 
 } // namespace rtxlink

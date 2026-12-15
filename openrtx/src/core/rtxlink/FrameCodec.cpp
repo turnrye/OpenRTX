@@ -16,7 +16,6 @@ constexpr size_t FrameCodec::MAX_PAYLOAD;
 constexpr long long FrameCodec::TIMEOUT_MS;
 constexpr size_t FrameCodec::HEADER_SIZE;
 constexpr size_t FrameCodec::CRC_SIZE;
-constexpr size_t FrameCodec::MAX_SIZE;
 
 /**
  * Get the payload length a frame announces.
@@ -29,7 +28,9 @@ static size_t payloadLen(const uint8_t *frame)
     return frame[2] | (frame[3] << 8);
 }
 
-FrameCodec::FrameCodec() : start(0)
+FrameCodec::FrameCodec(uint8_t *rx, uint8_t *tx, const size_t maxPayload) :
+    rxBuf(rx), txBuf(tx), maxPayload(std::min(maxPayload, MAX_PAYLOAD)),
+    start(0), drops(0)
 {
     reset();
 }
@@ -41,7 +42,7 @@ FrameCodec::~FrameCodec()
 size_t FrameCodec::encode(const uint8_t port, const uint8_t *payload,
                           const size_t size)
 {
-    if (size > MAX_PAYLOAD)
+    if (size > maxPayload)
         return 0;
 
     txBuf[0] = SOH;
@@ -66,18 +67,18 @@ void FrameCodec::reset()
 
 void FrameCodec::resync(const size_t from, const long long now)
 {
-    auto end = rxBuf.begin() + len;
-    auto soh = end;
+    uint8_t *end = rxBuf + len;
+    uint8_t *soh = end;
 
     if (len > from)
-        soh = std::find(rxBuf.begin() + from, end, SOH);
+        soh = std::find(rxBuf + from, end, SOH);
 
     if (soh == end) {
         len = 0;
         return;
     }
 
-    len = std::copy(soh, end, rxBuf.begin()) - rxBuf.begin();
+    len = std::copy(soh, end, rxBuf) - rxBuf;
     start = now;
 }
 
@@ -92,10 +93,11 @@ bool FrameCodec::check(const long long now)
         if (len < HEADER_SIZE)
             return false;
 
-        size_t plen = payloadLen(rxBuf.data());
-        size_t total = HEADER_SIZE + plen + CRC_SIZE;
+        size_t plen = payloadLen(rxBuf);
+        size_t total = frameSize(plen);
 
-        if (plen > MAX_PAYLOAD) {
+        if (plen > maxPayload) {
+            drops++;
             resync(1, now);
             continue;
         }
@@ -109,6 +111,7 @@ bool FrameCodec::check(const long long now)
             return true;
         }
 
+        drops++;
         resync(1, now);
     }
 
@@ -120,9 +123,9 @@ void FrameCodec::dropReady(const long long now)
     if (ready == 0)
         return;
 
-    auto end = rxBuf.begin() + len;
+    uint8_t *end = rxBuf + len;
 
-    len = std::copy(rxBuf.begin() + ready, end, rxBuf.begin()) - rxBuf.begin();
+    len = std::copy(rxBuf + ready, end, rxBuf) - rxBuf;
     ready = 0;
     start = now;
 }
@@ -132,8 +135,10 @@ bool FrameCodec::push(const uint8_t byte, const long long now)
     dropReady(now);
 
     // A frame which takes too long is discarded
-    if ((len > 0) && ((now - start) > TIMEOUT_MS))
+    if ((len > 0) && ((now - start) > TIMEOUT_MS)) {
+        drops++;
         len = 0;
+    }
 
     if (len == 0) {
         if (byte != SOH)
@@ -156,5 +161,5 @@ bool FrameCodec::next(const long long now)
 
 size_t FrameCodec::payloadSize() const
 {
-    return payloadLen(rxBuf.data());
+    return payloadLen(rxBuf);
 }
