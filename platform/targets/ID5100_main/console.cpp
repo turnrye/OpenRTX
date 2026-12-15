@@ -133,6 +133,18 @@ Receiver *pick(const char *s)
     return nullptr;
 }
 
+/** The last key-up: the TX band's PLL lock, the LO modes, the expanders. */
+void txDiag()
+{
+    const Radio::TxAttempt &a = Radio::instance().lastTx();
+    char out[96];
+    snprintf(out, sizeof(out),
+             "tx %lu %s after %u ms P8=%02X sub17=%02X exp %02X %02X %02X\r\n",
+             static_cast<unsigned long>(a.hz), a.locked ? "locked" : "UNLOCKED",
+             a.waitedMs, a.p8, a.sub17, a.exp[0], a.exp[1], a.exp[2]);
+    puts5(out);
+}
+
 void status()
 {
     char out[96];
@@ -717,6 +729,8 @@ void run(char *cmd)
         enterBootloader();
     else if (std::strcmp(w0, "st") == 0)
         status();
+    else if (std::strcmp(w0, "txd") == 0)
+        txDiag();
     else if (std::strcmp(w0, "cal") == 0) {
         // The TX-relevant calibration bytes: the APC power bytes and the
         // FM deviation/balance tables the key-up writes feed the SC-1445

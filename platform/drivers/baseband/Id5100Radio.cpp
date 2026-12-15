@@ -32,9 +32,12 @@ constexpr uint8_t P8_L_UNLK = 0x08; // P83, low = PLL A unlocked
 constexpr uint8_t P8_R_UNLK = 0x04; // P82
 constexpr unsigned AN_L_RSSI = 13;
 constexpr unsigned AN_R_RSSI = 2;
-constexpr uint8_t SQL_DEBOUNCE = 3;    // polls of 10 ms
-constexpr long long SUB_BOOT_MS = 150; // SUB init time after reset release
-constexpr long long SUB_INIT_MS = 400; // after the ping, as stock leaves
+constexpr uint8_t SQL_DEBOUNCE = 3;      // polls of 10 ms
+constexpr long long SUB_BOOT_MS = 150;   // SUB init time after reset release
+constexpr long long SUB_INIT_MS = 400;   // after the ping, as stock leaves
+constexpr unsigned TX_LOCK_MS = 35;      // stock's wait before SCTXS
+constexpr unsigned TX_LOCK_MAX_MS = 150; // then polled for the lock up to
+constexpr unsigned TX_LOCK_POLL_MS = 5;
 
 // Calibration block offsets (from the start of the block at 0x3FB80)
 constexpr uint16_t CAL_TRIM = 0x000;
@@ -518,9 +521,22 @@ bool Radio::transmit(uint32_t hz)
         sub.setTx(hz);
         sub.setTxMode(true);
         apply();
-        sleepFor(0, 35);
         uint8_t unlk = (hz < 400000000) ? P8_L_UNLK : P8_R_UNLK;
-        if ((PORT_PORT(8) & unlk) == 0) {
+        unsigned waited = TX_LOCK_MS;
+        sleepFor(0, TX_LOCK_MS);
+        while (((PORT_PORT(8) & unlk) == 0) && (waited < TX_LOCK_MAX_MS)) {
+            sleepFor(0, TX_LOCK_POLL_MS);
+            waited += TX_LOCK_POLL_MS;
+        }
+
+        TxAttempt &a = txAttempt;
+        a.hz = hz;
+        a.sub17 = sub.reg(0x17);
+        std::memcpy(a.exp, expWord, sizeof(a.exp));
+        a.p8 = PORT_PORT(8);
+        a.waitedMs = static_cast<uint8_t>(waited);
+        a.locked = (a.p8 & unlk) != 0;
+        if (!a.locked) {
             ok = false; // PLL not locked: stay in receive
         } else {
             unsigned b = (hz < 400000000) ? 0 : 1;
