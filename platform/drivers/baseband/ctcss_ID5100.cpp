@@ -88,6 +88,9 @@ void ctcss_txStart(uint16_t deciHz)
         return;
     toneIdx = 0;
     toneOn = true;
+    /* The D/A starts in module stop (MSTPCRA bit 19): release it before
+     * any register write, as the mic's decoder does for the TPU. */
+    SYSTEM_MSTPCRA &= ~(1u << 19);
     DA_DADPR = 0; /* the data padded at the LSB end */
     DA_DACR |= DACR_DAOE0 | DACR_DAE;
     DA_DADR0 = static_cast<uint16_t>(TONE_SINE[0]) << 6;
