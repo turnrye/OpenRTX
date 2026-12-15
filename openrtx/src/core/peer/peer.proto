@@ -1,0 +1,235 @@
+// SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Messages between the processors of one radio running OpenRTX (core/peer).
+// Every field is optional: a delta carries only what changed, and a field a
+// receiver does not know is skipped. Field numbers are never reused.
+//
+// Regenerate the C code with scripts/gen_peer_proto.sh after any change.
+syntax = "proto2";
+
+// ---------------------------------------------------------------------------
+// Link control (port 0x10)
+
+enum Role {
+    ROLE_NONE  = 0;
+    ROLE_RADIO = 1; // Holds the radio and masters the state
+    ROLE_UI    = 2; // Shows the state and proposes changes
+}
+
+message Hello {
+    optional uint32 proto_version = 1;
+    optional Role   role          = 2;
+    optional uint32 peer_id       = 3; // The UI's identity, keys its storage
+    optional uint32 capabilities  = 4; // Bit n: port 0x10 + n is spoken
+}
+
+message HelloAck {
+    optional uint32 proto_version = 1;
+    optional uint32 epoch         = 2; // Random at the radio's boot
+    optional uint32 capabilities  = 3;
+    optional bool   remote_tx     = 4; // This link may key the transmitter
+    optional bool   front         = 5; // This UI receives the radio's events
+    optional uint32 origin        = 6; // How this UI's changes are marked
+}
+
+message Pong {
+    optional uint32 uptime_ms = 1;
+    optional uint32 dropped   = 2; // Frames dropped by the answering end
+}
+
+message LinkMsg {
+    oneof msg {
+        Hello    hello     = 1;
+        HelloAck hello_ack = 2;
+        bool     ping      = 3;
+        Pong     pong      = 4;
+        bool     power_off = 5; // Radio: about to lose power
+        bool     shutdown  = 6; // UI: settings saved, ready for power off
+    }
+}
+
+// ---------------------------------------------------------------------------
+// State groups (port 0x11)
+
+// state_t: the tuning part
+message Tuning {
+    optional uint32 tuner_mode    = 1;
+    optional uint32 channel_index = 2;
+    optional bool   bank_enabled  = 3;
+    optional uint32 bank          = 4;
+    optional uint32 step_index    = 5;
+    optional bool   tone_enabled  = 6;
+    optional bool   ptt_disable   = 7;
+    optional bool   emergency     = 8;
+}
+
+// channel_t, the union of mode information flattened
+message Channel {
+    optional uint32 mode          = 1;
+    optional uint32 bandwidth     = 2;
+    optional bool   rx_only       = 3;
+    optional uint32 m17_can       = 4;
+    optional uint32 power_mw      = 5;
+    optional uint32 rx_frequency  = 6;
+    optional uint32 tx_frequency  = 7;
+    optional uint32 scan_list     = 8;
+    optional uint32 group_list    = 9;
+    optional string name          = 10;
+    optional string descr         = 11;
+    optional sint32 lat_int       = 12;
+    optional uint32 lat_dec       = 13;
+    optional sint32 lon_int       = 14;
+    optional uint32 lon_dec       = 15;
+    optional uint32 altitude      = 16;
+    optional bool   fm_rx_tone_en = 17;
+    optional uint32 fm_rx_tone    = 18;
+    optional bool   fm_tx_tone_en = 19;
+    optional uint32 fm_tx_tone    = 20;
+    optional string m17_dest      = 21;
+    optional string m17_meta_text = 22;
+    optional uint32 sql_level     = 23;
+    optional uint32 dmr_rx_cc     = 24;
+    optional uint32 dmr_tx_cc     = 25;
+    optional uint32 dmr_timeslot  = 26;
+    optional uint32 dmr_contact   = 27;
+    optional uint32 m17_mode      = 28;
+    optional uint32 m17_encr      = 29;
+    optional uint32 m17_gps_mode  = 30;
+    optional uint32 m17_contact   = 31;
+}
+
+// struct settings: the part that belongs to the radio, not to a screen
+message Settings {
+    optional string callsign     = 1;
+    optional uint32 vox_level    = 2;
+    optional bool   m17_can_rx   = 3;
+    optional bool   refl_enabled = 4;
+    optional string refl_host    = 5;
+    optional uint32 refl_module  = 6;
+}
+
+enum StateKind {
+    STATE_DELTA    = 0; // Radio to UIs: what changed
+    STATE_FULL     = 1; // Radio to a UI: the whole group
+    STATE_PROPOSAL = 2; // UI to radio: a change
+    STATE_REFUSED  = 3; // Radio to a UI: its proposal was stale
+    STATE_SYNC_REQ = 4; // UI to radio: the versions it holds
+}
+
+message Versions {
+    optional uint32 tuning   = 1;
+    optional uint32 channel  = 2;
+    optional uint32 vfo      = 3;
+    optional uint32 settings = 4;
+}
+
+message StateMsg {
+    optional StateKind kind = 1;
+    oneof group {
+        Tuning   tuning   = 2;
+        Channel  channel  = 3;
+        Channel  vfo      = 4;
+        Settings settings = 5;
+        Versions versions = 6; // STATE_SYNC_REQ
+    }
+    optional uint32 version      = 7;  // The group's version after it
+    optional uint32 base_version = 8;  // A proposal: the version it saw
+    optional uint32 seq          = 9;  // The proposing UI's sequence
+    optional uint32 origin       = 10; // The link a change came from
+}
+
+// ---------------------------------------------------------------------------
+// Values (port 0x12): readings and controls, latest wins
+
+message Time {
+    optional uint32 hour   = 1;
+    optional uint32 minute = 2;
+    optional uint32 second = 3;
+    optional uint32 day    = 4;
+    optional uint32 date   = 5;
+    optional uint32 month  = 6;
+    optional uint32 year   = 7;
+}
+
+message Values {
+    // Radio to UIs
+    optional sint32 rssi       = 1;  // dBm
+    optional uint32 op_status  = 2;  // rtxStatus_t.opStatus
+    optional bool   squelch    = 3;
+    optional bool   lsf_ok     = 4;
+    optional uint32 vbat_mv    = 5;
+    optional uint32 mic_level  = 6;
+    optional bool   ptt        = 7;
+    optional Time   time       = 8;
+    optional uint32 volume     = 9;  // The volume the radio plays at
+    optional string m17_dst    = 10;
+    optional string m17_src    = 11;
+    optional string m17_link   = 12;
+    optional string m17_refl   = 13;
+    optional string m17_meta   = 14;
+    optional uint32 refl_state = 15;
+    // UI to radio
+    optional uint32 knob_vol   = 20; // A UI's controls, 0-255
+    optional uint32 knob_vol_b = 21;
+    optional uint32 knob_sql   = 22;
+    optional uint32 knob_sql_b = 23;
+    optional Time   set_time   = 24; // Set the radio's clock
+}
+
+// ---------------------------------------------------------------------------
+// Events (port 0x13): keys of a processor without a UI, to the front UI
+
+message KeyState {
+    optional uint32 source = 1; // Which device of the radio
+    optional uint32 held   = 2; // OpenRTX key codes held now
+}
+
+// ---------------------------------------------------------------------------
+// Store (port 0x14): the codeplug and a UI's own settings area on the radio
+
+enum StoreStatus {
+    STORE_OK          = 0;
+    STORE_NOT_FOUND   = 1;
+    STORE_NOT_INIT    = 2;
+    STORE_BAD_REQUEST = 3;
+    STORE_IO_ERROR    = 4;
+    STORE_FULL        = 5;
+}
+
+enum StoreKind {
+    KIND_NVM     = 0; // The UI's settings area
+    KIND_CHANNEL = 1;
+    KIND_CONTACT = 2;
+    KIND_BANK    = 3;
+    KIND_INFO    = 4;
+}
+
+message StoreMsg {
+    oneof msg {
+        StoreReq    read   = 1; // UI: send me this
+        StoreReq    write  = 2; // UI: keep this
+        StoreReply  reply  = 3; // Radio: the record, or the result
+        StoreState  state  = 4; // Radio: every second and on change
+    }
+}
+
+message StoreReq {
+    optional StoreKind kind   = 1;
+    optional uint32    index  = 2; // A record's index, or the area's offset
+    optional uint32    length = 3; // Bytes of the area to read
+    optional bytes     data   = 4; // A record (codeplug v0.2 layout) or area bytes
+}
+
+message StoreReply {
+    optional StoreStatus status = 1;
+    optional StoreKind   kind   = 2;
+    optional uint32      index  = 3;
+    optional bytes       data   = 4;
+}
+
+message StoreState {
+    optional uint32 state   = 1; // 0 ok, 1 not initialised, 2 unsupported, 3 failed
+    optional uint32 cps_gen = 2; // Changes whenever the codeplug changes
+}

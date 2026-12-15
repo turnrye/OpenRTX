@@ -12,6 +12,13 @@ SPDX-License-Identifier = "GPL-2.0-or-later"
 SPDX-FileCopyrightText = "Terraneo Federico"
 precedence = "override"
 
+# nanopb's code generated from openrtx/src/core/peer/peer.proto
+[[annotations]]
+path = "openrtx/src/core/peer/peer.pb.*"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-FileCopyrightText = "Copyright 2020-2026 OpenRTX Contributors"
+precedence = "override"
+
 # The text font blobs embed Ubuntu glyphs (text) and FontAwesome glyphs (icons).
 [[annotations]]
 path = "openrtx/fonts/ubuntu_*.bin"
