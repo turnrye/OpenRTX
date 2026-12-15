@@ -20,6 +20,14 @@ miosix_def = {'DONT_USE_CMSIS_INIT'       : '',
               '_POSIX_PRIORITY_SCHEDULING': ''}
 
 ##
+## ARM Cortex M3
+##
+miosix_cm3_inc = miosix_inc + ['lib/miosix-kernel/miosix/arch/cortexM3']
+miosix_cm3_src = miosix_src + ['lib/miosix-kernel/miosix/arch/cortexM3/portability.cpp',
+                               'lib/miosix-kernel/miosix/arch/common/core/interrupts_cortexMx.cpp']
+miosix_cm3_def = miosix_def + {'_ARCH_CORTEXM3' : ''}
+
+##
 ## ARM Cortex M4
 ##
 miosix_cm4f_inc = miosix_inc + ['lib/miosix-kernel/miosix/arch/cortexM4F']
@@ -37,3 +45,11 @@ miosix_cm7_src = miosix_src + ['lib/miosix-kernel/miosix/arch/cortexM7/portabili
                                'lib/miosix-kernel/miosix/arch/common/core/mpu_cortexMx.cpp',
                                'lib/miosix-kernel/miosix/arch/common/core/interrupts_cortexMx.cpp']
 miosix_cm7_def = miosix_def + {'_ARCH_CORTEXM7' : ''}
+
+##
+## Renesas RX610 (RXv1), big-endian data
+##
+miosix_rx610_inc = miosix_inc + ['lib/miosix-kernel/miosix/arch/rx610']
+miosix_rx610_src = miosix_src + ['lib/miosix-kernel/miosix/arch/rx610/portability.cpp',
+                                 'lib/miosix-kernel/miosix/arch/common/core/interrupts_rx.cpp']
+miosix_rx610_def = miosix_def + {'_ARCH_RX610' : ''}

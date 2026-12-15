@@ -158,3 +158,9 @@ path = [
 ]
 SPDX-License-Identifier = "GPL-2.0-or-later"
 SPDX-FileCopyrightText = "Roger VK3KYY"
+
+[[annotations]]
+path = "platform/mcu/CMSIS/Device/ST/STM32F1xx/**/*"
+precedence = "aggregate"
+SPDX-License-Identifier = "Apache-2.0"
+SPDX-FileCopyrightText = "2017-2021 STMicroelectronics"

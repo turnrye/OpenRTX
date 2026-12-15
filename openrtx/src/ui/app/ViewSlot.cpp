@@ -81,6 +81,11 @@ static constexpr Builder BUILDERS[] = {
     { ViewId::MessageDetail, nullptr },
     { ViewId::MessageCompose, nullptr },
 #endif
+#ifdef PLATFORM_ID5100_HEAD
+    { ViewId::EnterBootloader, make<LoaderView> },
+#else
+    { ViewId::EnterBootloader, nullptr },
+#endif
 };
 
 /**

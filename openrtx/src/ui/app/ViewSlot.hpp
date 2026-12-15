@@ -29,6 +29,7 @@
 #include "views/RadioView.hpp"
 #include "views/M17View.hpp"
 #include "views/DefaultsView.hpp"
+#include "views/LoaderView.hpp"
 #include "views/ChannelsView.hpp"
 #include "views/ContactsView.hpp"
 #include "views/BanksView.hpp"
@@ -67,6 +68,7 @@ public:
         sizeof(M17View),
 #endif
         sizeof(DefaultsView),
+        sizeof(LoaderView),
         sizeof(ChannelsView),
         sizeof(ContactsView),
         sizeof(BanksView),

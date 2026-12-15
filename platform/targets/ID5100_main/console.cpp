@@ -1,0 +1,843 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The [DATA] port (SCI5, 38400 8N1) of the ID-5100 main unit:
+ *
+ * - Stock updater: the bytes 34 84 00 hand over to the boot block's loader
+ *   (0xFFFFC7AE) from the receive interrupt, as the stock firmware does, so
+ *   the PC update tool can always reflash the radio.
+ * - Debug console, one command per line, to drive both receivers without
+ *   the head UI:
+ *     a|b <hz>              tune receiver A or B
+ *     a|b off               switch it off
+ *     sql a|b <0-255>       squelch knob
+ *     vol a|b <0-255>       volume knob
+ *     bw a|b n|w            narrow (12.5 kHz) or wide (25 kHz)
+ *     audio a|b on|off      audio path gate
+ *     bkeep on|off          keep band B's rail and VCOs on while parked (stock does)
+ *     st                    receiver status
+ *     time [YY MM DD hh mm ss]   read or set the RTC
+ *     eest                  settings/codeplug store state
+ *     eedump [addr len]     EEPROM backup, binary with a CRC-32 (README)
+ *     eerestore             EEPROM restore, hex lines (README)
+ *     eeinit [force]        write an empty OpenRTX area, after an eedump
+ *     memdump rom|dflash [off len]  on-chip flash, same framing as eedump
+ *     dsp                   DSP link status: bring-up, frames, counters
+ *     dsp reset            re-run the DSP bring-up (the bench tool)
+ *     beep [0-9]            the stock beep, at an announcer level
+ */
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "console.h"
+#include "interfaces/platform.h"
+#include "link_main.h"
+#include "hwconfig.h"
+#include "sci_rx610.h"
+extern "C" {
+#include "peripherals/rtc.h"
+}
+#include "Id5100Radio.hpp"
+#include "Id5100Bus.hpp"
+#include "M24M02.h"
+#include "adc_rx610.h"
+
+/**
+ * The startup.S recovery hook: set to "LOAD" and reset to enter Icom's
+ * update loader instead of booting the app (see _PowerON_Reset).
+ */
+extern "C" uint32_t recovery_request; /* the ELF symbol: _recovery_request */
+
+void enterBootloader()
+{
+    // The WDT registers are write-protected; each write goes through its
+    // key window (manual 19.5.1): WINB with 5Ah for the RSTCSR's RSTE bit,
+    // WINA with A5h for TCSR. TMS|TME starts the watchdog; TCNT overflows
+    // in a few milliseconds and the RSTE-enabled overflow resets the chip.
+    *(volatile uint16_t *)0x00008802Au = 0x5A40u; /* RSTE = 1 */
+    recovery_request = 0x4C4F4144u;               /* "LOAD" */
+    *(volatile uint16_t *)0x000088028u = 0xA5F8u; /* TMS|TME|CKS=0 */
+    for (;;) {
+    } /* the reset comes; nothing answers after this point */
+}
+extern "C" {
+#include "mic_keys.h"
+#include "dsp_host.h"
+}
+#include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
+#include "interfaces/arch_registers.h"
+#include "store.h"
+extern "C" {
+#include "id5100_link.h"
+}
+
+using namespace id5100;
+
+void puts5(const char *s)
+{
+    while (*s)
+        sci_putc(UPDATE_SCI, static_cast<uint8_t>(*s++));
+}
+
+namespace
+{
+
+constexpr uintptr_t BOOT_LOADER_CORE = 0xFFFFC7AE;
+
+constexpr uint32_t DUMP_CHUNK = 128; // per poll, so the link keeps going
+constexpr size_t LINE_DATA = 64;     // eerestore bytes per line
+
+uint32_t window;          // last three bytes, for the updater sequence
+volatile bool relayAsked; // 34 84 02 seen: link_run relays [DATA] to the head
+char line[160];
+size_t lineLen;
+
+// eedump in progress, sent a chunk per console_poll()
+bool dumping;
+uint32_t dumpAddr;
+uint32_t dumpEnd;
+uint32_t dumpCrc;
+bool dumpFull;
+bool dumped;                     // a whole-EEPROM eedump finished this session
+const volatile uint8_t *dumpMem; // memdump: on-chip flash, else EEPROM
+bool dumpDflash;                 // memdump dflash: DFLRE to restore at the end
+
+// On-chip flash for memdump (R01UH0032EJ0120 §26, §27). Named regions only:
+// an arbitrary address could be an I/O register that a read disturbs.
+constexpr uintptr_t ROM_START = 0xFFF00000;
+constexpr uint32_t ROM_SIZE = 0x100000;
+constexpr uintptr_t DFLASH_START = 0x00100000;
+constexpr uint32_t DFLASH_SIZE = 0x8000;
+// DFLRE (§27.2.4): reads of data blocks DB0-DB3 are off after reset; a word
+// write with key 2Dh in the upper byte sets them.
+volatile uint16_t *const DFLRE =
+    reinterpret_cast<volatile uint16_t *>(0x007FC440);
+constexpr uint16_t DFLRE_ALL = 0x2D0F;
+constexpr uint16_t DFLRE_NONE = 0x2D00;
+
+bool restoring; // eerestore: lines are W/END
+uint32_t restoreWritten;
+uint32_t restoreSkipped;
+
+Receiver *pick(const char *s)
+{
+    if (s == nullptr)
+        return nullptr;
+    if (s[0] == 'a')
+        return &Radio::instance().receiver(Band::A);
+    if (s[0] == 'b')
+        return &Radio::instance().receiver(Band::B);
+    return nullptr;
+}
+
+void status()
+{
+    char out[96];
+    const char name[2] = { 'A', 'B' };
+    for (int i = 0; i < 2; i++) {
+        Receiver &r = Radio::instance().receiver(i == 0 ? Band::A : Band::B);
+        std::snprintf(out, sizeof(out), "%c %lu sql=%s rssi=%d\r\n", name[i],
+                      static_cast<unsigned long>(r.frequency()),
+                      r.squelchOpen() ? "open" : "closed", r.rssi());
+        puts5(out);
+    }
+
+    Radio &radio = Radio::instance();
+    const uint8_t *e = radio.expanderWord();
+    std::snprintf(out, sizeof(out),
+                  "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s\r\n", e[0], e[1],
+                  e[2], radio.squelchThreshold(Band::A),
+                  radio.squelchThreshold(Band::B),
+                  radio.calibrated() ? "eeprom" : "default");
+    puts5(out);
+
+    // Raw inputs: RSSI A/D (AN13 A, AN2 B, 8-bit), P3 (P31 L_SQL, P37 R_SQL,
+    // high = noise), P8 (P83 L_UNLK, P82 R_UNLK, low = unlocked),
+    // PH (PH6 SCACK), SUB frames sent / not acknowledged
+    std::snprintf(out, sizeof(out),
+                  "raw rssiA=%d rssiB=%d P3=%02X P8=%02X PH=%02X sub=%u/%u\r\n",
+                  adc_rx610_read(13) >> 2, adc_rx610_read(2) >> 2, PORT_PORT(3),
+                  PORT_PORT(8), PORT_PORT(PH), radio.subFramesSent(),
+                  radio.subFramesFailed());
+    puts5(out);
+}
+
+/** CRC-32 (ISO-HDLC, as zlib), reflected, one byte at a time. */
+uint32_t crc32(uint32_t crc, const uint8_t *p, size_t n)
+{
+    crc = ~crc;
+    while (n--) {
+        crc ^= *p++;
+        for (int i = 0; i < 8; i++)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+
+    return ~crc;
+}
+
+int hexNibble(char c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    return -1;
+}
+
+/** Parse exactly n hex digits. */
+bool hexValue(const char *s, size_t n, uint32_t *v)
+{
+    *v = 0;
+    for (size_t i = 0; i < n; i++) {
+        int d = hexNibble(s[i]);
+        if (d < 0)
+            return false;
+        *v = (*v << 4) | static_cast<uint32_t>(d);
+    }
+
+    return true;
+}
+
+void putsf(const char *fmt, unsigned long a, unsigned long b = 0,
+           unsigned long c = 0)
+{
+    char out[64];
+    std::snprintf(out, sizeof(out), fmt, a, b, c);
+    puts5(out);
+}
+
+/** eedump [addr len]: start the dump, console_poll() sends it. */
+void dumpCmd(char *args)
+{
+    unsigned long addr = 0;
+    unsigned long len = M24M02_SIZE;
+    if (args[0] != '\0' && std::sscanf(args, "%lx %lx", &addr, &len) != 2) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (addr >= M24M02_SIZE || len == 0 || len > M24M02_SIZE - addr) {
+        puts5("?\r\n");
+        return;
+    }
+
+    putsf("EEDUMP %05lX %05lX\r\n", addr, len);
+    dumping = true;
+    dumpAddr = addr;
+    dumpEnd = addr + len;
+    dumpCrc = 0;
+    dumpFull = (addr == 0 && len == M24M02_SIZE);
+    dumpMem = nullptr;
+    dumpDflash = false;
+}
+
+/** memdump rom|dflash [off len]: read-only, console_poll() sends it. */
+void memdumpCmd(char *args)
+{
+    uintptr_t base;
+    uint32_t size;
+    bool dflash = false;
+    char *rest;
+    if (std::strncmp(args, "rom", 3) == 0
+        && (args[3] == '\0' || args[3] == ' ')) {
+        base = ROM_START;
+        size = ROM_SIZE;
+        rest = args + 3;
+    } else if (std::strncmp(args, "dflash", 6) == 0
+               && (args[6] == '\0' || args[6] == ' ')) {
+        base = DFLASH_START;
+        size = DFLASH_SIZE;
+        dflash = true;
+        rest = args + 6;
+    } else {
+        puts5("?\r\n");
+        return;
+    }
+
+    unsigned long off = 0;
+    unsigned long len = size;
+    if (rest[0] != '\0' && std::sscanf(rest, "%lx %lx", &off, &len) != 2) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (off >= size || len == 0 || len > size - off) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (dflash)
+        *DFLRE = DFLRE_ALL;
+
+    putsf("MEMDUMP %08lX %05lX\r\n", base + off, len);
+    dumping = true;
+    dumpAddr = base + off;
+    dumpEnd = base + off + len;
+    dumpCrc = 0;
+    dumpFull = false;
+    dumpMem = reinterpret_cast<const volatile uint8_t *>(base);
+    dumpDflash = dflash;
+}
+
+/** One chunk of the dump; a read failure ends it with a bad CRC line. */
+void dumpChunk()
+{
+    static uint8_t buf[DUMP_CHUNK];
+    uint32_t n = dumpEnd - dumpAddr;
+    if (n > DUMP_CHUNK)
+        n = DUMP_CHUNK;
+
+    if (dumpMem != nullptr) {
+        // dumpAddr is the CPU address; dumpMem is the region's base
+        uintptr_t base = reinterpret_cast<uintptr_t>(dumpMem);
+        for (uint32_t i = 0; i < n; i++)
+            buf[i] = dumpMem[dumpAddr - base + i];
+    } else if (id5100::eepromRead(dumpAddr, buf, n) < 0) {
+        dumping = false;
+        puts5("\r\nEEDUMP ERR IO\r\n");
+        return;
+    }
+
+    dumpCrc = crc32(dumpCrc, buf, n);
+    for (uint32_t i = 0; i < n; i++)
+        sci_putc(UPDATE_SCI, buf[i]);
+
+    dumpAddr += n;
+    if (dumpAddr == dumpEnd) {
+        dumping = false;
+        if (dumpDflash) {
+            *DFLRE = DFLRE_NONE;
+            dumpDflash = false;
+        }
+        putsf(dumpMem != nullptr ? "MEMDUMP CRC32 %08lX\r\n" :
+                                   "EEDUMP CRC32 %08lX\r\n",
+              dumpCrc);
+        if (dumpFull)
+            dumped = true;
+    }
+}
+
+/**
+ * One eerestore line: "W AAAAA <hex data> CCCC" (CRC-16/CCITT-FALSE of the
+ * data) or "END". Calibration lines are skipped, unchanged lines not
+ * rewritten.
+ */
+void restoreLine(char *l)
+{
+    if (std::strcmp(l, "END") == 0) {
+        restoring = false;
+        store_reload();
+        putsf("EERESTORE DONE %lu %lu\r\n", restoreWritten, restoreSkipped);
+        return;
+    }
+
+    size_t len = std::strlen(l);
+    uint32_t addr;
+    uint32_t crc;
+    if (len < 15 || l[0] != 'W' || l[1] != ' ' || l[7] != ' '
+        || l[len - 5] != ' ' || !hexValue(&l[2], 5, &addr)
+        || !hexValue(&l[len - 4], 4, &crc)) {
+        puts5("ERR FORMAT\r\n");
+        return;
+    }
+
+    size_t hex = len - 13;
+    uint8_t data[LINE_DATA];
+    uint8_t old[LINE_DATA];
+    size_t n = hex / 2;
+    bool ok = (hex % 2 == 0) && n > 0 && n <= LINE_DATA;
+    for (size_t i = 0; ok && i < n; i++) {
+        uint32_t v;
+        ok = hexValue(&l[8 + 2 * i], 2, &v);
+        data[i] = static_cast<uint8_t>(v);
+    }
+
+    if (!ok) {
+        putsf("ERR %05lX FORMAT\r\n", addr);
+        return;
+    }
+
+    if (link_crc16(data, n) != crc) {
+        putsf("ERR %05lX CRC\r\n", addr);
+        return;
+    }
+
+    if (addr >= M24M02_SIZE || n > M24M02_SIZE - addr) {
+        putsf("ERR %05lX ADDR\r\n", addr);
+        return;
+    }
+
+    // Icom's calibration is never written, whatever the backup holds
+    if (addr >= M24M02_PROT_START) {
+        restoreSkipped++;
+        putsf("SKIP %05lX\r\n", addr);
+        return;
+    }
+
+    if (addr + n > M24M02_PROT_START) {
+        putsf("ERR %05lX ADDR\r\n", addr);
+        return;
+    }
+
+    if (id5100::eepromRead(addr, old, n) == 0
+        && std::memcmp(old, data, n) == 0) {
+        putsf("OK %05lX\r\n", addr);
+        return;
+    }
+
+    if (id5100::eepromWrite(addr, data, n) < 0
+        || id5100::eepromRead(addr, old, n) < 0
+        || std::memcmp(old, data, n) != 0) {
+        putsf("ERR %05lX IO\r\n", addr);
+        return;
+    }
+
+    restoreWritten++;
+    putsf("OK %05lX\r\n", addr);
+}
+
+void eeinitCmd(char *args)
+{
+    bool force = std::strcmp(args, " force") == 0;
+    if (!dumped && !force) {
+        puts5("EEINIT ERR run eedump first, or eeinit force\r\n");
+        return;
+    }
+
+    int ret = store_format();
+    if (ret < 0)
+        putsf("EEINIT ERR %lu\r\n", static_cast<unsigned long>(-ret));
+    else
+        puts5("EEINIT OK\r\n");
+}
+
+void storeStatus()
+{
+    static const char *const names[] = { "ok", "not-initialised", "unsupported",
+                                         "failed" };
+    uint8_t body[LINK_STORE_RESULT_LEN + LINK_CPS_INFO_LEN];
+    struct link_cps_info i = {};
+    store_cpsRead(LINK_CPS_INFO, 0, body);
+    link_unpack_cps_info(&body[LINK_STORE_RESULT_LEN], LINK_CPS_INFO_LEN, &i);
+
+    uint8_t st = store_state();
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "store %s gen %u ch %u ct %u b %u dumped %s\r\n",
+                  st < 4 ? names[st] : "?", store_gen(), i.ch_count, i.ct_count,
+                  i.b_count, dumped ? "yes" : "no");
+    puts5(out);
+}
+
+void timeCmd(char *args)
+{
+    int v[6];
+    if (std::sscanf(args, "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3],
+                    &v[4], &v[5])
+        == 6) {
+        datetime_t t = { static_cast<int8_t>(v[3]), static_cast<int8_t>(v[4]),
+                         static_cast<int8_t>(v[5]), 1,
+                         static_cast<int8_t>(v[2]), static_cast<int8_t>(v[1]),
+                         static_cast<uint8_t>(v[0]) };
+        rtc_setTime(t);
+    }
+
+    datetime_t t = rtc_getTime();
+    char out[40];
+    std::snprintf(out, sizeof(out), "time 20%02u-%02d-%02d %02d:%02d:%02d\r\n",
+                  t.year, t.month, t.date, t.hour, t.minute, t.second);
+    puts5(out);
+}
+
+/** dsp [reset]: the DSP link's bring-up state, live pins and counters. */
+void dspCmd(char *args)
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+
+    if (std::strcmp(args, "reset") == 0) {
+        // One thread runs the bring-up (the housekeeping poll), so ask it
+        // and wait for the completion counter.
+        uint16_t before = d.resets;
+        dspHost_requestReset();
+        for (int i = 0; i < 400; i++) { // 2 s at 5 ms steps
+            dspHost_diag(&d);
+            if (d.resets != before)
+                break;
+            sleepFor(0, 5);
+        }
+        char out[48];
+        std::snprintf(out, sizeof(out), "dsp reset %s present=%u ready=%u\r\n",
+                      d.resets != before ? "done" : "timeout", d.present,
+                      d.ready);
+        puts5(out);
+        return;
+    }
+
+    if (args[0] != '\0') {
+        puts5("?\r\n");
+        return;
+    }
+
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "dsp %s ready=%u resets=%u status=%02X "
+                  "last=%02X %02X %02X %02X\r\n",
+                  d.started ? (d.present ? "present" : "absent") : "off",
+                  d.ready, d.resets, d.status, d.lastStatus[0], d.lastStatus[1],
+                  d.lastStatus[2], d.lastStatus[3]);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "tx=%u rx=%u other=%u resync=%u busy=%u req=%u "
+                  "P47=%u P33=%u\r\n",
+                  d.txFrames, d.rxFrames, d.rxOther, d.resyncs, d.linkActive,
+                  d.dspReq, (PORT_PORT(4) >> 7) & 1, (PORT_PORT(3) >> 3) & 1);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "beep state=%u level=%u done=%u abort=%u\r\n", d.beepState,
+                  d.beepLevel, d.beepsDone, d.beepsAbort);
+    puts5(out);
+}
+
+/** beep [0-9]: the stock announcer clip at that level (default 7). */
+void beepCmd(char *args)
+{
+    long level = (args[0] != '\0') ? std::strtol(args, nullptr, 0) :
+                                     DSP_BEEP_LEVEL_DEFAULT;
+    bool ok = (level >= 0) && (level <= 9)
+           && dspHost_beep(static_cast<uint8_t>(level));
+    puts5(ok ? "beep ok\r\n" : "?\r\n");
+}
+
+/** True if cmd is word, alone or followed by a space. */
+bool isCmd(const char *cmd, const char *word)
+{
+    size_t n = std::strlen(word);
+    return std::strncmp(cmd, word, n) == 0 && (cmd[n] == '\0' || cmd[n] == ' ');
+}
+
+void run(char *cmd)
+{
+    if (restoring) {
+        restoreLine(cmd);
+        return;
+    }
+
+    if (isCmd(cmd, "time")) {
+        timeCmd(cmd + 4);
+        return;
+    }
+
+    if (isCmd(cmd, "eedump")) {
+        dumpCmd(cmd[6] == ' ' ? cmd + 7 : cmd + 6);
+        return;
+    }
+
+    if (isCmd(cmd, "memdump")) {
+        memdumpCmd(cmd[7] == ' ' ? cmd + 8 : cmd + 7);
+        return;
+    }
+
+    if (isCmd(cmd, "dsp")) {
+        dspCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
+        return;
+    }
+
+    if (isCmd(cmd, "beep")) {
+        beepCmd(cmd[4] == ' ' ? cmd + 5 : cmd + 4);
+        return;
+    }
+
+    if (isCmd(cmd, "eeinit")) {
+        eeinitCmd(cmd + 6);
+        return;
+    }
+
+    if (std::strcmp(cmd, "eerestore") == 0) {
+        restoring = true;
+        restoreWritten = 0;
+        restoreSkipped = 0;
+        puts5("EERESTORE READY\r\n");
+        return;
+    }
+
+    if (std::strcmp(cmd, "eest") == 0) {
+        storeStatus();
+        return;
+    }
+
+    char *save = nullptr;
+    char *w0 = strtok_r(cmd, " ", &save);
+    char *w1 = strtok_r(nullptr, " ", &save);
+    char *w2 = strtok_r(nullptr, " ", &save);
+    char *w3 = strtok_r(nullptr, " ", &save);
+    if (w0 == nullptr)
+        return;
+
+    // Bring-up pokes, bypassing the radio driver (receive-side parts only)
+    auto num = [](const char *w) {
+        return static_cast<uint8_t>(std::strtoul(w, nullptr, 0));
+    };
+    if (std::strcmp(w0, "subw") == 0 && w1 && w2) {
+        // One SUB register; 0x1E only with the TX-mode bit clear (hello)
+        uint8_t idx = num(w1), val = num(w2), frame[8];
+        bool ok = (idx < 0x1E) || ((idx == 0x1E) && ((val & 0x01) == 0));
+        if (ok)
+            ok = subSend(frame, subEncode(idx, &val, 1, frame));
+        puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "scw") == 0 && w1 && w2) {
+        // SC-1445 register; the TX power registers 0x0E/0x0F are refused
+        uint8_t reg = num(w1);
+        bool ok = (reg != 0x0E) && (reg != 0x0F) && (reg < 0x20);
+        if (ok)
+            sc1445Write(reg, num(w2));
+        puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "daw") == 0 && w1 && w2) {
+        // R2A20169 channel; 11 (TX_MUTE) is refused
+        uint8_t ch = num(w1);
+        bool ok = (ch >= 1) && (ch <= 12) && (ch != 11);
+        if (ok)
+            r2a20169Write(ch, num(w2));
+        puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "expw") == 0 && w1 && w2 && w3) {
+        // CD4094 words; the MODMUTE bits (TX modulation) are cleared
+        uint8_t w[3] = { num(w1), static_cast<uint8_t>(num(w2) & ~0x02),
+                         static_cast<uint8_t>(num(w3) & ~0x80) };
+        expanderLoad(w);
+        puts5("ok\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "peek") == 0 && w1) {
+        // Read-only: up to 32 bytes from the I/O register area
+        uint32_t a = std::strtoul(w1, nullptr, 0);
+        unsigned n = w2 ? std::strtoul(w2, nullptr, 0) : 1;
+        if (n > 32 || a < 0x00080000u || a + n > 0x00100000u) {
+            puts5("?\r\n");
+            return;
+        }
+        char out[8];
+        for (unsigned i = 0; i < n; i++) {
+            std::snprintf(out, sizeof(out), "%02X ",
+                          *reinterpret_cast<volatile uint8_t *>(a + i));
+            puts5(out);
+        }
+        puts5("\r\nok\r\n");
+        return;
+    }
+
+    Receiver *r = nullptr;
+    bool ok = true;
+    if ((std::strcmp(w0, "a") == 0) || (std::strcmp(w0, "b") == 0)) {
+        r = pick(w0);
+        if (w1 != nullptr && std::strcmp(w1, "off") == 0)
+            r->disable();
+        else
+            ok = (w1 != nullptr) && r->tune(std::strtoul(w1, nullptr, 10));
+    } else if (std::strcmp(w0, "sql") == 0 && (r = pick(w1)) && w2)
+        r->setSquelchLevel(static_cast<uint8_t>(std::atoi(w2)));
+    else if (std::strcmp(w0, "vol") == 0 && (r = pick(w1)) && w2)
+        r->setVolume(static_cast<uint8_t>(std::atoi(w2)));
+    else if (std::strcmp(w0, "bw") == 0 && (r = pick(w1)) && w2)
+        r->setBandwidth(w2[0] == 'n');
+    else if (std::strcmp(w0, "audio") == 0 && (r = pick(w1)) && w2)
+        r->setAudio(std::strcmp(w2, "on") == 0);
+    else if (std::strcmp(w0, "miccap") == 0) {
+        // A 3 s tight-loop capture of P27 (98_DATA) transitions: the pulse
+        // widths of one mic-key press, printed as loop-count deltas.
+        static struct {
+            uint32_t t;
+            bool lvl;
+        } edges[200];
+        unsigned n = 0;
+        bool lastL = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
+        uint32_t t = 0;
+        for (; t < 150000000u && n < 200u; t++) {
+            bool l = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
+            if (l != lastL) {
+                edges[n].t = t;
+                edges[n].lvl = l;
+                n++;
+                lastL = l;
+            }
+        }
+        char out3[64];
+        std::snprintf(out3, sizeof(out3), "miccap %u edges in %lu loops\r\n", n,
+                      static_cast<unsigned long>(t));
+        puts5(out3);
+        uint32_t prev = 0;
+        for (unsigned i = 0; i < n && i < 60u; i++) {
+            std::snprintf(out3, sizeof(out3), "  %3u: +%6lu %s\r\n", i,
+                          static_cast<unsigned long>(edges[i].t - prev),
+                          edges[i].lvl ? "HIGH" : "LOW");
+            puts5(out3);
+            prev = edges[i].t;
+        }
+    } else if (std::strcmp(w0, "mick") == 0) {
+        // The HM-207's serial decoder: the key bits, the state, the ISR
+        // activity, and the recent edge widths (the pulse structure)
+        char out2[96];
+        const uint8_t *ks = micKeys_state();
+        uint16_t w[48];
+        bool lv[48];
+        unsigned n = micKeys_capture(w, lv, 48);
+        unsigned bits = (unsigned)ks[0] | ((unsigned)ks[1] << 8);
+        unsigned isr = (unsigned)ks[3] | ((unsigned)ks[4] << 8);
+        unsigned poll = (unsigned)ks[7] | ((unsigned)ks[8] << 8);
+        unsigned long fa = (unsigned long)ks[9] | ((unsigned long)ks[10] << 8)
+                         | ((unsigned long)ks[11] << 16)
+                         | ((unsigned long)ks[12] << 24);
+        std::snprintf(out2, sizeof(out2),
+                      "mick bits=%03X st=%02X isr=%u last=%u/%u poll=%u "
+                      "fat=%lu now=%lld frame=%02X%02X\r\n",
+                      bits, ks[2], isr, ks[5], ks[6], poll, fa, getTick(),
+                      ks[13], ks[14]);
+        puts5(out2);
+        for (unsigned i = 0; i < n; i++) {
+            std::snprintf(out2, sizeof(out2), "  %2u: %5u %s\r\n", i, w[i],
+                          lv[i] ? "HIGH" : "LOW");
+            puts5(out2);
+        }
+    } else if (std::strcmp(w0, "bkeep") == 0 && w1)
+        Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
+    else if (std::strcmp(w0, "bootloader") == 0)
+        enterBootloader();
+    else if (std::strcmp(w0, "st") == 0)
+        status();
+    else if (std::strcmp(w0, "cal") == 0) {
+        // The TX-relevant calibration bytes: the APC power bytes and the
+        // FM deviation/balance tables the key-up writes feed the SC-1445
+        const id5100::Calibration &c = id5100::Radio::instance().calibration();
+        char out2[96];
+        puts5(c.valid ? "cal valid\r\n" : "cal INVALID\r\n");
+        for (unsigned b = 0; b < 2; b++) {
+            std::snprintf(out2, sizeof(out2),
+                          "b%u pwr %02X %02X fms %02X %02X %02X %02X %02X "
+                          "%02X fmb %02X %02X %02X %02X %02X %02X\r\n",
+                          b, c.raw[0x002 + b * 6], c.raw[0x003 + b * 6],
+                          c.raw[0x040 + b * 6], c.raw[0x041 + b * 6],
+                          c.raw[0x042 + b * 6], c.raw[0x043 + b * 6],
+                          c.raw[0x044 + b * 6], c.raw[0x045 + b * 6],
+                          c.raw[0x07C + b * 6], c.raw[0x07D + b * 6],
+                          c.raw[0x07E + b * 6], c.raw[0x07F + b * 6],
+                          c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
+            puts5(out2);
+        }
+    } else if (std::strcmp(w0, "micforce") == 0 && w1) {
+        // Drive the HM-207's nine decoded keys by hand (bit n = key n, in
+        // the MIC_UP..MIC_ENT order of mic_keys.h); 0 releases the
+        // override. The bench's labeled key pass and the QEMU harness's
+        // end-to-end mic-key check both use it.
+        micKeys_force(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        puts5("micforce ok\r\n");
+    } else if (std::strcmp(w0, "micmute") == 0 && w1) {
+        // The MICMUTE polarity experiment, live: with the transmitter
+        // keyed (TX1;), flip the SUB's MICMUTE bit and speak -- which
+        // level lets the mic through is the question under test.
+        int bit = std::atoi(w1);
+        id5100::Radio::instance().micMuteBitPoke(bit ? 1 : 0);
+        puts5(bit ? "micmute bit SET\r\n" : "micmute bit CLEAR\r\n");
+    } else if (std::strcmp(w0, "dtcs") == 0 && w1) {
+        // The CTCSS injection test: square-wave the DTCS net (P66), which
+        // RC-filters into the SC-1445's OP2 summing node -- the modulator
+        // path AFTER the mic chain. Key the transmitter first (TX1;):
+        // a tone on the air means the modulator works and the fault is
+        // upstream, in the mic's analog chain.
+        long ms = std::strtol(w1, nullptr, 10);
+        if (ms < 1 || ms > 30000)
+            ms = 5000;
+        PORT_DDR(6) |= 0x40; /* P66 as an output */
+        for (long i = 0; i < ms * 2; i++) {
+            PORT_DR(6) ^= 0x40;
+            delayUs(500);              /* ~1 kHz */
+        }
+        PORT_DR(6) &= (uint8_t)~0x40u; /* idle low */
+        puts5("dtcs done\r\n");
+    } else if (std::strcmp(w0, "relay") == 0)
+        link_relayReport(puts5);
+    else
+        ok = false;
+
+    puts5(ok ? "ok\r\n" : "?\r\n");
+}
+
+} // namespace
+
+/**
+ * SCI5 receive hook: the stock updater sequences, from the interrupt. 34 84 00
+ * hands this CPU to Icom's loader; 34 84 02 asks for the head's update to be
+ * relayed (link_run does it). While relaying, the bytes are the head's update
+ * and are not matched.
+ */
+extern "C" void sci_rxHook(int ch, uint8_t c)
+{
+    if (ch == DSP_SCI) {
+        // The DSP link's burst engine owns channel 3 (dsp_host.c)
+        dspHost_rxIsr(c);
+        return;
+    }
+
+    if ((ch != UPDATE_SCI) || relayAsked)
+        return;
+
+    window = ((window << 8) | c) & 0xFFFFFFu;
+    if (window == 0x348402u) {
+        sci_putc(UPDATE_SCI, 0xAA);
+        relayAsked = true;
+        return;
+    }
+
+    if (window == 0x348400u) {
+        asm volatile("clrpsw i" ::: "memory");
+        sci_putc(UPDATE_SCI, 0xAA);
+        reinterpret_cast<void (*)()>(BOOT_LOADER_CORE)();
+        for (;;)
+            ;
+    }
+}
+
+bool console_relayAsked()
+{
+    return relayAsked;
+}
+
+void console_init()
+{
+    sci_init(UPDATE_SCI, SCI_BRR_38400, SCI_SEMR_38400);
+    puts5("\r\nID-5100 main: OpenRTX radio\r\n");
+}
+
+void console_poll()
+{
+    if (dumping) {
+        dumpChunk();
+        return;
+    }
+
+    int c;
+    while (!dumping && (c = sci_getc(UPDATE_SCI)) >= 0) {
+        if (c == ';') {
+            // CAT: two letters and parameters, answered on the same port
+            line[lineLen] = '\0';
+            if (lineLen > 0 && !catRun(line, lineLen))
+                puts5("?;");
+            lineLen = 0;
+        } else if (c == '\r' || c == '\n') {
+            line[lineLen] = '\0';
+            if (lineLen > 0)
+                run(line);
+            lineLen = 0;
+        } else if (c >= 0x20 && c < 0x7F && lineLen < sizeof(line) - 1) {
+            line[lineLen++] = static_cast<char>(c);
+        }
+    }
+}

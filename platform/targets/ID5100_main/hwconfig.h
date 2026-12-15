@@ -1,0 +1,36 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Icom ID-5100 main unit (Renesas RX610): the radio half of OpenRTX. The UI
+ * runs on the controller head, linked over SCI1.
+ */
+#ifndef HWCONFIG_H
+#define HWCONFIG_H
+
+#define RX610_EXTAL_HZ 12288000UL /* X300 */
+
+#define CONFIG_RTC
+
+/* Head link (SCI1, P25/P26) and the [DATA] update port (SCI5, PC6/PC7) run
+ * at 38400 8N1.
+ *
+ * The SCI clock is PCLK, and the boot block leaves SCKCR at 0x01820100, PCK
+ * x4 of the 12.288 MHz crystal: PCLK = 49.152 MHz. Stock's register values
+ * (BRR 0x13, SEMR 0x10) were computed for a 12.288 MHz SCI clock and give
+ * 153600 here, four times too fast, so they cannot be copied as they are.
+ * 38400 needs PCLK / (32 * 40): BRR = 0x27 with SEMR's double-speed bit off.
+ * Confirmed on a real main unit (campaign.md, 2026-12-13). */
+#define LINK_SCI 1
+#define UPDATE_SCI 5
+#define SCI_BRR_38400 0x27
+#define SCI_SEMR_38400 0x00
+
+/* The C5517 DSP link (SCI3, P15/P16/P17, clock-synchronous at the stock
+ * 768 kbit/s: SMR 0x81, BRR 3 with PCLK/4, LSB-first wire order, see
+ * dsp_host.c). P14 is the DSP_STB byte strobe, P33 the DSP_REQ interrupt,
+ * both driven from dsp_host.c. */
+#define DSP_SCI 3
+
+#endif /* HWCONFIG_H */
