@@ -60,6 +60,11 @@ static constexpr Builder BUILDERS[] = {
     { ViewId::M17, nullptr },
 #endif
     { ViewId::Defaults, make<DefaultsView> },
+#ifdef PLATFORM_ID5100_HEAD
+    { ViewId::EnterBootloader, make<LoaderView> },
+#else
+    { ViewId::EnterBootloader, nullptr },
+#endif
     { ViewId::Channels, make<ChannelsView> },
     { ViewId::Contacts, make<ContactsView> },
     { ViewId::Banks, make<BanksView> },

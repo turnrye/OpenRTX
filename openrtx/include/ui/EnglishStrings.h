@@ -124,6 +124,8 @@ const stringsTable_t englishStrings =
     .hwVersion         = N_("HW Ver"),
     .noChannels        = N_("No channels"),
     .noContacts        = N_("No contacts"),
+    .enterBootloader   = N_("Restart into Loader"),
+    .toLoader          = N_("The radio restarts into its update loader."),
     .resetSettings     = N_("Reset settings?"),
     .areYouSure        = N_("Are you sure?"),
     // i18n: key hint, keep the key names ENTER and ESC

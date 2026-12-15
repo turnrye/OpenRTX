@@ -11,6 +11,7 @@
 #include <peripherals/gpio.h>
 #include <hwconfig.h>
 #include "rtx_ID5100_proxy.h"
+#include "id5100_link.h"
 #include "store_ID5100_head.h"
 #include "drivers/GPS/gps_ID5100.h"
 #include "core/gps.h"
@@ -67,6 +68,15 @@ void platform_init()
     adcStm32_init(&adc1);
     backlight_init();
     nvm_init();
+}
+
+void platform_enterBootloader()
+{
+    /* Settings > Restart into Loader: ask the main unit to reset itself
+     * into Icom's update loader, ready for the flasher over [DATA]. The
+     * frame goes out before the main's watchdog reset can take the link
+     * down. */
+    rtxProxy_send(LINK_ENTER_LOADER, NULL, 0);
 }
 
 void platform_terminate()

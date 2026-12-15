@@ -260,6 +260,12 @@ void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             platform_terminate();
             break;
 
+        case LINK_ENTER_LOADER:
+            // Settings > Restart into Loader, or the flasher's CAT LD;:
+            // the same handoff as the console's bootloader command
+            enterBootloader();
+            break;
+
         case LINK_PING: {
             uint32_t up = static_cast<uint32_t>(getTick());
             const uint8_t pong[8] = { static_cast<uint8_t>(up),
