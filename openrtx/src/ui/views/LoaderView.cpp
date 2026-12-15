@@ -90,9 +90,7 @@ NavIntent LoaderView::onEvent(const Event &e)
                 vpSay(STR(areYouSure));
                 return NavIntent::none();
             }
-#ifdef PLATFORM_ID5100_HEAD
-            /* The head asks the main unit to reset into Icom's update
-             * loader; the request rides the link as LINK_ENTER_LOADER. */
+#ifdef CONFIG_BOOTLOADER_ENTRY
             platform_enterBootloader();
 #endif
             return NavIntent::none();

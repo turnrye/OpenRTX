@@ -75,9 +75,9 @@ void platform_init();
 void platform_terminate();
 
 /**
- * Restart the radio into its firmware update loader, ready to be reflashed
- * over its data jack. Only the ID-5100's head shows the settings row that
- * calls this; targets without such a loader never reach it.
+ * Restart the radio into its firmware update loader, ready to be reflashed.
+ * Only targets defining CONFIG_BOOTLOADER_ENTRY implement it; the UI offers
+ * it in the settings menu on those alone.
  */
 void platform_enterBootloader();
 
