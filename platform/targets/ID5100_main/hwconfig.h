@@ -30,4 +30,10 @@
 #define SCI_BRR_38400 0x27
 #define SCI_SEMR_38400 0x00
 
+/* The C5517 DSP link (SCI3, P15/P16/P17, clock-synchronous at the stock
+ * 768 kbit/s: SMR 0x81, BRR 3 with PCLK/4, LSB-first wire order, see
+ * dsp_host.c). P14 is the DSP_STB byte strobe, P33 the DSP_REQ interrupt,
+ * both driven from dsp_host.c. */
+#define DSP_SCI 3
+
 #endif /* HWCONFIG_H */
