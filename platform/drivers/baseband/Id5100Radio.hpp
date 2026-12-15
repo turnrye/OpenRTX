@@ -45,6 +45,12 @@ struct Calibration {
      * tracking table: per band, 3 ranges of 3 points {4 D/A bytes, u32 Hz}.
      */
     void bpf(Band band, uint32_t hz, uint8_t out[4]) const;
+
+    /**
+     * The CTCSS level for a TX frequency, the same for every tone
+     * (tone-encode.md: EEPROM 0x3FC78, by band and FM/FM-N).
+     */
+    uint8_t toneLevel(uint32_t hz, bool narrow) const;
 };
 
 class Radio;
@@ -268,6 +274,14 @@ public:
     void micMuteBitPoke(uint8_t bit);
 
     /**
+     * The configured CTCSS for transmit, in deci-Hz (0 = none): the
+     * key-up starts the D/A's tone into the modulator's summing node.
+     *
+     * @param deciHz: the tone, or 0 for none.
+     */
+    void setTxTone(uint16_t deciHz);
+
+    /**
      * The configured TX power, in mW, picked by the head's channel state.
      * The cal block carries three hardware levels (High/Mid/Low as
      * stock's PHL..PLH items); the closest one is keyed.
@@ -326,7 +340,8 @@ private:
     pthread_mutex_t mutex;
     SubRegs sub;
     Calibration cal;
-    uint32_t txPowerMw = 0; ///< configured power, mW; 0 = High
+    uint32_t txPowerMw = 0;  ///< configured power, mW; 0 = High
+    uint16_t txToneDeci = 0; ///< configured CTCSS, deci-Hz; 0 = none
     Receiver rxA;
     Receiver rxB;
     uint32_t txFreq = 0;
