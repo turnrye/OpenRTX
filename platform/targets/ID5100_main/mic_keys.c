@@ -104,6 +104,8 @@ static bool micOn;
 static bool micPresent;
 
 /* The diagnostics: is the ISR alive, and what did the last edges look like? */
+static volatile bool forceValid; /* the bench/QEMU override */
+static volatile uint16_t forceBits;
 static volatile uint32_t isrCount;
 static volatile uint16_t lastTGRA; /* the previous capture: for the delta */
 static volatile uint16_t lastWidth;
@@ -308,6 +310,13 @@ void micKeys_poll()
     }
 }
 
+void micKeys_force(uint16_t bits)
+{
+    /* bits == 0 releases the override back to the decoder's own state. */
+    forceBits = bits;
+    forceValid = (bits != 0);
+}
+
 bool micKeys_pressed(unsigned idx)
 {
     if (idx >= MIC_KEY_N || keyEvents[idx] != 1)
@@ -332,8 +341,11 @@ bool micKeys_held(unsigned idx)
 const uint8_t *micKeys_state()
 {
     static uint8_t out[15];
-    out[0] = (uint8_t)(keyBits & 0xFFu); /* bit n = key n held, 9 keys */
-    out[1] = (uint8_t)((keyBits >> 8) & 0x01u);
+    /* The bench and the QEMU harness can drive the nine keys by hand
+     * (the console's micforce): the override wins while it is valid. */
+    uint16_t bits = forceValid ? forceBits : keyBits;
+    out[0] = (uint8_t)(bits & 0xFFu); /* bit n = key n held, 9 keys */
+    out[1] = (uint8_t)((bits >> 8) & 0x01u);
     out[2] = (uint8_t)((micOn ? 1u : 0u) | (frameReady ? 2u : 0u));
     out[3] = (uint8_t)(isrCount & 0xFFu);
     out[4] = (uint8_t)((isrCount >> 8) & 0xFFu);

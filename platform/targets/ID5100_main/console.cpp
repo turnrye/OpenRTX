@@ -667,6 +667,13 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "micforce") == 0 && w1) {
+        // Drive the HM-207's nine decoded keys by hand (bit n = key n, in
+        // the MIC_UP..MIC_ENT order of mic_keys.h); 0 releases the
+        // override. The bench's labeled key pass and the QEMU harness's
+        // end-to-end mic-key check both use it.
+        micKeys_force(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        puts5("micforce ok\r\n");
     } else if (std::strcmp(w0, "micmute") == 0 && w1) {
         // The MICMUTE polarity experiment, live: with the transmitter
         // keyed (TX1;), flip the SUB's MICMUTE bit and speak -- which

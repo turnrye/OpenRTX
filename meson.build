@@ -654,6 +654,7 @@ foreach f : openrtx_src
 endforeach
 
 id5100_head_inc = ['platform/targets/ID5100_head',
+                   'platform/targets/ID5100_main',
                    'platform/drivers/display',
                    'platform/drivers/id5100_link']
 id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}

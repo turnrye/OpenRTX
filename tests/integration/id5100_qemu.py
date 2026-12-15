@@ -784,6 +784,35 @@ def radio_checks(sys_, console, gdb):
     for mhz in ("146520000", "446000000"):
         check(f"SUB tuned to {mhz} Hz", any(f"A={mhz} Hz" in f for f in frames))
 
+    # The HM-207's decoded keys drive the UI end to end: micforce on the
+    # main -> MIC_KEY frames -> the head's keyboard -> the VFO and the menu.
+    # A tap, like the real key: held briefly, then released (a wake press
+    # would be consumed by the backlight, exactly as the harness's key()
+    # works around).
+    if gdb.value("standby") == "true":
+        gdb.key(KEY_ESC)  # wake the display without side effects
+    gdb.wait_polls(2)
+
+    f0 = gdb.num("state.channel.rx_frequency")
+    console.cmd("micforce 1")  # MIC_UP held
+    gdb.wait_polls(3)
+    console.cmd("micforce 0")  # released
+    gdb.wait_polls(8)
+    f1 = gdb.num("state.channel.rx_frequency")
+    gdb.wait_polls(8)
+    f2 = gdb.num("state.channel.rx_frequency")
+    check("mic key UP steps the VFO", f1 > f0)
+    check("mic key release stops the stepping", f2 == f1)
+    note(f"mic keys: VFO {f0} -> {f1} -> {f2}")
+
+    console.cmd("micforce 0x100")  # MIC_ENT held
+    gdb.wait_polls(12)
+    d = gdb.num("nav.depth")
+    console.cmd("micforce 0")
+    while gdb.num("nav.depth") > 1:  # leave the views as we found them
+        gdb.key(KEY_ESC)
+    check("mic key ENT opens the menu", d >= 2)
+
     # Squelch: carrier on receiver A (L_SQL low), then noise again
     monitor("qom-set /machine pin-p3 0x81")
     gdb.wait_polls(40)

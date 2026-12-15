@@ -41,6 +41,12 @@
 #define LINK_DEBUG_STATS_LEN 77
 #define LINK_DEBUG_TAP_LEN 6
 
+/* MIC_KEY: the HM-207's decoded keypad, bit n = key n held (the MIC_UP..
+ * MIC_ENT order of mic_keys.h), two bytes for the nine bits, sent on any
+ * change. The RTX_STATUS flags keep their MIC_UP/MIC_DOWN bits for older
+ * heads. */
+#define LINK_MIC_KEY_LEN 2
+
 enum link_msg {
     LINK_HELLO = 0x01,
     LINK_RTX_CONFIG = 0x02,
@@ -65,6 +71,7 @@ enum link_msg {
     LINK_STORE_STATE = 0x8C,
     LINK_NVM_DATA = 0x8D,
     LINK_DEBUG_TAP = 0x8E,
+    LINK_MIC_KEY = 0x8F,
 };
 
 /* Storage reply status */

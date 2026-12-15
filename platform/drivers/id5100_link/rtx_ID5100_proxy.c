@@ -71,7 +71,8 @@ static rssi_t rssi = -121;
 static bool pttOn;
 static uint16_t vbat;
 static uint8_t micLevel;
-static uint8_t micKeys;
+static uint8_t micKeys;      ///< the status flags' MIC_UP/MIC_DOWN bits
+static uint16_t micKeysFull; ///< the MIC_KEY frame's nine held-key bits
 
 static datetime_t mainTime;
 static bool timeValid;
@@ -185,6 +186,11 @@ static void onFrame(uint8_t type, uint8_t seq, const uint8_t *body, size_t len,
             micKeys = s.flags & (LINK_ST_MIC_UP | LINK_ST_MIC_DOWN);
             break;
         }
+
+        case LINK_MIC_KEY:
+            if (len >= LINK_MIC_KEY_LEN)
+                micKeysFull = (uint16_t)body[0] | ((uint16_t)body[1] << 8);
+            break;
 
         case LINK_TIME: {
             struct link_datetime d;
@@ -459,6 +465,11 @@ uint16_t rtxProxy_getVbat()
 uint8_t rtxProxy_getMicKeys()
 {
     return micKeys;
+}
+
+uint16_t rtxProxy_getMicKeysFull()
+{
+    return micKeysFull;
 }
 
 uint8_t rtxProxy_getMicLevel()

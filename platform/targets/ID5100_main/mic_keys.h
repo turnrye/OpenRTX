@@ -37,6 +37,14 @@ enum {
 /** @return true once, when key idx (0..MIC_KEY_N-1) was just pressed. */
 bool micKeys_pressed(unsigned idx);
 
+/**
+ * Drive the nine keys by hand (the console's micforce: the bench and the
+ * QEMU harness). Bits 0 in either byte releases the override.
+ *
+ * @param bits: bit n = key n held.
+ */
+void micKeys_force(uint16_t bits);
+
 /** @return true once, when key idx (0..MIC_KEY_N-1) was just released. */
 bool micKeys_released(unsigned idx);
 

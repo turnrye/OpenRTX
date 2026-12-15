@@ -42,6 +42,12 @@ uint8_t rtxProxy_getMicLevel();
 uint8_t rtxProxy_getMicKeys();
 
 /**
+ * The HM-207's nine decoded keys, bit n = mic_keys.h's key n held, from the
+ * MIC_KEY frames (the two flag bits of getMicKeys are its subset).
+ */
+uint16_t rtxProxy_getMicKeysFull();
+
+/**
  * @return true if the main unit reports PTT pressed.
  */
 bool rtxProxy_getPtt();

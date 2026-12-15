@@ -13,6 +13,7 @@ extern "C" {
 #include "hwconfig.h"
 #include "rtx_ID5100_proxy.h"
 #include "id5100_link.h"
+#include "mic_keys.h"
 
 /*
  * Icom ID-5100 head front panel keys.
@@ -117,12 +118,21 @@ keyboard_t kbd_getKeys()
 {
     keyboard_t keys = 0;
 
-    /* The HM-207's resistance-coded keys arrive as RTX_STATUS flags; held
-     * flags become held keys, so the input layer's long-press and repeat
-     * step the VFO like the stock mic does. */
-    uint8_t mic = rtxProxy_getMicKeys();
-    keys |= ((mic & LINK_ST_MIC_UP) ? KEY_UP : 0)
-          | ((mic & LINK_ST_MIC_DOWN) ? KEY_DOWN : 0);
+    /* The HM-207's serial decoder rides MIC_KEY frames: nine held-key
+     * bits become held keys, so the input layer's long-press and repeat
+     * work (UP/DOWN step the VFO like the stock mic). VFO/MR, HOME/CALL
+     * and MAIN/DUAL take the device-specific F3..F5 slots until the UI
+     * gives them roles of their own. */
+    uint16_t mic = rtxProxy_getMicKeysFull();
+    keys |= ((mic & (1u << MIC_UP)) ? KEY_UP : 0)
+          | ((mic & (1u << MIC_DOWN)) ? KEY_DOWN : 0)
+          | ((mic & (1u << MIC_ENT)) ? KEY_ENTER : 0)
+          | ((mic & (1u << MIC_CLR)) ? KEY_ESC : 0)
+          | ((mic & (1u << MIC_F1)) ? KEY_F1 : 0)
+          | ((mic & (1u << MIC_F2)) ? KEY_F2 : 0)
+          | ((mic & (1u << MIC_VFOMR)) ? KEY_F3 : 0)
+          | ((mic & (1u << MIC_HOMECALL)) ? KEY_F4 : 0)
+          | ((mic & (1u << MIC_MAINDUAL)) ? KEY_F5 : 0);
 
     int16_t left = dialCount[0];
     if (left > lastCount[0])

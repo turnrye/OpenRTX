@@ -11,6 +11,7 @@
 #include <cstring>
 #include "link_main.h"
 #include "console.h"
+#include "mic_keys.h"
 #include "hwconfig.h"
 #include "rtx/rtx.h"
 #include "interfaces/delays.h"
@@ -427,25 +428,24 @@ void link_run(pthread_mutex_t *mutex)
         struct link_rtx_status s = {};
         s.cfg_seq_applied = cfgSeqApplied;
         s.op_status = st->opStatus;
-        // The mic's resistance-coded key line (stock FUN_fff3f6b8): two
-        // consecutive identical valid readings make a key state.
-        static int micPrev = 0;
-        static unsigned micCount = 0;
-        int mic = platform_getMicKey();
-        if (mic == micPrev && (mic == 2 || mic == 3))
-            micCount++;
-        else {
-            micPrev = mic;
-            micCount = 1;
+        // The HM-207's serial decoder: the nine held-key bits, sent in
+        // full on any change and summarised into the status flags.
+        const uint8_t *ks = micKeys_state();
+        uint16_t mic = static_cast<uint16_t>(ks[0])
+                     | (static_cast<uint16_t>(ks[1]) << 8);
+        static uint16_t micSent = 0;
+        if (mic != micSent) {
+            uint8_t body[LINK_MIC_KEY_LEN] = { ks[0], ks[1] };
+            send(LINK_MIC_KEY, body, sizeof(body));
+            micSent = mic;
         }
-        bool micUp = (micCount >= 2) && (mic == 2); // bench: swap if reversed
-        bool micDown = (micCount >= 2) && (mic == 3);
 
         s.flags = static_cast<uint8_t>(
             (rtx_rxSquelchOpen() ? LINK_ST_SQL_OPEN : 0)
             | (platform_getPttStatus() ? LINK_ST_PTT : 0)
-            | (st->lsfOk ? LINK_ST_LSF_OK : 0) | (micUp ? LINK_ST_MIC_UP : 0)
-            | (micDown ? LINK_ST_MIC_DOWN : 0));
+            | (st->lsfOk ? LINK_ST_LSF_OK : 0)
+            | ((mic & (1u << MIC_UP)) ? LINK_ST_MIC_UP : 0)
+            | ((mic & (1u << MIC_DOWN)) ? LINK_ST_MIC_DOWN : 0));
         s.rssi = rtx_getRssi();
         s.vbat_mv = platform_getVbat();
         s.mic_level = platform_getMicLevel();
