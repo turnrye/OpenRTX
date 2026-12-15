@@ -79,6 +79,32 @@ TEST_CASE("Expander words", "[id5100]")
     REQUIRE((e[0] == 0x01 && e[1] == 0x5B && e[2] == 0x04));
 }
 
+TEST_CASE("UHF key keeps band B's TX LO mode and VCO table", "[id5100]")
+{
+    // Receiver A on 430, band B parked: a UHF key transmits on band B
+    SubRegs s;
+    s.setRx(Band::A, 430187500);
+    s.setRx(Band::B, 0);
+    s.setTx(430187500);
+    s.setTxMode(true);
+
+    // The radio's apply() sets both receivers again before each frame
+    s.setRx(Band::A, 430187500);
+    s.setRx(Band::B, 0);
+    REQUIRE(s.reg(0x17) == 0x11);
+
+    // Unkeyed, the parked band B goes back to its receive mode
+    s.setTxMode(false);
+    s.setRx(Band::B, 0);
+    REQUIRE(s.reg(0x17) == 0x01);
+
+    // Band B kept powered while parked still takes the TX VCO table
+    uint8_t e[3];
+    expanderWords(430187500, 0, false, false, 430187500, e, true);
+    REQUIRE(e[0] == 0x8D);
+    REQUIRE(e[2] == 0xE2);
+}
+
 TEST_CASE("TX band limits", "[id5100]")
 {
     REQUIRE(txAllowed(146520000));

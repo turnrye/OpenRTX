@@ -72,6 +72,13 @@ SubRegs::SubRegs() : shadowValid(false)
         shadow[i] = 0;
 }
 
+uint32_t SubRegs::get32(size_t idx) const
+{
+    return (static_cast<uint32_t>(regs[idx]) << 24)
+         | (static_cast<uint32_t>(regs[idx + 1]) << 16)
+         | (static_cast<uint32_t>(regs[idx + 2]) << 8) | regs[idx + 3];
+}
+
 void SubRegs::put32(size_t idx, uint32_t v)
 {
     regs[idx] = static_cast<uint8_t>(v >> 24);
@@ -94,7 +101,13 @@ void SubRegs::setRx(Band band, uint32_t hz)
     put32(a ? 0x08 : 0x0C, hz);
 
     // 0x17: b0-2 band A LO mode, b4-6 band B LO mode; PLL SW bits only in
-    // the reverse-heterodyne set, which we don't use.
+    // the reverse-heterodyne set, which we don't use. While this band
+    // transmits, its mode is the TX one setTx() put there.
+    const bool txMode = (regs[0x1E] & 0x01) != 0;
+    const bool txA = get32(0x10) < 400000000;
+    if (txMode && (txA == a))
+        return;
+
     uint8_t shift = a ? 0 : 4;
     regs[0x17] = static_cast<uint8_t>((regs[0x17] & ~(0x0F << shift))
                                       | (mode << shift));
@@ -103,6 +116,17 @@ void SubRegs::setRx(Band band, uint32_t hz)
 void SubRegs::setTx(uint32_t hz)
 {
     put32(0x10, hz);
+
+    /* The SUB computes the TX PLL's LO from f_TX and the LO mode field of
+     * the TX band (reg 0x17). Without this, a UHF key inherited the parked
+     * band's mode 0 and asked for 446 + IF -- outside the UHF VCO, and the
+     * lock never came (bench: P8 bit 2 low through every key attempt).
+     * The unkey's apply() restores the receive modes via setRx. */
+    bool a = hz < 400000000;
+    uint8_t mode = LO_MODE[segment(a ? LO_BP_A : LO_BP_B, hz)];
+    uint8_t shift = a ? 0 : 4;
+    regs[0x17] = static_cast<uint8_t>((regs[0x17] & ~(0x0F << shift))
+                                      | (mode << shift));
 }
 
 void SubRegs::setToneFilter(bool on)
@@ -112,10 +136,24 @@ void SubRegs::setToneFilter(bool on)
     regs[0x1A] = static_cast<uint8_t>((regs[0x1A] & ~0x20) | (on ? 0x20 : 0));
 }
 
+void SubRegs::setMicMuteBit(uint8_t bit)
+{
+    /* Reg 0x19 b1, the MICMUTE net: which level passes the mic is exactly
+     * what the bench is deciding, so this sets the raw bit as given. */
+    regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (bit ? 0x02 : 0));
+}
+
 void SubRegs::setTxMode(bool tx)
 {
+    /* Reg 0x1E b0 is the TX permit -- the only bit here. Reg 0x19 b1 is
+     * the MICMUTE net into IC104's series switch, and the bench settled
+     * its polarity live (2026-12-14): keyed, speaking, flipping the bit
+     * by radio command -- the voice is on the air with the bit SET. The
+     * service manual's "H = Mute" label is backwards; stock's value is 1
+     * in receive and transmit alike, so this never touches the bit: the
+     * init image's 1 simply stays.
+     */
     regs[0x1E] = static_cast<uint8_t>((regs[0x1E] & ~0x01) | (tx ? 0x01 : 0));
-    regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (tx ? 0 : 0x02));
 }
 
 void SubRegs::setTrim(uint8_t a, uint8_t b)
@@ -202,7 +240,7 @@ void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
 
     bool onA = (rxA != 0) || txA;
     bool onB = (rxB != 0) || txB || keepB;
-    if (keepB && (rxB == 0)) {
+    if (keepB && (rxB == 0) && !txB) {
         // Parked but powered, as stock runs band B: its V and U VCOs on
         eB = E_VVCOC | E_UVCOC | E_VR5C | E_UR5C;
     }
