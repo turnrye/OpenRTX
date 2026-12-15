@@ -92,6 +92,11 @@ TEST_CASE("Every screen builds and is destroyed", "[ui][slot]")
     for (uint8_t i = 0; i < VIEW_COUNT; i++) {
         const ViewId id = static_cast<ViewId>(i);
         INFO("screen " << static_cast<int>(i));
+#ifndef CONFIG_BOOTLOADER_ENTRY
+        // Only offered by targets that can restart into their loader
+        if (id == ViewId::EnterBootloader)
+            continue;
+#endif
 
         View *v = slot.build(id);
         REQUIRE(slot.view() == v);
