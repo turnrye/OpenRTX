@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <cstring>
 #include "Id5100Radio.hpp"
+#include "ctcss_ID5100.h"
+#include "dac_rx610.h"
 #include "Id5100Bus.hpp"
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
@@ -43,8 +45,10 @@ constexpr uint16_t CAL_TXPWR = 0x002;
 constexpr uint16_t CAL_SMETER = 0x198;
 constexpr uint16_t CAL_BPF = 0x108;
 constexpr uint16_t CAL_SQUELCH = 0x1B6;
-constexpr uint16_t CAL_FMS = 0x040; // FM deviation, FM L/C/H per band
-constexpr uint16_t CAL_FMB = 0x07C; // FM modulation balance, same layout
+constexpr uint16_t CAL_TONE = 0x0F8;       // EEPROM 0x3FC78, tone-encode.md
+constexpr uint8_t TONE_LEVEL_DEFAULT = 43; // the bench radio's bytes
+constexpr uint16_t CAL_FMS = 0x040;        // FM deviation, FM L/C/H per band
+constexpr uint16_t CAL_FMB = 0x07C;        // FM modulation balance, same layout
 
 // Squelch and S-meter frequency segments
 constexpr uint32_t SEG_BP[4] = { 136999999, 174000000, 399999999, 450000000 };
@@ -87,6 +91,14 @@ long long subReleasedAt = 0;
 uint8_t Calibration::refTrim(Band band) const
 {
     return valid ? raw[CAL_TRIM + static_cast<unsigned>(band)] : 0x80;
+}
+
+uint8_t Calibration::toneLevel(uint32_t hz, bool narrow) const
+{
+    // Stock FUN_fff5ef5b: + 2 from 300 MHz, + 1 for FM-N
+    if (!valid)
+        return TONE_LEVEL_DEFAULT;
+    return raw[CAL_TONE + ((hz >= 300000000) ? 2 : 0) + (narrow ? 1 : 0)];
 }
 
 uint8_t Calibration::squelch(Band band, uint32_t hz, bool narrow) const
@@ -276,6 +288,9 @@ void Radio::init()
     // and the SC-1445 held in reset.
     subRelease();
     subReleasedAt = getTick();
+
+    // The D/A, as stock's power-on (FUN_fff2470d): both outputs on, at rest
+    dacRx610_init();
 
     sc1445Write(0, 0); // CSN high, then the reset release
     sc1445Run(true);
@@ -474,6 +489,15 @@ void Radio::setTxPower(uint32_t mw)
     unlock();
 }
 
+void Radio::setTxTone(uint16_t deciHz)
+{
+    lock();
+    // DTCS_SEL stays 0: stock sets it for DTCS only, and with it set the
+    // ladder rolls CTCSS off by 7 dB from 67 to 254 Hz (tone-encode.md)
+    txToneDeci = deciHz;
+    unlock();
+}
+
 void Radio::micMuteBitPoke(uint8_t bit)
 {
     lock();
@@ -535,6 +559,8 @@ bool Radio::transmit(uint32_t hz)
             unsigned lvl = (txPowerMw >= 30000) ?
                                0 :
                                ((txPowerMw >= 12000) ? 1 : 2);
+            if (txToneDeci != 0)
+                ctcss_txStart(txToneDeci, cal.toneLevel(hz, rxA.narrow));
             subTxKey(true);
             r2a20169Write(11, 0xFF);
             sc1445Write(static_cast<uint8_t>(0x0E + b),
@@ -543,8 +569,9 @@ bool Radio::transmit(uint32_t hz)
     }
 
     if ((hz == 0 || !ok) && txFreq != 0) {
-        // Unkey in the stock order: TX_MUTE and APC, PA rails, TX
-        // mode; then the SC-1445 back to its FM receive values (7.5)
+        // Unkey in the stock order: the tone off, TX_MUTE and APC, PA
+        // rails, TX mode; then the SC-1445 to its FM receive values
+        ctcss_txStop();
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
         sc1445Write(0x0F, 0);

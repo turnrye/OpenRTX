@@ -9,6 +9,7 @@
  */
 #include "interfaces/radio.h"
 #include "Id5100Radio.hpp"
+#include "ctcss_ID5100.h"
 
 using namespace id5100;
 
@@ -43,7 +44,7 @@ void radio_setOpmode(const enum opmode mode)
 
 bool radio_checkRxDigitalSquelch()
 {
-    return false; // no CTCSS/DCS decoder yet
+    return ctcss_rxTone(config->rxTone);
 }
 
 void radio_enableAfOutput()
@@ -85,6 +86,13 @@ void radio_updateConfiguration()
 
     rxA().setBandwidth(config->bandwidth == BW_12_5);
     rxA().tune(config->rxFrequency);
+
+    /* The tone squelch: the receiver's tone line sampled at 2 kHz and
+     * run through the shared Goertzel detector. */
+    if (config->rxToneEn != 0)
+        ctcss_rxStart();
+    else
+        ctcss_rxStop();
 }
 
 rssi_t radio_getRssi()
