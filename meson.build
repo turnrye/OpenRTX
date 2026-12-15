@@ -55,6 +55,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/data_slicer.c',
                'openrtx/src/core/rtxlink/FrameCodec.cpp',
+               'openrtx/src/core/rtxlink/Link.cpp',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
@@ -1704,6 +1705,13 @@ m17_reflector_link_test = executable('m17_reflector_link_test',
                                      sources : unit_test_src + ['tests/unit/M17_reflector_link.cpp'],
                                      kwargs  : unit_test_opts)
 
+
+rtxlink_link_test = executable('rtxlink_link_test',
+                               sources : unit_test_src +
+                                         ['tests/unit/rtxlink_link.cpp',
+                                          'tests/unit/chardev_loopback.cpp'],
+                               kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -1751,3 +1759,4 @@ test('M17 IP Packet Test', m17_ip_packet_test)
 test('M17 Jitter Buffer Test', m17_jitter_buffer_test)
 test('M17 Reflector Client Test', m17_reflector_client_test)
 test('M17 Reflector Link Test', m17_reflector_link_test)
+test('rtxlink Link Test', rtxlink_link_test)
