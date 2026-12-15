@@ -24,6 +24,10 @@
  *     eerestore             EEPROM restore, hex lines (README)
  *     eeinit [force]        write an empty OpenRTX area, after an eedump
  *     memdump rom|dflash [off len]  on-chip flash, same framing as eedump
+ *     dsp                   DSP link status: bring-up, frames, counters
+ *     dsp reset            re-run the DSP bring-up (the bench tool)
+ *     dsp hold | release   hold the DSP in reset (its flash free) or boot it
+ *     beep [0-9]            the stock beep, at an announcer level
  */
 #include <cstdio>
 #include <cstdlib>
@@ -63,6 +67,7 @@ extern "C" {
 #include "mic_keys.h"
 #include "ctcss_ID5100.h"
 #include "dtmf_ID5100.h"
+#include "dsp_host.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
@@ -467,6 +472,97 @@ void timeCmd(char *args)
     puts5(out);
 }
 
+/** dsp [reset]: the DSP link's bring-up state, live pins and counters. */
+void dspCmd(char *args)
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+
+    if ((std::strcmp(args, "hold") == 0)
+        || (std::strcmp(args, "release") == 0)) {
+        // Hold the DSP in reset with the radio on, so a programmer can
+        // reach its boot flash; release boots it again
+        const bool hold = (args[0] == 'h');
+        dspHost_holdReset(hold);
+        puts5(hold ? "dsp held in reset\r\n" : "dsp released\r\n");
+        return;
+    }
+
+    if (std::strncmp(args, "clock ", 6) == 0) {
+        // Clock filler bytes by hand, then show what came back
+        dspHost_clock(static_cast<uint8_t>(std::strtoul(args + 6, nullptr, 0)));
+        sleepFor(0, 20);
+        uint8_t raw[16];
+        uint8_t n = dspHost_rawRx(raw, sizeof(raw));
+        char out[64];
+        int k = std::snprintf(out, sizeof(out), "rx %u:", n);
+        for (uint8_t i = 0; (i < n) && (k < 60); i++)
+            k += std::snprintf(out + k, sizeof(out) - k, " %02X", raw[i]);
+        puts5(out);
+        puts5("\r\n");
+        return;
+    }
+
+    if (std::strncmp(args, "reset", 5) == 0) {
+        if (args[5] == ' ')
+            dspHost_setBootMs(
+                static_cast<uint16_t>(std::strtoul(args + 6, nullptr, 0)));
+        // One thread runs the bring-up (the housekeeping poll), so ask it
+        // and wait for the completion counter.
+        uint16_t before = d.resets;
+        dspHost_requestReset();
+        for (int i = 0; i < 400; i++) { // 2 s at 5 ms steps
+            dspHost_diag(&d);
+            if (d.resets != before)
+                break;
+            sleepFor(0, 5);
+        }
+        char out[48];
+        std::snprintf(out, sizeof(out), "dsp reset %s present=%u ready=%u\r\n",
+                      d.resets != before ? "done" : "timeout", d.present,
+                      d.ready);
+        puts5(out);
+        return;
+    }
+
+    if (args[0] != '\0') {
+        puts5("?\r\n");
+        return;
+    }
+
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "dsp %s ready=%u resets=%u status=%02X "
+                  "last=%02X %02X %02X %02X\r\n",
+                  d.started ? (d.present ? "present" : "absent") : "off",
+                  d.ready, d.resets, d.status, d.lastStatus[0], d.lastStatus[1],
+                  d.lastStatus[2], d.lastStatus[3]);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "tx=%u rx=%u other=%u resync=%u busy=%u req=%u "
+                  "P47=%u P33=%u\r\n",
+                  d.txFrames, d.rxFrames, d.rxOther, d.resyncs, d.linkActive,
+                  d.dspReq, (PORT_PORT(4) >> 7) & 1, (PORT_PORT(3) >> 3) & 1);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "beep state=%u level=%u done=%u abort=%u\r\n", d.beepState,
+                  d.beepLevel, d.beepsDone, d.beepsAbort);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
+                  d.reqEdges, d.rxBytes, d.bootMs);
+    puts5(out);
+}
+
+/** beep [0-9]: the stock announcer clip at that level (default 7). */
+void beepCmd(char *args)
+{
+    long level = (args[0] != '\0') ? std::strtol(args, nullptr, 0) :
+                                     DSP_BEEP_LEVEL_DEFAULT;
+    bool ok = (level >= 0) && (level <= 9)
+           && dspHost_beep(static_cast<uint8_t>(level));
+    puts5(ok ? "beep ok\r\n" : "?\r\n");
+}
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -493,6 +589,16 @@ void run(char *cmd)
 
     if (isCmd(cmd, "memdump")) {
         memdumpCmd(cmd[7] == ' ' ? cmd + 8 : cmd + 7);
+        return;
+    }
+
+    if (isCmd(cmd, "dsp")) {
+        dspCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
+        return;
+    }
+
+    if (isCmd(cmd, "beep")) {
+        beepCmd(cmd[4] == ' ' ? cmd + 5 : cmd + 4);
         return;
     }
 
@@ -576,15 +682,6 @@ void run(char *cmd)
             puts5(out);
         }
         puts5("\r\nok\r\n");
-        return;
-    }
-    if (std::strcmp(w0, "dsp") == 0 && w1) {
-        // DSP_RESET (P10): on lets the DSP boot from its flash as stock does
-        if (std::strcmp(w1, "on") == 0)
-            PORT_DR(1) |= 0x01;
-        else
-            PORT_DR(1) &= static_cast<uint8_t>(~0x01);
-        puts5("ok\r\n");
         return;
     }
 
@@ -759,6 +856,12 @@ void run(char *cmd)
  */
 extern "C" void sci_rxHook(int ch, uint8_t c)
 {
+    if (ch == DSP_SCI) {
+        // The DSP link's burst engine owns channel 3 (dsp_host.c)
+        dspHost_rxIsr(c);
+        return;
+    }
+
     if ((ch != UPDATE_SCI) || relayAsked)
         return;
 
