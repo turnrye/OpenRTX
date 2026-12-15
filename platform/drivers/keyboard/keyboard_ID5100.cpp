@@ -121,10 +121,15 @@ keyboard_t kbd_getKeys()
      * already OpenRTX keys: the main unit maps them */
     keys |= peer_keys();
 
-    /* The touch strip below the LCD, the printed soft-key labels: keys,
-     * held while touched. The labels are the bezel's; the mapping ours. */
-    static const keyboard_t zoneKeys[5] = { KEY_ESC, KEY_F1, KEY_MONI,
-                                            KEY_ENTER, KEY_HASH };
+    /* The touch strip below the LCD, the printed soft keys: keys, held while
+     * touched. MENU and HOME are the green and red keys of other radios,
+     * QUICK opens the macro menu; DR has no role yet. */
+    static const keyboard_t zoneKeys[STRIP_ZONES] = {
+        KEY_ENTER, // MENU
+        KEY_ESC,   // HOME
+        0,         // DR
+        KEY_MONI,  // QUICK
+    };
     int8_t zone = touchId5100_stripZone();
     if (zone >= 0)
         keys |= zoneKeys[zone];

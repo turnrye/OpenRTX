@@ -10,8 +10,8 @@
 #include "interfaces/delays.h"
 #include "peripherals/gpio.h"
 #include "hwconfig.h"
-#ifdef CONFIG_ID5100_DEBUG
 #include "drivers/touch/touch_ID5100.h"
+#ifdef CONFIG_ID5100_DEBUG
 #include "ui_stats_ID5100.h"
 #endif
 
@@ -51,7 +51,7 @@ static bool initialised;
 static bool haveLast;
 static struct touchPoint last;
 
-/* The soft-key strip below the LCD: -1 when no touch, else the zone 0-4 */
+/* The soft-key strip below the LCD: -1 when no touch, else the zone */
 static int8_t stripZone = -1;
 
 #ifdef CONFIG_ID5100_DEBUG
@@ -247,7 +247,7 @@ bool touch_getPoint(struct touchPoint *point)
         return false;
     }
     if (sy >= CONFIG_SCREEN_HEIGHT) {
-        stripZone = (int8_t)clamp(sx * 5 / 320, 5);
+        stripZone = (int8_t)clamp(sx * STRIP_ZONES / 320, STRIP_ZONES);
         return false; // not a screen touch
     }
     stripZone = -1;

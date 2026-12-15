@@ -14,11 +14,22 @@ extern "C" {
 #endif
 
 /**
+ * The soft keys printed under the LCD, left to right, as the strip's zones.
+ */
+enum touchId5100Strip {
+    STRIP_MENU = 0,
+    STRIP_HOME = 1,
+    STRIP_DR = 2,
+    STRIP_QUICK = 3,
+    STRIP_ZONES = 4, ///< Number of zones, of equal width
+};
+
+/**
  * The soft-key strip below the LCD (touch rows 128-151, the printed labels):
  * keys, not screen touches. Valid after touch_getPoint().
  *
- * @return the zone 0-4 while a touch is in the strip, -1 when the touch is on
- * the screen or there is none.
+ * @return the zone (enum touchId5100Strip) while a touch is in the strip, -1
+ * when the touch is on the screen or there is none.
  */
 int8_t touchId5100_stripZone();
 
