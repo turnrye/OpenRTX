@@ -467,6 +467,13 @@ void *Radio::threadFunc(void *arg)
     return nullptr;
 }
 
+void Radio::setTxPower(uint32_t mw)
+{
+    lock();
+    txPowerMw = mw;
+    unlock();
+}
+
 void Radio::micMuteBitPoke(uint8_t bit)
 {
     lock();
@@ -522,10 +529,16 @@ bool Radio::transmit(uint32_t hz)
             sc1445Write(0x14, 0x44);
             sc1445Write(0x06, cal.valid ? cal.raw[CAL_FMS + b * 6 + 1] : 0);
             sc1445Write(0x07, cal.valid ? cal.raw[CAL_FMB + b * 6 + 1] : 0);
+            // The power level: the cal block carries three per band
+            // (stock's PHL..PLH items, level 0 High, 1 Mid, 2 Low); pick
+            // by the configured mW. 50/25/5 W land on their own levels.
+            unsigned lvl = (txPowerMw >= 30000) ?
+                               0 :
+                               ((txPowerMw >= 12000) ? 1 : 2);
             subTxKey(true);
             r2a20169Write(11, 0xFF);
             sc1445Write(static_cast<uint8_t>(0x0E + b),
-                        cal.valid ? cal.raw[CAL_TXPWR + b * 6] : 0);
+                        cal.valid ? cal.raw[CAL_TXPWR + b * 6 + lvl * 2] : 0);
         }
     }
 
