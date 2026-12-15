@@ -107,10 +107,14 @@ void SubRegs::setTx(uint32_t hz)
 
 void SubRegs::setTxMode(bool tx)
 {
-    /* Only reg 0x1E b0 is the TX permit. Reg 0x19 b1 is MICMUTE (H = the
-     * mic passes, stock keeps it 1 in RX and TX alike); clearing it on
-     * key-up muted the microphone exactly while transmitting. */
+    /* Reg 0x1E b0 is the TX permit. Reg 0x19 b1 is MICMUTE, and the
+     * service manual's label is the true one -- H = MUTE, settled on the
+     * bench 2026-12-14: with the bit set during a keyed carrier the mic
+     * stays silent. Stock mutes the mic in RX and clears the bit at
+     * key-up (the 7.6 recipe's FC 19 00) so the mic drives the modulator.
+     */
     regs[0x1E] = static_cast<uint8_t>((regs[0x1E] & ~0x01) | (tx ? 0x01 : 0));
+    regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (tx ? 0 : 0x02));
 }
 
 void SubRegs::setTrim(uint8_t a, uint8_t b)
