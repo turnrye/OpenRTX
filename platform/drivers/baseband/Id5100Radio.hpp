@@ -232,6 +232,14 @@ public:
     }
 
     /**
+     * @return the calibration block read from the EEPROM (diagnostics).
+     */
+    const Calibration &calibration() const
+    {
+        return cal;
+    }
+
+    /**
      * @param band: receiver.
      * @return the SC-1445 squelch threshold last written, -1 if none.
      */
