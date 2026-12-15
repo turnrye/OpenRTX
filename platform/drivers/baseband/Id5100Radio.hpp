@@ -240,6 +240,14 @@ public:
     }
 
     /**
+     * Write the SUB's MICMUTE bit live (a bench diagnostic during a keyed
+     * carrier: which level passes the mic is the question under test).
+     *
+     * @param bit: 1 sets the bit, 0 clears it.
+     */
+    void micMuteBitPoke(uint8_t bit);
+
+    /**
      * @param band: receiver.
      * @return the SC-1445 squelch threshold last written, -1 if none.
      */

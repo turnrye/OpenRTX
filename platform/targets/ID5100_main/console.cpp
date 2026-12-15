@@ -667,6 +667,13 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "micmute") == 0 && w1) {
+        // The MICMUTE polarity experiment, live: with the transmitter
+        // keyed (TX1;), flip the SUB's MICMUTE bit and speak -- which
+        // level lets the mic through is the question under test.
+        int bit = std::atoi(w1);
+        id5100::Radio::instance().micMuteBitPoke(bit ? 1 : 0);
+        puts5(bit ? "micmute bit SET\r\n" : "micmute bit CLEAR\r\n");
     } else if (std::strcmp(w0, "dtcs") == 0 && w1) {
         // The CTCSS injection test: square-wave the DTCS net (P66), which
         // RC-filters into the SC-1445's OP2 summing node -- the modulator

@@ -105,6 +105,13 @@ void SubRegs::setTx(uint32_t hz)
     put32(0x10, hz);
 }
 
+void SubRegs::setMicMuteBit(uint8_t bit)
+{
+    /* Reg 0x19 b1, the MICMUTE net: which level passes the mic is exactly
+     * what the bench is deciding, so this sets the raw bit as given. */
+    regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (bit ? 0x02 : 0));
+}
+
 void SubRegs::setTxMode(bool tx)
 {
     /* Reg 0x1E b0 is the TX permit. Reg 0x19 b1 is MICMUTE, and the

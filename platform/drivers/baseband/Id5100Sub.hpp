@@ -51,6 +51,14 @@ public:
     void setTx(uint32_t hz);
 
     /**
+     * Write reg 0x19's MICMUTE bit raw (a bench diagnostic: which level
+     * passes the mic is the question under test).
+     *
+     * @param bit: 1 sets the bit, 0 clears it.
+     */
+    void setMicMuteBit(uint8_t bit);
+
+    /**
      * Enter or leave TX mode; the SUB retunes the TX PLL.
      *
      * @param tx: true for TX.

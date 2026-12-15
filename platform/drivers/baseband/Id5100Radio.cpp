@@ -464,6 +464,14 @@ void *Radio::threadFunc(void *arg)
     return nullptr;
 }
 
+void Radio::micMuteBitPoke(uint8_t bit)
+{
+    lock();
+    sub.setMicMuteBit(bit);
+    apply(); // drains the changed register to the SUB
+    unlock();
+}
+
 bool Radio::transmit(uint32_t hz)
 {
 #ifndef CONFIG_ID5100_TX
