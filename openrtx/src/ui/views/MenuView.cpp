@@ -45,6 +45,9 @@ static constexpr MenuRow SETTINGS_MENU[] = {
     { STR(fm), ViewId::Fm },
     { STR(accessibility), ViewId::Accessibility },
     { STR(defaultSettings), ViewId::Defaults },
+#ifdef CONFIG_BOOTLOADER_ENTRY
+    { STR(enterBootloader), ViewId::EnterBootloader },
+#endif
 };
 
 void MenuView::build()
