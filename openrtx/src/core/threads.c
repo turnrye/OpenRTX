@@ -24,6 +24,7 @@
 #include "core/messages.h"
 #include "protocols/M17/MessageSource.h"
 #include "core/beeps.h"
+#include "core/peer.h"
 
 #if defined(PLATFORM_TTWRPLUS)
 #include "pmu.h"
@@ -69,6 +70,9 @@ void *ui_threadFunc(void *arg)
         if(newKey)
             ui_pushEvent(EVENT_KBD, kbd_msg.value);
         ui_updateFSM(&sync_rtx);            // Update UI FSM
+        #if defined(CONFIG_PEER_UI)
+        peer_uiSync();                      // Exchange the state with the radio
+        #endif
         ui_saveState();                     // Save local state copy
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 

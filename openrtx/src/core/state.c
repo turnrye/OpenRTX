@@ -255,7 +255,10 @@ void state_task()
     state.time = platform_getCurrentTime();
 #endif
 
+#ifndef CONFIG_PEER_RADIO
+    // A radio without a screen has no UI to wake: its UIs take the state
     ui_pushEvent(EVENT_STATUS, 0);
+#endif
 
     pthread_mutex_unlock(&state_mutex);
 
