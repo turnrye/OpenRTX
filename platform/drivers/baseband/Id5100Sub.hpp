@@ -59,6 +59,14 @@ public:
     void setMicMuteBit(uint8_t bit);
 
     /**
+     * Reg 0x1A b5, DTCS_SEL: the tone ladder's filter switch, set while
+     * a CTCSS/DTCS tone is being sent.
+     *
+     * @param on: true while sending.
+     */
+    void setToneFilter(bool on);
+
+    /**
      * Enter or leave TX mode; the SUB retunes the TX PLL.
      *
      * @param tx: true for TX.

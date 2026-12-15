@@ -108,6 +108,7 @@ void applyConfig(const struct link_rtx_config *c)
 
 #ifdef CONFIG_ID5100_TX
     id5100::Radio::instance().setTxPower(c->tx_power_mw);
+    id5100::Radio::instance().setTxTone((cfg.txToneEn != 0) ? cfg.txTone : 0);
     bool txOk = id5100::txAllowed(cfg.txFrequency);
 #else
     bool txOk = false;

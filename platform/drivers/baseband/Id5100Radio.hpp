@@ -248,6 +248,14 @@ public:
     void micMuteBitPoke(uint8_t bit);
 
     /**
+     * The configured CTCSS for transmit, in deci-Hz (0 = none): the
+     * key-up starts the D/A's tone into the modulator's summing node.
+     *
+     * @param deciHz: the tone, or 0 for none.
+     */
+    void setTxTone(uint16_t deciHz);
+
+    /**
      * The configured TX power, in mW, picked by the head's channel state.
      * The cal block carries three hardware levels (High/Mid/Low as
      * stock's PHL..PLH items); the closest one is keyed.
@@ -306,7 +314,8 @@ private:
     pthread_mutex_t mutex;
     SubRegs sub;
     Calibration cal;
-    uint32_t txPowerMw = 0; ///< configured power, mW; 0 = High
+    uint32_t txPowerMw = 0;  ///< configured power, mW; 0 = High
+    uint16_t txToneDeci = 0; ///< configured CTCSS, deci-Hz; 0 = none
     Receiver rxA;
     Receiver rxB;
     uint32_t txFreq = 0;

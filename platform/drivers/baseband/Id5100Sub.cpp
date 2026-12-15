@@ -116,6 +116,13 @@ void SubRegs::setTx(uint32_t hz)
                                       | (mode << shift));
 }
 
+void SubRegs::setToneFilter(bool on)
+{
+    /* Reg 0x1A b5, DTCS_SEL: switches C523 in the tone ladder that sums
+     * the D/A's tone into the modulator. Stock sets it while sending. */
+    regs[0x1A] = static_cast<uint8_t>((regs[0x1A] & ~0x20) | (on ? 0x20 : 0));
+}
+
 void SubRegs::setMicMuteBit(uint8_t bit)
 {
     /* Reg 0x19 b1, the MICMUTE net: which level passes the mic is exactly

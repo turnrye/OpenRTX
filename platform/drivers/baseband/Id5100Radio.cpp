@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include "Id5100Radio.hpp"
+#include "ctcss_ID5100.h"
 #include "Id5100Bus.hpp"
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
@@ -471,6 +472,17 @@ void Radio::setTxPower(uint32_t mw)
     unlock();
 }
 
+void Radio::setTxTone(uint16_t deciHz)
+{
+    lock();
+    txToneDeci = deciHz;
+    /* The tone ladder's filter switch follows the tone, even mid-carrier:
+     * the micmute-style live experiments use the same path. */
+    sub.setToneFilter(deciHz != 0);
+    apply();
+    unlock();
+}
+
 void Radio::micMuteBitPoke(uint8_t bit)
 {
     lock();
@@ -519,6 +531,8 @@ bool Radio::transmit(uint32_t hz)
             unsigned lvl = (txPowerMw >= 30000) ?
                                0 :
                                ((txPowerMw >= 12000) ? 1 : 2);
+            if (txToneDeci != 0)
+                ctcss_txStart(txToneDeci);
             subTxKey(true);
             r2a20169Write(11, 0xFF);
             sc1445Write(static_cast<uint8_t>(0x0E + b),
@@ -527,8 +541,9 @@ bool Radio::transmit(uint32_t hz)
     }
 
     if ((hz == 0 || !ok) && txFreq != 0) {
-        // Unkey in the stock order: TX_MUTE and APC, PA rails, TX
-        // mode; then the SC-1445 back to its FM receive values (7.5)
+        // Unkey in the stock order: the tone off, TX_MUTE and APC, PA
+        // rails, TX mode; then the SC-1445 to its FM receive values
+        ctcss_txStop();
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
         sc1445Write(0x0F, 0);
