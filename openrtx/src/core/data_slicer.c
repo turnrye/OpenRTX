@@ -155,6 +155,9 @@ int slicedStorage_nvmStore(const struct slicedStorage *st, const uint32_t dev,
         int ret = nvm_write(dev, part, (i * writeSize), tmp, writeSize);
         if (ret < 0)
             return ret;
+
+        // What the slice now holds, so that a later store compares with it
+        st->crc_cache[i] = dataSlicer_sliceChecksum(tmp);
     }
 
     return 0;
