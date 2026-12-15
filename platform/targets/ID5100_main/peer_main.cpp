@@ -162,6 +162,7 @@ void peerMain_configure()
     state_rtxConfig(&cfg);
 
 #ifdef CONFIG_ID5100_TX
+    Radio::instance().setTxPower(cfg.txPower);
     bool txOk = txAllowed(cfg.txFrequency);
 #else
     bool txOk = false;
