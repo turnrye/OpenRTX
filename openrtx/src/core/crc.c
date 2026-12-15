@@ -48,6 +48,11 @@ uint16_t crc_augCcitt(const void *data, const size_t len)
     return ccitt(0x1D0F, data, len);
 }
 
+uint16_t crc_ccittFalse(const void *data, const size_t len)
+{
+    return ccitt(0xFFFF, data, len);
+}
+
 uint8_t crc_oneWire(const uint8_t *data, const size_t len)
 {
     uint8_t crc = 0xff;
