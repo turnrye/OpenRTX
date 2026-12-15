@@ -21,6 +21,8 @@
  *   SQ0<pct>     squelch, 000-100 percent of the knob's range
  *   SM0          S-meter, 000-255 from the RSSI
  *   TX<d>        0 receive, 1 transmit (the FA frequency)
+ *   CN0<nnn>     CTCSS tone number, 000 (67.0 Hz) to 049 (254.1 Hz)
+ *   CT0<d>       tone mode: 0 off; 1 and 2 send the CN tone when keyed
  *   ID           answers ID0999;
  *   AI           auto information, answers AI0;
  *   PS           power switch, answers PS1;
@@ -29,6 +31,7 @@
 
 #include "cat.h"
 #include "Id5100Radio.hpp"
+#include "ctcss_ID5100.h"
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -195,6 +198,63 @@ bool cmdTX(char *args, size_t len)
 #endif
 }
 
+/// The CTCSS tone number (CN) and mode (CT) the CAT layer holds.
+uint8_t catToneIdx = 0;
+uint8_t catToneMode = 0;
+
+/// Give the radio the CN tone while CT says to send one.
+void applyTone()
+{
+    const uint16_t deciHz = (catToneMode != 0) ? ctcss_toneAt(catToneIdx) : 0;
+    id5100::Radio::instance().setTxTone(deciHz);
+}
+
+/// CN0<nnn>: the CTCSS tone number; CN0 reads it.
+bool cmdCN(char *args, size_t len)
+{
+    char out[12];
+    bool ok;
+
+    if ((len < 1) || (args[0] != '0'))
+        return false;
+
+    if (len == 1) {
+        snprintf(out, sizeof(out), "CN0%03u;", catToneIdx);
+        puts5(out);
+        return true;
+    }
+
+    uint32_t idx = parseDigits(args + 1, len - 1, ok);
+    if (!ok || (len != 4) || (idx >= 50))
+        return false;
+
+    catToneIdx = static_cast<uint8_t>(idx);
+    applyTone();
+    return true;
+}
+
+/// CT0<d>: the tone mode, 0 off, 1 encode and decode, 2 encode; CT0 reads it.
+bool cmdCT(char *args, size_t len)
+{
+    char out[8];
+
+    if ((len < 1) || (args[0] != '0'))
+        return false;
+
+    if (len == 1) {
+        snprintf(out, sizeof(out), "CT0%u;", catToneMode);
+        puts5(out);
+        return true;
+    }
+
+    if ((len != 2) || (args[1] < '0') || (args[1] > '2'))
+        return false;
+
+    catToneMode = static_cast<uint8_t>(args[1] - '0');
+    applyTone();
+    return true;
+}
+
 /// IF: the information record of receiver A, in the FT-991A's layout.
 bool cmdIF(char *args, size_t len)
 {
@@ -243,6 +303,10 @@ bool catRun(char *line, size_t len)
         return cmdTX(args, argLen);
     if ((c0 == 'I') && (c1 == 'F'))
         return cmdIF(args, argLen);
+    if ((c0 == 'C') && (c1 == 'N'))
+        return cmdCN(args, argLen);
+    if ((c0 == 'C') && (c1 == 'T'))
+        return cmdCT(args, argLen);
     if ((c0 == 'I') && (c1 == 'D') && (argLen == 0)) {
         puts5("ID0999;");
         return true;
