@@ -8,12 +8,15 @@
 #define THREADS_H
 
 #include <stddef.h>
+#include "hwconfig.h"
 
 /**
  * Threads' stack sizes
  */
 #define UI_THREAD_STKSIZE     2048
+#ifndef RTX_THREAD_STKSIZE  // A target running more in it, as core/peer on a UI
 #define RTX_THREAD_STKSIZE    1024
+#endif
 #define CODEC2_THREAD_STKSIZE 16384
 #define AUDIO_THREAD_STKSIZE  512
 
