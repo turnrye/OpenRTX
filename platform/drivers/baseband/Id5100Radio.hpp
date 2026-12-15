@@ -224,12 +224,48 @@ public:
     }
 
     /**
+     * What the last key-up saw, for the console (diagnostics).
+     */
+    struct TxAttempt {
+        uint32_t hz;      ///< TX frequency asked for
+        uint8_t sub17;    ///< SUB reg 0x17 (LO modes) at the key-up
+        uint8_t exp[3];   ///< CD4094 bytes at the key-up
+        uint8_t p8;       ///< Port 8 when the wait for the lock ended
+        uint8_t waitedMs; ///< How long the lock took, or the whole wait
+        bool locked;      ///< The TX band's PLL locked
+    };
+
+    /**
+     * @return the last key-up's attempt.
+     */
+    const TxAttempt &lastTx() const
+    {
+        return txAttempt;
+    }
+
+    /**
      * @return the CD4094 bytes last loaded, in shift order (diagnostics).
      */
     const uint8_t *expanderWord() const
     {
         return expWord;
     }
+
+    /**
+     * @return the calibration block read from the EEPROM (diagnostics).
+     */
+    const Calibration &calibration() const
+    {
+        return cal;
+    }
+
+    /**
+     * Write the SUB's MICMUTE bit live (a bench diagnostic during a keyed
+     * carrier: which level passes the mic is the question under test).
+     *
+     * @param bit: 1 sets the bit, 0 clears it.
+     */
+    void micMuteBitPoke(uint8_t bit);
 
     /**
      * @param band: receiver.
@@ -284,6 +320,7 @@ private:
     Receiver rxA;
     Receiver rxB;
     uint32_t txFreq = 0;
+    TxAttempt txAttempt = {};
     bool subActive = false; ///< First tune done, SUB in use.
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };
