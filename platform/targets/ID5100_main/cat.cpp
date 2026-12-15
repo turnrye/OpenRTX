@@ -254,6 +254,14 @@ bool catRun(char *line, size_t len)
         puts5("PS1;");
         return true;
     }
+    if ((c0 == 'L') && (c1 == 'D') && (argLen == 0)) {
+        // Flash support: enter Icom's update loader, so a running radio can
+        // be reflashed over this same port without the break escape. The
+        // flasher sends this, waits for the reset, then speaks the loader's
+        // protocol.
+        enterBootloader();
+        return true;
+    }
 
     return false; // not a command this radio knows
 }

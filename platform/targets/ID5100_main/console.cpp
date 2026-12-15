@@ -46,6 +46,19 @@ extern "C" {
  * update loader instead of booting the app (see _PowerON_Reset).
  */
 extern "C" uint32_t recovery_request; /* the ELF symbol: _recovery_request */
+
+void enterBootloader()
+{
+    // The WDT registers are write-protected; each write goes through its
+    // key window (manual 19.5.1): WINB with 5Ah for the RSTCSR's RSTE bit,
+    // WINA with A5h for TCSR. TMS|TME starts the watchdog; TCNT overflows
+    // in a few milliseconds and the RSTE-enabled overflow resets the chip.
+    *(volatile uint16_t *)0x00008802Au = 0x5A40u; /* RSTE = 1 */
+    recovery_request = 0x4C4F4144u;               /* "LOAD" */
+    *(volatile uint16_t *)0x000088028u = 0xA5F8u; /* TMS|TME|CKS=0 */
+    for (;;) {
+    } /* the reset comes; nothing answers after this point */
+}
 extern "C" {
 #include "mic_keys.h"
 }
@@ -631,21 +644,9 @@ void run(char *cmd)
         }
     } else if (std::strcmp(w0, "bkeep") == 0 && w1)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
-    else if (std::strcmp(w0, "bootloader") == 0) {
-        // Safety net: reset into Icom's update loader, so the radio can be
-        // reflashed even when the console UART later dies or the loader's
-        // startup-break window is missed. Writes the recovery magic that
-        // _PowerON_Reset checks first (startup.S), then forces an internal
-        // reset through the watchdog -- the RX610 has no software-reset
-        // instruction. The WDT registers are write-protected; each write
-        // goes through its key window (manual 19.5.1): WINA with A5h for
-        // TCSR, WINB with 5Ah for the RSTCSR's RSTE bit.
-        *(volatile uint16_t *)0x00008802Au = 0x5A40u; /* RSTE = 1 */
-        recovery_request = 0x4C4F4144u;               /* "LOAD" */
-        *(volatile uint16_t *)0x000088028u = 0xA5F8u; /* TMS|TME|CKS=0 */
-        for (;;) {
-        } /* the WDT overflows in ~21 us and resets the chip */
-    } else if (std::strcmp(w0, "st") == 0)
+    else if (std::strcmp(w0, "bootloader") == 0)
+        enterBootloader();
+    else if (std::strcmp(w0, "st") == 0)
         status();
     else if (std::strcmp(w0, "relay") == 0)
         link_relayReport(puts5);
