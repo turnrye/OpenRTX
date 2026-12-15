@@ -40,6 +40,8 @@ constexpr uint16_t CAL_TXPWR = 0x002;
 constexpr uint16_t CAL_SMETER = 0x198;
 constexpr uint16_t CAL_BPF = 0x108;
 constexpr uint16_t CAL_SQUELCH = 0x1B6;
+constexpr uint16_t CAL_FMS = 0x040; // FM deviation, FM L/C/H per band
+constexpr uint16_t CAL_FMB = 0x07C; // FM modulation balance, same layout
 
 // Squelch and S-meter frequency segments
 constexpr uint32_t SEG_BP[4] = { 136999999, 174000000, 399999999, 450000000 };
@@ -485,19 +487,34 @@ bool Radio::transmit(uint32_t hz)
         if ((PORT_PORT(8) & unlk) == 0) {
             ok = false; // PLL not locked: stay in receive
         } else {
+            unsigned b = (hz < 400000000) ? 0 : 1;
+            // The modulator, before the PA: stock's key-up writes (the
+            // 7.4 table) -- reg 2 on, reg 0x14's TX value, and the FM
+            // deviation and balance from the cal block (its centre byte;
+            // stock also interpolates per frequency and trims per
+            // temperature, a refinement for when a deviation meter is
+            // on the bench).
+            sc1445Write(0x02, 0x36);
+            sc1445Write(0x14, 0x44);
+            sc1445Write(0x06, cal.valid ? cal.raw[CAL_FMS + b * 6 + 1] : 0);
+            sc1445Write(0x07, cal.valid ? cal.raw[CAL_FMB + b * 6 + 1] : 0);
             subTxKey(true);
             r2a20169Write(11, 0xFF);
-            unsigned b = (hz < 400000000) ? 0 : 1;
             sc1445Write(static_cast<uint8_t>(0x0E + b),
                         cal.valid ? cal.raw[CAL_TXPWR + b * 6] : 0);
         }
     }
 
     if ((hz == 0 || !ok) && txFreq != 0) {
-        // Unkey in the stock order: TX_MUTE and APC, PA rails, TX mode
+        // Unkey in the stock order: TX_MUTE and APC, PA rails, TX
+        // mode; then the SC-1445 back to its FM receive values (7.5)
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
         sc1445Write(0x0F, 0);
+        sc1445Write(0x02, 0x34);
+        sc1445Write(0x14, 0x45);
+        sc1445Write(0x06, 0x00);
+        sc1445Write(0x07, 0x00);
         sleepFor(0, 5);
         subTxKey(false);
         sleepFor(0, 15);
