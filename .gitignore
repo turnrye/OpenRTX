@@ -70,6 +70,7 @@ subprojects/codec2
 subprojects/tinyusb
 subprojects/XPowersLib
 subprojects/catch2
+subprojects/nanopb
 
 # ignore log files
 *.log

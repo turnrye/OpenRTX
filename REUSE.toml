@@ -67,6 +67,7 @@ path = [
     "subprojects/radio_tool.wrap",
     "subprojects/codec2.wrap",
     "subprojects/XPowersLib.wrap",
+    "subprojects/nanopb.wrap",
     "scripts/uf2families.json",
 ]
 SPDX-License-Identifier = "GPL-3.0-or-later"
