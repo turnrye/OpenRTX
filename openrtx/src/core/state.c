@@ -268,3 +268,39 @@ void state_resetSettingsAndVfo()
     state.channel = cps_getDefaultChannel();
     state.vfo_channel = state.channel;
 }
+
+void state_rtxConfig(rtxStatus_t *cfg)
+{
+    cfg->opMode = state.channel.mode;
+    cfg->bandwidth = state.channel.bandwidth;
+    cfg->rxFrequency = state.channel.rx_frequency;
+    cfg->txFrequency = state.channel.tx_frequency;
+    cfg->txPower = state.channel.power;
+    cfg->sqlLevel = state.channel.sqlLevel;
+    cfg->rxToneEn = state.channel.fm.rxToneEn;
+    cfg->rxTone = ctcss_tone[state.channel.fm.rxTone];
+    cfg->txToneEn = state.channel.fm.txToneEn;
+    cfg->txTone = ctcss_tone[state.channel.fm.txTone];
+    cfg->toneEn = state.tone_enabled;
+
+    // Hard channel TX lockout: rx-only channels block all transmission.
+    // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
+    cfg->txDisable = state.channel.rx_only;
+    cfg->pttDisable = state.channel.rx_only || state.pttDisable;
+
+    // M17 CAN, source and destination addresses
+    cfg->m17_can = state.channel.m17_can;
+    cfg->canRxEn = state.settings.m17_can_rx;
+    strncpy(cfg->source_address, state.settings.callsign, 10);
+    strncpy(cfg->destination_address, state.channel.m17_dest, 10);
+
+#ifdef CONFIG_M17_REFLECTOR
+    // The M17 reflector to link to, if any
+    cfg->reflModule = state.settings.m17_refl_module;
+    if (state.settings.m17_refl_enabled)
+        strncpy(cfg->reflHost, state.settings.m17_refl_host,
+                sizeof(cfg->reflHost) - 1);
+    else
+        cfg->reflHost[0] = '\0';
+#endif
+}

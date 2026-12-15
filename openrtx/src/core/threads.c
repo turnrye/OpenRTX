@@ -83,39 +83,7 @@ void *ui_threadFunc(void *arg)
         if(sync_rtx)
         {
             pthread_mutex_lock(&rtx_mutex);
-            rtx_cfg.opMode      = state.channel.mode;
-            rtx_cfg.bandwidth   = state.channel.bandwidth;
-            rtx_cfg.rxFrequency = state.channel.rx_frequency;
-            rtx_cfg.txFrequency = state.channel.tx_frequency;
-            rtx_cfg.txPower     = state.channel.power;
-            rtx_cfg.sqlLevel    = state.channel.sqlLevel;
-            rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
-            rtx_cfg.rxTone      = ctcss_tone[state.channel.fm.rxTone];
-            rtx_cfg.txToneEn    = state.channel.fm.txToneEn;
-            rtx_cfg.txTone      = ctcss_tone[state.channel.fm.txTone];
-            rtx_cfg.toneEn      = state.tone_enabled;
-
-            // Hard channel TX lockout: rx-only channels block all transmission.
-            // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
-            rtx_cfg.txDisable  = state.channel.rx_only;
-            rtx_cfg.pttDisable = state.channel.rx_only || state.pttDisable;
-
-            // Copy new M17 CAN, source and destination addresses
-            rtx_cfg.m17_can = state.channel.m17_can;
-            rtx_cfg.canRxEn = state.settings.m17_can_rx;
-            strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
-            strncpy(rtx_cfg.destination_address, state.channel.m17_dest, 10);
-
-            #ifdef CONFIG_M17_REFLECTOR
-            // Copy the M17 reflector to link to, if any
-            rtx_cfg.reflModule = state.settings.m17_refl_module;
-            if (state.settings.m17_refl_enabled)
-                strncpy(rtx_cfg.reflHost, state.settings.m17_refl_host,
-                        sizeof(rtx_cfg.reflHost) - 1);
-            else
-                rtx_cfg.reflHost[0] = '\0';
-            #endif
-
+            state_rtxConfig(&rtx_cfg);
             pthread_mutex_unlock(&rtx_mutex);
 
             rtx_configure(&rtx_cfg);
