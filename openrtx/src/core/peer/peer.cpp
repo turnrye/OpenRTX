@@ -1,0 +1,213 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "core/peer.h"
+#include "core/state.h"
+#include "core/utils.h"
+#include "interfaces/delays.h"
+#include "interfaces/platform.h"
+#include <cerrno>
+#include <new>
+
+#if defined(CONFIG_PEER_RADIO)
+#include "RadioNode.hpp"
+#elif defined(CONFIG_PEER_UI)
+#include "UiNode.hpp"
+#include "peer_storage.h"
+#else
+#error core/peer needs CONFIG_PEER_RADIO or CONFIG_PEER_UI
+#endif
+
+using namespace peer;
+
+/// How long a UI's shutdown waits for its settings to be written back
+static constexpr unsigned SHUTDOWN_FLUSH_MS = 1000;
+/// How long it then waits for the shutdown message to go out, and how often
+/// it looks
+static constexpr long long SHUTDOWN_SEND_MS = 200;
+static constexpr unsigned SHUTDOWN_POLL_MS = 5;
+
+static const struct peerTarget *tgt;
+
+#if defined(CONFIG_PEER_RADIO)
+static RadioNode *node;
+
+/**
+ * A number different at every boot: the time of the clock and the time
+ * since power-on, mixed.
+ */
+static uint32_t bootEpoch()
+{
+    uint32_t h = 0x811C9DC5u;
+#ifdef CONFIG_RTC
+    datetime_t t = platform_getCurrentTime();
+    h = fnv1a(h, (t.year << 24) | (t.month << 16) | (t.date << 8) | t.hour);
+    h = fnv1a(h, (t.minute << 8) | t.second);
+#endif
+    h = fnv1a(h, static_cast<uint32_t>(getTick()));
+
+    return h;
+}
+#else
+static UiNode *node;
+#endif
+
+int peer_init(const struct peerLink *links, size_t n,
+              const struct peerTarget *target)
+{
+    if ((n == 0) || (n > MAX_LINKS))
+        return -EINVAL;
+
+    tgt = target;
+#if defined(CONFIG_PEER_RADIO)
+    node = new (std::nothrow)
+        RadioNode(links, n, target, state, state_mutex, bootEpoch());
+#else
+    node = new (std::nothrow) UiNode(links, n, target, state);
+#endif
+
+    return (node != nullptr) ? 0 : -ENOMEM;
+}
+
+void peer_task()
+{
+    long long now = getTick();
+
+    if ((tgt != nullptr) && (tgt->poll != nullptr))
+        tgt->poll(now);
+
+    node->task(now);
+#if defined(CONFIG_PEER_UI)
+    peerStorage_task(now);
+#endif
+}
+
+bool peer_linkUp()
+{
+    return (node != nullptr) && node->linkUp();
+}
+
+bool peer_synced()
+{
+#if defined(CONFIG_PEER_UI)
+    return (node != nullptr) && node->synced();
+#else
+    return true;
+#endif
+}
+
+void peer_uiSync()
+{
+#if defined(CONFIG_PEER_UI)
+    if (node != nullptr)
+        node->sync();
+#endif
+}
+
+int32_t peer_value(enum peerValue value)
+{
+    return (node != nullptr) ? node->value(value) : 0;
+}
+
+void peer_setValue(enum peerValue value, int32_t v)
+{
+    if (node != nullptr)
+        node->setValue(value, v);
+}
+
+bool peer_getTime(datetime_t *t)
+{
+    return (node != nullptr) && node->time(*t);
+}
+
+void peer_setTime(const datetime_t *t)
+{
+    if (node != nullptr)
+        node->setTime(*t);
+}
+
+void peer_setKeys(uint8_t source, uint32_t held)
+{
+    if (node != nullptr)
+        node->setKeys(source, held);
+}
+
+uint32_t peer_keys()
+{
+    return (node != nullptr) ? node->keys() : 0;
+}
+
+int peer_sendTarget(uint8_t port, const uint8_t *payload, size_t len)
+{
+    if (node == nullptr)
+        return -ENODEV;
+
+    return node->sendTarget(port, payload, len);
+}
+
+void peer_powerOff()
+{
+    if (node != nullptr)
+        node->powerOff(getTick());
+}
+
+bool peer_powerOffDone()
+{
+    return (node == nullptr) || node->powerOffDone(getTick());
+}
+
+bool peer_powerOffAsked()
+{
+    return (node != nullptr) && node->powerOffAsked();
+}
+
+void peer_shutdown()
+{
+    if (node == nullptr)
+        return;
+
+#if defined(CONFIG_PEER_UI)
+    peerStorage_flush(SHUTDOWN_FLUSH_MS);
+#endif
+    node->shutdown();
+
+    // The thread that runs peer_task() has stopped by now: send it here
+    const long long end = getTick() + SHUTDOWN_SEND_MS;
+    while (!node->shutdownSent() && (getTick() < end)) {
+        node->task(getTick());
+        sleepFor(0, SHUTDOWN_POLL_MS);
+    }
+}
+
+int peer_store(bool write, uint8_t kind, uint32_t index, uint8_t *data,
+               size_t *len, unsigned timeout)
+{
+#if defined(CONFIG_PEER_UI)
+    if (node == nullptr)
+        return -ENODEV;
+
+    return node->store(write, kind, index, data, len, timeout);
+#else
+    (void)write;
+    (void)kind;
+    (void)index;
+    (void)data;
+    (void)len;
+    (void)timeout;
+    return -ENOTSUP;
+#endif
+}
+
+uint8_t peer_storeState(uint16_t *gen)
+{
+#if defined(CONFIG_PEER_UI)
+    if (node != nullptr)
+        return node->storeState(gen);
+#else
+    (void)gen;
+#endif
+    return 0xFF;
+}
