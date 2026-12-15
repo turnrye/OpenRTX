@@ -12,6 +12,7 @@
 #include "Id5100Radio.hpp"
 #include "ctcss_ID5100.h"
 #include "dac_rx610.h"
+#include "dtmf_ID5100.h"
 #include "Id5100Bus.hpp"
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
@@ -46,7 +47,9 @@ constexpr uint16_t CAL_SMETER = 0x198;
 constexpr uint16_t CAL_BPF = 0x108;
 constexpr uint16_t CAL_SQUELCH = 0x1B6;
 constexpr uint16_t CAL_TONE = 0x0F8;       // EEPROM 0x3FC78, tone-encode.md
+constexpr uint16_t CAL_DTMF = 0x100;       // EEPROM 0x3FC80
 constexpr uint8_t TONE_LEVEL_DEFAULT = 43; // the bench radio's bytes
+constexpr uint8_t DTMF_LEVEL_DEFAULT = 142;
 constexpr uint16_t CAL_FMS = 0x040;        // FM deviation, FM L/C/H per band
 constexpr uint16_t CAL_FMB = 0x07C;        // FM modulation balance, same layout
 
@@ -99,6 +102,15 @@ uint8_t Calibration::toneLevel(uint32_t hz, bool narrow) const
     if (!valid)
         return TONE_LEVEL_DEFAULT;
     return raw[CAL_TONE + ((hz >= 300000000) ? 2 : 0) + (narrow ? 1 : 0)];
+}
+
+uint8_t Calibration::dtmfLevel(uint32_t hz, bool narrow) const
+{
+    // Stock FUN_fff243aa: + 2 in its 375-550 MHz band, + 1 for FM-N
+    if (!valid)
+        return DTMF_LEVEL_DEFAULT;
+    const bool uhf = (hz >= 375000000) && (hz < 550000001);
+    return raw[CAL_DTMF + (uhf ? 2 : 0) + (narrow ? 1 : 0)];
 }
 
 uint8_t Calibration::squelch(Band band, uint32_t hz, bool narrow) const
@@ -498,6 +510,11 @@ void Radio::setTxTone(uint16_t deciHz)
     unlock();
 }
 
+void Radio::setMicPass(bool pass)
+{
+    micMuteBitPoke(pass ? 1 : 0);
+}
+
 void Radio::micMuteBitPoke(uint8_t bit)
 {
     lock();
@@ -562,6 +579,7 @@ bool Radio::transmit(uint32_t hz)
                                ((txPowerMw >= 12000) ? 1 : 2);
             if (txToneDeci != 0)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, rxA.narrow));
+            dtmf_setLevel(cal.dtmfLevel(hz, rxA.narrow));
             subTxKey(true);
             r2a20169Write(11, 0xFF);
             sc1445Write(static_cast<uint8_t>(0x0E + b),
