@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # The stock-DSP host: what landed, what the bench checks
 
 `dsp_host.c` (2026-12-15, the stage-1 beeps plan): the RX610 side of the

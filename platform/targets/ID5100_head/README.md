@@ -9,17 +9,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 OpenRTX for the controller head of the Icom ID-5100: an ST STM32F101VFT6
 (Cortex-M3, 768 KB flash, 80 KB RAM, no FPU) driving a 320x128 1bpp STN LCD over
 the FSMC, two dials, four pots, a resistive touch panel, and a serial link to
-the main unit. The head runs the OpenRTX UI and state; the radio, the settings
-and the codeplug are on the main unit, reached through the rtx and storage
-proxies (`platform/drivers/id5100_link`). Settings and the VFO go through
-OpenRTX's own `settings.c` and `vfo.c` on an NVM device that is a 512-byte area in
-the main unit's EEPROM: read at boot (defaults after 2 s if the main unit does not
-answer), saved 3 s after they last change and on shutdown (POWER_OFF from the main
-unit); channels, contacts and banks are read on demand.
+the main unit. The head runs the OpenRTX UI on a copy of the state; the radio,
+the state itself and the codeplug are on the main unit, reached through the UI
+end of `core/peer` (`openrtx/src/core/peer`), which keeps the copy in step with
+the main's and runs the rtx and storage stand-ins. The head's own settings go
+through OpenRTX's `settings.c` and `vfo.c` on an NVM device that is a 512-byte
+area in the main unit's EEPROM: read at boot (defaults after 2 s if the main unit
+does not answer), saved 3 s after they last change and on shutdown (power-off
+from the main unit); channels, contacts and banks are read on demand.
 
 Not tested on hardware yet. In QEMU (`netduino2`) it boots to the main screen
-from a stand-in loader, runs the link against `id5100_link.py play-main`, and
-hands over to the Icom loader on ENTER_LOADER.
+from a stand-in loader, runs the link against `scripts/id5100_peer.py play-main`, and
+hands over to the Icom loader on the loader frame.
 
 ## Build
 
@@ -47,8 +48,9 @@ The loader sets up the clocks and GPIOs, then calls the address at 0x080BF7FC
 (stays in update mode if it reads 0xFFFFFFFF). The entry (`icom_loader.c`)
 checks the recovery key, then runs `Reset_Handler`, which points VTOR at
 0x08004000 and reloads the stack pointer. `icomLoader_enter()` hands over to the
-loader in update mode, as the stock firmware does; the link message
-ENTER_LOADER (`id5100_link.py enter-loader PORT`) calls it, so a running head
+loader in update mode, as the stock firmware does; the link's
+loader frame (`ID5100_PORT_LOADER`, `scripts/id5100_peer.py enter-loader PORT`)
+calls it, so a running head
 can be reflashed over its cable. The recovery key gate is compiled only once
 `LOADER_KEY` is defined in `pinmap.h`: the key's GPIO is not identified yet.
 
@@ -163,6 +165,6 @@ sh platform/targets/ID5100_head/test/build.sh
 - Backlight level range: the stock DAC codes come from the main unit.
 - GPS: powered and configured with the stock PMTK sequence when enabled in
   Settings > GPS (`gps_ID5100.cpp`); only tested against synthetic NMEA in
-  QEMU. A GPS time sync goes to the main unit as SET_TIME.
+  QEMU. A GPS time sync goes to the main unit as a time value.
 - Settings and codeplug live on the main unit (above); the head's flash keeps
   none.

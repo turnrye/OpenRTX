@@ -260,7 +260,7 @@ bool touch_getPoint(struct touchPoint *point)
     return true;
 }
 
-int8_t touch_stripZone()
+int8_t touchId5100_stripZone()
 {
     return stripZone;
 }

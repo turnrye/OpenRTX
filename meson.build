@@ -649,17 +649,11 @@ md9600_def += openrtx_def + stm32f405_def
 ##
 ## Icom ID-5100 controller head
 ##
-## The head runs the OpenRTX UI and state; the radio, the settings and the
-## codeplug are on the main unit, reached over USART3. The rtx stage
-## (openrtx/src/rtx) and the M17 protocol stack therefore stay out of this
-## build: id5100_head_rtx_src forwards the rtx stage, and nvmem/cps_io, to the
-## main unit over the head <-> main link.
+## The head is core/peer's UI: it runs the OpenRTX UI on a mirror of the
+## state, which the main unit masters over USART3, and keeps its settings and
+## the codeplug on the main unit. The rtx stage (openrtx/src/rtx) and the M17
+## protocol stack therefore stay out of this build.
 ##
-id5100_head_rtx_src = ['platform/drivers/id5100_link/rtx_ID5100_proxy.c',
-                       'platform/drivers/id5100_link/store_ID5100_head.c',
-                       'platform/drivers/id5100_link/records_ID5100.c',
-                       'platform/drivers/id5100_link/id5100_link.c']
-
 id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/targets/ID5100_head/icom_loader.c',
                    'platform/targets/ID5100_head/hwconfig.c',
@@ -671,8 +665,9 @@ id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/drivers/GPS/gps_ID5100.cpp',
                    'platform/drivers/GPS/nmea_rbuf.c',
                    'platform/drivers/ADC/adc_stm32f1.c',
-                   'platform/drivers/stubs/audio_stub.c']
-id5100_head_src += id5100_head_rtx_src
+                   'platform/drivers/stubs/audio_stub.c',
+                   'platform/drivers/chardev/chardev_stm32f1.c']
+id5100_head_src += peer_src + peer_ui_src
 
 foreach f : openrtx_src
   if not (f.startswith('openrtx/src/rtx/') or
@@ -684,8 +679,9 @@ endforeach
 id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/targets/ID5100_main',
                    'platform/drivers/display',
-                   'platform/drivers/id5100_link']
-id5100_head_def = {'PLATFORM_ID5100_HEAD': ''}
+                   'platform/drivers/chardev'] + peer_inc
+id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_PEER_UI': '',
+                   'CONFIG_PEER_LINKS': '1'} + peer_def
 if get_option('id5100_debug')
   id5100_head_def += {'CONFIG_ID5100_DEBUG': '', 'CONFIG_UI_STATS': ''}
   id5100_head_src += ['platform/targets/ID5100_head/ui_stats.c']
@@ -698,9 +694,10 @@ id5100_head_def += openrtx_def + stm32f101_def
 ##
 ## Icom ID-5100 main unit (Renesas RX610)
 ##
-## The radio half: the rtx stage (FM), the radio and RTC drivers, the main
-## end of the head link, and the settings and codeplug in the EEPROM, which
-## the head reaches over the link. No UI: it lives on the head. Build with
+## The radio half, core/peer's radio: it masters the state, runs the rtx
+## stage (FM) with the radio and RTC drivers, and keeps the settings and the
+## codeplug in the EEPROM, which the head reaches through core/peer. No UI:
+## it lives on the head. Build with
 ## cross_rx610.txt; -Did5100_stock_image=<stock MAIN image> also produces the
 ## 1 MB image with Icom's boot block (never committed).
 ##
@@ -708,7 +705,8 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/bsp.cpp',
                    'platform/targets/ID5100_main/platform.c',
                    'platform/targets/ID5100_main/main.cpp',
-                   'platform/targets/ID5100_main/link_main.cpp',
+                   'platform/targets/ID5100_main/peer_main.cpp',
+                   'platform/targets/ID5100_main/head_relay.cpp',
                    'platform/targets/ID5100_main/console.cpp',
                    'platform/targets/ID5100_main/console_diag.c',
                    'platform/targets/ID5100_main/cat.cpp',
@@ -724,17 +722,30 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/drivers/baseband/radio_ID5100.cpp',
                    'platform/drivers/audio/audio_ID5100.cpp',
                    'platform/drivers/RTC/rtc_S35390A.cpp',
-                   'platform/drivers/id5100_link/id5100_link.c',
+                   'platform/drivers/NVM/nvmem_ID5100.c',
+                   'platform/drivers/chardev/chardev_rx610.c',
                    'openrtx/src/rtx/rtx.cpp',
                    'openrtx/src/rtx/OpMode_FM.cpp',
                    'openrtx/src/core/audio_path.cpp',
-                   'openrtx/src/core/utils.c']
+                   'openrtx/src/core/state.c',
+                   'openrtx/src/core/settings.c',
+                   'openrtx/src/core/vfo.c',
+                   'openrtx/src/core/nvmem_access.c',
+                   'openrtx/src/core/cps.c',
+                   'openrtx/src/core/battery.c',
+                   'openrtx/src/core/volume.c',
+                   'openrtx/src/core/crc.c',
+                   'openrtx/src/core/data_slicer.c',
+                   'openrtx/src/core/rtxlink/FrameCodec.cpp',
+                   'openrtx/src/core/rtxlink/Link.cpp',
+                   'openrtx/src/core/utils.c'] + peer_src
 
 id5100_main_inc = ['platform/targets/ID5100_main',
                    'platform/drivers/baseband',
                    'platform/drivers/NVM',
-                   'platform/drivers/id5100_link']
-id5100_main_def = {'PLATFORM_ID5100_MAIN': ''}
+                   'platform/drivers/chardev'] + peer_inc
+id5100_main_def = {'PLATFORM_ID5100_MAIN': '', 'CONFIG_PEER_RADIO': '',
+                   'CONFIG_PEER_LINKS': '1'} + peer_def
 if get_option('id5100_tx')
   id5100_main_def += {'CONFIG_ID5100_TX': ''}
 endif
@@ -1951,6 +1962,13 @@ peer_test = executable('peer_test',
                                  {'c_args' : linux_c_args + peer_args,
                                   'cpp_args' : linux_cpp_args + peer_args,
                                   'include_directories' : linux_inc + peer_inc})
+id5100_store_test = executable('id5100_store_test',
+                               sources : unit_test_src +
+                                         ['tests/unit/id5100_store.cpp',
+                                          'platform/targets/ID5100_main/store.c',
+                                          'platform/drivers/NVM/M24M02.c'],
+                               kwargs  : unit_test_opts)
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -2008,3 +2026,4 @@ test('M17 Reflector Client Test', m17_reflector_client_test)
 test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
+test('ID-5100 Store Test', id5100_store_test)

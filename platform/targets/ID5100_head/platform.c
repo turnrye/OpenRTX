@@ -10,11 +10,28 @@
 #include <interfaces/nvmem.h>
 #include <peripherals/gpio.h>
 #include <hwconfig.h>
-#include "rtx_ID5100_proxy.h"
-#include "id5100_link.h"
-#include "store_ID5100_head.h"
-#include "drivers/GPS/gps_ID5100.h"
+#include "chardev_stm32f1.h"
 #include "core/gps.h"
+#include "core/peer.h"
+#include "drivers/GPS/gps_ID5100.h"
+#include "drivers/touch/touch_ID5100.h"
+#include "icom_loader.h"
+#include "id5100_ports.h"
+#ifdef CONFIG_UI_STATS
+#include "ui_stats_ID5100.h"
+#endif
+
+/*
+ * The head is core/peer's UI: the radio, the settings that belong to it, the
+ * codeplug, the clock, the supply and the PTT are on the main unit.
+ */
+
+enum {
+    LINK_BAUD = 38400,
+    LINK_RATE = LINK_BAUD / 10, ///< 8N1
+    POTS_MS = 100,              ///< The pots, ten times a second
+    STATS_MS = 1000,            ///< Debug heads: UI timing, once a second
+};
 
 static const struct gpsDevice gps = {
     .priv = NULL,
@@ -33,6 +50,91 @@ static const hwInfo_t hwInfo = {
     .hw_version = 0,
     .flags = 0,
     .name = "ID-5100",
+};
+
+static const struct chardevStm32f1Cfg mainCfg = {
+    .baudrate = LINK_BAUD,
+};
+
+static const struct chardev mainDev = {
+    .config = &mainCfg,
+    .data = NULL,
+    .api = &chardevStm32f1_api,
+};
+
+static const struct peerLink links[] = {
+    { .dev = &mainDev, .rate = LINK_RATE, .flags = 0, .area = 0 },
+};
+
+/**
+ * Read a pot, 12-bit, as an 8-bit knob.
+ *
+ * @param ch: ADC channel.
+ * @return knob position, 0-255.
+ */
+static uint8_t pot(uint8_t ch)
+{
+    return adc_getRawSample(&adc1, ch) >> 4;
+}
+
+/**
+ * Every tick of the peer thread: the four pots are the main unit's controls,
+ * each concentric knob an INNER [VOL] and an OUTER [SQL].
+ */
+static void poll(long long now)
+{
+    static long long potsAt;
+    if ((now - potsAt) >= POTS_MS) {
+        peer_setValue(PEER_KNOB_VOL, pot(ADC_L_VOL_CH));
+        peer_setValue(PEER_KNOB_VOL_B, pot(ADC_R_VOL_CH));
+        peer_setValue(PEER_KNOB_SQL, pot(ADC_L_SQL_CH));
+        peer_setValue(PEER_KNOB_SQL_B, pot(ADC_R_SQL_CH));
+        potsAt = now;
+    }
+
+#ifdef CONFIG_UI_STATS
+    static long long statsAt;
+    static uint8_t body[96];
+    if ((now - statsAt) >= STATS_MS) {
+        peer_sendTarget(ID5100_PORT_DEBUG_STATS, body, uiStats_report(body));
+        statsAt = now;
+    }
+#else
+    (void)now;
+#endif
+}
+
+/** The main unit sends the head to Icom's loader, to update it. */
+static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
+{
+    switch (port) {
+        case ID5100_PORT_LOADER:
+            icomLoader_enter();
+            break;
+
+#ifdef CONFIG_ID5100_DEBUG
+        case ID5100_PORT_DEBUG_TAP:
+            if (len >= 6)
+                touch_inject(payload[0] | (payload[1] << 8),
+                             payload[2] | (payload[3] << 8),
+                             payload[4] | (payload[5] << 8));
+            break;
+#endif
+
+        default:
+            (void)payload;
+            (void)len;
+            break;
+    }
+}
+
+static const struct peerTarget target = {
+    .poll = poll,
+    .onValue = NULL,
+    .onSetTime = NULL,
+    .onFrame = onFrame,
+    .onConfigure = NULL,
+    .store = NULL,
 };
 
 /**
@@ -67,24 +169,25 @@ void platform_init()
     initPins();
     adcStm32_init(&adc1);
     backlight_init();
+
+    /* The link first: the settings are read from the main unit */
+    chardev_init(&mainDev);
+    peer_init(links, 1, &target);
     nvm_init();
 }
 
 void platform_enterBootloader()
 {
     /* Settings > Restart into Loader: ask the main unit to reset itself
-     * into Icom's update loader, ready for the flasher over [DATA]. The
-     * frame goes out before the main's watchdog reset can take the link
-     * down. */
-    rtxProxy_send(LINK_ENTER_LOADER, NULL, 0);
+     * into Icom's update loader, ready for the flasher over [DATA] */
+    peer_sendTarget(ID5100_PORT_LOADER, NULL, 0);
 }
 
 void platform_terminate()
 {
-    /* state_terminate() has saved the settings and the VFO into the NVM
-     * mirror: get them to the main unit before it powers down */
-    id5100Store_flush(1000);
-    rtxProxy_shutdown();
+    /* state_terminate() has saved the settings: get them to the main unit
+     * before it powers down, then say so */
+    peer_shutdown();
     gpsId5100_terminate();
     backlight_terminate();
     adcStm32_terminate(&adc1);
@@ -92,36 +195,18 @@ void platform_terminate()
 
 uint16_t platform_getVbat()
 {
-    return rtxProxy_getVbat();
+    return (uint16_t)peer_value(PEER_VBAT);
 }
 
 uint8_t platform_getMicLevel()
 {
-    return rtxProxy_getMicLevel();
+    return (uint8_t)peer_value(PEER_MIC_LEVEL);
 }
 
 uint8_t platform_getVolumeLevel()
 {
-    /* Band A [VOL] pot, the left knob's INNER control, 12-bit -> 8-bit */
-    return adc_getRawSample(&adc1, ADC_L_VOL_CH) >> 4;
-}
-
-uint8_t platform_getVolumeLevelB()
-{
-    /* Band B [VOL] pot, the right knob's INNER control */
-    return adc_getRawSample(&adc1, ADC_R_VOL_CH) >> 4;
-}
-
-uint8_t platform_getSqlLevel()
-{
-    /* Band A [SQL] pot, the left knob's OUTER ring */
-    return adc_getRawSample(&adc1, ADC_L_SQL_CH) >> 4;
-}
-
-uint8_t platform_getSqlLevelB()
-{
-    /* Band B [SQL] pot, the right knob's OUTER ring */
-    return adc_getRawSample(&adc1, ADC_R_SQL_CH) >> 4;
+    /* Band A [VOL] pot, the left knob's INNER control */
+    return pot(ADC_L_VOL_CH);
 }
 
 int8_t platform_getChSelector()
@@ -132,13 +217,13 @@ int8_t platform_getChSelector()
 bool platform_getPttStatus()
 {
     /* PTT is wired to the main unit */
-    return rtxProxy_getPtt();
+    return peer_value(PEER_PTT) != 0;
 }
 
 bool platform_pwrButtonStatus()
 {
-    /* The power key is wired to the main unit, which sends POWER_OFF */
-    return rtxProxy_powerOff() == false;
+    /* The power key is wired to the main unit, which says when it is off */
+    return peer_powerOffAsked() == false;
 }
 
 void platform_ledOn(led_t led)
@@ -164,13 +249,13 @@ datetime_t platform_getCurrentTime()
 {
     /* The RTC is on the main unit */
     datetime_t t = { 0 };
-    rtxProxy_getTime(&t);
+    peer_getTime(&t);
     return t;
 }
 
 void platform_setTime(datetime_t t)
 {
-    rtxProxy_setTime(t);
+    peer_setTime(&t);
 }
 
 const struct gpsDevice *platform_initGps()

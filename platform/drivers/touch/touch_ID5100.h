@@ -14,6 +14,15 @@ extern "C" {
 #endif
 
 /**
+ * The soft-key strip below the LCD (touch rows 128-151, the printed labels):
+ * keys, not screen touches. Valid after touch_getPoint().
+ *
+ * @return the zone 0-4 while a touch is in the strip, -1 when the touch is on
+ * the screen or there is none.
+ */
+int8_t touchId5100_stripZone();
+
+/**
  * Inject a touch, as if the panel were pressed at a point and released after
  * a time. Debug builds only (CONFIG_ID5100_DEBUG).
  *

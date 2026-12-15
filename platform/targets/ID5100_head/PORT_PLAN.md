@@ -14,6 +14,11 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
 
 ## Decisions (2026-12-12)
 
+> [!note] Changed on 2026-12-15: the state now lives on the main unit, and the head
+> works on a copy that `core/peer` (`openrtx/src/core/peer`) keeps in step over rtxlink.
+> The head's rtx and storage stand-ins are part of `core/peer`; the link of v1
+> (`id5100_link`) is gone. The rest of this plan is kept as written.
+
 - **OpenRTX runs on both CPUs, split at its own UI/radio boundary (`rtx.h`).**
   - **Head (STM32F101):** OpenRTX UI, state, settings, display, keys, encoders, pots,
     touchscreen, GPS. Its `rtx` is a proxy that forwards `rtx_configure()` over the link
@@ -28,7 +33,7 @@ driver-readiness) and `docs/` (feasibility, capability, reversing-setup, qemu-em
   `settings.c` / `vfo.c` on a 512-byte NVM area mirrored in RAM and written back when they
   settle and on shutdown, channels fetched on demand. The main never formats an EEPROM on its
   own: a blank or stock one runs from RAM until `eeinit`, after a backup (`eedump`).
-- **Each half is testable alone.** A PC running `id5100_link.py` plays the missing half:
+- **Each half is testable alone.** A PC running `scripts/id5100_peer.py` plays the missing half:
   `play-main` drives a head with no main attached; `play-head` tunes a main (or the QEMU
   RX610 model) with no head attached.
 - **Keep Icom's update loader on the main**, so the stock updater can always restore the

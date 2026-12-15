@@ -86,6 +86,9 @@ extern const struct Adc adc1;
 /* Settings > Restart into Loader: the main unit restarts into Icom's loader */
 #define CONFIG_BOOTLOADER_ENTRY
 
+/* The rtx thread runs core/peer, nanopb's decoding included */
+#define RTX_THREAD_STKSIZE 2048
+
 #ifdef __cplusplus
 }
 #endif

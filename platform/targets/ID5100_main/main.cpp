@@ -3,20 +3,27 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * ID-5100 main unit entry: the radio half of OpenRTX. The rtx stage runs in
- * its own thread; Miosix's main thread serves the head link and the [DATA]
- * port. There is no UI here, it lives on the controller head.
+ * ID-5100 main unit entry: the radio half of OpenRTX, in core/peer's radio
+ * role. The rtx stage runs in its own thread; Miosix's main thread masters
+ * the state, serves the head over core/peer and runs the [DATA] port. There
+ * is no UI here, it lives on the controller head.
  */
 #include <cerrno>
 #include <pthread.h>
 #include "rtx/rtx.h"
-#include "core/threads.h"
+#include "core/peer.h"
+#include "core/state.h"
+#include "interfaces/delays.h"
+#include "interfaces/nvmem.h"
 #include "interfaces/platform.h"
-#include "link_main.h"
 #include "console.h"
+#include "head_relay.h"
+#include "peer_main.h"
 #include "store.h"
 #include "power.h"
 #include "Id5100Bus.hpp"
+
+static constexpr unsigned TICK_MS = 5;
 
 static pthread_mutex_t rtxMutex;
 
@@ -54,7 +61,6 @@ static const storeIo storeEeprom = { eeRead, eeWrite };
 static void *rtxThread(void *arg)
 {
     (void)arg;
-    rtx_init(&rtxMutex);
     for (;;)
         rtx_task();
 
@@ -76,7 +82,16 @@ int main()
     power_init();
     platform_init();
     console_init();
+
+    // The radio's own settings and VFO, from the store's radio area
+    nvm_init();
+    state_init();
+    state.devStatus = RUNNING;
+
     pthread_mutex_init(&rtxMutex, nullptr);
+    rtx_init(&rtxMutex);
+    peerMain_init(&rtxMutex);
+    peerMain_configure();
 
     pthread_attr_t attr;
     pthread_t t;
@@ -85,6 +100,27 @@ int main()
     pthread_attr_setstacksize(&attr, 4096);
     pthread_create(&t, &attr, rtxThread, nullptr);
 
-    link_run(&rtxMutex);
+    bool poweringOff = false;
+    for (;;) {
+        peer_task();
+
+        if (console_relayAsked())
+            headRelay_run();
+
+        console_poll();
+        state_task();
+
+        // Power key: the head saves its settings, then answers
+        if (!poweringOff && power_keyOff()) {
+            peer_powerOff();
+            poweringOff = true;
+        } else if (poweringOff && peer_powerOffDone()) {
+            state_terminate();
+            platform_terminate();
+        }
+
+        sleepFor(0, TICK_MS);
+    }
+
     return 0;
 }

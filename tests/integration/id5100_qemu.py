@@ -71,9 +71,8 @@ import threading
 import time
 import zlib
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
-                                "platform", "drivers", "id5100_link"))
-import id5100_link as link  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
+import id5100_peer as peer  # noqa: E402
 
 HEAD_ELF = os.environ["HEAD_ELF"]
 MAIN_IMAGE = os.environ["MAIN_IMAGE"]
@@ -173,117 +172,42 @@ def feed_gps(stop, log):
 
 # ---- link tap: forwards head <-> main and logs every frame ---------------------
 
-LINK_NAMES = {0x01: "HELLO", 0x02: "RTX_CONFIG", 0x03: "PLATFORM", 0x04: "SET_TIME",
-              0x05: "SHUTDOWN", 0x06: "PING", 0x0A: "CPS_READ", 0x0B: "CPS_WRITE",
-              0x0C: "NVM_READ", 0x0D: "NVM_WRITE", 0x81: "HELLO_ACK", 0x82: "RTX_STATUS",
-              0x83: "M17_INFO", 0x84: "TIME", 0x85: "POWER_OFF", 0x86: "PONG",
-              0x88: "ENTER_LOADER", 0x8A: "CPS_RECORD", 0x8B: "STORE_RESULT",
-              0x8C: "STORE_STATE", 0x8D: "NVM_DATA"}
-
-
-def uncobs(d):
-    out, i = bytearray(), 0
-    while i < len(d):
-        n = d[i]
-        if n == 0:
-            return b""
-        out += d[i + 1:i + n]
-        i += n
-        if n < 255 and i < len(d):
-            out.append(0)
-    return bytes(out)
-
-
-def cobs(d):
-    out, blk = bytearray(), bytearray()
-    for b in d:
-        if b == 0:
-            out += bytes([len(blk) + 1]) + blk
-            blk = bytearray()
-        else:
-            blk.append(b)
-            if len(blk) == 254:
-                out += bytes([255]) + blk
-                blk = bytearray()
-    return bytes(out + bytes([len(blk) + 1]) + blk)
-
-
-def crc16(d):
-    c = 0xFFFF
-    for b in d:
-        c ^= b << 8
-        for _ in range(8):
-            c = ((c << 1) ^ 0x1021) & 0xFFFF if c & 0x8000 else (c << 1) & 0xFFFF
-    return c
-
-
-def describe(p):
-    t, body = p[0], p[2:-2]
-    name = LINK_NAMES.get(t, f"{t:#04x}")
-    if t == 0x02 and len(body) >= 11:
-        seq, mode, flags, rx, tx = struct.unpack("<BBBII", body[:11])
-        return f"{name} seq {seq} mode {mode} rx {rx} tx {tx}"
-    if t == 0x82 and len(body) >= 7:
-        seq, op, fl, rssi = struct.unpack("<BBBi", body[:7])
-        return f"{name} applied {seq} op {op} sql {'open' if fl & 1 else 'closed'} rssi {rssi}"
-    if t in (0x84, 0x04):
-        return f"{name} {list(body)}"
-    if t == 0x86 and len(body) >= 8:
-        up, crc, ovr = struct.unpack("<IHH", body[:8])
-        return f"{name} uptime {up} ms, main crc errors {crc}, overruns {ovr}"
-    if t in (0x0A, 0x0B) and len(body) >= 3:
-        kind, idx = struct.unpack("<BH", body[:3])
-        return f"{name} kind {kind} index {idx} ({len(body) - 3} bytes)"
-    if t in (0x8A, 0x8B) and len(body) >= 4:
-        st, kind, idx = struct.unpack("<BBH", body[:4])
-        return f"{name} {link.STATUS.get(st, st)} kind {kind} index {idx} ({len(body) - 4} bytes)"
-    if t in (0x0C, 0x0D) and len(body) >= 4:
-        off, n = struct.unpack("<HH", body[:4])
-        return f"{name} offset {off:#05x} len {n}"
-    if t == 0x8D and len(body) >= 4:
-        st, state, off = struct.unpack("<BBH", body[:4])
-        return f"{name} {link.STATUS.get(st, st)} state {state} offset {off:#05x} ({len(body) - 4} bytes)"
-    if t == 0x8C and len(body) == 3:
-        st, gen = struct.unpack("<BH", body)
-        return f"{name} {link.STORE_STATES[st] if st < 4 else st} gen {gen}"
-    return f"{name} {body.hex()}"
-
-
 class Tap:
-    """Frames the test sends the main through the tap, and the main's storage replies."""
+    """Frames the test sends through the tap, and the main's storage replies."""
 
     def __init__(self):
         self.out = queue.Queue()
         self.to_head = queue.Queue()
         self.replies = queue.Queue()
-        self.seq = 0x40
 
-    def request(self, mtype, body, want, kind, index, timeout=10.0):
-        """Send a request to the main, return the reply body (the head sees it too)."""
+    def request(self, write, kind, index, data=b"", length=0, timeout=10.0):
+        """A storage request to the main, as the head makes them; the reply (the head sees it too)."""
         while not self.replies.empty():
             self.replies.get()
-        self.seq = (self.seq + 1) & 0xFF
-        self.out.put(link.frame(mtype, self.seq, body))
+        self.out.put(peer.store_req(write, kind, index, data, length))
         end = time.time() + timeout
         while time.time() < end:
             try:
-                t, b = self.replies.get(timeout=0.5)
+                r = self.replies.get(timeout=0.5)
             except queue.Empty:
                 continue
-            if t == want and (struct.unpack("<BH", b[1:4]) == (kind, index) if t != link.NVM_DATA
-                              else struct.unpack("<H", b[2:4])[0] == index):
-                return b
-        raise RuntimeError(f"no reply to {LINK_NAMES[mtype]} {kind}/{index}")
+            if (r.kind, r.index) != (kind, index):
+                continue
+            # Replies carry no request id: the answer to a write the head made
+            # just before has no data, and is not the answer to this read
+            if not write and length and r.status == peer.pb().STORE_OK and not r.data:
+                continue
+            return r
+        raise RuntimeError(f"no reply to the {'write' if write else 'read'} of {kind}/{index}")
 
-    def nvm(self):
-        """The head's NVM area as the main holds it (NVM_READ)."""
-        b = self.request(link.NVM_READ, struct.pack("<HH", 0, link.NVM_SIZE), link.NVM_DATA, 0, 0)
-        return b[4:] if b[0] in (link.OK, link.NOT_FOUND) and len(b) == 4 + link.NVM_SIZE else None
+    def area(self):
+        """The head's settings area as the main holds it."""
+        r = self.request(False, peer.K_NVM, 0, length=peer.AREA_SIZE)
+        return bytes(r.data) if r.status == peer.pb().STORE_OK and len(r.data) == peer.AREA_SIZE else None
 
-    def send_head(self, mtype, body=b""):
+    def send_head(self, f):
         """Send a frame to the head, as the main would."""
-        self.seq = (self.seq + 1) & 0xFF
-        self.to_head.put(link.frame(mtype, self.seq, body))
+        self.to_head.put(f)
 
 
 def link_tap(stop, log, tap):
@@ -302,30 +226,22 @@ def link_tap(stop, log, tap):
     if stop.is_set():
         return
     main = connect(LINK_PORT)
-    peers = {head: (main, "head>main", b""), main: (head, "main>head", b"")}
-    bufs = {head: b"", main: b""}
+    peers = {head: (main, "head>main"), main: (head, "main>head")}
+    rxs = {head: peer.Rx(), main: peer.Rx()}
     t0 = time.time()
     last = {}
-    ping_at = t0 + 3.0
+    pb = peer.pb()
     import select
     while not stop.is_set():
         # Frames of the test go in between whole forwarded frames only
-        while not tap.out.empty() and not bufs[head]:
+        while not tap.out.empty() and not rxs[head].buf:
             f = tap.out.get()
             main.sendall(f)
-            p = uncobs(f[:-1])
-            log.write(f"{time.time() - t0:8.2f} tap>main {describe(p)}\n")
-        while not tap.to_head.empty() and not bufs[main]:
+            log.write(f"{time.time() - t0:8.2f} tap>main {peer.describe(f[1], f[4:-2])}\n")
+        while not tap.to_head.empty() and not rxs[main].buf:
             f = tap.to_head.get()
             head.sendall(f)
-            p = uncobs(f[:-1])
-            log.write(f"{time.time() - t0:8.2f} tap>head {describe(p)}\n")
-        if time.time() >= ping_at and not bufs[head]:   # main's receive counters
-            ping_at += 5.0
-            c = crc16(bytes([0x06, 0xEE]))
-            raw = bytes([0x06, 0xEE, c & 0xFF, c >> 8])
-            main.sendall(cobs(raw) + b"\0")
-            log.write(f"{time.time() - t0:8.2f} tap>main PING\n")
+            log.write(f"{time.time() - t0:8.2f} tap>head {peer.describe(f[1], f[4:-2])}\n")
         ready, _, _ = select.select([head, main], [], [], 0.2)
         for s in ready:
             try:
@@ -337,20 +253,16 @@ def link_tap(stop, log, tap):
                 main.close()
                 return
             peers[s][0].sendall(d)
-            bufs[s] += d
-            while b"\0" in bufs[s]:
-                f, bufs[s] = bufs[s].split(b"\0", 1)
-                p = uncobs(f)
-                if len(p) < 4:
-                    continue
-                ok = crc16(p[:-2]) == (p[-2] | p[-1] << 8)
-                text = describe(p) if ok else f"BAD CRC {p.hex()}"
-                if ok and s is main and p[0] in (0x8A, 0x8B, 0x8D):
-                    tap.replies.put((p[0], p[2:-2]))
-                key = (peers[s][1], p[0])
-                if p[0] in (0x82, 0x84, 0x8C) and ok and last.get(key) == text[:40]:
-                    continue                       # repeated status/time
-                last[key] = text[:40]
+            for port, payload in rxs[s].feed(d):
+                text = peer.describe(port, payload)
+                if s is main and port == peer.PORT_STORE:
+                    m = pb.StoreMsg.FromString(payload)
+                    if m.WhichOneof("msg") == "reply":
+                        tap.replies.put(m.reply)
+                key = (peers[s][1], port)
+                if port in (peer.PORT_VALUES, peer.PORT_STORE) and last.get(key) == text[:60]:
+                    continue                       # repeated readings or storage state
+                last[key] = text[:60]
                 log.write(f"{time.time() - t0:8.2f} {peers[s][1]} {text}\n")
                 log.flush()
 
@@ -503,8 +415,8 @@ def stock_eeprom(path):
 
 
 def settings_in(img):
-    """The settings in the NVM area of an EEPROM image (newer valid copy), unpacked."""
-    return link.nvm_settings(img[NVM_ADDR:NVM_ADDR + link.NVM_SIZE])
+    """The head's settings in its area of an EEPROM image (newer valid copy), unpacked."""
+    return peer.area_settings(img[NVM_ADDR:NVM_ADDR + peer.AREA_SIZE])
 
 
 class Gdb:
@@ -616,6 +528,36 @@ class Gdb:
         os.unlink(raw)
         note(f"screenshot {name}.png")
 
+    def node(self, field):
+        """A field of the head's core/peer node (core/peer/peer.cpp)."""
+        return self.value(f"'peer.cpp'::node->{field}")
+
+    def relink(self):
+        """Let the head run long enough for the main to hear it again.
+
+        The head stands at a breakpoint between the harness's commands, its
+        clock with it, and the main drops a link silent for 2 s: before
+        something the main sends must reach the head, the head pings.
+        """
+        self.wait_polls(60)
+
+    def link_up(self):
+        return self.node("lnk._M_elems[0].up") == "true"
+
+    def peer_value(self, index):
+        """A value the radio sent (enum peerValue)."""
+        return int(self.node(f"rxValues._M_elems[{index}]").split()[0])
+
+    def store_state(self):
+        return int(self.node("storeSt").split()[0])
+
+    def applied(self, group=1):
+        """The head's changes to a group (1: the channel) are all confirmed by the radio."""
+        fields = int(self.node(f"mirror._M_elems[{group}].proposeFields").split()[0])
+        pending = self.node(f"mirror._M_elems[{group}].pending._M_elems")
+        return fields == 0 and all(v.strip() == "0" for v in pending.strip("{}").replace("<repeats 32 times>", "").split(",")
+                                   if v.strip())
+
     def tune(self, hz):
         """Set the VFO one step below hz, then step up with KEY_UP."""
         step = int(self.value("freq_steps[state.step_index]"))
@@ -644,10 +586,22 @@ def fb_to_png(raw, png, w=320, h=128, scale=2):
 
 
 def tune_frames():
+    """The SUB's receiver A frequency after each register frame in sub.log.
+
+    The main sends only the registers that changed, so a frame may carry part
+    of the frequency: the register file is replayed, A is regs 0x08..0x0B.
+    """
     try:
-        return [l.strip() for l in open(os.path.join(OUT, "main_sub.log")) if "A=" in l]
+        lines = [l.strip() for l in open(os.path.join(OUT, "main_sub.log")) if " FC " in l]
     except FileNotFoundError:
         return []
+    regs, out = bytearray(0x20), []
+    for l in lines:
+        b = bytes.fromhex(l.split(" FC ", 1)[1].split(" FE", 1)[0])
+        regs[b[0]:b[0] + len(b) - 1] = b[1:]
+        if b[0] <= 0x0B and b[0] + len(b) - 1 > 0x08:
+            out.append(f"{l.split()[0]} A={int.from_bytes(regs[8:12], 'big')} Hz")
+    return out
 
 
 # ---- test ----------------------------------------------------------------------
@@ -769,12 +723,12 @@ def radio_checks(sys_, console, gdb):
         gdb.tune(hz)
         gdb.wait_polls(80)
         note(f"head VFO {gdb.value('state.channel.rx_frequency')} Hz, "
-             f"proxy cfg seq {gdb.value('cfgSeq')} pending {gdb.value('cfgPending')}")
+             f"channel group v{gdb.node('mirror._M_elems[1].version')} applied {gdb.applied()}")
         st = console.cmd("st").replace("\r\n", " | ")
         note("main st: " + st)
         note("main " + main_sci1_state())
         check(f"main receiver A on {hz} Hz", f"A {hz} " in st)
-        check(f"main applied the head config for {hz} Hz", gdb.value("cfgPending") == "false")
+        check(f"main applied the head's change for {hz} Hz", gdb.applied())
         gdb.screenshot(name)
 
     frames = tune_frames()
@@ -785,7 +739,7 @@ def radio_checks(sys_, console, gdb):
         check(f"SUB tuned to {mhz} Hz", any(f"A={mhz} Hz" in f for f in frames))
 
     # The HM-207's decoded keys drive the UI end to end: micforce on the
-    # main -> MIC_KEY frames -> the head's keyboard -> the VFO and the menu.
+    # main -> core/peer key events -> the head's keyboard -> the VFO and the menu.
     # A tap, like the real key: held briefly, then released (a wake press
     # would be consumed by the backlight, exactly as the harness's key()
     # works around).
@@ -793,6 +747,7 @@ def radio_checks(sys_, console, gdb):
         gdb.key(KEY_ESC)  # wake the display without side effects
     gdb.wait_polls(2)
 
+    gdb.relink()
     f0 = gdb.num("state.channel.rx_frequency")
     console.cmd("micforce 1")  # MIC_UP held
     gdb.wait_polls(3)
@@ -805,6 +760,7 @@ def radio_checks(sys_, console, gdb):
     check("mic key release stops the stepping", f2 == f1)
     note(f"mic keys: VFO {f0} -> {f1} -> {f2}")
 
+    gdb.relink()
     console.cmd("micforce 0x100")  # MIC_ENT held
     gdb.wait_polls(12)
     d = gdb.num("nav.depth")
@@ -816,28 +772,27 @@ def radio_checks(sys_, console, gdb):
     # Squelch: carrier on receiver A (L_SQL low), then noise again
     monitor("qom-set /machine pin-p3 0x81")
     gdb.wait_polls(40)
-    note(f"head squelch open (A carrier): {gdb.value('sqlOpen')}, "
-         f"rssi {gdb.value('rssi')}, opStatus {gdb.value('rtxStatus.opStatus')}")
-    check("RTX_STATUS on the head: receiving", gdb.value("rtxStatus.opStatus").startswith("1"))
+    note(f"head squelch open (A carrier): {gdb.peer_value(2)}, "
+         f"rssi {gdb.peer_value(0)}, opStatus {gdb.peer_value(1)}")
+    check("radio values on the head: receiving", gdb.peer_value(1) == 1)
     note("main st: " + console.cmd("st").replace("\r\n", " | "))
     gdb.screenshot("04_squelch_open")
     monitor("qom-set /machine pin-p3 0x83")
     gdb.wait_polls(40)
-    note(f"head squelch open (noise): {gdb.value('sqlOpen')}, rssi {gdb.value('rssi')}")
+    note(f"head squelch open (noise): {gdb.peer_value(2)}, rssi {gdb.peer_value(0)}")
     note("main st: " + console.cmd("st").replace("\r\n", " | "))
     gdb.screenshot("05_squelch_closed")
 
     # Time: main TIME on the head, GPS sync to the main
-    note(f"head time from main TIME: valid {gdb.value('timeValid')}, "
-         f"{gdb.value('mainTime')}")
+    note(f"head time from the main: valid {gdb.node('rxTimeValid')}, {gdb.node('rxTime')}")
     note(f"head GPS: fix {gdb.value('state.gps_data.fix_quality')}, "
          f"sats {gdb.value('state.gps_data.satellites_in_view')}, "
          f"time {gdb.value('state.gps_data.timestamp')}")
     main_time = console.cmd("time").replace("\r\n", " | ")
     note("main time: " + main_time)
-    check("head shows the main's TIME", gdb.value("timeValid") == "true")
+    check("head shows the main's time", gdb.node("rxTimeValid") == "true")
     gps_t = time.gmtime()
-    check("GPS time sync reached the main RTC (SET_TIME)",
+    check("GPS time sync reached the main RTC (set_time)",
           time.strftime("time %Y-%m-%d", gps_t) in main_time)
 
     open_menu_row(gdb, MENU_ROW_GPS)
@@ -849,7 +804,7 @@ def storage_checks(sys_, console, gdb, stock):
     """Stock EEPROM, backup, eeinit, codeplug and settings over the link."""
     note("main eest: " + console.cmd("eest"))
     check("main: stock EEPROM not initialised, head told",
-          "not-initialised" in console.cmd("eest") and gdb.num("storeState") == 1)
+          "not-initialised" in console.cmd("eest") and gdb.store_state() == 1)
     check("eeinit refused before a backup", "EEINIT ERR" in console.cmd("eeinit"))
 
     t = time.time()
@@ -861,17 +816,15 @@ def storage_checks(sys_, console, gdb, stock):
     check("eeinit after the backup", "EEINIT OK" in console.cmd("eeinit"))
     gdb.wait_polls(80)
     note("main eest: " + console.cmd("eest"))
-    check("head told the storage is initialised", gdb.num("storeState") == 0)
+    check("head told the storage is initialised", gdb.store_state() == 0)
 
-    # A codeplug, written to the main over the link as a PC would
+    # A codeplug, written to the main over the link as a head would
+    ok = peer.pb().STORE_OK
     for i, ch in enumerate(TEST_CODEPLUG):
-        r = sys_.tap.request(link.CPS_WRITE, struct.pack("<BH", link.K_CHANNEL, i) + link.pack_channel(ch),
-                             link.STORE_RESULT, link.K_CHANNEL, i)
-        check(f"CPS_WRITE channel {i} ({ch['name']})", r[0] == link.OK)
-    r = sys_.tap.request(link.CPS_WRITE, struct.pack("<BH", link.K_BANK, 0)
-                         + link.pack_bank({"name": "Simplex", "channels": [0, 1]}),
-                         link.STORE_RESULT, link.K_BANK, 0)
-    check("CPS_WRITE bank 0", r[0] == link.OK)
+        r = sys_.tap.request(True, peer.K_CHANNEL, i, peer.pack_channel(ch))
+        check(f"codeplug write: channel {i} ({ch['name']})", r.status == ok)
+    r = sys_.tap.request(True, peer.K_BANK, 0, peer.pack_bank({"name": "Simplex", "channels": [0, 1]}))
+    check("codeplug write: bank 0", r.status == ok)
     note("main eest: " + console.cmd("eest"))
 
     # A setting changed on the head settles and is written back
@@ -879,9 +832,9 @@ def storage_checks(sys_, console, gdb, stock):
     gdb.run("set var state.settings.utc_timezone = -10")
     gdb.run("set var state.settings.crispText = 1")
     gdb.wait_polls(240)
-    s = link.nvm_settings(sys_.tap.nvm() or b"")
+    s = peer.area_settings(sys_.tap.area() or b"")
     note(f"head settings at the main: {s}")
-    check("head setting written back to the main's NVM area once settled",
+    check("head setting written back to its area on the main once settled",
           s is not None and s["brightness"] == 37 and s["utc_timezone"] == -10 and s["crisp_text"])
 
     open_channels(gdb)
@@ -897,13 +850,14 @@ def storage_checks(sys_, console, gdb, stock):
     gdb.run("set var state.settings.brightness = 55")
     gdb.wait_polls(8)
     gdb.run("disable 1")                        # no more key polls: the UI stops
-    gdb.run("break rtxProxy_shutdown")
-    sys_.tap.send_head(link.POWER_OFF)
+    gdb.run("break peer_shutdown")
+    sys_.tap.send_head(peer.link_msg(power_off=True))
     gdb.run("continue")
-    note(f"head stopped in rtxProxy_shutdown: devStatus {gdb.value('state.devStatus')}, "
-         f"dirty {gdb.value('dirty')}, inFlight {gdb.value('inFlight')}")
-    s = link.nvm_settings(sys_.tap.nvm() or b"")
-    check("setting changed just before POWER_OFF reached the main's NVM area",
+    gdb.run("finish")                           # the settings are written back
+    dirty = gdb.value("'peer_storage.c'::dirty")
+    note(f"head returned from peer_shutdown: devStatus {gdb.value('state.devStatus')}, dirty {dirty}")
+    s = peer.area_settings(sys_.tap.area() or b"")
+    check("setting changed just before the power-off reached the head's area on the main",
           s is not None and s["brightness"] == 55 and s["utc_timezone"] == -10)
 
     after = console.dump()
@@ -923,26 +877,27 @@ def power_checks(console, gdb, phase):
     # A setting changed just before the long press: the head's shutdown saves it
     gdb.run("set var state.settings.brightness = 66")
     gdb.wait_polls(8)
+    tuned = gdb.num("state.channel.rx_frequency")  # the main saves it at power-off
     gdb.run("disable 1")
-    gdb.run("break gpsId5100_terminate")          # just after SHUTDOWN is sent
+    gdb.run("break gpsId5100_terminate")          # just after the shutdown is sent
     mark = len(link_log(phase))
     gdb.start("continue")
     press_key(800)
     gdb.wait("continue", 30)
     time.sleep(1.0)
     log = link_log(phase)[mark:]
-    i_off = next((i for i, l in enumerate(log) if "main>head POWER_OFF" in l), None)
-    i_sd = next((i for i, l in enumerate(log) if "head>main SHUTDOWN" in l), None)
+    i_off = next((i for i, l in enumerate(log) if "main>head LINK POWER_OFF" in l), None)
+    i_sd = next((i for i, l in enumerate(log) if "head>main LINK SHUTDOWN" in l), None)
     note("link at the long press: " + " | ".join(l.strip() for l in log
-                                                  if "STATUS" not in l and "TIME" not in l))
-    check("long press: the main sends POWER_OFF, the head answers SHUTDOWN",
+                                                  if "VALUES" not in l and "PING" not in l and "PONG" not in l))
+    check("long press: the main says power off, the head answers shutdown",
           i_off is not None and i_sd is not None and i_off < i_sd)
-    check("the head's settings flush reaches the main before SHUTDOWN",
+    check("the head's settings flush reaches the main before its shutdown",
           i_off is not None and i_sd is not None
-          and any("head>main NVM_WRITE" in l for l in log[i_off:i_sd])
-          and any("main>head STORE_RESULT OK" in l for l in log[i_off:i_sd]))
-    check("after SHUTDOWN the main drops PCON, holds the SUB in reset and idles",
-          main_off_state("main after SHUTDOWN"))
+          and any("head>main STORE WRITE NVM" in l for l in log[i_off:i_sd])
+          and any("main>head STORE REPLY OK NVM" in l for l in log[i_off:i_sd]))
+    check("after the shutdown the main drops PCON, holds the SUB in reset and idles",
+          main_off_state("main after the shutdown"))
     check("the main's console is silent while off", console.cmd("eest") == "")
 
     press_key(150)
@@ -961,11 +916,15 @@ def power_checks(console, gdb, phase):
     gdb.run("monitor system_reset")
     gdb.retune_systick()
     gdb.wait_polls(80)
-    note(f"head after power-on: linkUp {gdb.value('linkUp')}, "
+    note(f"head after power-on: link up {gdb.link_up()}, "
          f"brightness {gdb.value('state.settings.brightness')}")
-    check("the head links again after power-on", gdb.value("linkUp") == "true")
+    check("the head links again after power-on", gdb.link_up())
     check("the setting saved by the head's shutdown came back from the main's EEPROM",
           gdb.num("state.settings.brightness") == 66)
+    retuned = gdb.num("state.channel.rx_frequency")
+    note(f"frequency before the power-off {tuned}, after {retuned}")
+    check("the frequency the main saved at power-off came back from its own area",
+          retuned == tuned and tuned != 430000000)
     gdb.screenshot("09_after_power_key")
 
     # Supply failure: no handshake, PCON low at once; on again with the supply
@@ -973,7 +932,7 @@ def power_checks(console, gdb, phase):
     monitor("qom-set /machine pin-p1 0x00")
     time.sleep(0.5)
     check("PDV low: the main drops PCON and idles", main_off_state("main with PDV low"))
-    check("PDV low: no POWER_OFF to the head",
+    check("PDV low: no power-off message to the head",
           not any("POWER_OFF" in l for l in link_log(phase)[mark:]))
     monitor("qom-set /machine pin-p1 0x02")
     time.sleep(2.0)
@@ -996,9 +955,9 @@ def dc_connect_off(eeprom):
         press_key(800)
         time.sleep(2.0)
         gdb.wait_polls(120)
-        note(f"head: linkUp {gdb.value('linkUp')}")
+        note(f"head: link up {gdb.link_up()}")
         check("the key brings it on and the head links",
-              main_on() and "store ok" in console.cmd("eest") and gdb.value("linkUp") == "true")
+              main_on() and "store ok" in console.cmd("eest") and gdb.link_up())
     except Exception as e:
         check(f"DC connect phase ran to the end ({e})", False)
     finally:
@@ -1016,7 +975,7 @@ def main():
         gdb.wait_polls(80)
         gdb.run("set var state.settings.gps_enabled = 1")
         gdb.run("set var state.settings.gpsSetTime = 1")
-        note(f"head link up: {gdb.value('linkUp')}")
+        note(f"head link up: {gdb.link_up()}")
         gdb.screenshot("01_boot")
         radio_checks(run, console, gdb)
         eeprom = storage_checks(run, console, gdb, stock)
@@ -1042,7 +1001,7 @@ def main():
             note("main eest after restart: " + console.cmd("eest"))
             note(f"head after restart: brightness {gdb.value('state.settings.brightness')}, "
                  f"timezone {gdb.value('state.settings.utc_timezone')}, "
-                 f"crisp {gdb.value('state.settings.crispText')}, storeState {gdb.value('storeState')}")
+                 f"crisp {gdb.value('state.settings.crispText')}, store state {gdb.store_state()}")
             check("settings persisted on the main across a restart",
                   gdb.num("state.settings.brightness") == 55
                   and gdb.num("state.settings.utc_timezone") == -10

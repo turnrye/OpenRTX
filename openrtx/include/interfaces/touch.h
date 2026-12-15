@@ -32,14 +32,6 @@ struct touchPoint {
 bool touch_getPoint(struct touchPoint *point);
 
 /**
- * The soft-key strip below the LCD (touch rows 128-151, the printed labels).
- *
- * @return the zone 0-4 while a touch is in the strip, -1 when the touch is on
- * the screen or there is none. Valid after touch_getPoint().
- */
-int8_t touch_stripZone();
-
-/**
  * Check whether the touch last reported ended without the finger lifting, as
  * when the device hosting the panel takes it for a gesture of its own. Such a
  * touch is not a tap. Reading it clears it.

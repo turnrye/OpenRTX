@@ -33,7 +33,7 @@
 #include <cstring>
 #include "console.h"
 #include "interfaces/platform.h"
-#include "link_main.h"
+#include "head_relay.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
 extern "C" {
@@ -70,7 +70,7 @@ extern "C" {
 #include "interfaces/arch_registers.h"
 #include "store.h"
 extern "C" {
-#include "id5100_link.h"
+#include "core/crc.h"
 }
 
 using namespace id5100;
@@ -89,8 +89,9 @@ constexpr uintptr_t BOOT_LOADER_CORE = 0xFFFFC7AE;
 constexpr uint32_t DUMP_CHUNK = 128; // per poll, so the link keeps going
 constexpr size_t LINE_DATA = 64;     // eerestore bytes per line
 
-uint32_t window;          // last three bytes, for the updater sequence
-volatile bool relayAsked; // 34 84 02 seen: link_run relays [DATA] to the head
+uint32_t window; // last three bytes, for the updater sequence
+// 34 84 02 seen: the main loop relays [DATA] to the head
+volatile bool relayAsked;
 char line[160];
 size_t lineLen;
 
@@ -361,7 +362,7 @@ void restoreLine(char *l)
         return;
     }
 
-    if (link_crc16(data, n) != crc) {
+    if (crc_ccittFalse(data, n) != crc) {
         putsf("ERR %05lX CRC\r\n", addr);
         return;
     }
@@ -419,17 +420,20 @@ void storeStatus()
 {
     static const char *const names[] = { "ok", "not-initialised", "unsupported",
                                          "failed" };
-    uint8_t body[LINK_STORE_RESULT_LEN + LINK_CPS_INFO_LEN];
-    struct link_cps_info i = {};
-    store_cpsRead(LINK_CPS_INFO, 0, body);
-    link_unpack_cps_info(&body[LINK_STORE_RESULT_LEN], LINK_CPS_INFO_LEN, &i);
+    // Counts first in the info record, 16 bits each, little-endian
+    uint8_t info[14] = {};
+    size_t len = sizeof(info);
+    store_cpsRead(STORE_KIND_INFO, 0, info, &len);
+    unsigned c[3];
+    for (int i = 0; i < 3; i++)
+        c[i] = info[2 * i] | (info[2 * i + 1] << 8);
 
     uint8_t st = store_state();
     char out[96];
     std::snprintf(out, sizeof(out),
                   "store %s gen %u ch %u ct %u b %u dumped %s\r\n",
-                  st < 4 ? names[st] : "?", store_gen(), i.ch_count, i.ct_count,
-                  i.b_count, dumped ? "yes" : "no");
+                  st < 4 ? names[st] : "?", store_gen(), c[0], c[1], c[2],
+                  dumped ? "yes" : "no");
     puts5(out);
 }
 
@@ -763,7 +767,7 @@ void run(char *cmd)
         PORT_DR(6) &= (uint8_t)~0x40u; /* idle low */
         puts5("dtcs done\r\n");
     } else if (std::strcmp(w0, "relay") == 0)
-        link_relayReport(puts5);
+        headRelay_report(puts5);
     else
         ok = false;
 
@@ -775,7 +779,7 @@ void run(char *cmd)
 /**
  * SCI5 receive hook: the stock updater sequences, from the interrupt. 34 84 00
  * hands this CPU to Icom's loader; 34 84 02 asks for the head's update to be
- * relayed (link_run does it). While relaying, the bytes are the head's update
+ * relayed (the main loop does it). While relaying, the bytes are the head's update
  * and are not matched.
  */
 extern "C" void sci_rxHook(int ch, uint8_t c)

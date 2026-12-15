@@ -13,7 +13,7 @@
 
 /*
  * UI loop timing on the DWT cycle counter, sent to the main unit as
- * DEBUG_STATS once a second (LINK_PROTOCOL.md). The marks come from the UI
+ * ID5100_PORT_DEBUG_STATS once a second (id5100_ports.h). The marks come from the UI
  * thread; uiStats_report() runs in the rtx thread and copies the window with
  * interrupts off.
  */

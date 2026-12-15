@@ -335,14 +335,15 @@ bool micKeys_released(unsigned idx)
 
 bool micKeys_held(unsigned idx)
 {
-    return idx < MIC_KEY_N && (keyBits & (1u << idx)) != 0;
+    /* The bench and the QEMU harness can drive the nine keys by hand
+     * (the console's micforce): the override wins while it is valid. */
+    uint16_t bits = forceValid ? forceBits : keyBits;
+    return idx < MIC_KEY_N && (bits & (1u << idx)) != 0;
 }
 
 const uint8_t *micKeys_state()
 {
     static uint8_t out[15];
-    /* The bench and the QEMU harness can drive the nine keys by hand
-     * (the console's micforce): the override wins while it is valid. */
     uint16_t bits = forceValid ? forceBits : keyBits;
     out[0] = (uint8_t)(bits & 0xFFu); /* bit n = key n held, 9 keys */
     out[1] = (uint8_t)((bits >> 8) & 0x01u);

@@ -29,8 +29,8 @@ import sys
 import time
 import zlib
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "platform", "drivers", "id5100_link"))
-import id5100_link as link  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import id5100_peer as peer  # noqa: E402
 
 SIZE = 0x40000
 PROT_START = 0x3FB00
@@ -40,7 +40,7 @@ LINE = 64
 class Console:
     def __init__(self, url):
         import serial
-        self.s = serial.serial_for_url(url, baudrate=link.LINK_BAUD, timeout=0.05)
+        self.s = serial.serial_for_url(url, baudrate=peer.LINK_BAUD, timeout=0.05)
         self.buf = b""
 
     def send(self, line):
@@ -107,7 +107,7 @@ def restore(con, image, current=None, progress=True):
     skipped = 0
     for n, addr in enumerate(lines):
         chunk = image[addr:addr + LINE]
-        crc = link.crc16(chunk)
+        crc = peer.crc_ccitt_false(chunk)
         for _ in range(3):
             con.send(f"W {addr:05X} {chunk.hex().upper()} {crc:04X}")
             r = con.line(5.0)
@@ -130,7 +130,7 @@ def slot(img, addr, tag):
     if img[addr:addr + 4] != tag:
         return None
     seq, n = struct.unpack("<IH", img[addr + 4:addr + 10])
-    if n > 244 or struct.unpack("<H", img[addr + 10 + n:addr + 12 + n])[0] != link.crc16(img[addr:addr + 10 + n]):
+    if n > 244 or struct.unpack("<H", img[addr + 10 + n:addr + 12 + n])[0] != peer.crc_ccitt_false(img[addr:addr + 10 + n]):
         return None
     return seq, img[addr + 10:addr + 10 + n]
 
@@ -140,8 +140,9 @@ def newest(img, a, b, tag):
     return max(s, key=lambda x: x[0])[1] if s else None
 
 
-# Layout 2 (store.h): NVM area, then channel, contact and bank slots
+# Layout 3 (store.h): the head's area, channel, contact and bank slots, the radio's area
 NVM_ADDR, CH_ADDR, CH_SLOT, CT_ADDR, CT_SLOT, BK_ADDR, BK_SLOT = 0x200, 0x400, 160, 0x28400, 40, 0x2AC00, 512
+RADIO_ADDR, BK_MAX = 0x2FE00, 41
 
 
 def show(img):
@@ -151,20 +152,21 @@ def show(img):
         return
     layout, ch, ct, b = struct.unpack("<4H", hdr)
     print(f"OpenRTX area, layout {layout}: {ch} channels, {ct} contacts, {b} banks")
-    if layout != 2:
-        print("not layout 2: the main reports it unsupported; back it up and run eeinit")
+    if layout != 3 and not (layout == 2 and b <= BK_MAX):
+        print("not layout 3: the main reports it unsupported; back it up and run eeinit")
         return
-    print("NVM area:", link.describe_nvm(img[NVM_ADDR:NVM_ADDR + link.NVM_SIZE]))
+    print("head area:", peer.describe_area(img[NVM_ADDR:NVM_ADDR + peer.AREA_SIZE]))
+    print("radio area:", peer.describe_area(img[RADIO_ADDR:RADIO_ADDR + peer.AREA_SIZE]))
     for i in range(ch):
         a = CH_ADDR + i * CH_SLOT
-        print(f"  ch {i:4} {link.unpack_channel(img[a:a + link.CHANNEL_LEN])}")
+        print(f"  ch {i:4} {peer.unpack_channel(img[a:a + peer.CHANNEL_LEN])}")
     for i in range(ct):
         a = CT_ADDR + i * CT_SLOT
-        print(f"  ct {i:4} {link.unpack_contact(img[a:a + link.CONTACT_LEN])}")
+        print(f"  ct {i:4} {peer.unpack_contact(img[a:a + peer.CONTACT_LEN])}")
     for i in range(b):
         a = BK_ADDR + i * BK_SLOT
         n = struct.unpack("<H", img[a + 32:a + 34])[0]
-        print(f"  bank {i:2} {link.unpack_bank(img[a:a + 34 + 2 * min(n, link.BANK_MAX_CH)])}")
+        print(f"  bank {i:2} {peer.unpack_bank(img[a:a + 34 + 2 * min(n, peer.BANK_MAX_CH)])}")
 
 
 def main():

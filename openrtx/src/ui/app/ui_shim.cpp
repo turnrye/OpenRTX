@@ -518,26 +518,6 @@ static bool handleTouch(long long now, bool *sync_rtx)
     struct touchPoint point = { 0, 0 };
     const bool touched = touch_getPoint(&point);
 
-    /* The strip below the LCD: the soft keys, handled as keys, never as
-     * gestures. The labels are the bezel's; the mapping is ours. */
-    static const uint32_t zoneKeys[5] = { KEY_ESC, KEY_F1, KEY_MONI, KEY_ENTER,
-                                          KEY_HASH };
-    static int8_t zoneHeld = -1;
-    const int8_t zone = touch_stripZone();
-    if (zone >= 0 && zone != zoneHeld) {
-        kbd_msg_t msg;
-        msg.value = 0;
-        msg.keys = zoneKeys[zone];
-        exitStandby(now);
-        if (filterKey(msg, now)) {
-            const Event ev = Event::decode(EVENT_KBD, msg.value);
-            if (nav.dispatch(ev))
-                *sync_rtx = true;
-            clickKey(msg);
-        }
-    }
-    zoneHeld = zone;
-
     if (!touched && touch_cancelled())
         gesture.cancel();
 

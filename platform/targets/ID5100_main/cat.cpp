@@ -198,6 +198,7 @@ bool cmdTX(char *args, size_t len)
 /// IF: the information record of receiver A, in the FT-991A's layout.
 bool cmdIF(char *args, size_t len)
 {
+    (void)args;
     if (len != 0)
         return false;
 

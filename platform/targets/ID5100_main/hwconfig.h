@@ -13,6 +13,9 @@
 
 #define CONFIG_RTC
 
+/* A mobile radio on a DC supply */
+#define CONFIG_BAT_NONE
+
 /* Head link (SCI1, P25/P26) and the [DATA] update port (SCI5, PC6/PC7) run
  * at 38400 8N1.
  *

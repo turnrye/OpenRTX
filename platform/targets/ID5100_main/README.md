@@ -9,10 +9,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 The radio half of OpenRTX on the ID-5100. The UI runs on the controller head
 (`ID5100_head`). This target runs:
 
-- the rtx stage (`openrtx/src/rtx`, FM);
+- the OpenRTX state, its settings and VFO, and the rtx stage (`openrtx/src/rtx`, FM);
 - the radio and RTC drivers;
-- the settings and codeplug, kept in the EEPROM for the head;
-- the main end of the head link (`platform/drivers/id5100_link`).
+- the head's settings and the codeplug, kept in the EEPROM for the head;
+- the radio end of `core/peer` on the head link (SCI1, 38400 8N1), which keeps the
+  head's copy of the state in step with this one and serves the head's storage.
 
 > [!warning] Back up the EEPROM before the first boot of a build that writes it.
 > OpenRTX keeps its settings and codeplug in the first 192 KB of the M24M02, where the
@@ -118,12 +119,13 @@ QEMU does not model software standby: there the CPU waits in WAIT for the same i
 - **Threads**:
   - the rtx thread (`rtx_task()` plus the radio driver, 4 KB);
   - the radio housekeeping thread (squelch debounce every 10 ms);
-  - Miosix's main thread: head link on SCI1 (radio, settings, codeplug) and the [DATA]
-    port on SCI5.
+  - Miosix's main thread: `core/peer` on SCI1 (`peer_main.cpp`: the state, the
+    radio's readings, the mic keys and the head's storage), the [DATA] port on SCI5
+    and the power key.
 - **[DATA] port** (SCI5, 38400 8N1). The bytes `34 84 00` hand over to Icom's loader, as
   the stock firmware does, so the PC update tool always works. `34 84 02` updates the
   head through this port, as stock does: the main answers `AA`, sends the head both
-  OpenRTX's `ENTER_LOADER` and stock's `FE 00 00 01 FD` (each head ignores the other),
+  OpenRTX's loader frame (`id5100_ports.h`) and stock's `FE 00 00 01 FD` (each head ignores the other),
   then passes bytes both ways unchanged until the head's loader ends with `EXIT `,
   `RESET` or `ERROR`, or nothing moves for a minute; 2 s later it resets. Text lines
   drive a debug console:
@@ -145,38 +147,46 @@ QEMU does not model software standby: there the CPU waits in WAIT for the same i
 
 ## Settings and codeplug (EEPROM)
 
-The head has no storage of its own: its `nvmem.h` and `cps_io.h` reach this unit over the
-link (LINK_PROTOCOL.md, storage messages). `store.c` keeps them in the M24M02 (IC301,
+The head has no storage of its own: its `nvmem.h` and `cps_io.h` reach this unit through
+`core/peer`'s storage messages (`peer.proto`). This unit's own settings and VFO are kept
+in a second area, through `nvmem_ID5100.c`. `store.c` keeps them all in the M24M02 (IC301,
 256 KB, P56/P57). The driver (`platform/drivers/NVM/M24M02.c`) refuses any write to
 0x3FB00–0x3FFFF before touching the bus, so Icom's per-unit calibration (588 bytes at
 0x3FB80) can never be written; `store.c` also never writes past 0x2FFFF.
 
 | Address | Content |
 |---|---|
-| 0x00000 / 0x00100 | header, two copies: tag `ORTX`, layout 2, counts |
+| 0x00000 / 0x00100 | header, two copies: tag `ORTX`, layout 3, counts |
 | 0x000FF | power state: 0 after a power-off with the key, else on |
-| 0x00200–0x003FF | the head's NVM area (512 B): its VFO and two copies of its settings |
+| 0x00200–0x003FF | the head's settings area (512 B): its VFO and two copies of its settings |
 | 0x00400–0x283FF | 1024 channels, 160-byte slots (158 used) |
 | 0x28400–0x2ABFF | 256 contacts, 40-byte slots (39 used) |
-| 0x2AC00–0x2FFFF | 42 banks, 512-byte slots (239 channels each) |
+| 0x2AC00–0x2FDFF | 41 banks, 512-byte slots (239 channels each) |
+| 0x2FE00–0x2FFFF | this unit's settings area (512 B), laid out as the head's |
 | 0x30000–0x3FFFF | not used by OpenRTX; Icom's calibration at 0x3FB80 |
 
 A header copy is `tag[4], seq u32, len u16, data, crc16` in one page; the newer valid
 copy wins and writes alternate, so a write cut by a power loss leaves the previous one.
-The NVM area is stored as the head sends it: the head's `settings.c` keeps two checked
-copies of the settings in it, and `vfo.c` checks each slice of the VFO.
+The settings areas have no framing of their own: `settings.c` keeps two checked copies of
+the settings in each, and `vfo.c` checks each slice of the VFO. The head's area is stored
+as the head sends it. This unit saves its own at power-off by the key.
 
 **First boot.** With no valid header (a blank or stock EEPROM) nothing is written: the
-NVM area the head sends is held in RAM, the codeplug is empty, the radio always comes on
-at DC connect and the head is told "not initialised" (STORE_STATE). The flasher runs
-`eedump` (backup to the PC), then `eeinit`, which writes the header, the NVM area held in
-RAM and the power state "on"; after that settings, codeplug and power state persist. An OpenRTX area of another layout version is reported as unsupported
-and left alone too.
+NVM area the head sends is held in RAM, the codeplug is empty, this unit's settings
+are not saved, the radio always comes on at DC connect and the head is told "not
+initialised" (the store state). The flasher runs `eedump` (backup to the PC), then
+`eeinit`, which writes the header, the head's area held in RAM and the power state "on";
+after that settings, codeplug and power state persist. An OpenRTX area of another layout
+version is reported as unsupported and left alone too.
+
+**Layout 2** had a 42nd bank where layout 3 keeps this unit's settings. A layout 2 area
+with at most 41 banks is taken as layout 3 and its header rewritten so; with the 42nd bank
+in use it reads as unsupported.
 
 **Layout 1** (link v2: 94-byte channels in 128-byte slots, 512 contacts, 62 banks, the
 head's settings record at 0x00200/0x00300) reads as unsupported: nothing in it is read
 or written. Keep its `eedump` backup, run `eeinit`, and load the codeplug again
-(`id5100_link.py store PORT load`).
+(`scripts/id5100_peer.py store PORT load IN.json`).
 
 ### `eedump` / `eerestore` framing
 
@@ -223,7 +233,7 @@ W AAAAA HH..HH CCCC\r      address (5 hex), 1-64 data bytes (hex), CRC-16 of the
 END\r                      leave restore mode
 ```
 
-CRC-16 is CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), as on the link. Answers:
+CRC-16 is CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), as in the store's headers. Answers:
 `OK AAAAA` (written and read back, or already equal), `SKIP AAAAA` (inside
 0x3FB00–0x3FFFF: the calibration is never written, whatever the backup holds),
 `ERR AAAAA CRC|FORMAT|ADDR|IO` (resend the line on CRC), `ERR FORMAT` (unreadable line),
