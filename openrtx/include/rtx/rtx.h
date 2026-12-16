@@ -180,6 +180,24 @@ rssi_t rtx_getRssi();
  */
 bool rtx_rxSquelchOpen();
 
+#ifdef CONFIG_DUAL_RX
+/**
+ * Get the RSSI of the receiver of the tuner not selected, on a radio with
+ * two receivers. Where the rtx does not drive that receiver it reads the
+ * lowest RSSI.
+ *
+ * @return RSSI value in dBm.
+ */
+rssi_t rtx_getRssiAlt();
+
+/**
+ * Get whether the squelch of the tuner not selected is open.
+ *
+ * @return true if open.
+ */
+bool rtx_rxSquelchOpenAlt();
+#endif
+
 /**
  * Submit a packet reception request.
  *

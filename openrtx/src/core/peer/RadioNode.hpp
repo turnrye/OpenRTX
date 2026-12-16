@@ -121,6 +121,9 @@ private:
     uint16_t lastGen;                      ///< Codeplug generation last sent
     uint8_t lastStoreState;                ///< Storage state last sent
     bool primed;                           ///< Published holds the state
+#ifdef CONFIG_DUAL_RX
+    bool swapped; ///< A proposal swapped the tuners: send them whole
+#endif
 };
 
 } // namespace peer

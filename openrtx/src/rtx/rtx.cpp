@@ -215,6 +215,19 @@ bool rtx_rxSquelchOpen()
     return currMode->rxSquelchOpen();
 }
 
+#ifdef CONFIG_DUAL_RX
+// The rtx drives one receiver; the other one's own driver reports it
+rssi_t rtx_getRssiAlt()
+{
+    return -127;
+}
+
+bool rtx_rxSquelchOpenAlt()
+{
+    return false;
+}
+#endif
+
 int rtx_addPacketRx(struct pktDesc *packet)
 {
     int ret;

@@ -35,6 +35,9 @@ enum Mod17Flags {
 #define CONFIG_BAT_LIPO
 #define CONFIG_BAT_NCELLS 2
 
+/* A second tuner, so the code of two-receiver radios is built and tested */
+#define CONFIG_DUAL_RX
+
 /* Device supports M17 mode */
 #define CONFIG_M17
 
