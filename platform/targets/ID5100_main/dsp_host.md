@@ -38,6 +38,50 @@ firmware and verified where emulation allows.
 - **Console**: `dsp` (present flag, last status byte, frame counters) and
   `beep <0-9>`.
 
+## With the id5100-dsp firmware: the M17 modem
+
+The OpenRTX image for the C5517 (Forgejo `turnrye/id5100-dsp`) answers the
+same hello with `ORTX-DSP` and its protocol version, which the parser
+recognises. From protocol 0.2 on (major 0), this module is the target's
+`interfaces/m17modem.h`, for the `CONFIG_M17_REMOTE_MODEM` M17 mode; 0.3
+adds the polarity parameter and the longer status:
+
+- **Frames** of that firmware may be up to LEN 0xFE (stock's limit of 0xA6
+  stays for Icom's firmware). `dsp_proto.h` is its opcode header, copied
+  unchanged; `dsp_m17.c` reads and builds the two M17 messages.
+- **Start**: parameters M17_POL (0.3) and M17_BANDS = the band of the
+  receiver the rtx drives (`dspHost_setRxBand()`, from
+  `radioId5100_select()`), then mode 4 (m17). When the selected tuner swaps,
+  the poll sends M17_BANDS again; a bring-up under a running M17 mode puts
+  it back. One mutex serialises these: the rtx thread starts and stops the
+  modem, the housekeeping poll restores it, the console sets the polarity.
+- **Polarity**: M17_POL inverts a band's discriminator, or the TX symbols,
+  in the DSP. Its sign on this radio is not known yet (the LO side may flip
+  it); the console sets it (`dsp m17 pol rx|tx 0|1`).
+- **RX**: each `71` message of the wanted band lands in one of four slots
+  from the RXI3 interrupt, counted by syncword as it lands; the rtx thread
+  takes them, counting sequence gaps. `70` status replies and `7F` NAKs are
+  kept and counted for the console.
+- **TX**: refused (`-EPERM`): the DV transmit path is not decoded, and
+  `radio_enableTx()` keys FM only. The code for later: a `62` frame of 192
+  symbols goes out only while DSP_REMP (P47) is high, the DSP's "room for
+  another frame"; the drain waits for the symbols sent at 4800 per second,
+  plus 15 ms for the DSP's DAC lead.
+- **Without it** (Icom's firmware, or no hello), `m17modem_available()`
+  is false and the M17 mode stays off; nothing here changes the FM paths
+  or the stock bring-up. The stock parameter blocks and the PCM player
+  (beeps) speak Icom's opcodes and run only with Icom's firmware.
+- **Console**: `dsp` prints the firmware and protocol; `dsp m17 on|off`
+  starts or stops the modem by hand; `dsp m17` shows the frames received by
+  syncword (L, S, P, B, E, X lost, - missed), sequence gaps, drops, NAKs
+  and, in M17 mode, the rtx's callsigns; `dsp m17 st` the DSP's status;
+  `dsp m17 pol` the polarity; `mode fm|m17` the selected tuner's mode.
+
+`-Did5100_m17=true` builds the M17 mode (`CONFIG_M17`,
+`CONFIG_M17_REMOTE_MODEM`), receive only and without voice: no sampled
+audio path to the DSP exists yet (`CONFIG_M17_RX_VOICE` 0). Without it the
+console is the modem's only user.
+
 ## What is open
 
 - The announcer **level rides no link message yet** — the head's beep

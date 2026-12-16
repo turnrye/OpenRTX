@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The C5517 DSP of the ID-5100 main unit, over SCI3: the stock firmware's
- * bring-up and status, and its PCM player as the speaker's sound card.
+ * bring-up and status, and its PCM player as the speaker's sound card. With
+ * the id5100-dsp firmware it is also the M17 modem of interfaces/m17modem.h,
+ * implemented in dsp_host.c.
  * Target code, not a portable driver -- the frame format and the port
  * writes come from the stock MAIN image (see dsp_host.md for the sources).
  */
@@ -13,10 +15,14 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "dsp_m17.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** The M17 frame kinds counted: RXK_NONE to RXK_LOST. */
+#define DSP_M17_KINDS 7
 
 /** The last accepted frame plus counters, for the console. Torn reads are
  *  possible (the SCI3 interrupt updates it): diagnostics only. */
@@ -39,6 +45,24 @@ struct dspDiag {
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
     uint16_t bootMs;       /* the reset-to-hello wait of the last bring-up */
+    uint8_t ortx;          /* the hello came from the id5100-dsp firmware */
+    uint8_t m17On;         /* the DSP is in its M17 mode */
+    uint16_t ortxProto;    /* its protocol version, major << 8 | minor */
+    uint16_t m17RxFrames;  /* M17 frames taken by the receiver */
+    uint16_t m17RxGaps;    /* gaps in their sequence numbers */
+    uint16_t m17RxDrops;   /* frames dropped: no slot free */
+    uint16_t m17TxFrames;  /* symbol frames sent */
+    uint16_t m17TxNaks;    /* symbol frames the DSP refused */
+    uint16_t naks;         /* OP_NAK of any opcode */
+    uint16_t m17Locks;     /* first frames of a lock received */
+    uint8_t m17Quality;    /* the latest frame's quality, 0 clean */
+    uint8_t m17Band;       /* the band the DSP demodulates: 0 A, 1 B */
+    uint8_t m17WantBand;   /* the rtx's receiver */
+    uint8_t m17Pol;        /* PARAM_M17_POL sent */
+    uint8_t nakOp;         /* the latest NAK: opcode refused */
+    uint8_t nakReason;     /* and its NAK_* reason */
+    /* M17 frames received by RXK_* kind */
+    uint16_t m17Kinds[DSP_M17_KINDS];
 };
 
 /**
@@ -150,6 +174,43 @@ uint8_t dspHost_status(void);
  * @param c: the byte SCI3 received.
  */
 void dspHost_rxIsr(uint8_t c);
+
+/**
+ * Set the receiver M17 runs on: the one the rtx drives. A running M17 mode
+ * follows at the next poll. Any thread.
+ *
+ * @param band: 0 for receiver A, 1 for B.
+ */
+void dspHost_setRxBand(uint8_t band);
+
+/**
+ * Set the id5100-dsp firmware's M17 polarity (PARAM_M17_POL): POL_RX_A,
+ * POL_RX_B and POL_TX bits. Kept for the next start; sent now, restarting
+ * the demodulators, while M17 runs.
+ *
+ * @param pol: the bits.
+ * @return zero on success, -ENODEV without that firmware, -ENOTSUP before
+ * its protocol 0.3, -EIO if the link stayed busy.
+ */
+int dspHost_setM17Polarity(uint8_t pol);
+
+/**
+ * Ask the id5100-dsp firmware for its status (OP_GET_STATUS); the reply
+ * lands in dspHost_ortxStatus() a few milliseconds later.
+ *
+ * @return zero on success, -ENODEV without that firmware, -EIO if the link
+ * stayed busy.
+ */
+int dspHost_requestStatus(void);
+
+/**
+ * The latest OP_STATUS of the id5100-dsp firmware.
+ *
+ * @param st: filled with it.
+ * @param count: set to the replies received so far.
+ * @return zero on success, -EINVAL if none came yet.
+ */
+int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count);
 
 /**
  * A snapshot for the console.
