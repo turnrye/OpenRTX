@@ -77,7 +77,7 @@ static void putc5(uint8_t c)
             break;
     }
     SCI5_TDR = c;
-    SCI5_SSR &= (uint8_t)~SSR_TDRE;
+    /* TDRE clears with the TDR write: never written (sci_rx610.c) */
 }
 
 static void puts5(const char *s)

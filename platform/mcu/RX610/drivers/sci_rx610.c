@@ -26,6 +26,18 @@
 #define SSR_RDRF 0x40u
 #define SSR_ORER 0x20u
 #define SSR_ERRORS 0x38u /* ORER, FER, PER */
+
+/*
+ * TDRE clears when TDR is written, RDRF when RDR is read: the RX SCI's
+ * flags, unlike the H8's, need no software clearing (Renesas, RX Family /
+ * H8S Family migration guide, SCI, the SSR table). Software never writes
+ * either: a read-modify-write of SSR that wrote back 0 for a flag the
+ * hardware set meanwhile would make the SCI send TDR's byte twice, or drop
+ * the byte just received. Stock's firmware never writes them either. The
+ * error flags are cleared by writing 0 to them alone, with 1 written to
+ * TDRE and RDRF, which leaves them as they are.
+ */
+#define SSR_KEEP (SSR_TDRE | SSR_RDRF)
 #define VECT_ERI(ch) (214 + 4 * (ch))
 #define VECT_RXI(ch) (215 + 4 * (ch))
 /* The ICU's IPRs are indexed by interrupt SOURCE GROUP, not by vector
@@ -44,12 +56,6 @@ struct ring {
 };
 
 static struct ring rings[3]; /* SCI1, SCI5, SCI3 */
-static bool syncMode[3];     /* clock-synchronous, by ring */
-
-static int ringIdx(int ch)
-{
-    return (ch == 1) ? 0 : ((ch == 5) ? 1 : ((ch == 3) ? 2 : -1));
-}
 
 static struct ring *ringOf(int ch)
 {
@@ -101,7 +107,6 @@ void sci_initSync(int ch, uint8_t smr, uint8_t brr, uint8_t scmr, uint8_t semr)
     struct ring *r = ringOf(ch);
     if (r != 0) {
         r->head = r->tail = 0;
-        syncMode[ringIdx(ch)] = true;
         /* The IPR before the IER: the manual's rule (10.2.4) */
         ICU_IPR(0x80 + ch) = SCI_RX_PRIO;
         ICU_IR(VECT_RXI(ch)) = (uint8_t)~1u;
@@ -119,7 +124,6 @@ void sci_putc(int ch, uint8_t c)
     for (uint32_t i = 0; i < 200000u && !(SCI_SSR(ch) & SSR_TDRE); i++)
         ;
     SCI_TDR(ch) = c;
-    SCI_SSR(ch) &= (uint8_t)~SSR_TDRE;
 }
 
 void sci_writeSync(int ch, uint8_t c)
@@ -143,16 +147,14 @@ int sci_pollGetc(int ch)
     uint8_t ssr = SCI_SSR(ch);
     if (ssr & SSR_ERRORS) {
         (void)SCI_RDR(ch);
-        SCI_SSR(ch) = (uint8_t)(ssr & ~(SSR_ERRORS | SSR_RDRF));
+        SCI_SSR(ch) = (uint8_t)((ssr & ~SSR_ERRORS) | SSR_KEEP);
         return (ssr & SSR_ORER) ? SCI_OVERRUN : SCI_FRAMING;
     }
 
     if ((ssr & SSR_RDRF) == 0)
         return -1;
 
-    uint8_t c = SCI_RDR(ch);
-    SCI_SSR(ch) &= (uint8_t)~SSR_RDRF;
-    return c;
+    return SCI_RDR(ch);
 }
 
 __attribute__((weak)) void sci_rxHook(int ch, uint8_t c)
@@ -166,12 +168,6 @@ static void rxi(int ch)
 {
     struct ring *r = ringOf(ch);
     uint8_t c = SCI_RDR(ch);
-
-    /* A synchronous link is run as the ID-5100's stock DSP link: reading
-     * RDR is all, only the error flags are ever written (its RXI3 handler,
-     * icom-id5100 dsp-poweron.md) */
-    if (!syncMode[ringIdx(ch)])
-        SCI_SSR(ch) &= (uint8_t)~SSR_RDRF;
 
     sci_rxHook(ch, c);
 
@@ -190,7 +186,7 @@ static void eri(int ch)
 {
     uint8_t ssr = SCI_SSR(ch);
     (void)SCI_RDR(ch);
-    SCI_SSR(ch) = (uint8_t)(ssr & ~(SSR_ERRORS | SSR_RDRF));
+    SCI_SSR(ch) = (uint8_t)((ssr & ~SSR_ERRORS) | SSR_KEEP);
 }
 
 __attribute__((interrupt)) void isr_vector_218(void) /* ERI1 */
