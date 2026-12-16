@@ -231,5 +231,8 @@ const stringsTable_t englishStrings =
     .linkUp            = N_("Linked"),
     // i18n: state of the reflector link, the reflector refused it
     .linkRefused       = N_("Refused"),
+    // i18n: display settings row, both tuners of a two-receiver radio on
+    // the screen and receiving, or the selected one alone
+    .dualRx            = N_("Dual RX"),
 };
 #endif  // ENGLISHSTRINGS_H
