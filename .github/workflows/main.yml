@@ -136,7 +136,38 @@ jobs:
             build_e2e/e2e-failures
             build_e2e_band/e2e-failures
           if-no-files-found: ignore
+  # The rx-miosix-elf toolchain of cross_rx610.txt, for the ID-5100 main unit.
+  # The devcontainer does not have it, and building it takes about 35 minutes,
+  # so it is built from scripts/rx_miosix_toolchain/ only when that changes and
+  # kept in the Actions cache. It goes into the checkout, which `build` mounts
+  # into the devcontainer.
+  rx-toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Look up the cached toolchain
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: rx-miosix
+          key: rx-miosix-ubuntu-24.04-${{ hashFiles('scripts/rx_miosix_toolchain/**') }}
+          lookup-only: true
+      - name: Build the toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl xz-utils libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev flex bison
+          scripts/rx_miosix_toolchain/build.sh rx-miosix
+      - name: Save the toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: rx-miosix
+          key: ${{ steps.cache.outputs.cache-primary-key }}
   build:
+    needs: rx-toolchain
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -146,15 +177,29 @@ jobs:
           submodules: recursive
       - name: Replace slashes in branch name
         run: echo "BRANCH_NAME=$(echo "$BRANCH_NAME" | tr '/' '-')" >> "$GITHUB_ENV"
+      - name: Restore the rx-miosix-elf toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: rx-miosix
+          key: rx-miosix-ubuntu-24.04-${{ hashFiles('scripts/rx_miosix_toolchain/**') }}
+          fail-on-cache-miss: true
+      # The ID-5100 main unit is built receive-only, as by default, and with
+      # the transmit path. Its full image needs Icom's stock image, which CI
+      # does not have; the flasher puts the application area together with
+      # the boot block of the radio's own stock image.
       - name: Compile using devcontainer
         uses: devcontainers/ci@v0.3
         with:
           cacheFrom: ${{ env.DEVCONTAINER_NAME }}
           push: never
           runCmd: |
+            export PATH="$PWD/rx-miosix/bin:$PATH" &&
             meson setup build_linux &&
+            meson setup --cross-file cross_cm3.txt build_cm3 &&
             meson setup --cross-file cross_cm4.txt build_cm4 &&
             meson setup --cross-file cross_cm7.txt build_cm7 &&
+            meson setup --cross-file cross_rx610.txt build_rx610 &&
+            meson setup --cross-file cross_rx610.txt -Did5100_tx=true build_rx610_tx &&
             meson compile -C build_linux openrtx_linux &&
             meson compile -C build_linux openrtx_linux_smallscreen &&
             meson compile -C build_linux openrtx_linux_mod17 &&
@@ -170,7 +215,11 @@ jobs:
             meson compile -C build_cm7 openrtx_cs7000p_wrap &&
             meson compile -C build_cm7 openrtx_cs7000p_dfu &&
             meson compile -C build_cm4 openrtx_rt4d_bin &&
-            chmod -R a+rX build_linux build_cm4 build_cm7
+            meson compile -C build_cm3 openrtx_id5100_head &&
+            arm-miosix-eabi-objcopy -O binary --gap-fill 0xFF build_cm3/openrtx_id5100_head build_cm3/openrtx_id5100_head.bin &&
+            meson compile -C build_rx610 openrtx_id5100_main_app &&
+            meson compile -C build_rx610_tx openrtx_id5100_main_app &&
+            chmod -R a+rX build_linux build_cm3 build_cm4 build_cm7 build_rx610 build_rx610_tx
       # The build runs as root in the container, so the binaries land in the
       # bind-mounted workspace owned by root. Copying rather than moving (as
       # this did before) needs only read access, which the default umask
@@ -190,6 +239,9 @@ jobs:
           build_cm4/openrtx_dm1701_wrap     openrtx_dm1701_${BRANCH_NAME}.bin
           build_cm4/openrtx_dm1801_bin.sgl  openrtx_dm1801_${BRANCH_NAME}.sgl
           build_cm4/openrtx_gd77_bin.sgl    openrtx_gd77_${BRANCH_NAME}.sgl
+          build_cm3/openrtx_id5100_head.bin openrtx_id5100_head_${BRANCH_NAME}.bin
+          build_rx610/openrtx_id5100_main_app.bin  openrtx_id5100_main_app_${BRANCH_NAME}.bin
+          build_rx610_tx/openrtx_id5100_main_app.bin  openrtx_id5100_main_tx_app_${BRANCH_NAME}.bin
           build_linux/openrtx_linux         openrtx_linux_${BRANCH_NAME}
           build_cm4/openrtx_md3x0_wrap      openrtx_md3x0_${BRANCH_NAME}.bin
           build_cm4/openrtx_md9600_wrap     openrtx_md9600_${BRANCH_NAME}.bin
@@ -208,6 +260,9 @@ jobs:
             ${{github.workspace}}/openrtx_dm1701_${{ env.BRANCH_NAME }}.bin
             ${{github.workspace}}/openrtx_dm1801_${{ env.BRANCH_NAME }}.sgl
             ${{github.workspace}}/openrtx_gd77_${{ env.BRANCH_NAME }}.sgl
+            ${{github.workspace}}/openrtx_id5100_head_${{ env.BRANCH_NAME }}.bin
+            ${{github.workspace}}/openrtx_id5100_main_app_${{ env.BRANCH_NAME }}.bin
+            ${{github.workspace}}/openrtx_id5100_main_tx_app_${{ env.BRANCH_NAME }}.bin
             ${{github.workspace}}/openrtx_linux_${{ env.BRANCH_NAME }}
             ${{github.workspace}}/openrtx_md3x0_${{ env.BRANCH_NAME }}.bin
             ${{github.workspace}}/openrtx_md9600_${{ env.BRANCH_NAME }}.bin
@@ -236,6 +291,7 @@ jobs:
           - dm1701
           - dm1801
           - gd77
+          - id5100
           - md3x0
           - md9600
           - mduv3x0
@@ -248,9 +304,10 @@ jobs:
           name: release-bins
           path: firmware
       # Every radio has a distinct openrtx_<radio>_ prefix, so this picks out
-      # exactly that radio's files (both the .bin and the .dfu for the CS7000s)
-      # without needing the branch name. openrtx_cs7000_ does not match the
-      # CS7000 Plus, whose files are openrtx_cs7000p_.
+      # exactly that radio's files (both the .bin and the .dfu for the CS7000s,
+      # the head and both main unit images for the ID-5100) without needing
+      # the branch name. openrtx_cs7000_ does not match the CS7000 Plus, whose
+      # files are openrtx_cs7000p_.
       - name: Upload the firmware for this radio
         uses: actions/upload-artifact@v4
         with:
