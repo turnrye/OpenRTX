@@ -79,6 +79,11 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/JitterBuffer.cpp',
                'openrtx/src/protocols/M17/ReflectorClient.cpp']
 
+# M17 on a modem outside the MCU (interfaces/m17modem.h), for the targets
+# defining CONFIG_M17_REMOTE_MODEM in place of the analog modem
+m17_remote_src = ['openrtx/src/protocols/M17/RemoteDemodulator.cpp',
+                  'openrtx/src/protocols/M17/RemoteModulator.cpp']
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
