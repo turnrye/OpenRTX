@@ -64,6 +64,7 @@ void enterBootloader()
 }
 extern "C" {
 #include "mic_keys.h"
+#include "ctcss_ID5100.h"
 #include "dtmf_ID5100.h"
 #include "dsp_host.h"
 }
@@ -747,6 +748,10 @@ void run(char *cmd)
                  *reinterpret_cast<volatile uint16_t *>(0x880C2),
                  *reinterpret_cast<volatile uint8_t *>(0x8C030));
         puts5(out);
+    } else if (std::strcmp(w0, "ctcssdev") == 0 && w1) {
+        // The CTCSS tone's peak deviation in Hz, for the bench
+        ctcss_setDeviation(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        puts5("ok\r\n");
     } else if (std::strcmp(w0, "dtmflvl") == 0 && w1) {
         // The DTMF tones' level on the D/A, for the bench (one tone's peak)
         dtmf_setLevel(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));

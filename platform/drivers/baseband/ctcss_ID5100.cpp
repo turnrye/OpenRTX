@@ -36,13 +36,59 @@
 
 constexpr uint32_t PCLK_HZ = 49152000;
 
-/* One period of the tone, 16 steps. A quarter of full scale: the RC
- * ladder into the modulator attenuates, and CTCSS wants ~0.75 kHz of
- * the 5 kHz deviation, not the whole swing -- the bench tunes this. */
-static const uint16_t TONE_SINE[16] = {
-    512, 713, 896, 1042, 1136, 1168, 1136, 1042,
-    896, 713, 512, 311,  128,  0,    0,    0,
+/* One period of the tone, 16 steps of a sine of peak 127, scaled to the
+ * level around the D/A's mid-scale. */
+static const int8_t TONE_SINE[16] = {
+    0, 49, 90, 117, 127, 117, 90, 49, 0, -49, -90, -117, -127, -117, -90, -49,
 };
+
+enum {
+    DA_MID = 512,
+    DEFAULT_DEV_HZ = 650, ///< Peak deviation of the tone
+    CAL_LEVEL = 100,      ///< D/A peak of the measurements below
+    LEVEL_MAX = 511,
+};
+
+/* Peak deviation at a D/A peak of CAL_LEVEL, against the tone (deci-Hz):
+ * the tone ladder's low-pass. Bench, 2026-12-15: HackRF off a dummy load,
+ * 146.52 MHz, FM-demodulated. */
+static const uint16_t CAL_DECIHZ[] = {
+    670, 719, 825, 1000, 1229, 1514, 1713, 1899, 2107, 2541,
+};
+static const uint16_t CAL_DEV_HZ[] = {
+    722, 713, 694, 651, 590, 524, 468, 420, 373, 301,
+};
+
+static uint16_t txDevHz = DEFAULT_DEV_HZ;
+static volatile int16_t txLevel = CAL_LEVEL;
+
+/** The D/A peak that gives a tone the set deviation. */
+static int16_t levelFor(uint16_t deciHz)
+{
+    const size_t n = sizeof(CAL_DECIHZ) / sizeof(CAL_DECIHZ[0]);
+    uint32_t dev = CAL_DEV_HZ[n - 1];
+
+    if (deciHz <= CAL_DECIHZ[0])
+        dev = CAL_DEV_HZ[0];
+    for (size_t i = 1; (i < n) && (deciHz > CAL_DECIHZ[0]); i++) {
+        if (deciHz > CAL_DECIHZ[i])
+            continue;
+        const uint32_t span = CAL_DECIHZ[i] - CAL_DECIHZ[i - 1];
+        const uint32_t pos = deciHz - CAL_DECIHZ[i - 1];
+        dev = CAL_DEV_HZ[i - 1]
+            - ((CAL_DEV_HZ[i - 1] - CAL_DEV_HZ[i]) * pos) / span;
+        break;
+    }
+
+    uint32_t level = (CAL_LEVEL * (uint32_t)txDevHz) / dev;
+    return (int16_t)((level > LEVEL_MAX) ? LEVEL_MAX : level);
+}
+
+/** The D/A value of a step of the tone. */
+static uint16_t toneSample(uint8_t idx)
+{
+    return (uint16_t)(DA_MID + (TONE_SINE[idx] * txLevel) / 127);
+}
 
 /* The receive detector: coefficients for 2 kHz, a 250 ms window (the
  * CS7000's parameters), and the 2 kHz sampler's period. */
@@ -86,20 +132,25 @@ uint16_t ctcss_toneAt(uint8_t idx)
     return (idx < 50) ? CTCSS_TONES[idx] : 0;
 }
 
+void ctcss_setDeviation(uint16_t hz)
+{
+    txDevHz = hz;
+}
+
 void ctcss_txStart(uint16_t deciHz)
 {
-    uint32_t hz = deciHz / 10;
-    if (hz == 0)
+    if (deciHz == 0)
         return;
     toneIdx = 0;
+    txLevel = levelFor(deciHz);
     toneOn = true;
     /* The D/A starts in module stop (MSTPCRA bit 19): release it before
      * any register write, as the mic's decoder does for the TPU. */
     SYSTEM_MSTPCRA &= ~(1u << 19);
     DA_DADPR = 0; /* the data right-aligned */
     DA_DACR |= DACR_DAOE0 | DACR_DAE;
-    DA_DADR0 = TONE_SINE[0];
-    TPU_TGRA(0) = static_cast<uint16_t>(PCLK_HZ / (16 * hz));
+    DA_DADR0 = toneSample(0);
+    TPU_TGRA(0) = static_cast<uint16_t>((PCLK_HZ * 10ull) / (16u * deciHz));
     TPU_TCNT(0) = 0;
     TPU_TCR(0) = 0x20;  /* PCLK/1, clear on TGRA compare match */
     TPU_TIER(0) = 0x01; /* TGIEA */
@@ -169,7 +220,7 @@ extern "C" __attribute__((interrupt)) void isr_vector_104()
 {
     if (toneOn) {
         toneIdx = (uint8_t)((toneIdx + 1) & 0x0F);
-        DA_DADR0 = TONE_SINE[toneIdx];
+        DA_DADR0 = toneSample(toneIdx);
     }
 }
 

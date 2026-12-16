@@ -48,6 +48,13 @@ void ctcss_rxStop();
 bool ctcss_rxTone(uint16_t deciHz);
 
 /**
+ * Set the transmitted tone's peak deviation, from the next ctcss_txStart().
+ *
+ * @param hz: peak deviation in Hz.
+ */
+void ctcss_setDeviation(uint16_t hz);
+
+/**
  * A CTCSS tone by its number in the 50-tone list, 0 = 67.0 Hz to 49 =
  * 254.1 Hz, the numbering CAT's CN command uses.
  *
