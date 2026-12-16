@@ -8,8 +8,9 @@
 #include "core/audio_codec.h"
 #include <pthread.h>
 #include "core/threads.h"
-// codec2 system library has a weird include prefix
-#if defined(PLATFORM_LINUX)
+// codec2 system library has a weird include prefix; the emscripten build uses
+// the bundled subproject like the embedded targets do.
+#if defined(PLATFORM_LINUX) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include <codec2/codec2.h>
 #else
 #include "codec2.h"
@@ -440,8 +441,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
 
 /**
  * Mark the codec thread as stopped and wake a caller waiting on its queue,
- * which would otherwise wait forever when the thread ends on its own, as it
- * does when its audio stream cannot start.
+ * which would otherwise wait forever if the thread ends on its own.
  */
 static void threadStopped()
 {

@@ -12,13 +12,6 @@ project('OpenRTX', ['c', 'cpp'],
 openrtx_def = {}
 
 ##
-## UI font configuration, only one uncommented at a time
-##
-
-openrtx_def += {'FONT_UBUNTU_REGULAR': ''}
-# openrtx_def += {'FONT_FREE_SANS': ''}
-
-##
 ## Firmware configuration parameters
 ##
 
@@ -38,6 +31,8 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/battery.c',
                'openrtx/src/core/volume.c',
                'openrtx/src/core/graphics.c',
+               'openrtx/src/core/fonts/lv_font_bin.c',
+               'openrtx/src/core/fontData.c',
                'openrtx/src/core/input.c',
                'openrtx/src/core/utils.c',
                'openrtx/src/core/queue.c',
@@ -76,23 +71,80 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/PacketDeframer.cpp',
                'openrtx/src/protocols/M17/PacketFramer.cpp',
                'openrtx/src/protocols/M17/SmsPacket.cpp',
-               'openrtx/src/protocols/M17/MessageSource.cpp']
+               'openrtx/src/protocols/M17/MessageSource.cpp',
+               'openrtx/src/protocols/M17/IpFrame.cpp',
+               'openrtx/src/protocols/M17/IpPacket.cpp',
+               'openrtx/src/protocols/M17/JitterBuffer.cpp',
+               'openrtx/src/protocols/M17/ReflectorClient.cpp']
 
-openrtx_inc = ['openrtx/include', 'platform']
+openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
 ## OpenRTX UI sources
 ##
+## The widget toolkit UI, shared by every target. ui_strings.c holds the
+## currentLanguage table the voice prompts read too.
+##
 
-ui_src_default = ['openrtx/src/ui/default/ui.c',
-                  'openrtx/src/ui/default/ui_main.c',
-                  'openrtx/src/ui/default/ui_menu.c',
-                  'openrtx/src/ui/default/ui_messages.c',
-                  'openrtx/src/ui/default/ui_strings.c']
-
-ui_src_module17 = ['openrtx/src/ui/module17/ui.c',
-                   'openrtx/src/ui/module17/ui_main.c',
-                   'openrtx/src/ui/module17/ui_menu.c']
+ui_src = ['openrtx/src/ui/app/ui_shim.cpp',
+          'openrtx/src/ui/base/Object.cpp',
+          'openrtx/src/ui/base/Screen.cpp',
+          'openrtx/src/ui/base/Event.cpp',
+          'openrtx/src/ui/base/Gesture.cpp',
+          'openrtx/src/ui/base/UiText.cpp',
+          'openrtx/src/ui/base/UiFormat.cpp',
+          'openrtx/src/ui/views/View.cpp',
+          'openrtx/src/ui/views/SettingsListView.cpp',
+          'openrtx/src/ui/app/Navigator.cpp',
+          'openrtx/src/ui/views/UiMemory.cpp',
+          'openrtx/src/ui/style/Theme.cpp',
+          'openrtx/src/ui/render/DrawCtx.cpp',
+          'openrtx/src/ui/layout/Flex.cpp',
+          'openrtx/src/ui/widgets/Label.cpp',
+          'openrtx/src/ui/widgets/TextRow.cpp',
+          'openrtx/src/ui/widgets/SettingRow.cpp',
+          'openrtx/src/ui/widgets/List.cpp',
+          'openrtx/src/ui/widgets/Scratch.cpp',
+          'openrtx/src/ui/widgets/BatteryIcon.cpp',
+          'openrtx/src/ui/widgets/TopBar.cpp',
+          'openrtx/src/ui/widgets/BarRow.cpp',
+          'openrtx/src/ui/widgets/FreqHero.cpp',
+          'openrtx/src/ui/widgets/Tuner.cpp',
+          'openrtx/src/ui/widgets/Compass.cpp',
+          'openrtx/src/ui/widgets/TextInput.cpp',
+          'openrtx/src/ui/widgets/TextBlock.cpp',
+          'openrtx/src/ui/app/ViewSlot.cpp',
+          'openrtx/src/ui/views/TunerView.cpp',
+          'openrtx/src/ui/views/VolumeOverlayView.cpp',
+          'openrtx/src/ui/views/VolumeHud.cpp',
+          'openrtx/src/ui/views/LowBatteryScreen.cpp',
+          'openrtx/src/ui/views/TextInputView.cpp',
+          'openrtx/src/ui/views/PickerView.cpp',
+          'openrtx/src/ui/widgets/PickerGrid.cpp',
+          'openrtx/src/ui/views/MacroView.cpp',
+          'openrtx/src/ui/widgets/MacroTiles.cpp',
+          'openrtx/src/ui/views/MenuView.cpp',
+          'openrtx/src/ui/views/InfoView.cpp',
+          'openrtx/src/ui/widgets/InfoTable.cpp',
+          'openrtx/src/ui/views/AboutView.cpp',
+          'openrtx/src/ui/views/DisplayView.cpp',
+          'openrtx/src/ui/views/TimeDateView.cpp',
+          'openrtx/src/ui/views/ChecklistView.cpp',
+          'openrtx/src/ui/views/GpsView.cpp',
+          'openrtx/src/ui/widgets/GpsReadout.cpp',
+          'openrtx/src/ui/views/FmView.cpp',
+          'openrtx/src/ui/views/RadioView.cpp',
+          'openrtx/src/ui/views/M17View.cpp',
+          'openrtx/src/ui/views/GpsSettingsView.cpp',
+          'openrtx/src/ui/views/DefaultsView.cpp',
+          'openrtx/src/ui/views/CodeplugView.cpp',
+          'openrtx/src/ui/views/ChannelsView.cpp',
+          'openrtx/src/ui/views/ContactsView.cpp',
+          'openrtx/src/ui/views/BanksView.cpp',
+          'openrtx/src/ui/views/MessagesView.cpp',
+          'openrtx/src/ui/views/MessageDetailView.cpp',
+          'openrtx/src/ui/views/MessageComposeView.cpp',
+          'openrtx/src/ui/ui_strings.c']
 
 ##
 ## Selection of main entrypoint
@@ -111,10 +163,6 @@ endif
 # minmea, a lightweight GPS NMEA 0183 parser library
 openrtx_src += ['lib/minmea/minmea.c']
 openrtx_inc += ['lib/minmea/include']
-
-# QRCode, QR Code generation library
-openrtx_src += ['lib/QRCode/qrcode.c']
-openrtx_inc += ['lib/QRCode/include']
 
 # QDEC, a very simple, header only, quadrature decoding library
 openrtx_inc += ['lib/qdec/include']
@@ -161,10 +209,8 @@ subdir('lib/miosix-kernel')
 ##
 git_version = get_option('test_version')
 if git_version == ''
-  r = run_command('git', 'describe', '--tags', '--dirty', '--always')
-  if r.returncode() != 0
-    # it failed
-  endif
+  r = run_command('git', 'describe', '--tags', '--dirty', '--always',
+                  check : false)
   git_version = r.stdout().strip()
 endif
 openrtx_def += {'GIT_VERSION': '"'+git_version+'"'}
@@ -361,11 +407,14 @@ linux_src = ['platform/targets/linux/emulator/emulator.c',
              'platform/targets/linux/emulator/sdl_engine.c',
              'platform/drivers/display/display_libSDL.c',
              'platform/drivers/keyboard/keyboard_linux.c',
+             'platform/drivers/keyboard/text_keyboard_linux.c',
+             'platform/drivers/touch/touch_linux.c',
              'platform/drivers/NVM/nvmem_linux.c',
              'platform/drivers/GPS/gps_linux.c',
              'platform/mcu/x86_64/drivers/delays.c',
              'platform/mcu/x86_64/drivers/rng.cpp',
              'platform/drivers/baseband/radio_linux.cpp',
+             'platform/drivers/baseband/reflector_linux.c',
              'platform/drivers/audio/audio_linux.c',
              'platform/drivers/audio/file_source.c',
              'platform/drivers/audio/audio_sdl.cpp',
@@ -389,19 +438,50 @@ linux_def  += openrtx_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
 #
-# Standard UI
+# 160x128 colour and 128x64 monochrome emulators, with GPS, RTC, arrows and
+# 0-9 keys
 #
-linux_default_src = linux_src + ui_src_default
+linux_default_src = linux_src + ui_src
 linux_default_def = linux_def + {'CONFIG_SCREEN_WIDTH': '160', 'CONFIG_SCREEN_HEIGHT': '128', 'CONFIG_PIX_FMT_RGB565': '',
-                                 'CONFIG_GPS': '', 'CONFIG_RTC': ''}
+                                 'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+# Draw in bands as the colour radios do, to test that mode on the emulator
+if get_option('gfx_band_rows') > 0
+  linux_default_def += {'CONFIG_GFX_BAND_ROWS': get_option('gfx_band_rows').to_string()}
+endif
 linux_small_def   = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIGHT': '64', 'CONFIG_PIX_FMT_BW': '',
-                                 'CONFIG_GPS': '', 'CONFIG_RTC': ''}
+                                 'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
 
 #
-# Module17 UI
+# MD-UV3x0 emulator: 160x128 colour, GPS, RTC and 0-9 keys but no LEFT/RIGHT,
+# the keypad of most radios
 #
-linux_mod17_src = linux_src + ui_src_module17
-linux_mod17_def = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIGHT': '64', 'CONFIG_PIX_FMT_BW': ''}
+linux_uv3x0_def   = linux_def + {'CONFIG_SCREEN_WIDTH': '160', 'CONFIG_SCREEN_HEIGHT': '128', 'CONFIG_PIX_FMT_RGB565': '',
+                                 'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+
+#
+# Module17 emulator: 128x64 monochrome, no GPS, RTC or 0-9 keys
+#
+linux_mod17_src = linux_src + ui_src
+linux_mod17_def = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIGHT': '64', 'CONFIG_PIX_FMT_BW': '',
+                               'CONFIG_KBD_HAS_ARROWS': ''}
+
+#
+# RT-950 Pro emulator: 240x320 portrait colour, GPS, RTC, arrows, 0-9 keys and
+# three tuners. It draws in bands of 8 rows as the radio does: 3840 bytes of
+# RAM instead of the 150 KB of a framebuffer.
+#
+linux_rt950pro_def = linux_def + {'CONFIG_SCREEN_WIDTH': '240', 'CONFIG_SCREEN_HEIGHT': '320', 'CONFIG_PIX_FMT_RGB565': '',
+                                  'CONFIG_GFX_BAND_ROWS': '8', 'CONFIG_UI_TUNERS': '3',
+                                  'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+
+#
+# Touch screen emulator: 240x320 portrait colour, GPS, RTC, arrows and 0-9
+# keys. The Android build is this one.
+#
+linux_touch_def = linux_def + {'CONFIG_SCREEN_WIDTH': '640', 'CONFIG_SCREEN_HEIGHT': '640', 'CONFIG_SCREEN_RESIZABLE': '',
+                               'CONFIG_PIX_FMT_RGB565': '',
+                               'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_ARROWS': '', 'CONFIG_KBD_HAS_NUMERIC': '',
+                               'CONFIG_TOUCH': '', 'CONFIG_TEXT_KEYBOARD': ''}
 
 linux_c_args   = ['-ffunction-sections', '-fdata-sections', '-std=gnu17']
 linux_cpp_args = ['-ffunction-sections', '-fdata-sections', '-std=c++14']
@@ -447,7 +527,7 @@ md3x0_src = ['platform/drivers/CPS/cps_io_native_MD3x0.c',
 md3x0_inc = ['platform/targets/MD-3x0']
 md3x0_def = {'PLATFORM_MD3x0': '', 'timegm': 'mktime'}
 
-md3x0_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+md3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 md3x0_inc += openrtx_inc + stm32f405_inc
 md3x0_def += openrtx_def + stm32f405_def
 
@@ -471,7 +551,7 @@ mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
 mduv3x0_inc = ['platform/targets/MD-UV3x0']
 mduv3x0_def =  {'PLATFORM_MDUV3x0': '', 'timegm': 'mktime'}
 
-mduv3x0_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+mduv3x0_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 mduv3x0_inc += openrtx_inc + stm32f405_inc
 mduv3x0_def += openrtx_def + stm32f405_def
 
@@ -492,7 +572,7 @@ md9600_src = ['platform/targets/MD-9600/platform.c',
 md9600_inc = ['platform/targets/MD-9600']
 md9600_def = {'PLATFORM_MD9600': ''}
 
-md9600_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+md9600_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 md9600_inc += openrtx_inc + stm32f405_inc
 md9600_def += openrtx_def + stm32f405_def
 
@@ -503,7 +583,7 @@ gd77_src = []
 gd77_inc = []
 gd77_def = {'PLATFORM_GD77': ''}
 
-gd77_src += openrtx_src + mk22fn512_src + ui_src_default + gdx_src
+gd77_src += openrtx_src + mk22fn512_src + ui_src + gdx_src
 gd77_inc += openrtx_inc + mk22fn512_inc + gdx_inc
 gd77_def += openrtx_def + mk22fn512_def
 
@@ -514,7 +594,7 @@ dm1801_src = []
 dm1801_inc = []
 dm1801_def = {'PLATFORM_DM1801': ''}
 
-dm1801_src += openrtx_src + mk22fn512_src + ui_src_default + gdx_src
+dm1801_src += openrtx_src + mk22fn512_src + ui_src + gdx_src
 dm1801_inc += openrtx_inc + mk22fn512_inc + gdx_inc
 dm1801_def += openrtx_def + mk22fn512_def
 
@@ -537,7 +617,7 @@ mod17_src = ['platform/targets/Module17/platform.c',
 mod17_inc = ['platform/targets/Module17']
 mod17_def = {'PLATFORM_MOD17': ''}
 
-mod17_src += openrtx_src + stm32f405_src + ui_src_module17
+mod17_src += openrtx_src + stm32f405_src + ui_src
 mod17_inc += openrtx_inc + stm32f405_inc
 mod17_def += openrtx_def + stm32f405_def
 
@@ -570,7 +650,7 @@ cs7000_src = ['platform/drivers/NVM/nvmem_CS7000.c',
 cs7000_inc = ['platform/targets/CS7000']
 cs7000_def = {'PLATFORM_CS7000': '', 'timegm': 'mktime'}
 
-cs7000_src += openrtx_src + stm32f405_src + ui_src_default
+cs7000_src += openrtx_src + stm32f405_src + ui_src
 cs7000_inc += openrtx_inc + stm32f405_inc
 cs7000_def += openrtx_def + stm32f405_def
 
@@ -601,7 +681,7 @@ cs7000p_src = ['platform/drivers/NVM/nvmem_CS7000.c',
 cs7000p_inc = ['platform/targets/CS7000-PLUS']
 cs7000p_def = {'PLATFORM_CS7000P': '', 'timegm': 'mktime'}
 
-cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src_default
+cs7000p_src += openrtx_src + stm32h743_src + miosix_cm7_src + ui_src
 cs7000p_inc += openrtx_inc + stm32h743_inc + miosix_cm7_inc
 cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 
@@ -623,7 +703,7 @@ dm1701_src = ['platform/targets/DM-1701/platform.c',
 dm1701_inc = ['platform/targets/DM-1701']
 dm1701_def = {'PLATFORM_DM1701': '', 'timegm': 'mktime'}
 
-dm1701_src += openrtx_src + stm32f405_src + ui_src_default + mdx_src
+dm1701_src += openrtx_src + stm32f405_src + ui_src + mdx_src
 dm1701_inc += openrtx_inc + stm32f405_inc
 dm1701_def += openrtx_def + stm32f405_def
 
@@ -647,7 +727,7 @@ rt4d_src = ['platform/drivers/NVM/nvmem_rt4d.c',
 rt4d_inc = ['platform/targets/RT-4D']
 rt4d_def = {'PLATFORM_RT4D': ''}
 
-rt4d_src += openrtx_src + at32f423_src + ui_src_default
+rt4d_src += openrtx_src + at32f423_src + ui_src
 rt4d_inc += openrtx_inc + at32f423_inc
 rt4d_def += openrtx_def + at32f423_def
 
@@ -659,8 +739,14 @@ linux_c_args         = linux_c_args
 linux_cpp_args       = linux_cpp_args
 linux_small_c_args   = linux_c_args
 linux_small_cpp_args = linux_cpp_args
+linux_uv3x0_c_args   = linux_c_args
+linux_uv3x0_cpp_args = linux_cpp_args
 linux_mod17_c_args   = linux_c_args
 linux_mod17_cpp_args = linux_cpp_args
+linux_rt950pro_c_args   = linux_c_args
+linux_rt950pro_cpp_args = linux_cpp_args
+linux_touch_c_args   = linux_c_args
+linux_touch_cpp_args = linux_cpp_args
 
 foreach k, v : linux_default_def
   if v == ''
@@ -682,6 +768,16 @@ foreach k, v : linux_small_def
   endif
 endforeach
 
+foreach k, v : linux_uv3x0_def
+  if v == ''
+    linux_uv3x0_c_args   += '-D@0@'.format(k)
+    linux_uv3x0_cpp_args += '-D@0@'.format(k)
+  else
+    linux_uv3x0_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_uv3x0_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
 foreach k, v : linux_mod17_def
   if v == ''
     linux_mod17_c_args   += '-D@0@'.format(k)
@@ -689,6 +785,26 @@ foreach k, v : linux_mod17_def
   else
     linux_mod17_c_args   += '-D@0@=@1@'.format(k, v)
     linux_mod17_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
+foreach k, v : linux_rt950pro_def
+  if v == ''
+    linux_rt950pro_c_args   += '-D@0@'.format(k)
+    linux_rt950pro_cpp_args += '-D@0@'.format(k)
+  else
+    linux_rt950pro_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_rt950pro_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
+foreach k, v : linux_touch_def
+  if v == ''
+    linux_touch_c_args   += '-D@0@'.format(k)
+    linux_touch_cpp_args += '-D@0@'.format(k)
+  else
+    linux_touch_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_touch_cpp_args += '-D@0@=@1@'.format(k, v)
   endif
 endforeach
 
@@ -800,12 +916,39 @@ linux_small_opts = {
     'link_args'          : linux_l_args
 }
 
+linux_uv3x0_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'c_args'             : linux_uv3x0_c_args,
+    'cpp_args'           : linux_uv3x0_cpp_args,
+    'link_args'          : linux_l_args
+}
+
 linux_mod17_opts = {
     'sources'            : linux_mod17_src,
     'include_directories': linux_inc,
     'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
+    'link_args'          : linux_l_args
+}
+
+linux_rt950pro_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'c_args'             : linux_rt950pro_c_args,
+    'cpp_args'           : linux_rt950pro_cpp_args,
+    'link_args'          : linux_l_args
+}
+
+linux_touch_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'c_args'             : linux_touch_c_args,
+    'cpp_args'           : linux_touch_cpp_args,
     'link_args'          : linux_l_args
 }
 
@@ -928,8 +1071,26 @@ targets = [
     'cpu'      : 'linux'
   },
   {
+    'name'     : 'linux_mduv3x0',
+    'opts'     : linux_uv3x0_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
     'name'     : 'linux_mod17',
     'opts'     : linux_mod17_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
+    'name'     : 'linux_rt950pro',
+    'opts'     : linux_rt950pro_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
+    'name'     : 'linux_touch',
+    'opts'     : linux_touch_opts,
     'flashable': false,
     'cpu'      : 'linux'
   },
@@ -1023,7 +1184,13 @@ targets = [
   },
 ]
 
-radio_tool  = find_program('radio_tool')
+# radio_tool only wraps and flashes embedded images; its subproject fallback
+# cannot configure under the emscripten toolchain, so skip it there.
+if host_machine.system() == 'emscripten' or host_machine.system() == 'android'
+  radio_tool = disabler()
+else
+  radio_tool = find_program('radio_tool')
+endif
 bin2sgl     = find_program('scripts/bin2sgl.py',               required:false, disabler:true)
 objcopy     = find_program('objcopy',                          required:false, disabler:true)
 gd77_loader = find_program('scripts/gd-77_firmware_loader.py', required:false, disabler:true)
@@ -1187,6 +1354,59 @@ cm7 = alias_target('cm7', cm7_targets)
 linux = alias_target('linux', linux_targets)
 
 ##
+## WebAssembly (Emscripten) build of the Linux emulator, only defined when
+## configured with cross_wasm.txt. Uses Emscripten's bundled SDL2 and pthreads;
+## -sPROXY_TO_PTHREAD moves main() to a worker so the blocking thread model of
+## the emulator keeps working while the browser main thread stays responsive.
+##
+if host_machine.system() == 'emscripten'
+  wasm_args = ['-sUSE_SDL=2', '-pthread']
+  wasm_opts = linux_opts + {
+    'dependencies': [codec2_dep],
+    'c_args'      : linux_c_args + wasm_args,
+    'cpp_args'    : linux_cpp_args + wasm_args,
+    'link_args'   : wasm_args + ['-sPROXY_TO_PTHREAD', '-sPTHREAD_POOL_SIZE=16',
+                                 '-sALLOW_MEMORY_GROWTH=1', '-sINITIAL_MEMORY=64MB'],
+    'name_suffix' : 'html',
+  }
+  wasm = executable('openrtx_wasm', main_src, kwargs: wasm_opts)
+  alias_target('wasm', wasm)
+endif
+
+##
+## Android (NDK) build of the touch screen emulator, only defined when configured with
+## cross_android.txt. SDL's Android activity loads the application as a shared
+## library named libmain.so and calls SDL_main() in it.
+##
+if host_machine.system() == 'android'
+  # The phone's hardware replaces what the emulator simulates
+  android_src = ['platform/targets/linux/android/android_host.c',
+                 'platform/targets/linux/android/android_keys.c',
+                 'platform/drivers/GPS/gps_android.c']
+  foreach src : linux_default_src
+    if src != 'platform/drivers/GPS/gps_linux.c'
+      android_src += src
+    endif
+  endforeach
+
+  # The phone dims and sleeps its screen by its own settings, and has its own
+  # back gesture
+  android_def = ['-DCONFIG_SCREEN_HOST_BACKLIGHT', '-DCONFIG_TOUCH_HOST_BACK']
+  android_opts = linux_touch_opts + {
+    'sources'     : android_src,
+    'c_args'      : linux_touch_c_args + android_def,
+    'cpp_args'    : linux_touch_cpp_args + android_def,
+    'dependencies': [dependency('sdl2'), threads_dep, codec2_dep],
+    'link_args'   : ['-lm', '-llog', '-Wl,--gc-sections', '-Wl,--no-undefined',
+                     '-Wl,--exclude-libs,ALL',
+                     '-Wl,-z,max-page-size=16384'],
+    'build_rpath' : '',
+  }
+  android = shared_library('main', main_src, kwargs: android_opts)
+  alias_target('android', android)
+endif
+
+##
 ## ----------------------------------- Unit Tests ------------------------------
 ##
 
@@ -1196,7 +1416,7 @@ unit_test_opts = {'c_args'             : linux_c_args,
                   'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep],
                   'link_args'          : linux_l_args}
 
-unit_test_src = linux_src + ui_src_default
+unit_test_src = linux_src + ui_src
 
 m17_golay_test = executable('m17_golay_test',
                             sources : unit_test_src + ['tests/unit/M17_golay.cpp'],
@@ -1238,9 +1458,49 @@ minmea_conversion_test = executable('minmea_conversion_test',
                                      sources : unit_test_src + ['tests/unit/convert_minmea_coord.cpp'],
                                      kwargs  : unit_test_opts)
 
+ui_ptt_gate_test = executable('ui_ptt_gate_test',
+                              sources : unit_test_src + ['tests/unit/ui_ptt_gate.cpp'],
+                              kwargs  : unit_test_opts)
+
+ui_event_queue_test = executable('ui_event_queue_test',
+                                  sources : unit_test_src + ['tests/unit/ui_event_queue.cpp'],
+                                  kwargs  : unit_test_opts)
+
 ui_check_standby_test = executable('ui_check_standby_test',
                                     sources : unit_test_src + ['tests/unit/ui_check_standby.cpp'],
                                     kwargs  : unit_test_opts)
+
+ui_strings_test = executable('ui_strings_test',
+                             sources : unit_test_src + ['tests/unit/ui_strings.cpp'],
+                             kwargs  : unit_test_opts)
+
+ui_view_slot_test = executable('ui_view_slot_test',
+                               sources : unit_test_src + ['tests/unit/ui_view_slot.cpp'],
+                               kwargs  : unit_test_opts)
+
+ui_screen_test = executable('ui_screen_test',
+                            sources : unit_test_src + ['tests/unit/ui_screen.cpp'],
+                            kwargs  : unit_test_opts)
+
+ui_key_repeat_test = executable('ui_key_repeat_test',
+                                sources : unit_test_src + ['tests/unit/ui_key_repeat.cpp'],
+                                kwargs  : unit_test_opts)
+
+ui_list_test = executable('ui_list_test',
+                          sources : unit_test_src + ['tests/unit/ui_list.cpp'],
+                          kwargs  : unit_test_opts)
+ui_text_input_test = executable('ui_text_input_test',
+                                sources : unit_test_src + ['tests/unit/ui_text_input.cpp'],
+                                kwargs  : unit_test_opts)
+ui_settings_test = executable('ui_settings_test',
+                              sources : unit_test_src + ['tests/unit/ui_settings.cpp'],
+                              kwargs  : unit_test_opts)
+# Built as the RT-950 Pro emulator, the target with several tuners
+ui_tuners_test = executable('ui_tuners_test',
+                            sources : unit_test_src + ['tests/unit/ui_tuners.cpp'],
+                            kwargs  : unit_test_opts + {
+                              'c_args'   : linux_rt950pro_c_args,
+                              'cpp_args' : linux_rt950pro_cpp_args})
 
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
@@ -1266,13 +1526,37 @@ dsp_dcblock_test = executable('dsp_dcblock_test',
                               sources : unit_test_src + ['tests/unit/dsp_dcblock.cpp'],
                               kwargs  : unit_test_opts)
 
+# The test reads the built-in font blobs, so it gets their directory as an
+# absolute path.
+gfx_text_test_opts = unit_test_opts + {'include_directories' : linux_inc + ['openrtx/src/core'],
+                                       'cpp_args' : linux_cpp_args +
+      ['-DFONT_DIR="' + meson.project_source_root() / 'openrtx/fonts' + '"']}
 gfx_text_test = executable('gfx_text_test',
                             sources : unit_test_src + ['tests/unit/gfx_text.cpp'],
-                            kwargs  : unit_test_opts)
+                            kwargs  : gfx_text_test_opts)
 
 slevel_test = executable('slevel_test',
                          sources : unit_test_src + ['tests/unit/slevel.cpp'],
                          kwargs  : unit_test_opts)
+
+# Drawing in bands must match drawing in a framebuffer: the test is built both
+# ways, with only the graphics code and a display stub keeping what it is sent.
+gfx_band_src = ['openrtx/src/core/graphics.c',
+                'openrtx/src/core/fonts/lv_font_bin.c',
+                'openrtx/src/core/fontData.c',
+                'tests/unit/gfx_band.cpp']
+gfx_band_def = ['-UCONFIG_GFX_BAND_ROWS', '-DCONFIG_GFX_BAND_ROWS=16']
+gfx_band_test = executable('gfx_band_test',
+                           sources : gfx_band_src,
+                           kwargs  : unit_test_opts + {
+                             'c_args'   : linux_c_args + gfx_band_def,
+                             'cpp_args' : linux_cpp_args + gfx_band_def})
+gfx_frame_def = ['-UCONFIG_GFX_BAND_ROWS']
+gfx_frame_test = executable('gfx_frame_test',
+                            sources : gfx_band_src,
+                            kwargs  : unit_test_opts + {
+                              'c_args'   : linux_c_args + gfx_frame_def,
+                              'cpp_args' : linux_cpp_args + gfx_frame_def})
 
 audio_codec_test = executable('audio_codec_test',
                               sources : unit_test_src + ['tests/unit/audio_codec.cpp'],
@@ -1353,6 +1637,26 @@ m17_sms_test = executable('m17_sms_test',
                                      'tests/unit/m17_sms.cpp'],
                           kwargs  : unit_test_opts)
 
+m17_ip_frame_test = executable('m17_ip_frame_test',
+                               sources : unit_test_src + ['tests/unit/M17_ip_frame.cpp'],
+                               kwargs  : unit_test_opts)
+
+m17_ip_packet_test = executable('m17_ip_packet_test',
+                                sources : unit_test_src + ['tests/unit/M17_ip_packet.cpp'],
+                                kwargs  : unit_test_opts)
+
+m17_jitter_buffer_test = executable('m17_jitter_buffer_test',
+                                    sources : unit_test_src + ['tests/unit/M17_jitter_buffer.cpp'],
+                                    kwargs  : unit_test_opts)
+
+m17_reflector_client_test = executable('m17_reflector_client_test',
+                                       sources : unit_test_src + ['tests/unit/M17_reflector_client.cpp'],
+                                       kwargs  : unit_test_opts)
+
+m17_reflector_link_test = executable('m17_reflector_link_test',
+                                     sources : unit_test_src + ['tests/unit/M17_reflector_link.cpp'],
+                                     kwargs  : unit_test_opts)
+
 test('M17 Golay Unit Test',   m17_golay_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
@@ -1363,6 +1667,16 @@ test('Codeplug Test',         cps_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
+test('UI PTT Gate Test', ui_ptt_gate_test)
+test('UI Event Queue Test', ui_event_queue_test)
+test('UI Strings Test', ui_strings_test)
+test('UI View Slot Test', ui_view_slot_test)
+test('UI Screen Test', ui_screen_test)
+test('UI Key Repeat Test', ui_key_repeat_test)
+test('UI List Test', ui_list_test)
+test('UI Text Input Test', ui_text_input_test)
+test('UI Settings Test', ui_settings_test)
+test('UI Tuners Test', ui_tuners_test)
 test('M17 Packet Frame Test', m17_packet_test)
 test('M17 Frame Decoder Test', m17_decoder_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
@@ -1370,6 +1684,8 @@ test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
+test('GFX Band Test',        gfx_band_test)
+test('GFX Framebuffer Test', gfx_frame_test)
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Ring Buffer Test', ringbuf_test)
@@ -1382,3 +1698,8 @@ test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Volume Filter Test', volume_test)
+test('M17 IP Frame Test', m17_ip_frame_test)
+test('M17 IP Packet Test', m17_ip_packet_test)
+test('M17 Jitter Buffer Test', m17_jitter_buffer_test)
+test('M17 Reflector Client Test', m17_reflector_client_test)
+test('M17 Reflector Link Test', m17_reflector_link_test)

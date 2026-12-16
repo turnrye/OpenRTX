@@ -14,9 +14,9 @@ extern "C" {
 #endif
 
 /**
- * SDL2-backed audio playback and beep for the host (Linux) and WebAssembly
- * emulator targets. On native builds SDL routes to ALSA/PulseAudio/PipeWire;
- * under Emscripten it routes to the Web Audio API.
+ * SDL2-backed audio playback, capture and beep for the host (Linux) and
+ * WebAssembly emulator targets. On native builds SDL routes to
+ * ALSA/PulseAudio/PipeWire; under Emscripten it routes to the Web Audio API.
  *
  * Samples are 16 bit, signed, mono, at the stream sample rate. The playback
  * driver uses the SDL queue API (SDL_QueueAudio) so that it maps directly onto
@@ -27,6 +27,11 @@ extern "C" {
  * Output driver: plays the audio stream on the default output device.
  */
 extern const struct audioDriver sdl_play_audio_driver;
+
+/**
+ * Input driver: captures the audio stream from the default recording device.
+ */
+extern const struct audioDriver sdl_rec_audio_driver;
 
 #ifdef __cplusplus
 }

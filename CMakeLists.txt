@@ -63,7 +63,6 @@ execute_process(COMMAND git describe --tags --dirty --always
 target_compile_definitions(app
   PRIVATE
     _GNU_SOURCE
-    FONT_UBUNTU_REGULAR
     CODEC2_MODE_EN_DEFAULT=0
     FREEDV_MODE_EN_DEFAULT=0
     CODEC2_MODE_3200_EN=1
@@ -76,13 +75,13 @@ target_include_directories(app
 
     openrtx/include
     platform
+    openrtx/src/ui
 
     subprojects/codec2
     subprojects/codec2/src
 
     lib/minmea/include
     lib/qdec/include
-    lib/QRCode/include
 )
 
 target_sources(app
@@ -94,6 +93,8 @@ target_sources(app
     openrtx/src/core/battery.c
     openrtx/src/core/volume.c
     openrtx/src/core/graphics.c
+    openrtx/src/core/fonts/lv_font_bin.c
+    openrtx/src/core/fontData.c
     openrtx/src/core/input.c
     openrtx/src/core/utils.c
     openrtx/src/core/queue.c
@@ -134,11 +135,64 @@ target_sources(app
     openrtx/src/protocols/M17/SmsPacket.cpp
     openrtx/src/protocols/M17/MessageSource.cpp
 
-    openrtx/src/ui/default/ui.c
-    openrtx/src/ui/default/ui_main.c
-    openrtx/src/ui/default/ui_menu.c
-    openrtx/src/ui/default/ui_messages.c
-    openrtx/src/ui/default/ui_strings.c
+    openrtx/src/ui/app/ui_shim.cpp
+    openrtx/src/ui/base/Object.cpp
+    openrtx/src/ui/base/Screen.cpp
+    openrtx/src/ui/base/Event.cpp
+    openrtx/src/ui/base/UiText.cpp
+    openrtx/src/ui/base/UiFormat.cpp
+    openrtx/src/ui/views/View.cpp
+    openrtx/src/ui/views/SettingsListView.cpp
+    openrtx/src/ui/app/Navigator.cpp
+    openrtx/src/ui/views/UiMemory.cpp
+    openrtx/src/ui/style/Theme.cpp
+    openrtx/src/ui/render/DrawCtx.cpp
+    openrtx/src/ui/layout/Flex.cpp
+    openrtx/src/ui/widgets/Label.cpp
+    openrtx/src/ui/widgets/TextRow.cpp
+    openrtx/src/ui/widgets/SettingRow.cpp
+    openrtx/src/ui/widgets/List.cpp
+    openrtx/src/ui/widgets/Scratch.cpp
+    openrtx/src/ui/widgets/BatteryIcon.cpp
+    openrtx/src/ui/widgets/TopBar.cpp
+    openrtx/src/ui/widgets/BarRow.cpp
+    openrtx/src/ui/widgets/FreqHero.cpp
+    openrtx/src/ui/widgets/Tuner.cpp
+    openrtx/src/ui/widgets/Compass.cpp
+    openrtx/src/ui/widgets/TextInput.cpp
+    openrtx/src/ui/widgets/TextBlock.cpp
+    openrtx/src/ui/app/ViewSlot.cpp
+    openrtx/src/ui/views/TunerView.cpp
+    openrtx/src/ui/views/VolumeOverlayView.cpp
+    openrtx/src/ui/views/VolumeHud.cpp
+    openrtx/src/ui/views/LowBatteryScreen.cpp
+    openrtx/src/ui/views/TextInputView.cpp
+    openrtx/src/ui/views/PickerView.cpp
+    openrtx/src/ui/widgets/PickerGrid.cpp
+    openrtx/src/ui/views/MacroView.cpp
+    openrtx/src/ui/widgets/MacroTiles.cpp
+    openrtx/src/ui/views/MenuView.cpp
+    openrtx/src/ui/views/InfoView.cpp
+    openrtx/src/ui/widgets/InfoTable.cpp
+    openrtx/src/ui/views/AboutView.cpp
+    openrtx/src/ui/views/DisplayView.cpp
+    openrtx/src/ui/views/TimeDateView.cpp
+    openrtx/src/ui/views/ChecklistView.cpp
+    openrtx/src/ui/views/GpsView.cpp
+    openrtx/src/ui/widgets/GpsReadout.cpp
+    openrtx/src/ui/views/FmView.cpp
+    openrtx/src/ui/views/RadioView.cpp
+    openrtx/src/ui/views/M17View.cpp
+    openrtx/src/ui/views/GpsSettingsView.cpp
+    openrtx/src/ui/views/DefaultsView.cpp
+    openrtx/src/ui/views/CodeplugView.cpp
+    openrtx/src/ui/views/ChannelsView.cpp
+    openrtx/src/ui/views/ContactsView.cpp
+    openrtx/src/ui/views/BanksView.cpp
+    openrtx/src/ui/views/MessagesView.cpp
+    openrtx/src/ui/views/MessageDetailView.cpp
+    openrtx/src/ui/views/MessageComposeView.cpp
+    openrtx/src/ui/ui_strings.c
 
     subprojects/codec2/src/dump.c
     subprojects/codec2/src/lpc.c
@@ -161,7 +215,6 @@ target_sources(app
     subprojects/codec2/src/codebooknewamp1_energy.c
 
     lib/minmea/minmea.c
-    lib/QRCode/qrcode.c
 )
 
 # The FPUs of the supported targets are mostly single precision only. Without

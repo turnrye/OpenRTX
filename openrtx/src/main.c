@@ -15,8 +15,16 @@
 #include "emulator/sdl_engine.h"
 #endif
 
+#ifdef __ANDROID__
+// SDL renames main() to SDL_main() on Android and fixes its signature.
+int main(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+#else
 int main(void)
 {
+#endif
     // MD-9600 does not have a proper power on/off mechanism and the MCU is
     // always powered on. We thus need to place a busy wait on the power on
     // button to manage the on/off mechanism.

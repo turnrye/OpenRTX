@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-11-18 16:43-0600\n"
+"POT-Creation-Date: 2026-11-19 10:47-0600\n"
 "PO-Revision-Date: 2025-11-10 13:03+0000\n"
 "Last-Translator: Anonymous <noreply@weblate.org>\n"
 "Language-Team: English (United States) <https://hosted.weblate.org/projects/"
@@ -386,6 +386,257 @@ msgstr ""
 msgid "Message"
 msgstr ""
 
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Squelch"
+msgstr ""
+
+#. i18n: voice-operated transmit level
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Vox"
+msgstr ""
+
+#. i18n: how the top bar shows the battery, as an icon or a percentage
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "Battery Icon"
+msgid "Battery"
+msgstr "Battery Icon"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Icon"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Percent"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Theme"
+msgstr ""
+
+#. i18n: the default colour theme
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Standard"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "Contrast"
+msgid "High Contrast"
+msgstr "Contrast"
+
+#. i18n: how text is drawn, smooth or crisp
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Text"
+msgstr ""
+
+#. i18n: anti-aliased text
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Smooth"
+msgstr ""
+
+#. i18n: text without anti-aliasing
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Crisp"
+msgstr ""
+
+#. i18n: hardware version, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "HW Ver"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "All channels"
+msgid "No channels"
+msgstr "All channels"
+
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "Contacts"
+msgid "No contacts"
+msgstr "Contacts"
+
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "Default Settings"
+msgid "Reset settings?"
+msgstr "Default Settings"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Are you sure?"
+msgstr ""
+
+#. i18n: key hint, keep the key names ENTER and ESC
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER=OK  ESC=cancel"
+msgstr ""
+
+#. i18n: key hint, keep the key names ENTER and ESC
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER=RESET  ESC=back"
+msgstr ""
+
+#. i18n: key hint, keep the key name ENTER
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER=set"
+msgstr ""
+
+#. i18n: spoken only, when the character picker opens
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Pick a character"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 160 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9 *:del 0:sp   #:clear"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9 *:del  #:clr"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 160 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9:type  *:del  #:space"
+msgstr ""
+
+#. i18n: keypad hint, keep the key names; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2-9 *:del #sp"
+msgstr ""
+
+#. i18n: key hint, keep the key names and the \xEF\x95\x9A backspace glyph
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Up/Dn:char ( del)  L/R:move"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Volume"
+msgstr ""
+
+#. i18n: radio mode, such as FM or M17
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "Model"
+msgid "Mode"
+msgstr "Model"
+
+#. i18n: the typed frequency is outside the radio's bands
+#: openrtx/include/ui/EnglishStrings.h
+msgid "OUT OF BAND"
+msgstr ""
+
+#. i18n: asks for the receive frequency to be typed
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER RX"
+msgstr ""
+
+#. i18n: asks for the transmit frequency to be typed
+#: openrtx/include/ui/EnglishStrings.h
+msgid "ENTER TX"
+msgstr ""
+
+#. i18n: time and date entry fields, in this fixed order
+#: openrtx/include/ui/EnglishStrings.h
+msgid "dd/mm/yy hh:mm"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "5 s"
+msgstr "5 s"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "10 s"
+msgstr "10 s"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "15 s"
+msgstr "15 s"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "20 s"
+msgstr "20 s"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "25 s"
+msgstr "25 s"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "30 s"
+msgstr "30 s"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "1 min"
+msgstr "1 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "2 min"
+msgstr "2 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "3 min"
+msgstr "3 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "4 min"
+msgstr "4 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "5 min"
+msgstr "5 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "15 min"
+msgstr "15 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "30 min"
+msgstr "30 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "45 min"
+msgstr "45 min"
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "1 hour"
+msgstr "1 hour"
+
+#. i18n: GPS screen, the Maidenhead locator, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "QTH"
+msgstr ""
+
+#. i18n: GPS screen, altitude, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "ALL"
+msgid "ALT"
+msgstr "ALL"
+
+#. i18n: GPS screen, speed, keep it short
+#: openrtx/include/ui/EnglishStrings.h
+#, fuzzy
+#| msgid "SPS"
+msgid "SPD"
+msgstr "SPS"
+
+#. i18n: unit symbol of the altitude
+#: openrtx/include/ui/EnglishStrings.h
+msgid "m"
+msgstr ""
+
+#. i18n: unit symbol of the speed
+#: openrtx/include/ui/EnglishStrings.h
+msgid "km/h"
+msgstr ""
+
+#. i18n: key hint, keep the key names; one line on a 128 px screen
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Up/Dn L/R"
+msgstr ""
+
 #, c-format
 #~ msgid "%d.%d"
 #~ msgstr "%d.%d"
@@ -413,51 +664,6 @@ msgstr ""
 #, c-format
 #~ msgid "M17 #%s"
 #~ msgstr "M17 #%s"
-
-#~ msgid "5 s"
-#~ msgstr "5 s"
-
-#~ msgid "10 s"
-#~ msgstr "10 s"
-
-#~ msgid "15 s"
-#~ msgstr "15 s"
-
-#~ msgid "20 s"
-#~ msgstr "20 s"
-
-#~ msgid "25 s"
-#~ msgstr "25 s"
-
-#~ msgid "30 s"
-#~ msgstr "30 s"
-
-#~ msgid "1 min"
-#~ msgstr "1 min"
-
-#~ msgid "2 min"
-#~ msgstr "2 min"
-
-#~ msgid "3 min"
-#~ msgstr "3 min"
-
-#~ msgid "4 min"
-#~ msgstr "4 min"
-
-#~ msgid "5 min"
-#~ msgstr "5 min"
-
-#~ msgid "15 min"
-#~ msgstr "15 min"
-
-#~ msgid "30 min"
-#~ msgstr "30 min"
-
-#~ msgid "45 min"
-#~ msgstr "45 min"
-
-#~ msgid "1 hour"
-#~ msgstr "1 hour"
 
 #, c-format
 #~ msgid "%c%d.%d"
@@ -550,9 +756,6 @@ msgstr ""
 
 #~ msgid "Accept"
 #~ msgstr "Accept"
-
-#~ msgid "SPS"
-#~ msgstr "SPS"
 
 #, c-format
 #~ msgid "S %4.1fkm/h  A %4.1fm"

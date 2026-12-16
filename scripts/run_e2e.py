@@ -11,20 +11,35 @@ line is an assertion: once the emulator exits, the screenshot is compared
 pixel by pixel against tests/e2e/golden/<test>/<variant>/<name>.png. Lines
 starting with "#" are comments and are not sent to the emulator.
 
-A test runs on every emulator variant unless its name ends in _<variant>,
-which restricts it to that variant (about_module17.txt runs on module17 and
-stores its goldens under golden/about/module17/), or it has a line such as
+A test runs on every emulator variant but rt950pro unless its name ends in
+_<variant>, which restricts it to that variant (about_module17.txt runs on
+module17 and stores its goldens under golden/about/module17/), or it has a
+line such as
 
     # variants: default smallscreen
+
+rt950pro runs only the tests that name it, so its screen size is tested
+where it differs without doubling every golden.
 
 A line such as "# codeplug: channels.rtxc" runs the test with that file
 from tests/e2e as the emulator's codeplug.
 
 The variants and the meson targets they are built from are:
 
-    default      openrtx_linux               default UI, 160x128 colour
-    smallscreen  openrtx_linux_smallscreen   default UI, 128x64 monochrome
-    module17     openrtx_linux_mod17         Module17 UI, 128x64 monochrome
+    default      openrtx_linux               160x128 colour, GPS, RTC, arrows
+                                             and 0-9 keys
+    smallscreen  openrtx_linux_smallscreen   128x64 mono, GPS, RTC, arrows and
+                                             0-9 keys
+    mduv3x0      openrtx_linux_mduv3x0       160x128 colour, GPS, RTC, 0-9 keys
+                                             and no LEFT/RIGHT, as on most radios
+    module17     openrtx_linux_mod17         128x64 mono, arrows, no GPS, RTC or
+                                             0-9 keys
+    rt950pro     openrtx_linux_rt950pro      240x320 colour drawn in 8-row
+                                             bands, three tuners, GPS, RTC,
+                                             arrows and 0-9 keys
+
+Configured with -Dgfx_band_rows=16, the default variant draws in bands as
+the colour radios do, and must match the same goldens.
 
 Scripts should wait for the screen to settle with "wait_stable" after every
 key press instead of sleeping for a fixed time, and take screenshots with
@@ -43,7 +58,7 @@ screen does not change with every commit:
 
     meson setup build_linux -Dtest_version=e2e-test
     meson compile -C build_linux openrtx_linux openrtx_linux_mod17 \\
-        openrtx_linux_smallscreen
+        openrtx_linux_smallscreen openrtx_linux_mduv3x0 openrtx_linux_rt950pro
 
 Then run every test, or only some of them:
 
@@ -88,9 +103,14 @@ GOLDEN_DIR = E2E_DIR / "golden"
 # Variant name and emulator binary built for it by meson
 VARIANTS = {
     "default": "openrtx_linux",
+    "mduv3x0": "openrtx_linux_mduv3x0",
     "module17": "openrtx_linux_mod17",
+    "rt950pro": "openrtx_linux_rt950pro",
     "smallscreen": "openrtx_linux_smallscreen",
 }
+
+# Variants that run only the tests naming them
+OPT_IN_VARIANTS = {"rt950pro"}
 
 # Version string the emulators must be built with (-Dtest_version=...)
 TEST_VERSION = "e2e-test"
@@ -104,6 +124,7 @@ SHELL_ERRORS = (
     "Got too many arguments",
     "too many keys!",
     "wait_stable: screen not stable",
+    "wait_rtx: ",
     "screenshot_sync: timed out",
 )
 
@@ -128,7 +149,7 @@ class TestScript:
     def __init__(self, path):
         self.path = path
         self.name = path.stem
-        self.variants = list(VARIANTS)
+        self.variants = [v for v in VARIANTS if v not in OPT_IN_VARIANTS]
         self.codeplug = None
         self.commands = []
         self.screenshots = []

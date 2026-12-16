@@ -8,9 +8,15 @@
 #include "interfaces/platform.h"
 #include "interfaces/nvmem.h"
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 #include "core/gps.h"
 #include "emulator.h"
+#ifdef __ANDROID__
+#include "android/android_host.h"
+#include "android/android_keys.h"
+#endif
 #include "toneGenerator_sdl.h"
 
 /*
@@ -20,6 +26,9 @@
  * with the Module17 UI to make development faster.
  */
 mod17Calib_t mod17CalData;
+
+/** Seconds the emulated RTC runs ahead of the host clock. */
+static time_t rtcOffset = 0;
 
 static const hwInfo_t hwInfo = {
     .vhf_maxFreq = 174,
@@ -34,6 +43,15 @@ static const hwInfo_t hwInfo = {
 
 void platform_init()
 {
+#ifdef __ANDROID__
+    // Apps have no HOME: keep state and relative paths (voice prompts,
+    // codeplug) in the app's private storage.
+    const char *storage = SDL_AndroidGetInternalStoragePath();
+    setenv("XDG_STATE_HOME", storage, 1);
+    if (chdir(storage) != 0)
+        printf("Cannot enter %s\n", storage);
+#endif
+
     nvm_init();
     emulator_start();
 }
@@ -43,20 +61,31 @@ void platform_terminate()
     printf("Platform terminate\n");
 
     /*
-     * On the radios this function cuts the power and never returns: end the
-     * process right away in the same way. exit() would instead run the exit
-     * handlers and the C++ static destructors while the UI and rtx threads,
-     * which are not joined before getting here, may still be using the
-     * objects being destroyed. Settings have already been saved at this
-     * point, so there is nothing left to do.
+     * End at once, as a radio cutting its power does: exit() would run the
+     * static destructors while the unjoined UI and rtx threads still run.
      */
     fflush(NULL);
     _exit(0);
 }
 
-// Simulate a fully charged lithium battery
+#ifdef __ANDROID__
+/*
+ * The pack hwconfig.h declares, two LiPo cells, at the limits battery.c takes
+ * for 0% and 100% of charge.
+ */
+#define VBAT_EMPTY_MV 7220
+#define VBAT_FULL_MV 8160
+#endif
+
+// Simulate a lithium battery: fully charged, or as charged as the phone's
 uint16_t platform_getVbat()
 {
+#ifdef __ANDROID__
+    const uint32_t span = VBAT_FULL_MV - VBAT_EMPTY_MV;
+    return (uint16_t)(VBAT_EMPTY_MV
+                      + ((span * androidHost_getBatteryCharge()) / 100));
+#endif
+
     float voltage = emulator_state.vbat;
     if (voltage < 0.0f)
         voltage = 0.0f;
@@ -97,10 +126,12 @@ bool platform_getPttStatus()
     // Read P key status from SDL
     const uint8_t *state = SDL_GetKeyboardState(NULL);
 
-    if ((state[SDL_SCANCODE_P] != 0) || (emulator_state.PTTstatus == true))
+#ifdef __ANDROID__
+    if (androidKeys_getPtt())
         return true;
-    else
-        return false;
+#endif
+
+    return (state[SDL_SCANCODE_P] != 0) || (emulator_state.PTTstatus == true);
 }
 
 bool platform_pwrButtonStatus()
@@ -133,9 +164,8 @@ datetime_t platform_getCurrentTime()
 {
     datetime_t t;
 
-    time_t rawtime;
+    time_t rawtime = time(NULL) + rtcOffset;
     struct tm *timeinfo;
-    time(&rawtime);
     // radio expects time to be TZ-less, so use gmtime instead of localtime.
     timeinfo = gmtime(&rawtime);
 
@@ -153,9 +183,17 @@ datetime_t platform_getCurrentTime()
 
 void platform_setTime(datetime_t t)
 {
-    (void)t;
+    /* Keep the host clock and run the emulated RTC at an offset from it. */
+    struct tm tm = {
+        .tm_sec = t.second,
+        .tm_min = t.minute,
+        .tm_hour = t.hour,
+        .tm_mday = t.date,
+        .tm_mon = t.month - 1,
+        .tm_year = t.year + 100,
+    };
 
-    printf("rtc_setTime(t)\n");
+    rtcOffset = timegm(&tm) - time(NULL);
 }
 
 const hwInfo_t *platform_getHwInfo()

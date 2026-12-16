@@ -17,8 +17,19 @@ enum Mod17Flags {
     MOD17_FLAGS_SOFTPOT = 2,
 };
 
-/* Screen has adjustable brightness */
+/* Screen has adjustable brightness, unless the device hosting it owns the
+ * backlight: a phone dims and sleeps its screen by its own settings, so the
+ * build for one defines CONFIG_SCREEN_HOST_BACKLIGHT and the firmware has
+ * neither a brightness nor a standby timer. */
+#ifndef CONFIG_SCREEN_HOST_BACKLIGHT
 #define CONFIG_SCREEN_BRIGHTNESS
+#endif
+
+/* Anti-aliased fonts on the colour emulator; the pixel format comes from the
+ * build. */
+#ifdef CONFIG_PIX_FMT_RGB565
+#define CONFIG_FONT_AA
+#endif
 
 /* Battery type */
 #define CONFIG_BAT_LIPO
@@ -26,6 +37,10 @@ enum Mod17Flags {
 
 /* Device supports M17 mode */
 #define CONFIG_M17
+
+/* In M17 mode a reflector, when one is configured, takes the place of the
+ * radio: see README.md */
+#define CONFIG_M17_REFLECTOR
 
 #ifdef __cplusplus
 }
@@ -35,8 +50,6 @@ enum Mod17Flags {
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
-/* Keypad keys */
-#define CONFIG_KBD_HAS_ARROWS
-#define CONFIG_KBD_HAS_NUMERIC
+/* The keypad keys come from the build: the variants model different radios */
 
 #endif /* HWCONFIG_H */

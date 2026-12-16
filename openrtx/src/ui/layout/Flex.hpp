@@ -1,0 +1,142 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef ORTX_UI_FLEX_HPP
+#define ORTX_UI_FLEX_HPP
+
+#ifndef __cplusplus
+#error This header is C++ only!
+#endif
+
+#include <cstdint>
+#include "base/Object.hpp"
+#include "base/Layout.hpp"
+#include "style/SemanticColor.hpp"
+
+namespace ortxui
+{
+
+/**
+ * Flexbox-style container: lays its children along a main axis by basis and
+ * grow weight, and aligns them on the cross axis. Nested containers are laid
+ * out in turn, so a screen lays out from one onLayout() call.
+ */
+class Flex : public Object
+{
+public:
+    /** Constructor. */
+    Flex() = default;
+
+    /** Destructor. */
+    ~Flex() = default;
+
+    /**
+     * Set the main axis.
+     *
+     * @param a: axis.
+     */
+    void setAxis(Axis a)
+    {
+        axis = a;
+    }
+
+    /**
+     * Set how free main-axis space is spread when no child grows.
+     *
+     * @param j: distribution.
+     */
+    void setJustify(Justify j)
+    {
+        justify = j;
+    }
+
+    /**
+     * Set the default cross-axis alignment of the children.
+     *
+     * @param a: alignment, which a child can override.
+     */
+    void setAlign(Align a)
+    {
+        align = a;
+    }
+
+    /**
+     * Set the gap between children.
+     *
+     * @param g: gap in pixels.
+     */
+    void setGap(uint8_t g)
+    {
+        gap = g;
+    }
+
+    /**
+     * Set the same padding on every side.
+     *
+     * @param p: padding in pixels.
+     */
+    void setPadding(uint8_t p)
+    {
+        padX = p;
+        padY = p;
+    }
+
+    /**
+     * Set the padding.
+     *
+     * @param x: left and right padding in pixels.
+     * @param y: top and bottom padding in pixels.
+     */
+    void setPadding(uint8_t x, uint8_t y)
+    {
+        padX = x;
+        padY = y;
+    }
+
+    /**
+     * Paint a background behind the children.
+     *
+     * @param bg: background colour role.
+     */
+    void setBackground(Sem bg)
+    {
+        background = bg;
+        hasBg = true;
+    }
+
+    /**
+     * Paint the background, if set.
+     *
+     * @param d: drawing context.
+     */
+    void draw(DrawCtx &d) override;
+
+    /** Place the children in the area, and lay each one out. */
+    void onLayout() override;
+
+private:
+    /**
+     * Get a child's main-axis extent before growth.
+     *
+     * @param c: child.
+     * @param h: the child's layout hints.
+     * @return the extent in pixels.
+     */
+    int16_t childBase(const Object &c, const LayoutHints &h) const;
+
+    Axis axis = Axis::Row;            ///< Main axis
+    Justify justify = Justify::Start; ///< Free space spread, nothing growing
+    Align align = Align::Stretch;     ///< Default cross-axis alignment
+    uint8_t gap = 0;                  ///< Gap between children
+    uint8_t padX = 0;                 ///< Left and right padding
+    uint8_t padY = 0;                 ///< Top and bottom padding
+    Sem background = Sem::Surface;    ///< Background colour role
+    bool hasBg = false;               ///< The background is painted
+};
+
+} // namespace ortxui
+
+#endif /* ORTX_UI_FLEX_HPP */

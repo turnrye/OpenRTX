@@ -12,41 +12,43 @@
 #include <string.h>
 #include "SDL2/SDL.h"
 
+// The browser has no terminal: the readline command shell is compiled out.
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include "readline/readline.h"
 #include "readline/history.h"
+#endif
 
 #include "emulator.h"
 #include "sdl_engine.h"
 #include "core/ui.h"
-#include "core/event.h"
-#include "core/input.h"
+#include "core/utils.h"
+#include "rtx/rtx.h"
 
-/*
- * How long screenshot_sync waits for the SDL thread to write the file. It is
- * generous because the SDL thread may be busy rendering when the request is
- * queued.
- */
+/* screenshot_sync timeout and poll period, generous as SDL may be busy. */
 #define SCREENSHOT_SYNC_TIMEOUT_MS 5000
+#define SCREENSHOT_SYNC_POLL_MS 10
 
 /*
- * Default arguments of wait_stable: give up after 5s unless three consecutive
- * frames are identical, checking every 10ms. A UI that redraws only when
- * something changes stops sending frames once it has settled, so half a second
- * without a new frame counts as stable too.
+ * wait_stable gives up after a timeout unless enough consecutive frames are
+ * identical; a UI that redraws only on change stops sending frames once
+ * settled, so a quiet spell counts as stable too.
  */
-#define WAIT_STABLE_TIMEOUT_MS 5000
-#define WAIT_STABLE_FRAMES 3
-#define WAIT_STABLE_POLL_MS 10
-#define WAIT_STABLE_QUIET_MS 500
+#define WAIT_STABLE_TIMEOUT_MS 5000 ///< Default timeout
+#define WAIT_STABLE_FRAMES 3        ///< Default identical frames
+#define WAIT_STABLE_POLL_MS 10      ///< Polling period
+#define WAIT_STABLE_QUIET_MS 500    ///< Time without a frame that is stable
 
-/*
- * The UI handles one event per iteration of its main loop, so a key press is
- * queued behind any pending status update and can take effect some loops
- * after it was read, while frames identical to the previous screen keep
- * coming. The event queue of the UI holds 16 events, so after 16 loops all
- * the events queued before then have been handled.
+/**
+ * UI loops after which every event queued before them has been handled: the
+ * UI handles one event per loop.
  */
-#define WAIT_STABLE_UI_LOOPS 16
+#define WAIT_STABLE_UI_LOOPS UI_EVENT_QUEUE_LEN
+
+/* How often the key commands check whether the UI has read their keys. */
+#define KEY_POLL_MS 1
+
+#define SHELL_TOUCHQ_LEN 32 ///< Scripted touch panel states that can wait
+#define SHELL_DRAG_STEPS 12 ///< Panel scans a scripted drag takes
 
 /* Custom SDL Event to request a screenshot */
 extern Uint32 SDL_Screenshot_Event;
@@ -59,7 +61,6 @@ emulator_state_t emulator_state = {
     1,       // chSelector
     false,   // PTT status
     false,   // power off
-    0        // held keys
 };
 
 typedef int (*_climenu_fn)(void *self, int argc, char **argv);
@@ -78,13 +79,18 @@ enum shell_retvals {
     SH_EXIT_OK = 2,
 };
 
-// Number of synchronous screenshots requested so far, used as request id
+/** Synchronous screenshots requested so far, used as request id. */
 static int32_t screenshotRequests;
 
-// Calls to emulator_getKeys(), which the UI makes once per iteration of its
-// main loop
-static _Atomic uint32_t uiLoops;
+/** Iterations of the UI main loop, counted by emulator_getKeys(). */
+static uint32_t uiLoops;
 
+/** Keys held down by 'keyhold', reported on every keyboard scan. */
+static keyboard_t heldKeys;
+
+/* Key states typed by the shell, one read per keyboard scan. The shell thread
+ * writes an entry and then counts it in _skq_in; the UI thread reads it and
+ * then counts it in _skq_out. */
 static keyboard_t _shellkeyq[25] = { 0 };
 static int _skq_cap = 25;
 static int _skq_head;
@@ -92,53 +98,251 @@ static int _skq_tail;
 static int _skq_in;
 static int _skq_out;
 
-// NOTE: unused function
-// static void _dump_skq()
-// {
-//     for(int i = 0; i < _skq_cap; i++)
-//     {
-//         printf("skq[%d] == %d\n", i, _shellkeyq[i]);
-//     }
-// }
+/**
+ * A touch panel state scripted by the shell.
+ */
+struct shellTouch {
+    struct touchPoint point; ///< Touched position
+    bool touched;            ///< Whether the panel is touched
+};
 
-// NOTE: unused function
-// static void _test_skq()
-// {
-//     for(int i = 0; i < 257; i++)
-//     {
-//         shellkeyq_put(i + 1);
-//     }
-//
-//     //clear it out now
-//     while(emulator_getKeys());
-// }
+/* Touch panel states scripted by the shell, one read per panel scan, counted
+ * as the key states are. */
+static struct shellTouch shellTouchq[SHELL_TOUCHQ_LEN];
+static int stq_head;
+static int stq_tail;
+static int stq_in;
+static int stq_out;
 
+#define SHELL_CHARQ_LEN 64         ///< Scripted characters that can wait
+#define SHELL_TYPE_TIMEOUT_MS 1000 ///< Longest wait for typed text to be read
+
+static char shellCharq[SHELL_CHARQ_LEN]; ///< Scripted characters, a ring
+static uint32_t scq_in;                  ///< Characters queued so far
+static uint32_t scq_out;                 ///< Characters read so far
+
+/**
+ * Queue a character typed by the shell command 'type'.
+ *
+ * @param c: ASCII character, '\b' or '\n'.
+ */
+static void shellChars_put(char c)
+{
+    const uint32_t in = __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE);
+    if ((in - __atomic_load_n(&scq_out, __ATOMIC_ACQUIRE)) >= SHELL_CHARQ_LEN) {
+        printf("too many characters!\n");
+        return;
+    }
+
+    shellCharq[in % SHELL_CHARQ_LEN] = c;
+    __atomic_store_n(&scq_in, in + 1, __ATOMIC_RELEASE);
+}
+
+/**
+ * Queue a touch panel state for the next free panel scan.
+ *
+ * @param touched: whether the panel is touched.
+ * @param x: touched column, in display pixels.
+ * @param y: touched row, in display pixels.
+ */
+static void shellTouchq_put(bool touched, int x, int y)
+{
+    if ((__atomic_load_n(&stq_in, __ATOMIC_ACQUIRE)
+         - __atomic_load_n(&stq_out, __ATOMIC_ACQUIRE))
+        >= SHELL_TOUCHQ_LEN) {
+        printf("too many touches!\n");
+        return;
+    }
+
+    shellTouchq[stq_tail].touched = touched;
+    shellTouchq[stq_tail].point.x = (int16_t)x;
+    shellTouchq[stq_tail].point.y = (int16_t)y;
+    __atomic_fetch_add(&stq_in, 1, __ATOMIC_RELEASE);
+    stq_tail = (stq_tail + 1) % SHELL_TOUCHQ_LEN;
+}
+
+/**
+ * Queue a key state for the next free keyboard scan. A 0 entry is a release,
+ * which separates two presses of the same key.
+ *
+ * @param keys: keys pressed in that scan.
+ */
 static void shellkeyq_put(keyboard_t keys)
 {
-    // note - we must allow keys == 0 to be inserted because otherwise a queue
-    // full of [1,1,1,1,1] is simulating HOLDING 1, and we sometimes
-    // (well, often) want [1,0,1,0,1,0] to simulate separate keypresses
-    // this, of course, relies on the kbd_thread getting just one element off
-    // the queue for every kbd_getKeys().
-    if (_skq_in > _skq_out + _skq_cap) {
+    if ((__atomic_load_n(&_skq_in, __ATOMIC_ACQUIRE)
+         - __atomic_load_n(&_skq_out, __ATOMIC_ACQUIRE))
+        >= _skq_cap) {
         printf("too many keys!\n");
         return;
     }
 
     _shellkeyq[_skq_tail] = keys;
-    _skq_in++;
+    __atomic_fetch_add(&_skq_in, 1, __ATOMIC_RELEASE);
     _skq_tail = (_skq_tail + 1) % _skq_cap;
 }
 
-static int shell_ready(void *_self, int _argc, char **_argv)
+/**
+ * Wait until the UI has started some more keyboard scans. Each scan reads the
+ * key state, so after two scans the state set before the call has been read
+ * and the event it made is in the UI event queue.
+ *
+ * @param scans: number of scans to wait for.
+ */
+static void waitScans(uint32_t scans)
+{
+    const uint32_t start = __atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE);
+
+    while (((__atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE) - start) < scans)
+           && !emulator_state.powerOff)
+        usleep(KEY_POLL_MS * 1000);
+}
+
+/**
+ * Wait until the UI has read every key state queued by the shell, and the
+ * release after the last one, so that however slowly the UI runs, no press
+ * is lost or merged with the next command's.
+ */
+static void waitKeysRead(void)
+{
+    while ((__atomic_load_n(&_skq_in, __ATOMIC_ACQUIRE)
+            > __atomic_load_n(&_skq_out, __ATOMIC_ACQUIRE))
+           && !emulator_state.powerOff)
+        usleep(KEY_POLL_MS * 1000);
+
+    waitScans(2);
+}
+
+/**
+ * Wait until the UI has read every touch panel state queued by the shell and
+ * handled the gesture they make.
+ */
+static void waitTouchesRead(void)
+{
+    while ((__atomic_load_n(&stq_in, __ATOMIC_ACQUIRE)
+            > __atomic_load_n(&stq_out, __ATOMIC_ACQUIRE))
+           && !emulator_state.powerOff)
+        usleep(KEY_POLL_MS * 1000);
+
+    waitScans(2);
+}
+
+/**
+ * Shell command 'type': type text on the text keyboard, with \\b for
+ * backspace and \\n for enter, and wait until the UI has read it, or for a
+ * second when it has no entry open and reads nothing.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: words to type, a space between them.
+ * @return SH_CONTINUE.
+ */
+static int shell_type(void *_self, int _argc, char **_argv)
 {
     (void)_self;
-    (void)_argc;
-    (void)_argv;
 
-    while (_skq_in > _skq_out) {
-        usleep(10 * 1000); //sleep until keyboard is caught up
+    for (int a = 0; (a < _argc) && (_argv[a] != NULL); a++) {
+        if (a > 0)
+            shellChars_put(' ');
+        for (const char *c = _argv[a]; *c != '\0'; c++) {
+            if ((c[0] == '\\') && (c[1] == 'b')) {
+                shellChars_put('\b');
+                c++;
+            } else if ((c[0] == '\\') && (c[1] == 'n')) {
+                shellChars_put('\n');
+                c++;
+            } else {
+                shellChars_put(*c);
+            }
+        }
     }
+
+    for (uint32_t ms = 0; ms < SHELL_TYPE_TIMEOUT_MS; ms += KEY_POLL_MS) {
+        if (__atomic_load_n(&scq_out, __ATOMIC_ACQUIRE)
+            == __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE))
+            break;
+        usleep(KEY_POLL_MS * 1000);
+    }
+
+    waitScans(2);
+    return SH_CONTINUE;
+}
+
+/**
+ * Shell command 'resize': give the window a size.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: width and height, in window pixels.
+ * @return SH_CONTINUE, or SH_ERR if an argument is missing or not a size.
+ */
+static int shell_resize(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    if ((_argc < 2) || (_argv[0] == NULL) || (_argv[1] == NULL)
+        || (atoi(_argv[0]) <= 0) || (atoi(_argv[1]) <= 0)) {
+        printf("usage: resize <width> <height>\n");
+        return SH_ERR;
+    }
+
+    sdlEngine_resizeWindow((uint16_t)atoi(_argv[0]), (uint16_t)atoi(_argv[1]));
+    return SH_CONTINUE;
+}
+
+/**
+ * Shell command 'tap': touch the display at a position and let go.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: column and row, in display pixels.
+ * @return SH_CONTINUE, or SH_ERR if an argument is missing.
+ */
+static int shell_tap(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    if ((_argc < 2) || (_argv[0] == NULL) || (_argv[1] == NULL)) {
+        printf("usage: tap <x> <y>\n");
+        return SH_ERR;
+    }
+
+    shellTouchq_put(true, atoi(_argv[0]), atoi(_argv[1]));
+    shellTouchq_put(false, 0, 0);
+    waitTouchesRead();
+    return SH_CONTINUE;
+}
+
+/**
+ * Shell command 'drag': touch the display at a position, move to another in
+ * a straight line and let go.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: column and row of the start, then of the end, in display
+ * pixels.
+ * @return SH_CONTINUE, or SH_ERR if an argument is missing.
+ */
+static int shell_drag(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    if ((_argc < 4) || (_argv[3] == NULL)) {
+        printf("usage: drag <x0> <y0> <x1> <y1>\n");
+        return SH_ERR;
+    }
+
+    const int x0 = atoi(_argv[0]);
+    const int y0 = atoi(_argv[1]);
+    const int x1 = atoi(_argv[2]);
+    const int y1 = atoi(_argv[3]);
+
+    for (int i = 0; i <= SHELL_DRAG_STEPS; i++) {
+        shellTouchq_put(true, x0 + (((x1 - x0) * i) / SHELL_DRAG_STEPS),
+                        y0 + (((y1 - y0) * i) / SHELL_DRAG_STEPS));
+    }
+
+    shellTouchq_put(false, 0, 0);
+    waitTouchesRead();
     return SH_CONTINUE;
 }
 
@@ -192,6 +396,15 @@ static keyboard_t keyname2keyboard(char *name)
     return 0;
 }
 
+/**
+ * Shell command 'key': press and release keys one after the other, and wait
+ * until the UI has read them all.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of key names.
+ * @param _argv: key names.
+ * @return SH_CONTINUE.
+ */
 static int pressKey(void *_self, int _argc, char **_argv)
 {
     (void)_self;
@@ -203,28 +416,28 @@ static int pressKey(void *_self, int _argc, char **_argv)
         if (_argv[i] != NULL) {
             printf("\t%s, \n", _argv[i]);
             keyboard_t press = keyname2keyboard(_argv[i]);
-            if (press == last) {
-                /* otherwise if you send key ENTER DOWN DOWN DOWN DOWN DOWN
-                 * it will just hold DOWN for (5/(kbd_task_hz)) seconds
-                 * so we need to give it a 0 value to get a 'release'
-                 * so the next input is recognized as separate
-                 * we only need to do this if we have two identical keys back
-                 * to back, because keyboard_t will have a zero for this key's
-                 * flag on other keys, which gives us the release we need
-                 */
+            /* The same key twice in a row would read as one held key */
+            if (press == last)
                 shellkeyq_put(0);
-            }
+
             shellkeyq_put(press);
             last = press;
         }
     }
     printf("\t]\n");
-    shell_ready(NULL, 0, NULL);
+    waitKeysRead();
     return SH_CONTINUE; // continue
 }
 
-// pressMultiKeys allows for key combos by sending all the keys specified in
-// one keyboard_t
+/**
+ * Shell command 'keycombo': press keys together and release them, and wait
+ * until the UI has read them.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of key names.
+ * @param _argv: key names.
+ * @return SH_CONTINUE.
+ */
 static int pressMultiKeys(void *_self, int _argc, char **_argv)
 {
     (void)_self;
@@ -240,14 +453,21 @@ static int pressMultiKeys(void *_self, int _argc, char **_argv)
 
     shellkeyq_put(combo);
     printf("\t]\n");
-    shell_ready(NULL, 0, NULL);
+    waitKeysRead();
     return SH_CONTINUE; // continue
 }
 
-// holdKeys presses and HOLDS the given keys down (reported on every keyboard
-// scan) until releaseKeys is called. Unlike 'key'/'keycombo' (momentary), this
-// lets a script model a held button — e.g. MONI for the macro menu, or holding
-// a key long enough to trigger a long-press.
+/**
+ * Shell command 'keyhold': hold keys down, reported on every keyboard scan,
+ * until 'keyrelease'. Unlike the momentary 'key', it models a held button,
+ * such as MONI for the macro menu or a key held into a long press. Returns
+ * once the UI has read the press, so a 'sleep' after it times the hold.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of key names.
+ * @param _argv: key names.
+ * @return SH_CONTINUE.
+ */
 static int holdKeys(void *_self, int _argc, char **_argv)
 {
     (void)_self;
@@ -258,69 +478,42 @@ static int holdKeys(void *_self, int _argc, char **_argv)
             combo |= keyname2keyboard(_argv[i]);
     }
 
-    emulator_state.heldKeys = combo;
+    __atomic_store_n(&heldKeys, combo, __ATOMIC_RELEASE);
     printf("Hold keys: 0x%08X\n", (unsigned)combo);
-    shell_ready(NULL, 0, NULL);
+    waitScans(2);
     return SH_CONTINUE; // continue
 }
 
-// keyLong injects a COMPLETED long-press keyboard event for the given key(s),
-// bypassing the timing-based long-press detection in input_scanKeyboard. This
-// is needed because the e2e harness runs the emulator under `faketime -f`,
-// which FREEZES the wall clock (for a stable top-bar clock in goldens) — so the
-// 700ms long-press timer never elapses and a real `keyhold` can never trigger a
-// long-press. `keylong 1` makes a long-press deterministic and testable.
-static int keyLong(void *_self, int _argc, char **_argv)
-{
-    (void)_self;
-    keyboard_t combo = 0;
-
-    for (int i = 0; i < _argc; i++) {
-        if (_argv[i] != NULL)
-            combo |= keyname2keyboard(_argv[i]);
-    }
-
-    kbd_msg_t msg;
-    msg.value = 0;
-    msg.long_press = 1;
-    msg.keys = combo;
-    ui_pushEvent(EVENT_KBD, msg.value);
-
-    printf("Long-press keys: 0x%08X\n", (unsigned)combo);
-    shell_ready(NULL, 0, NULL);
-    return SH_CONTINUE; // continue
-}
-
-// releaseKeys clears any keys held by holdKeys.
+/**
+ * Shell command 'keyrelease': release the keys held by 'keyhold', after the
+ * UI has read them once more, so the hold lasts at least until the command.
+ *
+ * @param _self: menu option.
+ * @param _argc: unused.
+ * @param _argv: unused.
+ * @return SH_CONTINUE.
+ */
 static int releaseKeys(void *_self, int _argc, char **_argv)
 {
     (void)_self;
     (void)_argc;
     (void)_argv;
 
-    emulator_state.heldKeys = 0;
+    waitScans(2);
+    __atomic_store_n(&heldKeys, 0, __ATOMIC_RELEASE);
     printf("Release held keys\n");
-    shell_ready(NULL, 0, NULL);
+    waitScans(2);
     return SH_CONTINUE; // continue
 }
 
-// NOTE: unused function
-// static int template(void *_self, int _argc, char **_argv)
-// {
-//     _climenu_option *self = (_climenu_option *) _self;
-//     printf("%s\n\t%s\n", self->name, self->description);
-//
-//     for(int i = 0; i < _argc; i++)
-//     {
-//         if(_argv[i] != NULL)
-//         {
-//             printf("\tArgs:\t%s\n", _argv[i]);
-//         }
-//     }
-//
-//     return SH_CONTINUE; // continue
-// }
-
+/**
+ * Ask the SDL thread for a screenshot.
+ *
+ * @param argc: number of arguments.
+ * @param argv: file name, screenshot.bmp if none.
+ * @param sync: wait until the file is written.
+ * @return SH_CONTINUE, or SH_ERR if the request or the save failed.
+ */
 static int queueScreenshot(int argc, char **argv, bool sync)
 {
     char *filename = "screenshot.bmp";
@@ -348,7 +541,18 @@ static int queueScreenshot(int argc, char **argv, bool sync)
         return SH_CONTINUE;
     }
 
-    int err = sdlEngine_waitScreenshot(e.user.code, SCREENSHOT_SYNC_TIMEOUT_MS);
+    /* The SDL thread waits for the UI thread to take each frame, so only time
+     * in which the UI ran counts toward the timeout. */
+    int err = -ETIMEDOUT;
+    uint32_t lastLoops = __atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE);
+    for (uint32_t waited = 0;
+         (err == -ETIMEDOUT) && (waited < SCREENSHOT_SYNC_TIMEOUT_MS);) {
+        err = sdlEngine_waitScreenshot(e.user.code, SCREENSHOT_SYNC_POLL_MS);
+        if (__atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE) != lastLoops)
+            waited += SCREENSHOT_SYNC_POLL_MS;
+        lastLoops = __atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE);
+    }
+
     if (err == -ETIMEDOUT) {
         printf("screenshot_sync: timed out after %d ms waiting for %s\n",
                SCREENSHOT_SYNC_TIMEOUT_MS, filename);
@@ -359,12 +563,29 @@ static int queueScreenshot(int argc, char **argv, bool sync)
     return (err == 0) ? SH_CONTINUE : SH_ERR;
 }
 
+/**
+ * Shell command 'screenshot': save a screenshot without waiting for it.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: file name, screenshot.bmp if none.
+ * @return SH_CONTINUE, or SH_ERR if the request failed.
+ */
 static int screenshot(void *_self, int _argc, char **_argv)
 {
     (void)_self;
     return queueScreenshot(_argc, _argv, false);
 }
 
+/**
+ * Shell command 'screenshot_sync': save a screenshot and wait until the file
+ * is written.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: file name, screenshot.bmp if none.
+ * @return SH_CONTINUE, or SH_ERR if the screenshot was not saved.
+ */
 static int screenshot_sync(void *_self, int _argc, char **_argv)
 {
     (void)_self;
@@ -409,6 +630,16 @@ static int shell_sleep(void *_self, int _argc, char **_argv)
     return SH_CONTINUE;
 }
 
+/**
+ * Shell command 'wait_stable': wait until the UI has handled the input given
+ * so far and the screen stopped changing. Only polls during which the UI ran
+ * count toward the timeout.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: timeout in ms and number of identical frames, both optional.
+ * @return SH_CONTINUE, or SH_ERR on timeout.
+ */
 static int shell_waitStable(void *_self, int _argc, char **_argv)
 {
     (void)_self;
@@ -432,13 +663,14 @@ static int shell_waitStable(void *_self, int _argc, char **_argv)
     }
 
     // Only frames rendered and UI loops run from now on count
-    uint32_t startLoop = uiLoops;
+    uint32_t startLoop = __atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE);
     uint32_t lastCount;
     uint64_t lastHash = sdlEngine_getFrameHash(&lastCount);
     uint32_t identical = 0;
     uint32_t quiet = 0; // Time since the last new frame, in ms
+    uint32_t lastLoops = 0;
 
-    for (uint32_t waited = 0; waited < timeout; waited += WAIT_STABLE_POLL_MS) {
+    for (uint32_t waited = 0; waited < timeout;) {
         usleep(WAIT_STABLE_POLL_MS * 1000);
 
         uint32_t count;
@@ -458,13 +690,62 @@ static int shell_waitStable(void *_self, int _argc, char **_argv)
         }
 
         bool settled = (identical >= frames) || (quiet >= WAIT_STABLE_QUIET_MS);
-        uint32_t loops = uiLoops - startLoop;
+        uint32_t loops = __atomic_load_n(&uiLoops, __ATOMIC_ACQUIRE)
+                       - startLoop;
         if ((loops >= WAIT_STABLE_UI_LOOPS) && settled) {
             return SH_CONTINUE;
         }
+
+        // A host too busy to run the UI does not time the wait out
+        if (loops != lastLoops)
+            waited += WAIT_STABLE_POLL_MS;
+        lastLoops = loops;
     }
 
     printf("wait_stable: screen not stable after %u ms\n", timeout);
+    return SH_ERR;
+}
+
+/**
+ * Shell command 'wait_rtx': wait until the rtx thread is in an operating
+ * state. Keying up or down takes the rtx some time, longer under load, while
+ * the screen stays as it was, so wait_stable alone may settle before it.
+ *
+ * @param _self: menu option.
+ * @param _argc: number of arguments.
+ * @param _argv: OFF, RX or TX, then an optional timeout in ms.
+ * @return SH_CONTINUE, or SH_ERR on an unknown state or timeout.
+ */
+static int shell_waitRtx(void *_self, int _argc, char **_argv)
+{
+    (void)_self;
+
+    static const char *const names[] = { "OFF", "RX", "TX" };
+    static const uint8_t states[] = { OFF, RX, TX };
+    uint32_t timeout = WAIT_STABLE_TIMEOUT_MS;
+    size_t idx = 0;
+
+    if ((_argc < 1) || (_argv[0] == NULL))
+        return SH_ERR;
+
+    while ((idx < ARRAY_SIZE(names)) && (strcasecmp(_argv[0], names[idx]) != 0))
+        idx++;
+    if (idx == ARRAY_SIZE(names)) {
+        printf("wait_rtx: unknown state %s\n", _argv[0]);
+        return SH_ERR;
+    }
+
+    if ((_argc >= 2) && (_argv[1] != NULL) && (atoi(_argv[1]) > 0))
+        timeout = atoi(_argv[1]);
+
+    for (uint32_t waited = 0; waited < timeout; waited += WAIT_STABLE_POLL_MS) {
+        if (rtx_getStatus()->opStatus == states[idx])
+            return SH_CONTINUE;
+
+        usleep(WAIT_STABLE_POLL_MS * 1000);
+    }
+
+    printf("wait_rtx: rtx not in %s after %u ms\n", names[idx], timeout);
     return SH_ERR;
 }
 
@@ -521,7 +802,10 @@ static _climenu_option _options[] = {
     {"keycombo", "Press a bunch of keys simultaneously", NULL, pressMultiKeys },
     {"keyhold",  "Hold keys down until 'keyrelease' (e.g. 'keyhold MONI')", NULL, holdKeys },
     {"keyrelease", "Release keys held by 'keyhold'", NULL, releaseKeys },
-    {"keylong",  "Inject a long-press event for keys (e.g. 'keylong 1'); works under the frozen test clock", NULL, keyLong },
+    {"type",     "<text> Type on the text keyboard; \\\\b is backspace, \\\\n enter", NULL, shell_type },
+    {"resize",   "<width> <height> Resize the window, in window pixels", NULL, shell_resize },
+    {"tap",      "<x> <y> Tap the display at a position, in display pixels", NULL, shell_tap },
+    {"drag",     "<x0> <y0> <x1> <y1> Drag across the display, in display pixels", NULL, shell_drag },
     {"show",     "Show current radio state (ptt, rssi, etc)", NULL, printState},
     {"screenshot", "[screenshot.bmp] Save screenshot to first arg or screenshot.bmp if none given",
                                 NULL,   screenshot
@@ -530,16 +814,15 @@ static _climenu_option _options[] = {
                                 NULL,   screenshot_sync
     },
     {"sleep",   "Wait some number of ms",           NULL,   shell_sleep },
-    {"wait_stable", "[timeout_ms=5000] [frames=3] Wait until the UI has handled all input and the screen stopped changing (that many identical frames, or none for 500 ms)",
+    {"wait_stable", "[timeout_ms=5000] [frames=3] Wait until the UI has handled all input and the screen stopped changing (that many identical frames, or none for 500 ms); only time the UI runs counts toward the timeout",
                                 NULL,   shell_waitStable
+    },
+    {"wait_rtx", "<OFF|RX|TX> [timeout_ms=5000] Wait until the rtx is in that state, e.g. after ptt",
+                                NULL,   shell_waitRtx
     },
     {"help",    "Print this help",                  NULL,   shell_help },
     {"nop",     "Do nothing (useful for comments)", NULL,   shell_nop},
     {"quit",    "Quit, close the emulator",         NULL,   shell_quit },
-    /*{"ready",     */
-    /*"Wait until ready. Currently supports keyboard, so will wait until all keyboard events are processed,"*/
-    /*"but is already implied by key and keycombo so there's not much direct use for it right now",*/
-    /*NULL,   shell_ready },*/
 };
 /* clang-format on */
 
@@ -627,6 +910,7 @@ static int process_line(char *line)
     }
 }
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 void *startCLIMenu(void *arg)
 {
     (void)arg;
@@ -685,36 +969,70 @@ void *startCLIMenu(void *arg)
 
     return NULL;
 }
+#endif
 
 void emulator_start()
 {
     sdlEngine_init();
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     pthread_t cli_thread;
     int err = pthread_create(&cli_thread, NULL, startCLIMenu, NULL);
 
     if (err) {
         printf("An error occurred starting the emulator CLI thread: %d\n", err);
     }
+#endif
 }
 
 keyboard_t emulator_getKeys()
 {
     // The UI thread calls this once per iteration of its main loop
-    uiLoops++;
+    __atomic_fetch_add(&uiLoops, 1, __ATOMIC_RELEASE);
 
-    /* Keys held via 'keyhold' are reported on every scan (until 'keyrelease'),
-     * OR-ed with any momentary key dequeued from the shell key queue. This lets
-     * a script hold e.g. MONI down across screenshots and other keypresses. */
-    keyboard_t out = emulator_state.heldKeys;
+    /* Keys held by 'keyhold' are reported on every scan, with any momentary
+     * key from the shell queue. */
+    keyboard_t out = __atomic_load_n(&heldKeys, __ATOMIC_ACQUIRE);
 
-    if (_skq_in > _skq_out) {
-        //only if we've fallen behind and there's data in there:
+    if (__atomic_load_n(&_skq_in, __ATOMIC_ACQUIRE)
+        > __atomic_load_n(&_skq_out, __ATOMIC_ACQUIRE)) {
         out |= _shellkeyq[_skq_head];
         _shellkeyq[_skq_head] = 0;
-        _skq_out++;
+        __atomic_fetch_add(&_skq_out, 1, __ATOMIC_RELEASE);
         _skq_head = (_skq_head + 1) % _skq_cap;
     }
 
     return out;
+}
+
+bool emulator_getTouch(struct touchPoint *point)
+{
+    if (__atomic_load_n(&stq_in, __ATOMIC_ACQUIRE)
+        <= __atomic_load_n(&stq_out, __ATOMIC_ACQUIRE))
+        return false;
+
+    const struct shellTouch *t = &shellTouchq[stq_head];
+    const bool touched = t->touched;
+    *point = t->point;
+    stq_head = (stq_head + 1) % SHELL_TOUCHQ_LEN;
+    __atomic_fetch_add(&stq_out, 1, __ATOMIC_RELEASE);
+
+    return touched;
+}
+
+char emulator_getChar(void)
+{
+    const uint32_t out = __atomic_load_n(&scq_out, __ATOMIC_ACQUIRE);
+    if (out == __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE))
+        return '\0';
+
+    const char c = shellCharq[out % SHELL_CHARQ_LEN];
+    __atomic_store_n(&scq_out, out + 1, __ATOMIC_RELEASE);
+    return c;
+}
+
+void emulator_dropChars(void)
+{
+    __atomic_store_n(&scq_out, __atomic_load_n(&scq_in, __ATOMIC_ACQUIRE),
+                     __ATOMIC_RELEASE);
 }

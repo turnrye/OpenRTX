@@ -12,6 +12,16 @@
 #include "core/cps.h"
 #include <pthread.h>
 #include <sys/types.h>
+#include "hwconfig.h"
+
+/**
+ * TX powers the radio offers, in mW and rising, for the UI and a remote
+ * controller to choose from: the elements of a list. A target with other
+ * ones than these lists them in its hwconfig.h.
+ */
+#ifndef CONFIG_TX_POWER_STEPS_MW
+#define CONFIG_TX_POWER_STEPS_MW 1000, 2500, 5000
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,7 +63,23 @@ typedef struct {
     char M17_link[10];            /**  M17 LSF traffic originator */
     char M17_refl[10];            /**  M17 LSF reflector module   */
     char M17_meta_text[53];       /**< M17 Meta Text              */
+#ifdef CONFIG_M17_REFLECTOR
+    uint8_t reflLink;             /**< An enum reflLinkState      */
+    char reflModule;              /**< M17 reflector module       */
+    char reflHost[40];            /**< M17 reflector, empty: none */
+#endif
 } rtxStatus_t;
+
+/**
+ * State of the link to an M17 reflector, on a target that has one in place of
+ * the radio.
+ */
+enum reflLinkState {
+    REFL_LINK_OFF = 0,    /**< No reflector is configured          */
+    REFL_LINK_CONNECTING, /**< Waiting for the reflector to answer */
+    REFL_LINK_UP,         /**< Linked to the module                */
+    REFL_LINK_REFUSED,    /**< The reflector refused the link      */
+};
 
 /**
  * \enum bandwidth Enumeration type defining the current rtx bandwidth.

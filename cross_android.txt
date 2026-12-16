@@ -1,0 +1,24 @@
+# Meson cross file for the Android (NDK, arm64) build of the Linux emulator.
+#
+# The NDK's toolchains/llvm/prebuilt/<host>/bin must be on PATH and
+# PKG_CONFIG_LIBDIR must point at an SDL2 built for the same ABI:
+#
+#     meson setup build_android --cross-file cross_android.txt
+#     ninja -C build_android android
+
+[binaries]
+c          = 'aarch64-linux-android26-clang'
+cpp        = 'aarch64-linux-android26-clang++'
+ar         = 'llvm-ar'
+strip      = 'llvm-strip'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system     = 'android'
+cpu_family = 'aarch64'
+cpu        = 'aarch64'
+endian     = 'little'
+
+[built-in options]
+c_args   = ['-ffunction-sections', '-fdata-sections']
+cpp_args = ['-ffunction-sections', '-fdata-sections']

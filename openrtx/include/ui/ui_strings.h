@@ -7,18 +7,20 @@
 #ifndef UI_STRINGS_H
 #define UI_STRINGS_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/*
- * NOTE: This string table's order must not be altered as voice prompts will be
- * indexed in the same order as these strings.
- * Also, menus may be printed using string table offsets.
- */
 /**
  * Mark a string for translation: xgettext extracts it into the
  * template (scripts/update_pot.sh), and it compiles to the string.
  */
 #define N_(s) s
 
+/*
+ * NOTE: This string table's order must not be altered as voice prompts will be
+ * indexed in the same order as these strings. Append new strings at the end.
+ */
 typedef struct
 {
     const char* languageName;
@@ -112,10 +114,86 @@ typedef struct
     const char* send;
     const char* to;
     const char* message;
+    const char* squelch;
+    const char* vox;
+    const char* battery;
+    const char* icon;
+    const char* percent;
+    const char* theme;
+    const char* standard;
+    const char* highContrast;
+    const char* textStyle;
+    const char* smooth;
+    const char* crisp;
+    const char* hwVersion;
+    const char* noChannels;
+    const char* noContacts;
+    const char* resetSettings;
+    const char* areYouSure;
+    const char* hintOkCancel;
+    const char* hintConfirmReset;
+    const char* hintSet;
+    const char* pickCharacter;
+    const char* hintKeypadClear;
+    const char* hintKeypadClearShort;
+    const char* hintKeypadSpace;
+    const char* hintKeypadSpaceShort;
+    const char* hintArrows;
+    const char* volume;
+    const char* mode;
+    const char* outOfBand;
+    const char* enterRx;
+    const char* enterTx;
+    const char* hintArrowsShort;
+    const char* hintKnob;
+    const char* hintDateTime;
+    const char* timer5s;
+    const char* timer10s;
+    const char* timer15s;
+    const char* timer20s;
+    const char* timer25s;
+    const char* timer30s;
+    const char* timer1min;
+    const char* timer2min;
+    const char* timer3min;
+    const char* timer4min;
+    const char* timer5min;
+    const char* timer15min;
+    const char* timer30min;
+    const char* timer45min;
+    const char* timer1hour;
+    const char* locator;
+    const char* altitudeShort;
+    const char* speedShort;
+    const char* metres;
+    const char* kmPerHour;
+    const char* deleteChar;
+    const char* VFO;
+    const char* RX;
+    const char* TX;
+    const char* CTCSS;
+    const char* timeFields;
+    const char* nfm;
+    const char* north;
+    const char* east;
+    const char* south;
+    const char* west;
+    const char* ok;
+    const char* reset;
+    const char* set;
+    const char* reflector;
+    const char* module;
+    const char* link;
+    const char* linkConnecting;
+    const char* linkUp;
+    const char* linkRefused;
 }
 stringsTable_t;
 
-extern const stringsTable_t englishStrings; // Built-in English table
+/** Built-in English table. */
+extern const stringsTable_t englishStrings;
+
+/** Table of the current language. */
 extern const stringsTable_t* currentLanguage;
 
 /**
@@ -127,5 +205,9 @@ extern const stringsTable_t* currentLanguage;
  * present.
  */
 int GetEnglishStringTableOffset(const char* text);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

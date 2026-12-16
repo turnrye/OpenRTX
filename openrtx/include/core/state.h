@@ -31,7 +31,6 @@ typedef struct {
     rssi_t rssi;
     uint8_t volume;
 
-    uint8_t ui_screen;
     uint8_t tuner_mode;
 
     uint16_t channel_index;
@@ -50,7 +49,6 @@ typedef struct {
     bool backup_eflash;
     bool restore_eflash;
     bool pttDisable;
-    bool keypad_locked; //< keypad lock (macro menu fn 9); gates input in ui_shim
     uint8_t step_index;
 } state_t;
 
