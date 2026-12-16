@@ -189,6 +189,7 @@ typedef struct
     const char* linkConnecting;
     const char* linkUp;
     const char* linkRefused;
+    const char* dualRx;
 }
 stringsTable_t;
 

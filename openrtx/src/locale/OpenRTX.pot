@@ -734,3 +734,9 @@ msgstr ""
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Refused"
 msgstr ""
+
+#. i18n: display settings row, both tuners of a two-receiver radio on
+#. the screen and receiving, or the selected one alone
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Dual RX"
+msgstr ""
