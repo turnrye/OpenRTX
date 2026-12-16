@@ -171,6 +171,10 @@ void status()
                   static_cast<unsigned long>(by[SEL_MIC]),
                   static_cast<unsigned long>(by[SEL_LOCAL]));
     puts5(out);
+    uint8_t fanCode, fanTemp;
+    Radio::instance().fanState(fanCode, fanTemp);
+    std::snprintf(out, sizeof(out), "fan %02X temp %02X\r\n", fanCode, fanTemp);
+    puts5(out);
     std::snprintf(
         out, sizeof(out),
         "tuners: ch %lu vfo %lu mode %u S%u | alt ch %lu vfo %lu mode %u "
