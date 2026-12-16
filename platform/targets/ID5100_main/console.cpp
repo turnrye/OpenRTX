@@ -169,14 +169,14 @@ void status()
     puts5(out);
     std::snprintf(
         out, sizeof(out),
-        "tuners: ch %lu vfo %lu mode %u | alt ch %lu vfo %lu mode "
-        "%u\r\n",
+        "tuners: ch %lu vfo %lu mode %u S%u | alt ch %lu vfo %lu mode %u "
+        "S%u\r\n",
         static_cast<unsigned long>(state.channel.rx_frequency),
         static_cast<unsigned long>(state.vfo_channel.rx_frequency),
-        state.tuner_mode,
+        state.tuner_mode, state.channel.sqlLevel,
         static_cast<unsigned long>(state.alt.channel.rx_frequency),
         static_cast<unsigned long>(state.alt.vfo_channel.rx_frequency),
-        state.alt.tuner_mode);
+        state.alt.tuner_mode, state.alt.channel.sqlLevel);
     puts5(out);
     const char name[2] = { 'A', 'B' };
     for (int i = 0; i < 2; i++) {
@@ -191,11 +191,11 @@ void status()
     const uint8_t *e = radio.expanderWord();
     std::snprintf(
         out, sizeof(out),
-        "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s  knob=%d sql=%u\r\n", e[0],
-        e[1], e[2], radio.squelchThreshold(Band::A),
+        "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s  knob=%d/%d sql=%u\r\n",
+        e[0], e[1], e[2], radio.squelchThreshold(Band::A),
         radio.squelchThreshold(Band::B),
-        radio.calibrated() ? "eeprom" : "default", peerMain_sqlKnob(),
-        state.channel.sqlLevel);
+        radio.calibrated() ? "eeprom" : "default", peerMain_sqlKnob(0),
+        peerMain_sqlKnob(1), state.channel.sqlLevel);
     puts5(out);
 
     // Raw inputs: RSSI A/D (AN13 A, AN2 B, 8-bit), P3 (P31 L_SQL, P37 R_SQL,

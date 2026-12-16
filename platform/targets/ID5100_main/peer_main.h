@@ -8,6 +8,7 @@
 #define PEER_MAIN_H
 
 #include <pthread.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,10 +30,12 @@ int peerMain_init(pthread_mutex_t *rtxMutex);
 void peerMain_configure();
 
 /**
- * @return the band A [SQL] knob as the head last sent it, 0-255, or -1
- * before the first (diagnostics).
+ * Get a band's [SQL] knob as the head last sent it (diagnostics).
+ *
+ * @param band: 0 band A, 1 band B.
+ * @return the knob, 0-255, or -1 before the first.
  */
-int peerMain_sqlKnob();
+int peerMain_sqlKnob(uint8_t band);
 
 /**
  * Get how often the selected tuner changed since power-on, the first load

@@ -120,28 +120,66 @@ static volatile int sqlKnob = -1;
 static volatile int sqlKnobB = -1;
 
 /**
- * The selected band's [SQL] knob sets the squelch OpenRTX runs, the
- * channel's S-level, as the knob sets the squelch on the stock radio. Applied here,
- * on the peer thread with no lock held, and only when the knob moved by
- * more than its noise, so a squelch set from the menu stays until then.
+ * Each band's [SQL] knob sets the squelch of the tuner on that band, the
+ * S-level OpenRTX runs, as the knob sets its band's squelch on the stock
+ * radio: the selected tuner's in the channel, the other's in the second
+ * tuner. Applied here, on the peer thread with no lock held, and only when
+ * the knob moved by more than its noise, so a squelch set from the menu
+ * stays until then.
  */
 static void applySqlKnob()
 {
     static constexpr int KNOB_DEADBAND = 6;
     static int applied[2] = { -1000, -1000 };
 
-    // The knob of the selected tuner's band sets its level
-    const uint8_t band = state.selected & 1u;
-    const int knob = (band != 0) ? sqlKnobB : sqlKnob;
-    if ((knob < 0) || (std::abs(knob - applied[band]) < KNOB_DEADBAND))
+    for (uint8_t band = 0; band < 2; band++) {
+        const int knob = (band != 0) ? sqlKnobB : sqlKnob;
+        if ((knob < 0) || (std::abs(knob - applied[band]) < KNOB_DEADBAND))
+            continue;
+
+        applied[band] = knob;
+        const uint8_t level =
+            static_cast<uint8_t>((knob * SLEVEL_MAX + 127) / 255);
+
+        pthread_mutex_lock(&state_mutex);
+        if (band == (state.selected & 1u))
+            state.channel.sqlLevel = level;
+        else
+            state.alt.channel.sqlLevel = level;
+        pthread_mutex_unlock(&state_mutex);
+    }
+}
+
+/// The other tuner's receiver squelch, open or closed
+static bool monOpen;
+
+/**
+ * The other tuner's squelch, as OpMode_FM runs the rtx's: open above the
+ * S-level its squelch sets, with 1 dB of hysteresis either side, and its
+ * audio on only while open.
+ */
+static void runMonitorSquelch()
+{
+    Radio &radio = Radio::instance();
+    Receiver &mon = radio.receiver((radio.activeBand() == Band::A) ? Band::B :
+                                                                     Band::A);
+    if (!mon.enabled()) {
+        monOpen = false;
         return;
+    }
 
-    applied[band] = knob;
-    const uint8_t level = static_cast<uint8_t>((knob * SLEVEL_MAX + 127) / 255);
+    const rssi_t squelch = sLevelToRssi(state.alt.channel.sqlLevel);
+    const int rssi = mon.rssi();
+    bool open = monOpen;
+    if (!monOpen && (rssi > (squelch + 1)))
+        open = true;
+    if (monOpen && (rssi < (squelch - 1)))
+        open = false;
 
-    pthread_mutex_lock(&state_mutex);
-    state.channel.sqlLevel = level;
-    pthread_mutex_unlock(&state_mutex);
+    if (open != monOpen) {
+        monOpen = open;
+        mon.setAudio(open);
+    }
 }
 
 /**
@@ -153,6 +191,7 @@ static void poll(long long now)
     static long long readingsAt;
 
     applySqlKnob();
+    runMonitorSquelch();
 
     const bool transmitting = Radio::instance().transmitting();
     peer_setKeys(0, micKeys(transmitting));
@@ -174,7 +213,7 @@ static void poll(long long now)
         Receiver &mon =
             radio.receiver((radio.activeBand() == Band::A) ? Band::B : Band::A);
         peer_setValue(PEER_RSSI_B, mon.enabled() ? mon.rssi() : -127);
-        peer_setValue(PEER_SQUELCH_B, mon.enabled() && mon.squelchOpen());
+        peer_setValue(PEER_SQUELCH_B, mon.enabled() && monOpen);
         readingsAt = now;
     }
 
@@ -268,8 +307,8 @@ void peerMain_selectChanges(uint32_t *count, long long *at)
 
 /**
  * The receivers: the selected tuner's to the rtx, the other one receiving
- * the other tuner's channel on its own, with the noise squelch its own
- * [SQL] knob sets, or off in the single-tuner mode.
+ * the other tuner's channel on its own, with the squelch its own [SQL] knob
+ * sets, or off in the single-tuner mode.
  */
 static void configureReceivers()
 {
@@ -288,9 +327,11 @@ static void configureReceivers()
         return;
     }
 
+    // Muted until its squelch opens (runMonitorSquelch())
     mon.setBandwidth(ch.bandwidth == BW_12_5);
-    mon.useHardwareSquelch(true);
-    mon.setAudio(true);
+    mon.useHardwareSquelch(false);
+    monOpen = false;
+    mon.setAudio(false);
 }
 
 void peerMain_configure()
@@ -316,9 +357,9 @@ void peerMain_configure()
     rtx_configure(&cfg);
 }
 
-int peerMain_sqlKnob()
+int peerMain_sqlKnob(uint8_t band)
 {
-    return sqlKnob;
+    return (band != 0) ? sqlKnobB : sqlKnob;
 }
 
 int peerMain_init(pthread_mutex_t *mutex)
