@@ -554,6 +554,19 @@ void dspHost_setBootMs(uint16_t ms)
     bootMs = ms;
 }
 
+void dspHost_holdReset(bool hold)
+{
+    if (!hold) {
+        resetReq = true;
+        return;
+    }
+
+    /* P10 driven low, as stock's FUN_fff67b8a does before a release */
+    ready = false;
+    PORT_DR(1) &= (uint8_t)~0x01u;
+    PORT_DDR(1) |= 0x01u;
+}
+
 void dspHost_requestReset(void)
 {
     resetReq = true;

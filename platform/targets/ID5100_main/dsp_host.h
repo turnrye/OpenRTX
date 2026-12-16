@@ -90,6 +90,15 @@ void dspHost_poll(void);
 void dspHost_setBootMs(uint16_t ms);
 
 /**
+ * Hold the DSP in reset, or release it to boot again, for the bench: held,
+ * its SPI pins let go of the boot flash, which a programmer can then reach
+ * with the radio on. The release is a dspHost_requestReset().
+ *
+ * @param hold: true to hold it in reset.
+ */
+void dspHost_holdReset(bool hold);
+
+/**
  * Ask the housekeeping thread to re-run the bring-up (the console's
  * "dsp reset": it must not race the beep sequencer).
  */

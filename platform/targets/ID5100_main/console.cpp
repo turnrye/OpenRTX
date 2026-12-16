@@ -26,6 +26,7 @@
  *     memdump rom|dflash [off len]  on-chip flash, same framing as eedump
  *     dsp                   DSP link status: bring-up, frames, counters
  *     dsp reset            re-run the DSP bring-up (the bench tool)
+ *     dsp hold | release   hold the DSP in reset (its flash free) or boot it
  *     beep [0-9]            the stock beep, at an announcer level
  */
 #include <cstdio>
@@ -476,6 +477,16 @@ void dspCmd(char *args)
 {
     struct dspDiag d;
     dspHost_diag(&d);
+
+    if ((std::strcmp(args, "hold") == 0)
+        || (std::strcmp(args, "release") == 0)) {
+        // Hold the DSP in reset with the radio on, so a programmer can
+        // reach its boot flash; release boots it again
+        const bool hold = (args[0] == 'h');
+        dspHost_holdReset(hold);
+        puts5(hold ? "dsp held in reset\r\n" : "dsp released\r\n");
+        return;
+    }
 
     if (std::strncmp(args, "reset", 5) == 0) {
         if (args[5] == ' ')
