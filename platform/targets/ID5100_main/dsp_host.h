@@ -90,6 +90,24 @@ void dspHost_poll(void);
 void dspHost_setBootMs(uint16_t ms);
 
 /**
+ * Clock n filler bytes to the DSP in one burst, for the bench.
+ *
+ * @param n: bytes, at most 20.
+ * @return false while a burst is in flight.
+ */
+bool dspHost_clock(uint8_t n);
+
+/**
+ * The first wire bytes received since the last call or bring-up, as they
+ * came (not bit-reversed), for the bench.
+ *
+ * @param out: filled with the bytes.
+ * @param max: room in out.
+ * @return how many.
+ */
+uint8_t dspHost_rawRx(uint8_t *out, uint8_t max);
+
+/**
  * Hold the DSP in reset, or release it to boot again, for the bench: held,
  * its SPI pins let go of the boot flash, which a programmer can then reach
  * with the radio on. The release is a dspHost_requestReset().

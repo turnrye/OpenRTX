@@ -140,6 +140,8 @@ static volatile bool resetReq;
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
 static volatile uint16_t reqEdges, rxBytes;
+static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
+static volatile uint8_t rawRxN;
 static uint16_t bootMs = DSP_BOOT_MS;
 
 /* The beep sequencer, all of it on the housekeeping thread. */
@@ -218,10 +220,17 @@ static void sendWait(const uint8_t *f, uint8_t n)
         sleepFor(0, 1);
 }
 
-/** A filler burst: the DSP pulled DSP_REQ and has a frame for us. */
+/**
+ * A filler burst: the DSP pulled DSP_REQ and has a frame for us. The line
+ * is read as well as its edge: the DSP raises it while the hello's burst
+ * still runs, a filler goes before its frame is loaded, and it then holds
+ * the line high with nothing left to see (bench, 2026-12-15).
+ */
 static void pumpReq(void)
 {
-    if ((dspReqSeen) && (!linkActive)) {
+    const bool reqHigh = (PORT_PORT(3) & 0x08u) != 0; /* P33, DSP_REQ */
+
+    if ((dspReqSeen || reqHigh) && (!linkActive)) {
         dspReqSeen = false;
         txLen = 0;
         txIdx = 0;
@@ -299,6 +308,8 @@ void dspHost_rxIsr(uint8_t c)
     PORT_DR(1) |= DSP_STB_BIT;
     if (c != 0xFF)
         rxBytes++;
+    if (rawRxN < sizeof(rawRx))
+        rawRx[rawRxN++] = c;
     rxParse(wire(c));
 
     uint8_t next;
@@ -381,6 +392,7 @@ bool dspHost_start(void)
     txFrames = rxFrames = rxOther = resyncs = 0;
     statusFrames = 0;
     reqEdges = rxBytes = 0;
+    rawRxN = 0;
 
     /* Stock's power-on, FUN_fff62e9b: leave power-down, wait, hold the
      * DSP in reset while the link's pins take their idle levels. */
@@ -547,6 +559,25 @@ void dspHost_poll(void)
     if (ready && !initsSent && !linkActive)
         sendInits();
     beepStep();
+}
+
+bool dspHost_clock(uint8_t n)
+{
+    uint8_t f[sizeof(txFrame)];
+    if (n > sizeof(f))
+        n = sizeof(f);
+    for (uint8_t i = 0; i < n; i++)
+        f[i] = 0xFF;
+    return sendFrame(f, n);
+}
+
+uint8_t dspHost_rawRx(uint8_t *out, uint8_t max)
+{
+    uint8_t n = (rawRxN < max) ? rawRxN : max;
+    for (uint8_t i = 0; i < n; i++)
+        out[i] = rawRx[i];
+    rawRxN = 0;
+    return n;
 }
 
 void dspHost_setBootMs(uint16_t ms)

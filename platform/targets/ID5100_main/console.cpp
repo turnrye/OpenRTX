@@ -488,6 +488,21 @@ void dspCmd(char *args)
         return;
     }
 
+    if (std::strncmp(args, "clock ", 6) == 0) {
+        // Clock filler bytes by hand, then show what came back
+        dspHost_clock(static_cast<uint8_t>(std::strtoul(args + 6, nullptr, 0)));
+        sleepFor(0, 20);
+        uint8_t raw[16];
+        uint8_t n = dspHost_rawRx(raw, sizeof(raw));
+        char out[64];
+        int k = std::snprintf(out, sizeof(out), "rx %u:", n);
+        for (uint8_t i = 0; (i < n) && (k < 60); i++)
+            k += std::snprintf(out + k, sizeof(out) - k, " %02X", raw[i]);
+        puts5(out);
+        puts5("\r\n");
+        return;
+    }
+
     if (std::strncmp(args, "reset", 5) == 0) {
         if (args[5] == ' ')
             dspHost_setBootMs(
