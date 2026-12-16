@@ -121,21 +121,13 @@ void platform_ledOff(led_t led)
 
 void platform_beepStart(uint16_t freq)
 {
-    /* The beep is the stock announcer clip on the DSP (dsp_host.c): the
-     * C5517 link has no tone opcode, so freq is ignored -- OpenRTX's
-     * beep frequencies cannot be reproduced with the stock DSP firmware.
-     * The announcer level that would map the beep volume lives in the
-     * head's settings and does not ride the link yet, so the stock
-     * default level (index 7, 0 dB) plays until a beep link message
-     * carries it; a dead DSP refuses the arm silently. */
-    (void)freq;
-    dspHost_beep(DSP_BEEP_LEVEL_DEFAULT);
+    /* Through the DSP's PCM player, the only way to the speaker */
+    dspHost_toneStart(freq);
 }
 
 void platform_beepStop()
 {
-    /* Nothing to stop: the clip plays to its end (38 frames, ~380 ms)
-     * and the announcer protocol has no abort command. */
+    dspHost_toneStop();
 }
 
 datetime_t platform_getCurrentTime()

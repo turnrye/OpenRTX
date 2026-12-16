@@ -268,9 +268,15 @@ void Radio::apply()
     for (const Receiver *r : rx) {
         // In TX mode the SUB itself moves the TX band's PLL to f_TX
         sub.setRx(r->band, r->freq);
-        sub.setSquelchOpen(
-            r->band, r->enabled() && (r->hwSql ? r->sqlOpen : r->audioOn));
-        sub.setAudio(r->band, r->enabled() && r->audioOn);
+
+        // The DSP's audio on band A's speaker: the DAC through DASEL, the
+        // receiver muted, the speaker on, as stock's announcer does
+        const bool dsp = dspAudio && (r->band == Band::A);
+        sub.setDspAudio(r->band, dsp);
+        sub.setSquelchOpen(r->band,
+                           !dsp && r->enabled()
+                               && (r->hwSql ? r->sqlOpen : r->audioOn));
+        sub.setAudio(r->band, dsp || (r->enabled() && r->audioOn));
     }
     sub.setTrim(cal.refTrim(Band::A), cal.refTrim(Band::B));
 
@@ -326,7 +332,7 @@ void Radio::apply()
 
 void Radio::applyVolume()
 {
-    uint8_t a = (rxA.enabled() && rxA.audioOn) ? rxA.volume : 127;
+    uint8_t a = (dspAudio || (rxA.enabled() && rxA.audioOn)) ? rxA.volume : 127;
     uint8_t b = (rxB.enabled() && rxB.audioOn) ? rxB.volume : 127;
     int v = (a << 8) | b;
     if (v != volReg) {
@@ -338,7 +344,14 @@ void Radio::applyVolume()
 void Radio::poll()
 {
     micKeys_poll();
-    dspHost_poll(); // the DSP link: REQ filler bursts and the beep pacing
+    dspHost_poll(); // the DSP link: REQ filler bursts and the PCM player
+
+    // The DSP's audio on band A's speaker while it plays (the console's
+    // tone, OpenRTX's beeps)
+    if (dspHost_speakerWanted() != dspAudio) {
+        dspAudio = !dspAudio;
+        apply();
+    }
 
     uint8_t p3 = PORT_PORT(3);
     bool changed = false;
