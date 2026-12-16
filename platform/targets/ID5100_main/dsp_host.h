@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The C5517 DSP of the ID-5100 main unit, over SCI3: the stock firmware's
- * bring-up and status, and its PCM player as the speaker's sound card.
+ * bring-up and status, and its PCM player as the speaker's sound card. With
+ * the id5100-dsp firmware it is also the M17 modem of interfaces/m17modem.h,
+ * implemented in dsp_host.c.
  * Target code, not a portable driver -- the frame format and the port
  * writes come from the stock MAIN image (see dsp_host.md for the sources).
  */
@@ -39,6 +41,14 @@ struct dspDiag {
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
     uint16_t bootMs;       /* the reset-to-hello wait of the last bring-up */
+    uint8_t ortx;          /* the hello came from the id5100-dsp firmware */
+    uint8_t m17On;         /* the DSP is in its M17 mode */
+    uint16_t ortxProto;    /* its protocol version, major << 8 | minor */
+    uint16_t m17RxFrames;  /* M17 frames taken by the receiver */
+    uint16_t m17RxGaps;    /* gaps in their sequence numbers */
+    uint16_t m17RxDrops;   /* frames dropped: no slot free */
+    uint16_t m17TxFrames;  /* symbol frames sent */
+    uint16_t m17TxNaks;    /* symbol frames the DSP refused */
 };
 
 /**

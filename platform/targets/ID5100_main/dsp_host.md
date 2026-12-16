@@ -38,6 +38,36 @@ firmware and verified where emulation allows.
 - **Console**: `dsp` (present flag, last status byte, frame counters) and
   `beep <0-9>`.
 
+## With the id5100-dsp firmware: the M17 modem
+
+The OpenRTX image for the C5517 (Forgejo `turnrye/id5100-dsp`) answers the
+same hello with `ORTX-DSP` and its protocol version, which the parser
+recognises. From protocol 0.2 on, this module is the target's
+`interfaces/m17modem.h`, for the `CONFIG_M17_REMOTE_MODEM` M17 mode:
+
+- **Frames** of that firmware may be up to LEN 0xFE (stock's limit of 0xA6
+  stays for Icom's firmware). `dsp_proto.h` is its opcode header, copied
+  unchanged; `dsp_m17.c` reads and builds the two M17 messages.
+- **Start**: parameter M17_BANDS = band A only, then mode 4 (m17). A
+  bring-up under a running M17 mode puts it back.
+- **RX**: each `71` message lands in one of four slots from the RXI3
+  interrupt; the rtx thread takes them, counting sequence gaps.
+- **TX**: a `62` frame of 192 symbols goes out only while DSP_REMP (P47)
+  is high, the DSP's "room for another frame". The drain waits for the
+  symbols sent at 4800 per second, plus 15 ms for the DSP's DAC lead.
+- **Without it** (Icom's firmware, or no hello), `m17modem_available()`
+  is false and the M17 mode stays off; nothing here changes the FM paths
+  or the stock bring-up. The stock parameter blocks and the PCM player
+  (beeps) speak Icom's opcodes and run only with Icom's firmware.
+- **Console**: `dsp` prints the firmware and protocol; `dsp m17 on|off`
+  starts or stops the modem, and `dsp m17` takes the frames received since
+  and counts them by syncword (L, S, P, B, E, X lost, - missed) with the
+  sequence gaps, drops and NAKs.
+
+The main does not build the M17 mode yet (no `CONFIG_M17` here: it needs
+Codec 2 and the head's UI for voice), so on this unit the console is the
+modem's only user.
+
 ## What is open
 
 - The announcer **level rides no link message yet** — the head's beep
