@@ -34,9 +34,7 @@ struct dspDiag {
     uint16_t rxOther;      /* well-formed frames outside the whitelist */
     uint16_t resyncs;      /* framing anomalies (bad LEN, missing FF) */
     uint16_t pcmFrames;    /* 0x17 frames sent */
-    uint16_t pcmUnderruns; /* times the DSP's ring ran dry mid-sound */
-    uint16_t pcmPlayed;    /* frames the DSP reported played (0x1A) */
-    uint16_t pcmPlayedSeq; /* the last one's seq */
+    uint16_t pcmUnderruns; /* 0x17 frames lost: the link stayed busy */
     uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
@@ -58,19 +56,30 @@ struct dspDiag {
 bool dspHost_start(void);
 
 /**
- * Play a tone on band A's speaker through the DSP's PCM player, until
- * dspHost_toneStop(). A tone already playing changes pitch without a gap.
- * Any thread may call; the poll streams it.
+ * Change the tone on band A's speaker, through the DSP's PCM player, at a
+ * time the sender gives: a stream plays PCM_DELAY_MS after its first
+ * change, and every later change keeps its distance from that first one,
+ * so a tone lasts what its sender timed whatever the link's delays. Any
+ * thread may call; the poll streams it.
  *
- * @param hz: the tone, in Hz.
+ * @param hz: the tone in Hz, 0 for silence.
+ * @param senderMs: the sender's clock in ms, wrapping at 16 bits.
  */
+void dspHost_toneEvent(uint16_t hz, uint16_t senderMs);
+
+/** Start a tone now, on this unit's clock (dspHost_toneEvent()). */
 void dspHost_toneStart(uint16_t hz);
 
-/**
- * Stop the tone. The DSP plays what it holds (at least 50 ms of sound in
- * all), then the speaker goes back to the receiver.
- */
+/** Stop the tone now, on this unit's clock. */
 void dspHost_toneStop(void);
+
+/**
+ * Play a tone of a known length.
+ *
+ * @param hz: the tone in Hz.
+ * @param ms: its length.
+ */
+void dspHost_tonePlay(uint16_t hz, uint16_t ms);
 
 /**
  * @return true while the player needs band A's speaker on the DSP's DAC.
