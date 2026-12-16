@@ -138,6 +138,21 @@ void platform_beepStart(uint16_t freq);
  */
 void platform_beepStop();
 
+#ifdef CONFIG_BEEP_TIMED
+/**
+ * Emit a tone at a given time for a given length, for a target whose
+ * speaker is reached with a delay that varies, so the tone keeps the length
+ * the UI meant however late the UI thread runs. Targets defining
+ * CONFIG_BEEP_TIMED implement it, and the beeps of a series are all given
+ * at once, back to back.
+ *
+ * @param freq: desired frequency.
+ * @param start: when it starts, in ms of getTick().
+ * @param ms: how long it lasts.
+ */
+void platform_beepTimed(uint16_t freq, long long start, uint16_t ms);
+#endif
+
 #ifdef CONFIG_RTC
 /**
  * Get current UTC date and time.
