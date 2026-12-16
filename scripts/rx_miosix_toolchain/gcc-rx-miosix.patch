@@ -1,0 +1,63 @@
+--- gcc-9.2.0-old/gcc/config.gcc
++++ gcc-9.2.0/gcc/config.gcc
+@@ -2819,6 +2819,12 @@
+ 	c_target_objs="rl78-c.o"
+ 	cxx_target_objs="rl78-c.o"
+ 	tmake_file="${tmake_file} rl78/t-rl78"
++	;;
++rx-miosix-elf*)
++	# Renesas RX running Miosix: rx-*-elf plus the Miosix OS defines and a
++	# reduced multilib set (see rx/t-rx-miosix).
++	tm_file="dbxelf.h elfos.h newlib-stdint.h ${tm_file} rx/miosix-elf.h"
++	tmake_file="${tmake_file} rx/t-rx-miosix"
+ 	;;
+ rx-*-elf*)
+ 	tm_file="dbxelf.h elfos.h newlib-stdint.h ${tm_file}"
+--- gcc-9.2.0-old/libatomic/configure.tgt
++++ gcc-9.2.0/libatomic/configure.tgt
+@@ -158,6 +158,10 @@
+ 	config_path="miosix"
+ 	;;
+ 
++  rx-miosix-elf*)
++	config_path="miosix"
++	;;
++
+   *-*-rtems*)
+ 	XCFLAGS="${configure_tgt_pre_target_cpu_XCFLAGS}"
+ 	config_path="rtems"
+--- gcc-9.2.0-old/gcc/config/rx/miosix-elf.h
++++ gcc-9.2.0/gcc/config/rx/miosix-elf.h
+@@ -0,0 +1,20 @@
++/*
++ * Renesas RX running Miosix (rx-miosix-elf).
++ *
++ * As arm/miosix-eabi.h: always define _MIOSIX (libgcc, libstdc++ and newlib
++ * have #ifdef _MIOSIX code) and the version of the Miosix compiler patches.
++ * Miosix supplies the system calls, so link only newlib, not libnosys/libsim;
++ * keep libgloss's default rx.ld (used by configure's link tests) unless -T.
++ */
++
++#undef TARGET_OS_CPP_BUILTINS
++#define TARGET_OS_CPP_BUILTINS()                     \
++    do {                                             \
++        builtin_define("_MIOSIX");                   \
++        builtin_define("_MIOSIX_GCC_PATCH_MAJOR=3"); \
++        builtin_define("_MIOSIX_GCC_PATCH_MINOR=2"); \
++        builtin_assert("system=miosix");             \
++    } while(false)
++
++#undef LIB_SPEC
++#define LIB_SPEC "--start-group -lc %{fprofile-arcs|fprofile-generate|coverage:-lgcov} --end-group %{!T*:%Trx.ld}"
+--- gcc-9.2.0-old/gcc/config/rx/t-rx-miosix
++++ gcc-9.2.0/gcc/config/rx/t-rx-miosix
+@@ -0,0 +1,9 @@
++# Multilibs for rx-miosix-elf: the default (little-endian data, string
++# instructions allowed) and the RX610 on the Icom ID-5100, big-endian data
++# without string instructions (RX610 manual 2.7.1).
++
++MULTILIB_OPTIONS    = mbig-endian-data mno-allow-string-insns
++MULTILIB_DIRNAMES   = big-endian-data no-strings
++MULTILIB_REQUIRED   = mbig-endian-data/mno-allow-string-insns
++MULTILIB_MATCHES    =
++MULTILIB_EXCEPTIONS =

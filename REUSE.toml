@@ -19,6 +19,14 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 SPDX-FileCopyrightText = "Copyright 2020-2026 OpenRTX Contributors"
 precedence = "override"
 
+# Patches to GCC and newlib applied by scripts/rx_miosix_toolchain/build.sh,
+# which cannot carry a header
+[[annotations]]
+path = "scripts/rx_miosix_toolchain/*.patch"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-FileCopyrightText = "Copyright 2020-2026 OpenRTX Contributors"
+precedence = "override"
+
 # The text font blobs embed Ubuntu glyphs (text) and FontAwesome glyphs (icons).
 [[annotations]]
 path = "openrtx/fonts/ubuntu_*.bin"

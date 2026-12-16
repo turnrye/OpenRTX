@@ -26,8 +26,8 @@ It is receive-only unless built with `-Did5100_tx=true`.
 ## Build
 
 You need the `rx-miosix-elf` toolchain: GCC 9.2.0 with the Miosix mp3.2 patches plus
-the RX target, built with the rx-elf toolchain recipe in Miosix mode. Put its `bin` in
-`PATH`.
+the RX target. `scripts/rx_miosix_toolchain/build.sh PREFIX` builds it (about 35
+minutes). Put `PREFIX/bin` in `PATH`.
 
 ```
 meson setup build_rx610 --cross-file cross_rx610.txt \

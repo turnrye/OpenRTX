@@ -1,0 +1,17 @@
+--- newlib-3.1.0-old/newlib/libc/sys/miosix/stubs.c
++++ newlib-3.1.0/newlib/libc/sys/miosix/stubs.c
+@@ -32,10 +32,10 @@
+ int    AW open(const char *a, int b, ...)                            { return -1; }
+ int    AW _close_r(struct _reent *a, int b)                          { return -1; }
+ int    AW close(int a)                                               { return -1; }
+-int    AW _write_r(struct _reent *a, int b, const void *c, size_t d) { return -1; }
+-int    AW write(int a, const void *b, size_t c)                      { return -1; }
+-int    AW _read_r( struct _reent *a, int b, void *c, size_t d)       { return -1; }
+-int    AW read(int a, void *b, size_t c)                             { return -1; }
++_ssize_t AW _write_r(struct _reent *a, int b, const void *c, size_t d) { return -1; }
++_READ_WRITE_RETURN_TYPE AW write(int a, const void *b, size_t c)     { return -1; }
++_ssize_t AW _read_r( struct _reent *a, int b, void *c, size_t d)     { return -1; }
++_READ_WRITE_RETURN_TYPE AW read(int a, void *b, size_t c)            { return -1; }
+ off_t  AW _lseek_r(struct _reent *a, int b, off_t c, int d)          { return -1; }
+ off_t  AW lseek(int a, off_t b, int c)                               { return -1; }
+ int    AW _fstat_r(struct _reent *a, int b, struct stat *c)          { return -1; }
