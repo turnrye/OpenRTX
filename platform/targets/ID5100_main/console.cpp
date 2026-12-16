@@ -477,7 +477,10 @@ void dspCmd(char *args)
     struct dspDiag d;
     dspHost_diag(&d);
 
-    if (std::strcmp(args, "reset") == 0) {
+    if (std::strncmp(args, "reset", 5) == 0) {
+        if (args[5] == ' ')
+            dspHost_setBootMs(
+                static_cast<uint16_t>(std::strtoul(args + 6, nullptr, 0)));
         // One thread runs the bring-up (the housekeeping poll), so ask it
         // and wait for the completion counter.
         uint16_t before = d.resets;
@@ -518,6 +521,9 @@ void dspCmd(char *args)
     std::snprintf(out, sizeof(out),
                   "beep state=%u level=%u done=%u abort=%u\r\n", d.beepState,
                   d.beepLevel, d.beepsDone, d.beepsAbort);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
+                  d.reqEdges, d.rxBytes, d.bootMs);
     puts5(out);
 }
 

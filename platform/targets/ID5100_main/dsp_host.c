@@ -39,12 +39,12 @@
 #define P47_FLOW 0x80u    /* PIDR4.7: the DSP accepts another frame */
 #define IRQ3_PRIO 5u      /* as the SCI driver: above the kernel tick */
 
-/* Stock FUN_fff62e9b's waits: 10 ms after the power-down release, 110 ms
- * of C5517 self-boot from its EN25Q40 NOR after the reset release. The
- * reply windows are ours, sized so a dead DSP costs about half a second
- * of boot and never more. */
+/* Stock FUN_fff62e9b's waits: 10 ms after the power-down release, then
+ * after the reset release 110 ms and about 210 + 90 ms more of other init
+ * before the hello (dsp-protocol.md 5.1), which stock never resends. The
+ * reply windows are ours, sized so a dead DSP costs under a second. */
 #define PD_RELEASE_MS 10
-#define DSP_BOOT_MS 110
+#define DSP_BOOT_MS 410
 #define HELLO_REPLY_MS 250
 #define STATUS_WINDOW_MS 200
 
@@ -139,6 +139,8 @@ static volatile uint16_t txFrames, rxFrames, rxOther, resyncs, statusFrames;
 static volatile uint16_t
     resets; /* completed bring-ups, the console waits on it */
 static volatile bool resetReq;
+static volatile uint16_t reqEdges, rxBytes;
+static uint16_t bootMs = DSP_BOOT_MS;
 
 /* The beep sequencer, all of it on the housekeeping thread. */
 enum beepState { BEEP_IDLE, BEEP_LEVEL, BEEP_CLIPS, BEEP_BUSY, BEEP_RESTORE };
@@ -282,6 +284,8 @@ void dspHost_rxIsr(uint8_t c)
     /* One byte was exchanged both ways: strobe high, take what the DSP
      * sent, then decide whether another byte follows. */
     PORT_DR(1) |= DSP_STB_BIT;
+    if (c != 0xFF)
+        rxBytes++;
     rxParse(wire(c));
 
     uint8_t next;
@@ -304,6 +308,7 @@ __attribute__((interrupt)) void isr_vector_67(void)
 {
     ICU_IR(VECT_IRQ(3)) = (uint8_t)~1u;
     dspReqSeen = true;
+    reqEdges++;
 }
 
 /**
@@ -379,6 +384,7 @@ bool dspHost_start(void)
     beepState = BEEP_IDLE; /* a reset supersedes any beep in flight */
     txFrames = rxFrames = rxOther = resyncs = 0;
     statusFrames = 0;
+    reqEdges = rxBytes = 0;
 
     /* Stock's power-on, FUN_fff62e9b: leave power-down, wait, hold the
      * DSP in reset while the link's pins take their idle levels. */
@@ -398,13 +404,15 @@ bool dspHost_start(void)
     /* Stock FUN_fff68863: P10 becomes an input, the pull-up on DSP_RESET
      * releases it, and the C5517 self-boots from its NOR. */
     PORT_DDR(1) = 0xB8;
-    sleepFor(0, DSP_BOOT_MS);
+    sleepFor(0, bootMs);
 
     /* The hello; nothing else goes out until the answer (section 3.1). */
     static const uint8_t hello[] = { 0x03, 0x00, 0x01, 0xFF };
     sendWait(hello, sizeof(hello));
-    if (!waitFor(&ready, HELLO_REPLY_MS))
+    if (!waitFor(&ready, HELLO_REPLY_MS)) {
+        resets++;
         return false; /* no DSP: degrade silently, no beep, no hang */
+    }
 
     /* The two parameter blocks stock marks dirty at reset and sends right
      * after the hello reply (section 3.2). Whether the DSP needs them
@@ -540,6 +548,11 @@ void dspHost_poll(void)
     beepStep();
 }
 
+void dspHost_setBootMs(uint16_t ms)
+{
+    bootMs = ms;
+}
+
 void dspHost_requestReset(void)
 {
     resetReq = true;
@@ -574,4 +587,7 @@ void dspHost_diag(struct dspDiag *out)
     out->beepsDone = beepsDone;
     out->beepsAbort = beepsAbort;
     out->resets = resets;
+    out->reqEdges = reqEdges;
+    out->rxBytes = rxBytes;
+    out->bootMs = bootMs;
 }

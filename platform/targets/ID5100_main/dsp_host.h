@@ -45,6 +45,9 @@ struct dspDiag {
     uint16_t beepsDone;    /* beep sequences completed */
     uint16_t beepsAbort;   /* aborted: no progress or the busy timed out */
     uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
+    uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
+    uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
+    uint16_t bootMs;       /* the reset-to-hello wait of the last bring-up */
 };
 
 /**
@@ -76,6 +79,14 @@ bool dspHost_beep(uint8_t level);
  * Never blocks.
  */
 void dspHost_poll(void);
+
+/**
+ * Set the wait between the DSP's reset release and the hello, for the
+ * bench: the next bring-up uses it.
+ *
+ * @param ms: the wait in milliseconds.
+ */
+void dspHost_setBootMs(uint16_t ms);
 
 /**
  * Ask the housekeeping thread to re-run the bring-up (the console's
