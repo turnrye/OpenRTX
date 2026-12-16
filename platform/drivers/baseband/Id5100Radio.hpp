@@ -179,6 +179,24 @@ public:
     }
 
     /**
+     * @return the receiver the rtx drives: the selected tuner's.
+     */
+    Band activeBand() const
+    {
+        return active;
+    }
+
+    /**
+     * Give the rtx the other receiver (radio_ID5100.cpp hands it over).
+     *
+     * @param band: the receiver the rtx drives from now on.
+     */
+    void setActiveBand(Band band)
+    {
+        active = band;
+    }
+
+    /**
      * Key or unkey the transmitter. TX below 400 MHz uses PLL A, from
      * 400 MHz PLL B; that receiver's front end is off while transmitting.
      * Always fails unless built with CONFIG_ID5100_TX, and outside the
@@ -335,6 +353,7 @@ private:
     long long apcAt = 0;    ///< Last APC pass, ms
     bool apcOn = false;     ///< Keyed: the APC is live
     bool dspAudio = false;  ///< The DSP's DAC on band A's speaker
+    Band active = Band::A;  ///< The receiver the rtx drives
     bool subActive = false; ///< First tune done, SUB in use.
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };

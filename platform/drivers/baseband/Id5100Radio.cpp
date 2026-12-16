@@ -479,8 +479,9 @@ bool Radio::transmit(uint32_t hz)
             // The modulator, before the PA: stock's key-up writes (the
             // 7.4 table) -- reg 2 on, reg 0x14's TX value, and the FM
             // deviation and balance for this frequency and width, from the
-            // cal block (calibration.md 4.1)
-            const bool narrow = rxA.narrow;
+            // cal block (calibration.md 4.1); the width is the rtx
+            // receiver's
+            const bool narrow = receiver(active).narrow;
             const uint8_t temp = adc8(AN_TEMP);
             sc1445Write(0x02, 0x36);
             sc1445Write(0x14, 0x44);
