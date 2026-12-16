@@ -380,7 +380,11 @@ private:
 
     Screen tree;                           ///< Widget tree
     std::array<Tuner, TUNER_COUNT> tuners; ///< Tuners, top to bottom
-    Entry *entry = nullptr; ///< Open entry, on the heap; nullptr if none
+    Entry *entry = nullptr;    ///< Open entry, on the heap; nullptr if none
+#if defined(TUNERS_DUAL_RX) && defined(CONFIG_PEER_UI)
+    uint8_t swapFrom = 0;      ///< Selection a pending swap leaves
+    bool announceSwap = false; ///< Speak the tuner once the swap shows
+#endif
 };
 
 } // namespace ortxui

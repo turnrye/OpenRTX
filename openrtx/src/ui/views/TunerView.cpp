@@ -15,6 +15,7 @@
 #include "core/utils.h"
 #include "core/cps.h"
 #include "rtx/rtx.h"
+#include "core/peer.h"
 #include "interfaces/keyboard.h"
 #include "interfaces/cps_io.h"
 #include "core/voicePrompts.h"
@@ -455,6 +456,12 @@ void TunerView::syncFromState(const state_t &s)
 #ifdef TUNERS_DUAL_RX
     /* The keys act on the selected receiver's tuner */
     uiMemory.selectedTuner = (shownTuners() == 1) ? 0 : s.selected;
+#ifdef CONFIG_PEER_UI
+    if (announceSwap && (s.selected != swapFrom)) {
+        announceSwap = false;
+        announce();
+    }
+#endif
 #endif
     for (uint8_t i = 0; i < shownTuners(); i++) {
         TunerState t;
@@ -470,7 +477,11 @@ void TunerView::selectNext()
      * it, and everything else acts on it, the macro menu and the settings.
      * Where the radio is on another processor, it swaps the tuners. */
 #ifdef CONFIG_PEER_UI
-    state.selected ^= 1u;
+    /* The peer swaps them before this pass draws; speak it then */
+    peer_selectOtherTuner();
+    swapFrom = state.selected;
+    announceSwap = true;
+    return;
 #else
     state_swapTuner(&state);
 #endif
