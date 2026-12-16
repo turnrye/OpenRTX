@@ -116,7 +116,8 @@ jobs:
               ['openrtx-cs7000',  'Connect Systems CS7000-M17'],
               ['openrtx-cs7000p', 'Connect Systems CS7000-M17 Plus'],
               ['openrtx-rt4d',    'Radtel RT-4D'],
-              ['openrtx-id5100',  'Icom ID-5100'],
+              ['openrtx-id5100',  'Icom ID-5100 (receive only)'],
+              ['openrtx-id5100-tx', 'Icom ID-5100 (transmit enabled)'],
               ['openrtx-mod17',   'Module 17'],
               ['openrtx-ttwrplus', 'Lilygo T-TWR Plus'],
             ]);

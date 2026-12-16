@@ -240,8 +240,8 @@ jobs:
           build_cm4/openrtx_dm1801_bin.sgl  openrtx_dm1801_${BRANCH_NAME}.sgl
           build_cm4/openrtx_gd77_bin.sgl    openrtx_gd77_${BRANCH_NAME}.sgl
           build_cm3/openrtx_id5100_head.bin openrtx_id5100_head_${BRANCH_NAME}.bin
-          build_rx610/openrtx_id5100_main_app.bin  openrtx_id5100_main_app_${BRANCH_NAME}.bin
-          build_rx610_tx/openrtx_id5100_main_app.bin  openrtx_id5100_main_tx_app_${BRANCH_NAME}.bin
+          build_rx610/openrtx_id5100_main_app.bin  openrtx_id5100_main_${BRANCH_NAME}_app.bin
+          build_rx610_tx/openrtx_id5100_main_app.bin  openrtx_id5100_main_tx_${BRANCH_NAME}.bin
           build_linux/openrtx_linux         openrtx_linux_${BRANCH_NAME}
           build_cm4/openrtx_md3x0_wrap      openrtx_md3x0_${BRANCH_NAME}.bin
           build_cm4/openrtx_md9600_wrap     openrtx_md9600_${BRANCH_NAME}.bin
@@ -261,8 +261,8 @@ jobs:
             ${{github.workspace}}/openrtx_dm1801_${{ env.BRANCH_NAME }}.sgl
             ${{github.workspace}}/openrtx_gd77_${{ env.BRANCH_NAME }}.sgl
             ${{github.workspace}}/openrtx_id5100_head_${{ env.BRANCH_NAME }}.bin
-            ${{github.workspace}}/openrtx_id5100_main_app_${{ env.BRANCH_NAME }}.bin
-            ${{github.workspace}}/openrtx_id5100_main_tx_app_${{ env.BRANCH_NAME }}.bin
+            ${{github.workspace}}/openrtx_id5100_main_${{ env.BRANCH_NAME }}_app.bin
+            ${{github.workspace}}/openrtx_id5100_main_tx_${{ env.BRANCH_NAME }}.bin
             ${{github.workspace}}/openrtx_linux_${{ env.BRANCH_NAME }}
             ${{github.workspace}}/openrtx_md3x0_${{ env.BRANCH_NAME }}.bin
             ${{github.workspace}}/openrtx_md9600_${{ env.BRANCH_NAME }}.bin
@@ -291,12 +291,24 @@ jobs:
           - dm1701
           - dm1801
           - gd77
-          - id5100
           - md3x0
           - md9600
           - mduv3x0
           - mod17
           - rt4d
+        # The ID-5100 comes as two sets of a head and a main unit image. The
+        # web flasher takes openrtx-id5100, receive-only, and finds its main
+        # unit image by the _app.bin ending, which the transmit build does not
+        # have, so that it can never be taken instead.
+        include:
+          - radio: id5100
+            files: |
+              firmware/openrtx_id5100_head_*
+              firmware/openrtx_id5100_main_*_app.bin
+          - radio: id5100-tx
+            files: |
+              firmware/openrtx_id5100_head_*
+              firmware/openrtx_id5100_main_tx_*
     steps:
       - name: Download the built firmware
         uses: actions/download-artifact@v4
@@ -304,13 +316,12 @@ jobs:
           name: release-bins
           path: firmware
       # Every radio has a distinct openrtx_<radio>_ prefix, so this picks out
-      # exactly that radio's files (both the .bin and the .dfu for the CS7000s,
-      # the head and both main unit images for the ID-5100) without needing
-      # the branch name. openrtx_cs7000_ does not match the CS7000 Plus, whose
-      # files are openrtx_cs7000p_.
+      # exactly that radio's files (both the .bin and the .dfu for the CS7000s)
+      # without needing the branch name. openrtx_cs7000_ does not match the
+      # CS7000 Plus, whose files are openrtx_cs7000p_.
       - name: Upload the firmware for this radio
         uses: actions/upload-artifact@v4
         with:
           name: openrtx-${{ matrix.radio }}
-          path: firmware/openrtx_${{ matrix.radio }}_*
+          path: ${{ matrix.files || format('firmware/openrtx_{0}_*', matrix.radio) }}
           if-no-files-found: error
