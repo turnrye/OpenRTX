@@ -33,6 +33,12 @@ enum id5100Port {
      * `x u16, y u16, hold_ms u16`, little-endian, then release it.
      */
     ID5100_PORT_DEBUG_TAP = PEER_PORT_TARGET + 2,
+
+    /**
+     * Head to main: the UI's beep, `freq u16` little-endian in Hz, 0 to
+     * stop. The main plays it through the DSP, the speaker's only source.
+     */
+    ID5100_PORT_BEEP = PEER_PORT_TARGET + 3,
 };
 
 #endif // ID5100_PORTS_H
