@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <pthread.h>
 #include "Id5100Cal.hpp"
+#include "Id5100Fan.hpp"
 #include "Id5100Sub.hpp"
 
 namespace id5100
@@ -181,6 +182,18 @@ public:
     /**
      * @return the receiver the rtx drives: the selected tuner's.
      */
+    /**
+     * Get the fan's D/A code and the temperature reading it ran on.
+     *
+     * @param code: the code last written.
+     * @param temp: the reading, A/D channel 14 in 8 bits.
+     */
+    void fanState(uint8_t &code, uint8_t &temp) const
+    {
+        code = fanCode;
+        temp = fanTemp;
+    }
+
     Band activeBand() const
     {
         return active;
@@ -335,6 +348,20 @@ private:
      * and from the housekeeping poll, which it paces to 100 ms.
      */
     void applyApc(bool now);
+
+    /**
+     * Run the fan as stock does, and drop a transmission to Low power at
+     * the fan's top temperature level; every poll.
+     */
+    void runFan();
+
+    /**
+     * Get the cal power level for a power: 0 High, 1 Mid, 2 Low.
+     *
+     * @param mw: power, mW.
+     * @return the level.
+     */
+    static unsigned powerLevel(uint32_t mw);
     void poll();
     static void *threadFunc(void *arg);
 
@@ -347,14 +374,18 @@ private:
     Receiver rxB;
     uint32_t txFreq = 0;
     TxAttempt txAttempt = {};
-    unsigned apcLevel = 2;  ///< TX power level: 0 High, 1 Mid, 2 Low
-    uint8_t apcStep = 0;    ///< PA current foldback, counts
-    int apcOut = -1;        ///< APC last written, -1 none
-    long long apcAt = 0;    ///< Last APC pass, ms
-    bool apcOn = false;     ///< Keyed: the APC is live
-    bool dspAudio = false;  ///< The DSP's DAC on band A's speaker
-    Band active = Band::A;  ///< The receiver the rtx drives
-    bool subActive = false; ///< First tune done, SUB in use.
+    unsigned apcLevel = 2;    ///< TX power level: 0 High, 1 Mid, 2 Low
+    uint8_t apcStep = 0;      ///< PA current foldback, counts
+    int apcOut = -1;          ///< APC last written, -1 none
+    long long apcAt = 0;      ///< Last APC pass, ms
+    bool apcOn = false;       ///< Keyed: the APC is live
+    bool dspAudio = false;    ///< The DSP's DAC on band A's speaker
+    Band active = Band::A;    ///< The receiver the rtx drives
+    Fan fan;                  ///< The cooling fan's rule
+    long long fanTempAt = -1; ///< Last temperature read for the fan, ms
+    uint8_t fanTemp = 0;      ///< That reading
+    uint8_t fanCode = 0;      ///< The fan's D/A code last written
+    bool subActive = false;   ///< First tune done, SUB in use.
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };
     int bpfReg[2] = { -1, -1 };

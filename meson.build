@@ -724,6 +724,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/drivers/baseband/toneSine_ID5100.c',
                    'platform/drivers/baseband/Id5100Bus.cpp',
                    'platform/drivers/baseband/Id5100Cal.cpp',
+                   'platform/drivers/baseband/Id5100Fan.cpp',
                    'platform/drivers/baseband/Id5100Radio.cpp',
                    'platform/drivers/baseband/radio_ID5100.cpp',
                    'platform/drivers/audio/audio_ID5100.cpp',
@@ -1739,6 +1740,13 @@ id5100_cal_test = executable('id5100_cal_test',
                              cpp_args : linux_cpp_args,
                              dependencies : [catch2_dep])
 
+id5100_fan_test = executable('id5100_fan_test',
+                             sources : ['tests/unit/id5100_fan.cpp',
+                                        'platform/drivers/baseband/Id5100Fan.cpp'],
+                             include_directories : ['platform/drivers/baseband'],
+                             cpp_args : linux_cpp_args,
+                             dependencies : [catch2_dep])
+
 id5100_sub_test = executable('id5100_sub_test',
                              sources : ['tests/unit/id5100_sub.cpp',
                                         'platform/drivers/baseband/Id5100Sub.cpp'],
@@ -2023,6 +2031,7 @@ test('Settings Test',         settings_test)
 test('VFO Test', vfo_test)
 test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
+test('ID-5100 Fan Test', id5100_fan_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
