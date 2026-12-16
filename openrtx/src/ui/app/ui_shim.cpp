@@ -554,14 +554,31 @@ static bool handleTouch(long long now, bool *sync_rtx)
         ev.keys = keys;
     }
 
+    /* A tap or a swipe that presses a key clicks as the key does, and a
+     * drag's knob step as the knob's keys do */
+    kbd_msg_t click;
+    click.value = 0;
+    if (ev.kind == EvKind::Key)
+        click.keys = ev.keys;
+    else if (ev.kind == EvKind::Encoder)
+        click.keys = (ev.encoder > 0) ? KEY_DOWN : KEY_UP;
+
     /* Going back from the macro menu closes it. */
     if (macroOpen && (ev.kind == EvKind::Key) && ((ev.keys & KEY_ESC) != 0u)) {
         closeMacro();
+        clickKey(click);
         return true;
     }
 
+    const ViewId shown = nav.activeId();
     if (nav.dispatch(ev))
         *sync_rtx = true;
+
+    /* Going back from a screen beeps like reaching a first item. */
+    if ((ev.kind == EvKind::Key) && ((ev.keys & KEY_ESC) != 0u)
+        && (nav.activeId() != shown))
+        vp_playMenuBeepIfNeeded(true);
+    clickKey(click);
     return true;
 }
 #endif
