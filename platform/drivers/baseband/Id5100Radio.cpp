@@ -41,34 +41,19 @@ constexpr unsigned TX_LOCK_MS = 35;      // stock's wait before SCTXS
 constexpr unsigned TX_LOCK_MAX_MS = 150; // then polled for the lock up to
 constexpr unsigned TX_LOCK_POLL_MS = 5;
 
-// Calibration block offsets (from the start of the block at 0x3FB80)
-constexpr uint16_t CAL_TRIM = 0x000;
-constexpr uint16_t CAL_TXPWR = 0x002;
-constexpr uint16_t CAL_SMETER = 0x198;
-constexpr uint16_t CAL_BPF = 0x108;
-constexpr uint16_t CAL_SQUELCH = 0x1B6;
-constexpr uint16_t CAL_TONE = 0x0F8;       // EEPROM 0x3FC78, tone-encode.md
-constexpr uint16_t CAL_DTMF = 0x100;       // EEPROM 0x3FC80
-constexpr uint8_t TONE_LEVEL_DEFAULT = 43; // the bench radio's bytes
-constexpr uint8_t DTMF_LEVEL_DEFAULT = 142;
-constexpr uint16_t CAL_FMS = 0x040;        // FM deviation, FM L/C/H per band
-constexpr uint16_t CAL_FMB = 0x07C;        // FM modulation balance, same layout
-
-// Squelch and S-meter frequency segments
-constexpr uint32_t SEG_BP[4] = { 136999999, 174000000, 399999999, 450000000 };
+constexpr unsigned AN_IDET = 10;       // PA current sense (calibration.md 4.2)
+constexpr unsigned AN_TEMP = 14;       // the NTC (calibration.md 3.4)
+constexpr long long APC_PASS_MS = 100; // stock's foldback period
 
 // Stock volume knob map, (knob, M61545 code) anchors, interpolated between
 constexpr uint8_t VOL_MAP[][2] = { { 3, 127 }, { 4, 93 },   { 5, 90 },
                                    { 64, 31 }, { 127, 16 }, { 251, 1 },
                                    { 255, 0 } };
 
-unsigned segment(uint32_t hz)
+/** An analog input, 8 bits, as stock reads them. */
+uint8_t adc8(unsigned ch)
 {
-    unsigned s = 0;
-    while (s < 4 && SEG_BP[s] <= hz)
-        s++;
-
-    return s;
+    return static_cast<uint8_t>(adc_rx610_read(ch) >> 2);
 }
 
 uint8_t volumeCode(uint8_t knob)
@@ -91,101 +76,6 @@ uint8_t volumeCode(uint8_t knob)
 long long subReleasedAt = 0;
 
 } // namespace
-
-uint8_t Calibration::refTrim(Band band) const
-{
-    return valid ? raw[CAL_TRIM + static_cast<unsigned>(band)] : 0x80;
-}
-
-uint8_t Calibration::toneLevel(uint32_t hz, bool narrow) const
-{
-    // Stock FUN_fff5ef5b: + 2 from 300 MHz, + 1 for FM-N
-    if (!valid)
-        return TONE_LEVEL_DEFAULT;
-    return raw[CAL_TONE + ((hz >= 300000000) ? 2 : 0) + (narrow ? 1 : 0)];
-}
-
-uint8_t Calibration::dtmfLevel(uint32_t hz, bool narrow) const
-{
-    // Stock FUN_fff243aa: + 2 in its 375-550 MHz band, + 1 for FM-N
-    if (!valid)
-        return DTMF_LEVEL_DEFAULT;
-    const bool uhf = (hz >= 375000000) && (hz < 550000001);
-    return raw[CAL_DTMF + (uhf ? 2 : 0) + (narrow ? 1 : 0)];
-}
-
-uint8_t Calibration::squelch(Band band, uint32_t hz, bool narrow) const
-{
-    if (!valid)
-        return 0x60;
-
-    return raw[CAL_SQUELCH + static_cast<unsigned>(band) * 10 + (narrow ? 5 : 0)
-               + segment(hz)];
-}
-
-void Calibration::smeter(Band band, uint32_t hz, uint8_t pts[3]) const
-{
-    static const uint8_t def[3] = { 40, 90, 160 };
-    const uint8_t *p = valid ?
-                         &raw[CAL_SMETER + static_cast<unsigned>(band) * 15
-                              + segment(hz) * 3] :
-                         def;
-    std::memcpy(pts, p, 3);
-}
-
-void Calibration::bpf(Band band, uint32_t hz, uint8_t out[4]) const
-{
-    if (!valid) {
-        std::memset(out, 0x80, 4);
-        return;
-    }
-
-    // Each point: 4 D/A bytes then the frequency, big-endian Hz
-    auto point = [&](unsigned r, unsigned p) {
-        return &raw[CAL_BPF + static_cast<unsigned>(band) * 72 + r * 24 + p * 8];
-    };
-    auto pointHz = [&](const uint8_t *pt) {
-        return (static_cast<uint32_t>(pt[4]) << 24)
-             | (static_cast<uint32_t>(pt[5]) << 16)
-             | (static_cast<uint32_t>(pt[6]) << 8) | pt[7];
-    };
-
-    // The range whose span holds hz, else the nearest one
-    unsigned r = 0;
-    uint32_t best = UINT32_MAX;
-    for (unsigned i = 0; i < 3; i++) {
-        uint32_t lo = pointHz(point(i, 0)), hi = pointHz(point(i, 2));
-        uint32_t d = (hz < lo) ? (lo - hz) : (hz > hi) ? (hz - hi) : 0;
-        if (d < best) {
-            best = d;
-            r = i;
-        }
-    }
-
-    // Bracketing points; clamp outside the range
-    const uint8_t *a = point(r, 0), *b = point(r, 1);
-    if (hz > pointHz(b)) {
-        a = b;
-        b = point(r, 2);
-    }
-
-    uint32_t fa = pointHz(a), fb = pointHz(b);
-    if (hz <= fa || fb <= fa) {
-        std::memcpy(out, a, 4);
-        return;
-    }
-    if (hz >= fb) {
-        std::memcpy(out, b, 4);
-        return;
-    }
-
-    uint32_t num = (hz - fa) / 1000, den = (fb - fa) / 1000;
-    for (int i = 0; i < 4; i++)
-        out[i] = static_cast<uint8_t>(a[i]
-                                      + (static_cast<int>(b[i]) - a[i])
-                                            * static_cast<int>(num)
-                                            / static_cast<int>(den));
-}
 
 bool Receiver::tune(uint32_t hz)
 {
@@ -233,30 +123,12 @@ int Receiver::rssi() const
     if (freq == 0)
         return -127;
 
-    // 8-bit reading through the three S-meter points onto the stock display
-    // scale 0/28/70, then up to 224. The reading rises with signal strength
-    // when both bands' VCO rails are powered, as stock always runs them
-    // (bench 2026-12-14: a nearby handheld takes AN13 from ~108 to ~173).
-    // With band B's rail off the reading runs the other way — one more
-    // reason band B is kept powered while parked.
-    unsigned an = (band == Band::A) ? AN_L_RSSI : AN_R_RSSI;
-    int v = adc_rx610_read(an) >> 2;
-    uint8_t p[3];
-    radio.cal.smeter(band, freq, p);
-
-    int u;
-    if (v <= p[0])
-        u = 0;
-    else if (v <= p[1])
-        u = 28 * (v - p[0]) / ((p[1] > p[0]) ? (p[1] - p[0]) : 1);
-    else
-        u = 28 + 42 * (v - p[1]) / ((p[2] > p[1]) ? (p[2] - p[1]) : 1);
-
-    if (u > 224)
-        u = 224;
-
-    // Display units to dBm: an estimate (S0 at 0, about S9+40 at full scale)
-    return -127 + (u * 94) / 224;
+    // The reading rises with signal strength when both bands' VCO rails are
+    // powered, as stock always runs them (bench 2026-12-14: a nearby
+    // handheld takes AN13 from ~108 to ~173). With band B's rail off it
+    // runs the other way, one more reason band B is kept powered.
+    return radio.cal.rssiDbm(band, freq,
+                             adc8((band == Band::A) ? AN_L_RSSI : AN_R_RSSI));
 }
 
 void Receiver::setVolume(uint8_t knob)
@@ -337,14 +209,13 @@ void Radio::init()
     expanderLoad(expInit);
     std::memcpy(expWord, expInit, 3);
 
+    // Taken only with stock's signature in front of it (calibration.md 1)
+    uint8_t sig[Calibration::SIGNATURE_LEN];
     cal.valid =
-        (eepromRead(Calibration::EEPROM_ADDR, cal.raw, Calibration::SIZE) == 0);
-    if (cal.valid) {
-        bool blank = true;
-        for (uint16_t i = 0; i < Calibration::SIZE && blank; i++)
-            blank = (cal.raw[i] == 0xFF);
-        cal.valid = !blank;
-    }
+        (eepromRead(Calibration::SIGNATURE_ADDR, sig, sizeof(sig)) == 0)
+        && Calibration::signatureOk(sig)
+        && (eepromRead(Calibration::EEPROM_ADDR, cal.raw, Calibration::SIZE)
+            == 0);
 
     m61545Write(127, 127);
     for (uint8_t ch = 1; ch <= 12; ch++)
@@ -425,21 +296,21 @@ void Radio::apply()
     for (const Receiver *r : rx) {
         unsigned b = static_cast<unsigned>(r->band);
         int sql = 0;
-        if (r->enabled()) {
-            int base = cal.squelch(r->band, r->freq, r->narrow);
-            if (r->sqlKnob > 37)
-                base += (r->sqlKnob - 37) * (255 - base) / 91;
-            sql = (base > 255) ? 255 : base;
-        }
+        if (r->enabled())
+            sql = cal.squelch(r->band, r->freq, r->narrow, r->sqlKnob,
+                              adc8(AN_TEMP));
 
         if (sql != sqlReg[b]) {
             sc1445Write(static_cast<uint8_t>(8 + b), static_cast<uint8_t>(sql));
             sqlReg[b] = sql;
         }
 
-        // BPF varactors from the tracking calibration, 0 when off
+        // BPF varactors from the tracking calibration, 0 when off, and on
+        // the transmitting band, as stock's key-up (calibration.md 6)
+        const bool txBand = (txFreq != 0)
+                         && ((txFreq >= 300000000) == (b == 1));
         uint8_t bpf[4] = { 0, 0, 0, 0 };
-        if (r->enabled())
+        if (r->enabled() && !txBand)
             cal.bpf(r->band, r->freq, bpf);
         int key = static_cast<int>((static_cast<uint32_t>(bpf[0]) << 24)
                                    | (bpf[1] << 16) | (bpf[2] << 8) | bpf[3]);
@@ -488,6 +359,30 @@ void Radio::poll()
 
     if (changed)
         apply();
+
+    applyApc(false);
+}
+
+void Radio::applyApc(bool now)
+{
+    // Stock FUN_fff66139, every apply pass while keyed: the APC for the
+    // frequency, level and temperature, then the PA current foldback, one
+    // count per 100 ms while IDET is over its limit (calibration.md 4.2)
+    const long long tick = getTick();
+    if (!apcOn || (!now && ((tick - apcAt) < APC_PASS_MS)))
+        return;
+
+    apcAt = tick;
+    const uint8_t v = cal.apc(txFreq, apcLevel, adc8(AN_TEMP));
+    if (!now && (adc8(AN_IDET) > cal.idetLimit(txFreq)) && (apcStep < v))
+        apcStep++;
+
+    const int out = (v > apcStep) ? (v - apcStep) : 0;
+    if (out != apcOut) {
+        const uint8_t reg = (txFreq < 400000000) ? 0x0E : 0x0F;
+        sc1445Write(reg, static_cast<uint8_t>(out));
+        apcOut = out;
+    }
 }
 
 void *Radio::threadFunc(void *arg)
@@ -568,31 +463,31 @@ bool Radio::transmit(uint32_t hz)
         if (!a.locked) {
             ok = false; // PLL not locked: stay in receive
         } else {
-            unsigned b = (hz < 400000000) ? 0 : 1;
             // The modulator, before the PA: stock's key-up writes (the
             // 7.4 table) -- reg 2 on, reg 0x14's TX value, and the FM
-            // deviation and balance from the cal block (its centre byte;
-            // stock also interpolates per frequency and trims per
-            // temperature, a refinement for when a deviation meter is
-            // on the bench).
+            // deviation and balance for this frequency and width, from the
+            // cal block (calibration.md 4.1)
+            const bool narrow = rxA.narrow;
+            const uint8_t temp = adc8(AN_TEMP);
             sc1445Write(0x02, 0x36);
             sc1445Write(0x14, 0x44);
-            sc1445Write(0x06, cal.valid ? cal.raw[CAL_FMS + b * 6 + 1] : 0);
-            sc1445Write(0x07, cal.valid ? cal.raw[CAL_FMB + b * 6 + 1] : 0);
+            sc1445Write(0x06, cal.modulation(6, hz, narrow, temp));
+            sc1445Write(0x07, cal.modulation(7, hz, narrow, temp));
             // The power level: the cal block carries three per band
             // (stock's PHL..PLH items, level 0 High, 1 Mid, 2 Low); pick
             // by the configured mW. Stock's 50/15/5 W (service manual
             // p.1-2) land on their own levels.
-            unsigned lvl = (txPowerMw >= 30000) ?
-                               0 :
-                               ((txPowerMw >= 12000) ? 1 : 2);
+            apcLevel = (txPowerMw >= 30000) ? 0 :
+                                              ((txPowerMw >= 12000) ? 1 : 2);
             if (txToneDeci != 0)
-                ctcss_txStart(txToneDeci, cal.toneLevel(hz, rxA.narrow));
-            dtmf_setLevel(cal.dtmfLevel(hz, rxA.narrow));
+                ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));
+            dtmf_setLevel(cal.dtmfLevel(hz, narrow));
             subTxKey(true);
             r2a20169Write(11, 0xFF);
-            sc1445Write(static_cast<uint8_t>(0x0E + b),
-                        cal.valid ? cal.raw[CAL_TXPWR + b * 6 + lvl * 2] : 0);
+            apcStep = 0;
+            apcOut = -1;
+            apcOn = true;
+            applyApc(true);
         }
     }
 
@@ -600,6 +495,7 @@ bool Radio::transmit(uint32_t hz)
         // Unkey in the stock order: the tone off, TX_MUTE and APC, PA
         // rails, TX mode; then the SC-1445 to its FM receive values
         ctcss_txStop();
+        apcOn = false;
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
         sc1445Write(0x0F, 0);
