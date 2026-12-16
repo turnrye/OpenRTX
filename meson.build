@@ -1636,14 +1636,15 @@ gfx_frame_test = executable('gfx_frame_test',
                               'c_args'   : linux_c_args + gfx_frame_def,
                               'cpp_args' : linux_cpp_args + gfx_frame_def})
 
-# Rectangles filled a row at a time must give the screen drawing a pixel at a
-# time gives: colour in a framebuffer and in bands, and monochrome as the
-# ID-5100 head draws it.
+# Rectangles filled a row at a time and circles drawn a span at a time must
+# give the screen drawing a pixel at a time gives: colour in a framebuffer and
+# in bands, and monochrome as the ID-5100 head draws it.
 gfx_fill_src = ['openrtx/src/core/graphics.c',
                 'openrtx/src/core/fonts/lv_font_bin.c',
                 'openrtx/src/core/fontData.c',
+                'openrtx/src/ui/render/DrawCtx.cpp',
                 'tests/unit/gfx_fill.cpp']
-gfx_fill_opts = unit_test_opts
+gfx_fill_opts = unit_test_opts + {'include_directories' : linux_inc + ['openrtx/src/ui']}
 gfx_fill_variants = {
   'gfx_fill_test'      : gfx_frame_def,
   'gfx_fill_band_test' : gfx_band_def,
