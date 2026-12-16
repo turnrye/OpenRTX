@@ -35,8 +35,10 @@ enum id5100Port {
     ID5100_PORT_DEBUG_TAP = PEER_PORT_TARGET + 2,
 
     /**
-     * Head to main: the UI's beep, `freq u16` little-endian in Hz, 0 to
-     * stop. The main plays it through the DSP, the speaker's only source.
+     * Head to main: the UI's beep, `freq u16, ms u16` little-endian: the
+     * tone in Hz, 0 to stop, at the head's clock in ms (16 bits). The main
+     * plays it through the DSP, the speaker's only source, keeping the
+     * head's timing whatever the link's delays.
      */
     ID5100_PORT_BEEP = PEER_PORT_TARGET + 3,
 };
