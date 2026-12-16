@@ -153,6 +153,35 @@ void txDiag()
 void status()
 {
     char out[96];
+    uint32_t selN;
+    long long selAt;
+    peerMain_selectChanges(&selN, &selAt);
+    std::snprintf(out, sizeof(out),
+                  "active %c dual %u  selected changed %lu times, last at "
+                  "%lu s\r\n",
+                  (Radio::instance().activeBand() == Band::A) ? 'A' : 'B',
+                  state.dualRx ? 1u : 0u, static_cast<unsigned long>(selN),
+                  static_cast<unsigned long>(selAt / 1000));
+    puts5(out);
+    uint32_t by[SEL_ORIGINS];
+    peerMain_selectOrigins(by);
+    std::snprintf(out, sizeof(out),
+                  "selected by link %lu mic %lu local %lu since power-on\r\n",
+                  static_cast<unsigned long>(by[SEL_LINK]),
+                  static_cast<unsigned long>(by[SEL_MIC]),
+                  static_cast<unsigned long>(by[SEL_LOCAL]));
+    puts5(out);
+    std::snprintf(
+        out, sizeof(out),
+        "tuners: ch %lu vfo %lu mode %u S%u | alt ch %lu vfo %lu mode %u "
+        "S%u\r\n",
+        static_cast<unsigned long>(state.channel.rx_frequency),
+        static_cast<unsigned long>(state.vfo_channel.rx_frequency),
+        state.tuner_mode, state.channel.sqlLevel,
+        static_cast<unsigned long>(state.alt.channel.rx_frequency),
+        static_cast<unsigned long>(state.alt.vfo_channel.rx_frequency),
+        state.alt.tuner_mode, state.alt.channel.sqlLevel);
+    puts5(out);
     const char name[2] = { 'A', 'B' };
     for (int i = 0; i < 2; i++) {
         Receiver &r = Radio::instance().receiver(i == 0 ? Band::A : Band::B);
@@ -166,11 +195,11 @@ void status()
     const uint8_t *e = radio.expanderWord();
     std::snprintf(
         out, sizeof(out),
-        "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s  knob=%d sql=%u\r\n", e[0],
-        e[1], e[2], radio.squelchThreshold(Band::A),
+        "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s  knob=%d/%d sql=%u\r\n",
+        e[0], e[1], e[2], radio.squelchThreshold(Band::A),
         radio.squelchThreshold(Band::B),
-        radio.calibrated() ? "eeprom" : "default", peerMain_sqlKnob(),
-        state.channel.sqlLevel);
+        radio.calibrated() ? "eeprom" : "default", peerMain_sqlKnob(0),
+        peerMain_sqlKnob(1), state.channel.sqlLevel);
     puts5(out);
 
     // Raw inputs: RSSI A/D (AN13 A, AN2 B, 8-bit), P3 (P31 L_SQL, P37 R_SQL,
@@ -814,6 +843,14 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "alt") == 0 && w1) {
+        // Tune the other tuner as the head would: the state, then the peer
+        const uint32_t hz = std::strtoul(w1, nullptr, 0);
+        pthread_mutex_lock(&state_mutex);
+        state.alt.channel.rx_frequency = hz;
+        state.alt.channel.tx_frequency = hz;
+        pthread_mutex_unlock(&state_mutex);
+        puts5("alt ok\r\n");
     } else if (std::strcmp(w0, "txpwr") == 0 && w1) {
         // The power the next CAT key-up uses, mW: High, Mid or Low from it
         Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));

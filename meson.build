@@ -682,6 +682,7 @@ id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/drivers/display',
                    'platform/drivers/chardev'] + peer_inc
 id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_PEER_UI': '',
+                    'CONFIG_UI_TUNERS': '2',
                    'CONFIG_PEER_LINKS': '1'} + peer_def
 # The stock clock: the 9.8304MHz crystal (X1), PLL x2 -> 19.6608MHz
 id5100_head_def += {'HSE_VALUE': '9830400', 'CONFIG_STM32F1_PLL_MUL': '2'}
@@ -710,6 +711,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/platform.c',
                    'platform/targets/ID5100_main/main.cpp',
                    'platform/targets/ID5100_main/peer_main.cpp',
+                   'platform/targets/ID5100_main/tuner_store.c',
                    'platform/targets/ID5100_main/head_relay.cpp',
                    'platform/targets/ID5100_main/console.cpp',
                    'platform/targets/ID5100_main/console_diag.c',
@@ -2007,6 +2009,12 @@ id5100_store_test = executable('id5100_store_test',
                                           'platform/drivers/NVM/M24M02.c'],
                                kwargs  : unit_test_opts)
 
+id5100_tuner_store_test = executable('id5100_tuner_store_test',
+                                     sources : ['tests/unit/id5100_tuner_store.cpp',
+                                                'platform/targets/ID5100_main/tuner_store.c',
+                                                'openrtx/src/core/crc.c'],
+                                     kwargs  : unit_test_opts)
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -2024,6 +2032,7 @@ test('Settings Test',         settings_test)
 test('VFO Test', vfo_test)
 test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
+test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)

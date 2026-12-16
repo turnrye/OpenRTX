@@ -19,6 +19,7 @@
 #include "console.h"
 #include "head_relay.h"
 #include "peer_main.h"
+#include "tuner_store.h"
 #include "store.h"
 #include "power.h"
 #include "Id5100Bus.hpp"
@@ -86,6 +87,7 @@ int main()
     // The radio's own settings and VFO, from the store's radio area
     nvm_init();
     state_init();
+    tunerStore_load();
     state.devStatus = RUNNING;
 
     pthread_mutex_init(&rtxMutex, nullptr);
@@ -104,17 +106,22 @@ int main()
     for (;;) {
         peer_task();
 
-        if (console_relayAsked())
+        // The relay ends in a reset: save the tuners before it
+        if (console_relayAsked()) {
+            tunerStore_task(0);
             headRelay_run();
+        }
 
         console_poll();
         state_task();
+        tunerStore_task(getTick());
 
         // Power key: the head saves its settings, then answers
         if (!poweringOff && power_keyOff()) {
             peer_powerOff();
             poweringOff = true;
         } else if (poweringOff && peer_powerOffDone()) {
+            tunerStore_task(0);
             state_terminate();
             platform_terminate();
         }
