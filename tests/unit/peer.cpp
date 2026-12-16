@@ -214,12 +214,299 @@ TEST_CASE("Peer second tuner crosses, and selecting it swaps both sides",
     REQUIRE(r.u1->value(PEER_RSSI_B) == -90);
 }
 
+/** Most a selection's proposal takes on the line, framed. */
+static constexpr size_t SELECTION_BYTES = 12;
+
 /** Select a UI's other tuner, as the tuner screen does. */
-static void selectOther(state_t &u, pthread_mutex_t &m)
+static void selectOther(UiNode &n, pthread_mutex_t &m)
 {
     pthread_mutex_lock(&m);
-    u.selected ^= 1u;
+    n.selectOtherTuner();
     pthread_mutex_unlock(&m);
+}
+
+/** Run one pass of a UI's sync, as its UI thread does. */
+static void uiPass(UiNode &n, pthread_mutex_t &m)
+{
+    pthread_mutex_lock(&m);
+    n.sync();
+    pthread_mutex_unlock(&m);
+}
+
+/** Tell whether a UI holds the radio's tuners. */
+static bool sameTuners(const state_t &a, const state_t &b)
+{
+    const auto same = [](const channel_t &x, const channel_t &y) {
+        return (x.rx_frequency == y.rx_frequency)
+            && (x.tx_frequency == y.tx_frequency) && (x.sqlLevel == y.sqlLevel)
+            && (x.mode == y.mode) && (x.bandwidth == y.bandwidth);
+    };
+    return (a.selected == b.selected) && (a.tuner_mode == b.tuner_mode)
+        && (a.alt.tuner_mode == b.alt.tuner_mode)
+        && (a.channel_index == b.channel_index)
+        && (a.alt.channel_index == b.alt.channel_index)
+        && same(a.channel, b.channel) && same(a.vfo_channel, b.vfo_channel)
+        && same(a.alt.channel, b.alt.channel)
+        && same(a.alt.vfo_channel, b.alt.vfo_channel);
+}
+
+/** Give the UI's tuners different channels, through the radio. */
+static void twoTuners(Rig &r)
+{
+    r.run(500);
+    pthread_mutex_lock(&r.rm);
+    r.rst.alt.channel.rx_frequency = 430000000;
+    r.rst.alt.vfo_channel.rx_frequency = 430000000;
+    r.rst.alt.channel.sqlLevel = 2;
+    r.rst.alt.channel_index = 3;
+    pthread_mutex_unlock(&r.rm);
+    r.run(300);
+}
+
+TEST_CASE("Peer selection swaps the UI's tuners before the radio answers",
+          "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+    const freq_t a = r.s1.channel.rx_frequency;
+
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    REQUIRE(r.s1.selected == 1);
+    REQUIRE(r.s1.channel.rx_frequency == 430000000);
+    REQUIRE(r.s1.alt.channel.rx_frequency == a);
+    REQUIRE(r.rst.selected == 0);
+
+    r.run(500);
+    REQUIRE(r.rst.selected == 1);
+    REQUIRE(r.rst.channel.rx_frequency == 430000000);
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(sameTuners(r.s2, r.rst));
+}
+
+TEST_CASE("Peer selection survives what the radio changed meanwhile", "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    // The radio's knobs move both squelches just as the UI swaps: what it
+    // sends about them arrives after the UI's swap
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 7;
+    r.rst.alt.channel.sqlLevel = 7;
+    pthread_mutex_unlock(&r.rm);
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    r.run(1000);
+
+    REQUIRE(r.rst.selected == 1);
+    REQUIRE(r.rst.channel.sqlLevel == 7);
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(sameTuners(r.s2, r.rst));
+}
+
+TEST_CASE("Peer selection never shows a tuner with the other's change",
+          "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    // The radio changes the selected tuner's squelch as the UI swaps: on the
+    // UI the change must go to that tuner, now the other one, never show on
+    // the one selected
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 7;
+    pthread_mutex_unlock(&r.rm);
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    for (int i = 0; i < 200; i++) {
+        r.step();
+        REQUIRE(r.s1.channel.sqlLevel == 2);
+    }
+
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(r.s1.alt.channel.sqlLevel == 7);
+}
+
+TEST_CASE("Peer selection survives a change that leaves the tuners alike",
+          "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 2;
+    r.rst.alt.channel.sqlLevel = 7;
+    pthread_mutex_unlock(&r.rm);
+    r.run(300);
+
+    // The selected tuner's squelch becomes the other's just as the UI swaps:
+    // what changed on the radio is no longer a change after its swap
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 7;
+    pthread_mutex_unlock(&r.rm);
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    r.run(1000);
+
+    REQUIRE(r.rst.alt.channel.sqlLevel == 7);
+    REQUIRE(sameTuners(r.s1, r.rst));
+}
+
+/** Run the links for a while, without the UIs' passes. */
+static void linksOnly(Rig &r, const long long ms)
+{
+    for (const long long end = r.now + ms; r.now < end; r.now += STEP_MS) {
+        r.radio->task(r.now);
+        r.u1->task(r.now);
+        r.u2->task(r.now);
+    }
+}
+
+TEST_CASE("Peer selection refused leaves the UI as the radio is", "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    // UI 1 selects twice, quickly, and UI 2 once before hearing of either:
+    // the radio ends where it began, UI 2 swapped its own tuners, and the
+    // radio refuses UI 2's selection, made on a state gone by
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    linksOnly(r, STEP_MS);
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    linksOnly(r, STEP_MS);
+    selectOther(*r.u2, r.m2);
+    uiPass(*r.u2, r.m2);
+
+    // Right after, not only once the radio's periodic resend heals it
+    r.run(600);
+
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(sameTuners(r.s2, r.rst));
+}
+
+TEST_CASE("Peer selection lets a change on its way finish", "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    // A frequency proposed and on the line when the other tuner is selected
+    pthread_mutex_lock(&r.m1);
+    r.s1.channel.rx_frequency = 145500000;
+    pthread_mutex_unlock(&r.m1);
+    uiPass(*r.u1, r.m1);
+    r.step();
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    r.run(1000);
+    REQUIRE(r.rst.alt.channel.rx_frequency == 145500000);
+    REQUIRE(sameTuners(r.s1, r.rst));
+
+    // And the field is not left waiting for an answer: the radio's changes
+    // to it, in the group it was proposed in, still reach the UI
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.rx_frequency = 146000000;
+    pthread_mutex_unlock(&r.rm);
+    r.run(500);
+    REQUIRE(r.s1.channel.rx_frequency == 146000000);
+}
+
+TEST_CASE("Peer selection drops what arrived about the tuners before it",
+          "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    // The radio's change reaches the UI, which swaps before taking it in
+    pthread_mutex_lock(&r.rm);
+    r.rst.channel.sqlLevel = 7;
+    pthread_mutex_unlock(&r.rm);
+    linksOnly(r, 4 * STEP_MS);
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    REQUIRE(r.s1.selected == 1);
+    REQUIRE(r.s1.channel.sqlLevel == 2);
+
+    r.run(1000);
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(r.s1.alt.channel.sqlLevel == 7);
+}
+
+TEST_CASE("Peer selection sends the radio the selection alone", "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+    r.run(1000);
+
+    // What UI 1 sends anyway over a while, then over as long with a swap:
+    // the tuners it swapped must not go as changes of its own
+    size_t from = r.w1.written(1);
+    r.run(300);
+    const size_t idle = r.w1.written(1) - from;
+
+    from = r.w1.written(1);
+    selectOther(*r.u1, r.m1);
+    uiPass(*r.u1, r.m1);
+    r.run(300);
+    const size_t swap = r.w1.written(1) - from;
+
+    INFO("idle " << idle << " bytes, with the swap " << swap);
+    REQUIRE(r.rst.selected == 1);
+    REQUIRE(swap <= idle + SELECTION_BYTES);
+}
+
+TEST_CASE("Peer selection made twice in a row ends where it began", "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+    const state_t before = r.rst;
+
+    for (int i = 0; i < 2; i++) {
+        selectOther(*r.u1, r.m1);
+        uiPass(*r.u1, r.m1);
+        r.run(10);
+    }
+    r.run(1000);
+
+    REQUIRE(sameTuners(r.rst, before));
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(sameTuners(r.s2, r.rst));
+}
+
+TEST_CASE("Peer selections from two UIs at once agree in the end", "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    selectOther(*r.u1, r.m1);
+    selectOther(*r.u2, r.m2);
+    uiPass(*r.u1, r.m1);
+    uiPass(*r.u2, r.m2);
+    r.run(2000);
+
+    REQUIRE(sameTuners(r.s1, r.rst));
+    REQUIRE(sameTuners(r.s2, r.rst));
+}
+
+TEST_CASE("Peer selection waits for the UI's own tuner change to go out",
+          "[peer]")
+{
+    Rig r;
+    twoTuners(r);
+
+    // A frequency typed and the other tuner selected in the same pass
+    pthread_mutex_lock(&r.m1);
+    r.s1.channel.rx_frequency = 145500000;
+    r.u1->selectOtherTuner();
+    r.u1->sync();
+    pthread_mutex_unlock(&r.m1);
+    r.run(1000);
+
+    REQUIRE(r.rst.selected == 1);
+    REQUIRE(r.rst.alt.channel.rx_frequency == 145500000);
+    REQUIRE(r.rst.channel.rx_frequency == 430000000);
+    REQUIRE(sameTuners(r.s1, r.rst));
 }
 
 TEST_CASE("Peer tuners swapped twice come back as they were", "[peer]")
@@ -239,7 +526,7 @@ TEST_CASE("Peer tuners swapped twice come back as they were", "[peer]")
         pthread_mutex_lock(&r.rm);
         r.rst.channel.sqlLevel = static_cast<uint8_t>(3 + i);
         pthread_mutex_unlock(&r.rm);
-        selectOther(r.s1, r.m1);
+        selectOther(*r.u1, r.m1);
         r.run(2000);
         REQUIRE(r.rst.selected == static_cast<uint8_t>((i + 1) & 1));
         REQUIRE(r.s1.channel.rx_frequency == r.rst.channel.rx_frequency);

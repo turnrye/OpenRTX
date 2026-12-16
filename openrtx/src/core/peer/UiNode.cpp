@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <utility>
 
 using namespace peer;
 
@@ -47,12 +48,117 @@ UiNode::UiNode(const struct peerLink *links, const size_t nLinks,
     storeOut(), tmp(), rxGroup(), st(st), origin(0), radioEpoch(0), seq(0),
     storeGen(0), storeSt(0xFF), fullSeen(0), epochKnown(false),
     syncRequest(false)
+#ifdef CONFIG_DUAL_RX
+    ,
+    swapWanted(false)
+#endif
 {
 }
 
 UiNode::~UiNode()
 {
 }
+
+#ifdef CONFIG_DUAL_RX
+/** The groups a tuner swap exchanges, as bits by group. */
+static constexpr uint32_t TUNER_GROUPS =
+    (1u << static_cast<size_t>(Group::Tuning))
+    | (1u << static_cast<size_t>(Group::Channel))
+    | (1u << static_cast<size_t>(Group::Vfo))
+    | (1u << static_cast<size_t>(Group::TuningAlt))
+    | (1u << static_cast<size_t>(Group::ChannelAlt))
+    | (1u << static_cast<size_t>(Group::VfoAlt));
+
+/** The selection, as a field bit of the tuning group. */
+static constexpr uint32_t SELECTED = 1u << Tuning_selected_tag;
+
+static bool isTunerGroup(const Group g)
+{
+    return (TUNER_GROUPS & (1u << static_cast<size_t>(g))) != 0;
+}
+
+void UiNode::selectOtherTuner()
+{
+    pthread_mutex_lock(&mutex);
+    swapWanted = !swapWanted;
+    pthread_mutex_unlock(&mutex);
+}
+
+bool UiNode::selecting() const
+{
+    // From the swap: the selection waits to go, or for the radio's answer
+    const Mirror &m = mirror[static_cast<size_t>(Group::Tuning)];
+    return ((m.proposeFields & SELECTED) != 0)
+        || (m.pending[Tuning_selected_tag] != 0);
+}
+
+/**
+ * Trade the fields of a tuning group that belong to its tuner.
+ *
+ * @param a: one tuner's.
+ * @param b: the other's.
+ */
+static void swapTunerFields(Tuning &a, Tuning &b)
+{
+    std::swap(a.has_tuner_mode, b.has_tuner_mode);
+    std::swap(a.tuner_mode, b.tuner_mode);
+    std::swap(a.has_channel_index, b.has_channel_index);
+    std::swap(a.channel_index, b.channel_index);
+    std::swap(a.has_bank_enabled, b.has_bank_enabled);
+    std::swap(a.bank_enabled, b.bank_enabled);
+    std::swap(a.has_bank, b.has_bank);
+    std::swap(a.bank, b.bank);
+}
+
+/**
+ * Swap the tuners, in the state and in what the radio is known to hold, and
+ * propose the selection. Run after a sync took in what the radio sent and
+ * found what the UI changed: what the radio sent applied to the tuners as
+ * they were. Only when nothing about the tuners waits to be proposed, which
+ * would reach the radio after the selection and apply to the other tuner.
+ *
+ * @return true when swapped.
+ */
+bool UiNode::swapTuners()
+{
+    for (size_t g = 0; g < GROUP_COUNT; g++) {
+        if (isTunerGroup(static_cast<Group>(g))
+            && (mirror[g].proposeFields != 0))
+            return false;
+    }
+
+    state_swapTuner(&st);
+
+    // What the state now encodes to, without encoding it
+    Mirror &tuning = mirror[static_cast<size_t>(Group::Tuning)];
+    Mirror &tuningAlt = mirror[static_cast<size_t>(Group::TuningAlt)];
+    Mirror &channel = mirror[static_cast<size_t>(Group::Channel)];
+    Mirror &channelAlt = mirror[static_cast<size_t>(Group::ChannelAlt)];
+    Mirror &vfo = mirror[static_cast<size_t>(Group::Vfo)];
+    Mirror &vfoAlt = mirror[static_cast<size_t>(Group::VfoAlt)];
+    swapTunerFields(tuning.shadow.tuning, tuningAlt.shadow.tuning);
+    swapTunerFields(tuning.seen.tuning, tuningAlt.seen.tuning);
+    std::swap(channel.shadow, channelAlt.shadow);
+    std::swap(channel.seen, channelAlt.seen);
+    std::swap(vfo.shadow, vfoAlt.shadow);
+    std::swap(vfo.seen, vfoAlt.seen);
+    for (Tuning *t : { &tuning.shadow.tuning, &tuning.seen.tuning }) {
+        t->has_selected = true;
+        t->selected = st.selected;
+    }
+
+    // Proposals still unanswered reached the radio before this one, and
+    // applied to the tuners as they were: the tuners the radio sends back
+    // whole after its swap hold them
+    for (size_t g = 0; g < GROUP_COUNT; g++) {
+        if (isTunerGroup(static_cast<Group>(g)))
+            mirror[g].pending.fill(0);
+    }
+
+    tuning.proposeFields |= SELECTED;
+    return true;
+}
+#endif
 
 void UiNode::sync()
 {
@@ -89,6 +195,11 @@ void UiNode::sync()
         groupEncode(grp, st, m.seen);
         m.seenSynced = isSynced;
     }
+
+#ifdef CONFIG_DUAL_RX
+    if (swapWanted && isSynced && swapTuners())
+        swapWanted = false;
+#endif
 
     pthread_mutex_unlock(&mutex);
 }
@@ -205,6 +316,13 @@ void UiNode::take(const Group g, const GroupData &fields, const uint32_t from,
     uint32_t keep = m.proposeFields;
 
     tmp = fields;
+#ifdef CONFIG_DUAL_RX
+    // Until the radio answers this UI's selection, what it sends about the
+    // tuners is about them before its swap: the tuners it sends whole after
+    // the answer replace it. The answer itself is the selection's echo.
+    if (isTunerGroup(g) && selecting())
+        groupClear(g, tmp, (g == Group::Tuning) ? ~SELECTED : 0xFFFFFFFFu);
+#endif
     const uint32_t present = groupFields(g, tmp);
     for (uint32_t f = 0; f < 32; f++) {
         if (((present & (1u << f)) == 0) || (m.pending[f] == 0))
@@ -236,6 +354,18 @@ void UiNode::onRefused(const StateMsg &msg)
 
     // The FULL that follows brings the radio's values for these fields
     Mirror &m = mirror[static_cast<size_t>(g)];
+#ifdef CONFIG_DUAL_RX
+    // A refused selection: this UI swapped its tuners and the radio did not.
+    // Ask for every tuner whole, by claiming to hold none.
+    if ((g == Group::Tuning) && (m.pending[Tuning_selected_tag] != 0)
+        && (m.pending[Tuning_selected_tag] <= msg.seq)) {
+        for (size_t i = 0; i < GROUP_COUNT; i++) {
+            if (isTunerGroup(static_cast<Group>(i)))
+                mirror[i].version = 0;
+        }
+        syncRequest = true;
+    }
+#endif
     for (uint32_t &p : m.pending) {
         if ((p != 0) && (p <= msg.seq))
             p = 0;

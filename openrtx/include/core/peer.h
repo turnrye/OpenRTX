@@ -7,6 +7,7 @@
 #ifndef PEER_H
 #define PEER_H
 
+#include "hwconfig.h"
 #include "core/datetime.h"
 #include "interfaces/chardev.h"
 #include <pthread.h>
@@ -170,6 +171,15 @@ bool peer_synced(void);
  * UI has run, holding state_mutex.
  */
 void peer_uiSync(void);
+
+#ifdef CONFIG_DUAL_RX
+/**
+ * UI: select the other tuner. The next peer_uiSync() swaps the tuners in the
+ * state, so the screen shows it at once, and the radio follows. Called by
+ * the UI thread, holding state_mutex.
+ */
+void peer_selectOtherTuner(void);
+#endif
 
 /**
  * Get a value: on a UI, the radio's latest reading; on the radio, the
