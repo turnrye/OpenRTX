@@ -84,6 +84,9 @@ static uint16_t currentBeepDuration = 0;
 static uint8_t beepSeriesIndex = 0;
 static bool delayBeepUntilTick = false;
 
+/// Beep durations count ticks of the UI thread, which runs at 40 Hz
+#define BEEP_TICK_MS 25
+
 static pathId vpAudioPath;
 static long long vpStartTime;
 
@@ -285,13 +288,17 @@ static bool beep_tick()
 {
     if (currentBeepDuration > 0) {
         if (delayBeepUntilTick) {
+#ifndef CONFIG_BEEP_TIMED
             platform_beepStart(beepSeriesBuffer[beepSeriesIndex].freq);
+#endif
             delayBeepUntilTick = false;
         }
 
         currentBeepDuration--;
         if (currentBeepDuration == 0) {
+#ifndef CONFIG_BEEP_TIMED
             platform_beepStop();
+#endif
 
             // see if there are any more in the series to play.
             if ((beepSeriesBuffer[beepSeriesIndex + 1].freq != 0)
@@ -299,7 +306,9 @@ static bool beep_tick()
                 beepSeriesIndex++;
                 currentBeepDuration =
                     beepSeriesBuffer[beepSeriesIndex].duration;
+#ifndef CONFIG_BEEP_TIMED
                 platform_beepStart(beepSeriesBuffer[beepSeriesIndex].freq);
+#endif
             } else {
                 // Clear all variables for beep management
                 beep_flush();
@@ -625,7 +634,11 @@ void vp_beep(uint16_t freq, uint16_t duration)
     beepSeriesBuffer[1].duration = 0;
     currentBeepDuration = duration;
     beepSeriesIndex = 0;
+#ifdef CONFIG_BEEP_TIMED
+    platform_beepTimed(freq, getTick(), duration * BEEP_TICK_MS);
+#else
     platform_beepStart(freq);
+#endif
     enableSpkOutput();
 }
 
@@ -651,4 +664,17 @@ void vp_beepSeries(const uint16_t *beepSeries)
     currentBeepDuration = beepSeriesBuffer[0].duration;
     beepSeriesIndex = 0;
     delayBeepUntilTick = true;
+
+#ifdef CONFIG_BEEP_TIMED
+    // The whole series at once, back to back, from the next tick
+    long long at = getTick() + BEEP_TICK_MS;
+    for (size_t i = 0;
+         (i < BEEP_SEQ_BUF_SIZE) && (beepSeriesBuffer[i].freq != 0)
+         && (beepSeriesBuffer[i].duration != 0);
+         i++) {
+        const uint16_t ms = beepSeriesBuffer[i].duration * BEEP_TICK_MS;
+        platform_beepTimed(beepSeriesBuffer[i].freq, at, ms);
+        at += ms;
+    }
+#endif
 }
