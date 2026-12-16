@@ -68,11 +68,21 @@ void SystemInit(void)
         return;
     }
 
-    /* Prefetch on, two wait states: what the stock firmware uses */
-    FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_1;
+    /*
+     * Prefetch on, and the fewest flash wait states for the clock: none up to
+     * 24MHz, one to 48MHz, two above (RM0008 Rev 21, 3.3.3, FLASH_ACR
+     * LATENCY, p. 60). The stock ID-5100 head sets two at 19.66MHz, which
+     * runs code from flash at a third of the speed between prefetches.
+     */
+    uint32_t sysclk = HSE_VALUE * CONFIG_STM32F1_PLL_MUL;
+    uint32_t latency = FLASH_ACR_LATENCY_1;
+    if (sysclk <= 24000000U)
+        latency = 0;
+    else if (sysclk <= 48000000U)
+        latency = FLASH_ACR_LATENCY_0;
+    FLASH->ACR = FLASH_ACR_PRFTBE | latency;
 
     /* ADC clock must stay below 14MHz */
-    uint32_t sysclk = HSE_VALUE * CONFIG_STM32F1_PLL_MUL;
     uint32_t adcpre = RCC_CFGR_ADCPRE_DIV2;
     if (sysclk / 2 > 14000000U)
         adcpre = RCC_CFGR_ADCPRE_DIV4;
