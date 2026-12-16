@@ -123,11 +123,11 @@ keyboard_t kbd_getKeys()
 
     /* The touch strip below the LCD, the printed soft keys: keys, held while
      * touched. MENU and HOME are the green and red keys of other radios,
-     * QUICK opens the macro menu; DR has no role yet. */
+     * QUICK opens the macro menu; DR selects the other tuner. */
     static const keyboard_t zoneKeys[STRIP_ZONES] = {
         KEY_ENTER, // MENU
         KEY_ESC,   // HOME
-        0,         // DR
+        KEY_F2,    // DR: the other tuner
         KEY_MONI,  // QUICK
     };
     int8_t zone = touchId5100_stripZone();
