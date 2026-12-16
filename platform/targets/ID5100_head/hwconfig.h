@@ -93,6 +93,10 @@ extern const struct Adc adc1;
 /* Settings > Restart into Loader: the main unit restarts into Icom's loader */
 #define CONFIG_BOOTLOADER_ENTRY
 
+/* The beeps play on the main unit: timed, so the link's delays and the UI
+ * loop's pace do not change their length */
+#define CONFIG_BEEP_TIMED
+
 /* The rtx thread runs core/peer, nanopb's decoding included */
 #define RTX_THREAD_STKSIZE 2048
 

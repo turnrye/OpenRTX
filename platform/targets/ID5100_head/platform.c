@@ -6,6 +6,7 @@
 
 #include <drivers/ADC/adc_stm32.h>
 #include <drivers/backlight/backlight.h>
+#include <interfaces/delays.h>
 #include <interfaces/platform.h>
 #include <interfaces/nvmem.h>
 #include <peripherals/gpio.h>
@@ -236,21 +237,30 @@ void platform_ledOff(led_t led)
     (void)led;
 }
 
-/** The beep, played by the main unit: the head has no audio of its own */
-static void beep(uint16_t freq)
+/** A tone change, played by the main unit: the head has no audio of its
+ *  own. With the head's time: the main keeps the timing, not the link's */
+static void beep(uint16_t freq, long long at)
 {
-    const uint8_t payload[2] = { (uint8_t)freq, (uint8_t)(freq >> 8) };
+    const uint16_t t = (uint16_t)at;
+    const uint8_t payload[4] = { (uint8_t)freq, (uint8_t)(freq >> 8),
+                                 (uint8_t)t, (uint8_t)(t >> 8) };
     peer_sendTarget(ID5100_PORT_BEEP, payload, sizeof(payload));
 }
 
 void platform_beepStart(uint16_t freq)
 {
-    beep(freq);
+    beep(freq, getTick());
 }
 
 void platform_beepStop()
 {
-    beep(0);
+    beep(0, getTick());
+}
+
+void platform_beepTimed(uint16_t freq, long long start, uint16_t ms)
+{
+    beep(freq, start);
+    beep(0, start + ms);
 }
 
 datetime_t platform_getCurrentTime()
