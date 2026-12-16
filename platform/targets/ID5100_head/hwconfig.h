@@ -83,6 +83,9 @@ extern const struct Adc adc1;
 /* Battery: head is bus-powered from the body, no battery gauge. */
 #define CONFIG_BAT_NONE
 
+/* Two receivers: a second tuner, receiving beside the selected one */
+#define CONFIG_DUAL_RX
+
 /* TX powers: Low, Mid and High as stock (service manual p.1-2, versions
  * other than TPE), the levels the main unit's calibration carries */
 #define CONFIG_TX_POWER_STEPS_MW 5000, 15000, 50000

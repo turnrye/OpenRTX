@@ -3,14 +3,22 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Audio paths of the ID-5100 main unit, FM only: the receive path is
- * receiver A's analog chain, gated by the SUB's L_AFMUTE. The microphone
- * path needs no switching in FM.
+ * Audio paths of the ID-5100 main unit, FM only: the receive path is the
+ * analog chain of the receiver the rtx drives (the selected tuner's), gated
+ * by the SUB's AF mute for its band. The microphone path needs no switching
+ * in FM.
  */
 #include "interfaces/audio.h"
 #include "Id5100Radio.hpp"
 
 using namespace id5100;
+
+/** The receiver the rtx drives: the selected tuner's. */
+static Receiver &rtxReceiver()
+{
+    Radio &radio = Radio::instance();
+    return radio.receiver(radio.activeBand());
+}
 
 void audio_init()
 {
@@ -23,13 +31,13 @@ void audio_terminate()
 void audio_connect(const enum AudioSource source, const enum AudioSink sink)
 {
     if (source == SOURCE_RTX && sink == SINK_SPK)
-        Radio::instance().receiver(Band::A).setAudio(true);
+        rtxReceiver().setAudio(true);
 }
 
 void audio_disconnect(const enum AudioSource source, const enum AudioSink sink)
 {
     if (source == SOURCE_RTX && sink == SINK_SPK)
-        Radio::instance().receiver(Band::A).setAudio(false);
+        rtxReceiver().setAudio(false);
 }
 
 bool audio_checkPathCompatibility(const enum AudioSource p1Source,

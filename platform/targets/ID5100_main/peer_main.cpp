@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "peer_main.h"
+#include "interfaces/delays.h"
 #include "chardev_rx610.h"
 #include "console.h"
 #include "dsp_host.h"
@@ -26,6 +27,7 @@
 #include "Id5100Radio.hpp"
 #include "Id5100Sub.hpp"
 #include "dtmf_ID5100.h"
+#include "radio_ID5100.h"
 extern "C" {
 #include "peripherals/rtc.h"
 }
@@ -35,6 +37,12 @@ using namespace id5100;
 static constexpr uint32_t LINK_RATE = 3840;  // 38400 baud, 8N1
 static constexpr long long READINGS_MS = 50; // values go at most every 100 ms
 static constexpr long long TIME_MS = 1000;
+
+/// A configure from the link's proposals, not a local one
+static bool linkConfigure;
+
+/// The last tick the mic's F2, which selects the other tuner, was held
+static long long micF2At = -1;
 
 static const struct chardevRx610Cfg headCfg = { LINK_SCI, SCI_BRR_38400,
                                                 SCI_SEMR_38400 };
@@ -112,30 +120,72 @@ static void sendDtmf(const bool transmitting, const long long now)
     }
 }
 
-/// The band A [SQL] knob, as the head last sent it; -1 before the first
+/// The [SQL] knobs of bands A and B, as the head last sent them; -1 before
+/// the first
 static volatile int sqlKnob = -1;
+static volatile int sqlKnobB = -1;
 
 /**
- * The band A [SQL] knob sets the squelch OpenRTX runs, the channel's
- * S-level, as the knob sets the squelch on the stock radio. Applied here,
- * on the peer thread with no lock held, and only when the knob moved by
- * more than its noise, so a squelch set from the menu stays until then.
+ * Each band's [SQL] knob sets the squelch of the tuner on that band, the
+ * S-level OpenRTX runs, as the knob sets its band's squelch on the stock
+ * radio: the selected tuner's in the channel, the other's in the second
+ * tuner. Applied here, on the peer thread with no lock held, and only when
+ * the knob moved by more than its noise, so a squelch set from the menu
+ * stays until then.
  */
 static void applySqlKnob()
 {
     static constexpr int KNOB_DEADBAND = 6;
-    static int applied = -1000;
+    static int applied[2] = { -1000, -1000 };
 
-    const int knob = sqlKnob;
-    if ((knob < 0) || (std::abs(knob - applied) < KNOB_DEADBAND))
+    for (uint8_t band = 0; band < 2; band++) {
+        const int knob = (band != 0) ? sqlKnobB : sqlKnob;
+        if ((knob < 0) || (std::abs(knob - applied[band]) < KNOB_DEADBAND))
+            continue;
+
+        applied[band] = knob;
+        const uint8_t level =
+            static_cast<uint8_t>((knob * SLEVEL_MAX + 127) / 255);
+
+        pthread_mutex_lock(&state_mutex);
+        if (band == (state.selected & 1u))
+            state.channel.sqlLevel = level;
+        else
+            state.alt.channel.sqlLevel = level;
+        pthread_mutex_unlock(&state_mutex);
+    }
+}
+
+/// The other tuner's receiver squelch, open or closed
+static bool monOpen;
+
+/**
+ * The other tuner's squelch, as OpMode_FM runs the rtx's: open above the
+ * S-level its squelch sets, with 1 dB of hysteresis either side, and its
+ * audio on only while open.
+ */
+static void runMonitorSquelch()
+{
+    Radio &radio = Radio::instance();
+    Receiver &mon = radio.receiver((radio.activeBand() == Band::A) ? Band::B :
+                                                                     Band::A);
+    if (!mon.enabled()) {
+        monOpen = false;
         return;
+    }
 
-    applied = knob;
-    const uint8_t level = static_cast<uint8_t>((knob * SLEVEL_MAX + 127) / 255);
+    const rssi_t squelch = sLevelToRssi(state.alt.channel.sqlLevel);
+    const int rssi = mon.rssi();
+    bool open = monOpen;
+    if (!monOpen && (rssi > (squelch + 1)))
+        open = true;
+    if (monOpen && (rssi < (squelch - 1)))
+        open = false;
 
-    pthread_mutex_lock(&state_mutex);
-    state.channel.sqlLevel = level;
-    pthread_mutex_unlock(&state_mutex);
+    if (open != monOpen) {
+        monOpen = open;
+        mon.setAudio(open);
+    }
 }
 
 /**
@@ -147,8 +197,11 @@ static void poll(long long now)
     static long long readingsAt;
 
     applySqlKnob();
+    runMonitorSquelch();
 
     const bool transmitting = Radio::instance().transmitting();
+    if (micKeys_held(MIC_F2))
+        micF2At = now;
     peer_setKeys(0, micKeys(transmitting));
     sendDtmf(transmitting, now);
 
@@ -163,6 +216,12 @@ static void poll(long long now)
         peer_setValue(PEER_MIC_LEVEL, platform_getMicLevel());
         peer_setValue(PEER_PTT, platform_getPttStatus());
         peer_setValue(PEER_VOLUME, state.volume);
+
+        Radio &radio = Radio::instance();
+        Receiver &mon =
+            radio.receiver((radio.activeBand() == Band::A) ? Band::B : Band::A);
+        peer_setValue(PEER_RSSI_B, mon.enabled() ? mon.rssi() : -127);
+        peer_setValue(PEER_SQUELCH_B, mon.enabled() && monOpen);
         readingsAt = now;
     }
 
@@ -192,6 +251,7 @@ static void onValue(enum peerValue value, int32_t v)
             break;
         case PEER_KNOB_SQL_B:
             radio.receiver(Band::B).setSquelchLevel(knob);
+            sqlKnobB = knob;
             break;
         default:
             break;
@@ -238,13 +298,95 @@ static const struct peerStoreOps storeOps = {
     store_cpsRead, store_cpsWrite, areaRead, areaWrite, store_state, store_gen,
 };
 
+/** The link's configure: the state changed by the link's proposals. */
+static void onConfigure()
+{
+    linkConfigure = true;
+    peerMain_configure();
+    linkConfigure = false;
+}
+
 static const struct peerTarget target = {
-    poll, onValue, onSetTime, onFrame, peerMain_configure, &storeOps,
+    poll, onValue, onSetTime, onFrame, onConfigure, &storeOps,
 };
+
+/// Changes of the selected tuner since boot, for the console's st.
+static uint8_t lastSelected;
+static uint32_t selectChanges;
+static long long selectChangedAt;
+
+/**
+ * Where the changes of the selected tuner came from, as far as the main can
+ * tell, kept across a reset as relayStats is: a proposal over the link, one
+ * within MIC_F2_MS of the mic's F2 (or the console's micforce), and a local
+ * configure (the console, CAT).
+ */
+struct SelectOrigins {
+    uint32_t magic;
+    uint32_t count[SEL_ORIGINS];
+};
+
+static constexpr uint32_t SELECT_MAGIC = 0x53454C4F; // "SELO"
+static constexpr long long MIC_F2_MS = 2000;
+static SelectOrigins selectOrigins __attribute__((section(".noinit")));
+
+void peerMain_selectChanges(uint32_t *count, long long *at)
+{
+    *count = selectChanges;
+    *at = selectChangedAt;
+}
+
+void peerMain_selectOrigins(uint32_t count[SEL_ORIGINS])
+{
+    for (unsigned i = 0; i < SEL_ORIGINS; i++)
+        count[i] = selectOrigins.count[i];
+}
+
+/** Count a change of the selected tuner by where it came from. */
+static void countSelect(const long long now)
+{
+    unsigned origin = SEL_LOCAL;
+    if (linkConfigure)
+        origin = ((micF2At >= 0) && ((now - micF2At) < MIC_F2_MS)) ? SEL_MIC :
+                                                                     SEL_LINK;
+
+    selectOrigins.count[origin]++;
+}
+
+/**
+ * The receivers: the selected tuner's to the rtx, the other one receiving
+ * the other tuner's channel on its own, with the squelch its own [SQL] knob
+ * sets, or off in the single-tuner mode.
+ */
+static void configureReceivers()
+{
+    const uint8_t sel = state.selected & 1u;
+    if (sel != lastSelected) {
+        selectChanges++;
+        selectChangedAt = getTick();
+        countSelect(selectChangedAt);
+        lastSelected = sel;
+    }
+    radioId5100_select(sel);
+
+    Receiver &mon = Radio::instance().receiver((sel != 0) ? Band::A : Band::B);
+    const channel_t &ch = state.alt.channel;
+    if (!state.dualRx || !mon.tune(ch.rx_frequency)) {
+        mon.disable();
+        return;
+    }
+
+    // Muted until its squelch opens (runMonitorSquelch())
+    mon.setBandwidth(ch.bandwidth == BW_12_5);
+    mon.useHardwareSquelch(false);
+    monOpen = false;
+    mon.setAudio(false);
+}
 
 void peerMain_configure()
 {
     pthread_mutex_lock(rtxMutex);
+    configureReceivers();
     state_rtxConfig(&cfg);
 
 #ifdef CONFIG_ID5100_TX
@@ -264,14 +406,21 @@ void peerMain_configure()
     rtx_configure(&cfg);
 }
 
-int peerMain_sqlKnob()
+int peerMain_sqlKnob(uint8_t band)
 {
-    return sqlKnob;
+    return (band != 0) ? sqlKnobB : sqlKnob;
 }
 
 int peerMain_init(pthread_mutex_t *mutex)
 {
     rtxMutex = mutex;
+
+    // The store's restore of the selected tuner is not a change
+    lastSelected = state.selected & 1u;
+    if (selectOrigins.magic != SELECT_MAGIC) {
+        std::memset(&selectOrigins, 0, sizeof(selectOrigins));
+        selectOrigins.magic = SELECT_MAGIC;
+    }
     chardev_init(&headDev);
 
     return peer_init(links, sizeof(links) / sizeof(links[0]), &target);

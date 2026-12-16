@@ -35,6 +35,9 @@ void rtcI2c_init();
 /* A mobile radio on a DC supply */
 #define CONFIG_BAT_NONE
 
+/* Two receivers: a second tuner, receiving beside the selected one */
+#define CONFIG_DUAL_RX
+
 /* Head link (SCI1, P25/P26) and the [DATA] update port (SCI5, PC6/PC7) run
  * at 38400 8N1.
  *
