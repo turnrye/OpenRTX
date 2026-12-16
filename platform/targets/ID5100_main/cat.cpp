@@ -15,7 +15,8 @@
  * Commands (the bench-useful subset; TX answers "?" unless built with
  * CONFIG_ID5100_TX):
  *
- *   FA<hz>       receiver A, 9 digits in Hz; FA000146520 sets 146.52 MHz
+ *   FA<hz>       the rtx receiver (the selected tuner's), 9 digits in Hz;
+ *                FA000146520 sets 146.52 MHz
  *   FB<hz>       TX frequency, 9 digits in Hz, as VFO-B is in split
  *   MD<d>        4 = FM wide, B = FM narrow; other modes are refused
  *   SQ0<pct>     squelch, 000-100 percent of the knob's range
@@ -26,7 +27,7 @@
  *   ID           answers ID0999;
  *   AI           auto information, answers AI0;
  *   PS           power switch, answers PS1;
- *   IF           the information record of receiver A
+ *   IF           the information record of the rtx receiver
  */
 
 #include "cat.h"
@@ -76,18 +77,22 @@ void answerFreq(const char *cmd, uint32_t hz)
     (void)n;
 }
 
+/// The receiver the rtx drives, the selected tuner's: CAT acts on it.
+id5100::Receiver &rtxReceiver()
+{
+    id5100::Radio &radio = id5100::Radio::instance();
+    return radio.receiver(radio.activeBand());
+}
+
 /// The TX frequency the CAT layer holds (FB), used only by TX.
 uint32_t catTxFreq = 0;
 
-/// FA/FB: a read answers the frequency, a set tunes receiver A (FA) or
+/// FA/FB: a read answers the frequency, a set tunes the rtx receiver (FA) or
 /// stores the TX frequency (FB).
 bool cmdF(char *args, size_t len, bool bandB)
 {
     if (len == 0) {
-        uint32_t hz =
-            bandB ?
-                catTxFreq :
-                id5100::Radio::instance().receiver(id5100::Band::A).frequency();
+        uint32_t hz = bandB ? catTxFreq : rtxReceiver().frequency();
         answerFreq(bandB ? "FB" : "FA", hz);
         return true;
     }
@@ -100,7 +105,7 @@ bool cmdF(char *args, size_t len, bool bandB)
     if (bandB) {
         catTxFreq = hz;
     } else {
-        id5100::Radio::instance().receiver(id5100::Band::A).tune(hz);
+        rtxReceiver().tune(hz);
     }
     return true;
 }
@@ -108,7 +113,7 @@ bool cmdF(char *args, size_t len, bool bandB)
 /// MD: 4 = FM wide, B = FM narrow; the only mode the radio has.
 bool cmdMD(char *args, size_t len)
 {
-    id5100::Receiver &a = id5100::Radio::instance().receiver(id5100::Band::A);
+    id5100::Receiver &a = rtxReceiver();
 
     if (len == 0) {
         char out[8];
@@ -129,7 +134,7 @@ bool cmdMD(char *args, size_t len)
 /// SQ0<000-100>: the squelch knob as a percentage of its range.
 bool cmdSQ(char *args, size_t len)
 {
-    id5100::Receiver &a = id5100::Radio::instance().receiver(id5100::Band::A);
+    id5100::Receiver &a = rtxReceiver();
 
     if ((len == 3) && (args[0] == '0')) {
         bool ok;
@@ -168,8 +173,7 @@ bool cmdSM(char *args, size_t len)
 
     char out[16];
     snprintf(out, sizeof(out), "SM0%03lu;",
-             static_cast<unsigned long>(smeterOf(
-                 id5100::Radio::instance().receiver(id5100::Band::A).rssi())));
+             static_cast<unsigned long>(smeterOf(rtxReceiver().rssi())));
     puts5(out);
     return true;
 }
@@ -262,7 +266,7 @@ bool cmdIF(char *args, size_t len)
     if (len != 0)
         return false;
 
-    id5100::Receiver &a = id5100::Radio::instance().receiver(id5100::Band::A);
+    id5100::Receiver &a = rtxReceiver();
     char out[48];
     // Memory number (000), frequency, clarifier, mode, VFO, tone, fixed,
     // repeater shift

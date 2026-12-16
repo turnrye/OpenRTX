@@ -13,15 +13,20 @@
 /*
  * The record, little-endian, at the start of its partition (nvmem_ID5100.c):
  * tag "T2", the layout, selected, dual RX, the other tuner's mode, bank
- * enabled, channel index u16, bank u16, its channel and its VFO (each
- * CHANNEL_LEN bytes, below), then CRC-16/CCITT-FALSE over all before it.
+ * enabled, channel index u16, bank u16, its channel and its VFO, then the
+ * selected tuner's channel (each CHANNEL_LEN bytes, below), then
+ * CRC-16/CCITT-FALSE over all before it.
+ *
+ * The selected tuner's channel is also the VFO vfo.c saves, but on its own
+ * schedule: kept here as well, both tuners come back from one write, and a
+ * restart between the two saves cannot pair one tuner with itself.
  */
 enum {
     PARTITION = 4,
-    LAYOUT = 1,
+    LAYOUT = 2,
     CHANNEL_LEN = 20,
     HEAD_LEN = 11,
-    RECORD_LEN = HEAD_LEN + 2 * CHANNEL_LEN + 2,
+    RECORD_LEN = HEAD_LEN + 3 * CHANNEL_LEN + 2,
     SAVE_AFTER_MS = 3000,
 };
 
@@ -97,6 +102,7 @@ static void encode(uint8_t *r)
     put16(&r[9], state.alt.bank);
     putChannel(&r[HEAD_LEN], &state.alt.channel);
     putChannel(&r[HEAD_LEN + CHANNEL_LEN], &state.alt.vfo_channel);
+    putChannel(&r[HEAD_LEN + 2 * CHANNEL_LEN], &state.channel);
     put16(&r[RECORD_LEN - 2], crc_ccittFalse(r, RECORD_LEN - 2));
 }
 
@@ -118,6 +124,9 @@ void tunerStore_load()
     state.alt.bank = get16(&r[9]);
     getChannel(&r[HEAD_LEN], &state.alt.channel);
     getChannel(&r[HEAD_LEN + CHANNEL_LEN], &state.alt.vfo_channel);
+    getChannel(&r[HEAD_LEN + 2 * CHANNEL_LEN], &state.channel);
+    if (state.tuner_mode == VFO)
+        getChannel(&r[HEAD_LEN + 2 * CHANNEL_LEN], &state.vfo_channel);
     pthread_mutex_unlock(&state_mutex);
 
     memcpy(saved, r, sizeof(saved));

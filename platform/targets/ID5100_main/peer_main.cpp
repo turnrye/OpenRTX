@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "peer_main.h"
+#include "interfaces/delays.h"
 #include "chardev_rx610.h"
 #include "console.h"
 #include "dsp_host.h"
@@ -254,6 +255,17 @@ static const struct peerTarget target = {
     poll, onValue, onSetTime, onFrame, peerMain_configure, &storeOps,
 };
 
+/// Changes of the selected tuner since power-on, for the console's st.
+static uint8_t lastSelected;
+static uint32_t selectChanges;
+static long long selectChangedAt;
+
+void peerMain_selectChanges(uint32_t *count, long long *at)
+{
+    *count = selectChanges;
+    *at = selectChangedAt;
+}
+
 /**
  * The receivers: the selected tuner's to the rtx, the other one receiving
  * the other tuner's channel on its own, with the noise squelch its own
@@ -262,6 +274,11 @@ static const struct peerTarget target = {
 static void configureReceivers()
 {
     const uint8_t sel = state.selected & 1u;
+    if (sel != lastSelected) {
+        selectChanges++;
+        selectChangedAt = getTick();
+        lastSelected = sel;
+    }
     radioId5100_select(sel);
 
     Receiver &mon = Radio::instance().receiver((sel != 0) ? Band::A : Band::B);

@@ -749,7 +749,28 @@ def dual_checks(console, gdb):
     gdb.key(KEY_F2)
     gdb.wait_polls(60)
     st = console.cmd("st").replace("\r\n", " | ")
-    check("F2 again gives the rtx receiver A back", gdb.num("state.selected") == 0 and "active A" in st)
+    note(f"after F2 again: head selected {gdb.value('state.selected')}, channel "
+         f"{gdb.value('state.channel.rx_frequency')}, alt {gdb.value('state.alt.channel.rx_frequency')}; "
+         f"main st: {st}")
+    check("F2 again gives the rtx receiver A back, each tuner on its own channel",
+          gdb.num("state.selected") == 0 and "active A" in st and f"A {a0} " in st
+          and "B 433500000 " in st)
+
+    # The other tuner changed on the main side reaches the head, and a swap then uses it
+    console.cmd("alt 435000000")
+    gdb.wait_polls(60)
+    note(f"main set the other tuner to 435 MHz: head alt {gdb.value('state.alt.channel.rx_frequency')}")
+    check("the main's change to the other tuner reaches the head",
+          gdb.num("state.alt.channel.rx_frequency") == 435000000)
+    gdb.key(KEY_F2)
+    gdb.wait_polls(60)
+    st = console.cmd("st").replace("\r\n", " | ")
+    note(f"after F2: head channel {gdb.value('state.channel.rx_frequency')}, "
+         f"alt {gdb.value('state.alt.channel.rx_frequency')}; main st: {st}")
+    check("F2 then moves the rtx to it", "active B" in st and "B 435000000 " in st
+          and f"A {a0} " in st)
+    gdb.key(KEY_F2)
+    gdb.wait_polls(60)
 
 
 def radio_checks(sys_, console, gdb):

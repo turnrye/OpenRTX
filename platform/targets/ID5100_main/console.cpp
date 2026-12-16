@@ -153,9 +153,26 @@ void txDiag()
 void status()
 {
     char out[96];
-    std::snprintf(out, sizeof(out), "active %c dual %u\r\n",
+    uint32_t selN;
+    long long selAt;
+    peerMain_selectChanges(&selN, &selAt);
+    std::snprintf(out, sizeof(out),
+                  "active %c dual %u  selected changed %lu times, last at "
+                  "%lu s\r\n",
                   (Radio::instance().activeBand() == Band::A) ? 'A' : 'B',
-                  state.dualRx ? 1u : 0u);
+                  state.dualRx ? 1u : 0u, static_cast<unsigned long>(selN),
+                  static_cast<unsigned long>(selAt / 1000));
+    puts5(out);
+    std::snprintf(
+        out, sizeof(out),
+        "tuners: ch %lu vfo %lu mode %u | alt ch %lu vfo %lu mode "
+        "%u\r\n",
+        static_cast<unsigned long>(state.channel.rx_frequency),
+        static_cast<unsigned long>(state.vfo_channel.rx_frequency),
+        state.tuner_mode,
+        static_cast<unsigned long>(state.alt.channel.rx_frequency),
+        static_cast<unsigned long>(state.alt.vfo_channel.rx_frequency),
+        state.alt.tuner_mode);
     puts5(out);
     const char name[2] = { 'A', 'B' };
     for (int i = 0; i < 2; i++) {
@@ -818,6 +835,14 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "alt") == 0 && w1) {
+        // Tune the other tuner as the head would: the state, then the peer
+        const uint32_t hz = std::strtoul(w1, nullptr, 0);
+        pthread_mutex_lock(&state_mutex);
+        state.alt.channel.rx_frequency = hz;
+        state.alt.channel.tx_frequency = hz;
+        pthread_mutex_unlock(&state_mutex);
+        puts5("alt ok\r\n");
     } else if (std::strcmp(w0, "txpwr") == 0 && w1) {
         // The power the next CAT key-up uses, mW: High, Mid or Low from it
         Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));
