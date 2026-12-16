@@ -81,6 +81,11 @@ static int ctcssIndex(uint16_t deciHz)
     return -1;
 }
 
+uint16_t ctcss_toneAt(uint8_t idx)
+{
+    return (idx < 50) ? CTCSS_TONES[idx] : 0;
+}
+
 void ctcss_txStart(uint16_t deciHz)
 {
     uint32_t hz = deciHz / 10;

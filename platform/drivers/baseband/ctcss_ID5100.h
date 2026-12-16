@@ -47,6 +47,15 @@ void ctcss_rxStop();
  */
 bool ctcss_rxTone(uint16_t deciHz);
 
+/**
+ * A CTCSS tone by its number in the 50-tone list, 0 = 67.0 Hz to 49 =
+ * 254.1 Hz, the numbering CAT's CN command uses.
+ *
+ * @param idx: tone number.
+ * @return the tone in deci-Hz, 0 for a number out of the list.
+ */
+uint16_t ctcss_toneAt(uint8_t idx);
+
 #ifdef __cplusplus
 }
 #endif
