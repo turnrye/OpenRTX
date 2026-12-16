@@ -1874,6 +1874,29 @@ gfx_frame_test = executable('gfx_frame_test',
                               'c_args'   : linux_c_args + gfx_frame_def,
                               'cpp_args' : linux_cpp_args + gfx_frame_def})
 
+# Rectangles filled a row at a time must give the screen drawing a pixel at a
+# time gives: colour in a framebuffer and in bands, and monochrome as the
+# ID-5100 head draws it.
+gfx_fill_src = ['openrtx/src/core/graphics.c',
+                'openrtx/src/core/fonts/lv_font_bin.c',
+                'openrtx/src/core/fontData.c',
+                'tests/unit/gfx_fill.cpp']
+gfx_fill_opts = unit_test_opts
+gfx_fill_variants = {
+  'gfx_fill_test'      : gfx_frame_def,
+  'gfx_fill_band_test' : gfx_band_def,
+  'gfx_fill_bw_test'   : gfx_frame_def + ['-UCONFIG_PIX_FMT_RGB565', '-DCONFIG_PIX_FMT_BW',
+                                          '-UCONFIG_SCREEN_WIDTH', '-DCONFIG_SCREEN_WIDTH=320',
+                                          '-UCONFIG_SCREEN_HEIGHT', '-DCONFIG_SCREEN_HEIGHT=128'],
+}
+gfx_fill_tests = {}
+foreach name, def : gfx_fill_variants
+  gfx_fill_tests += {name : executable(name, sources : gfx_fill_src,
+                                       kwargs : gfx_fill_opts + {
+                                         'c_args'   : linux_c_args + def,
+                                         'cpp_args' : linux_cpp_args + def})}
+endforeach
+
 audio_codec_test = executable('audio_codec_test',
                               sources : unit_test_src + ['tests/unit/audio_codec.cpp'],
                               kwargs  : unit_test_opts)
@@ -2030,6 +2053,9 @@ test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('GFX Band Test',        gfx_band_test)
 test('GFX Framebuffer Test', gfx_frame_test)
+test('GFX Fill Test',        gfx_fill_tests['gfx_fill_test'])
+test('GFX Fill Band Test',   gfx_fill_tests['gfx_fill_band_test'])
+test('GFX Fill Mono Test',   gfx_fill_tests['gfx_fill_bw_test'])
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Ring Buffer Test', ringbuf_test)
