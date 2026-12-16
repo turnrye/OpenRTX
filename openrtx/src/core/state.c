@@ -290,29 +290,29 @@ void state_resetSettingsAndVfo()
 }
 
 #ifdef CONFIG_DUAL_RX
-void state_swapTuner()
+void state_swapTuner(state_t *st)
 {
     struct tunerAlt sel = {
-        .channel = state.channel,
-        .vfo_channel = state.vfo_channel,
-        .channel_index = state.channel_index,
-        .bank = state.bank,
-        .tuner_mode = state.tuner_mode,
-        .bank_enabled = state.bank_enabled,
+        .channel = st->channel,
+        .vfo_channel = st->vfo_channel,
+        .channel_index = st->channel_index,
+        .bank = st->bank,
+        .tuner_mode = st->tuner_mode,
+        .bank_enabled = st->bank_enabled,
     };
 
-    state.channel = state.alt.channel;
-    state.vfo_channel = state.alt.vfo_channel;
-    state.channel_index = state.alt.channel_index;
-    state.bank = state.alt.bank;
-    state.tuner_mode = state.alt.tuner_mode;
-    state.bank_enabled = state.alt.bank_enabled;
-    state.alt = sel;
+    st->channel = st->alt.channel;
+    st->vfo_channel = st->alt.vfo_channel;
+    st->channel_index = st->alt.channel_index;
+    st->bank = st->alt.bank;
+    st->tuner_mode = st->alt.tuner_mode;
+    st->bank_enabled = st->alt.bank_enabled;
+    st->alt = sel;
 
-    const rssi_t rssi = state.rssi;
-    state.rssi = state.rssiAlt;
-    state.rssiAlt = rssi;
-    state.selected ^= 1u;
+    const rssi_t rssi = st->rssi;
+    st->rssi = st->rssiAlt;
+    st->rssiAlt = rssi;
+    st->selected ^= 1u;
 }
 #endif
 

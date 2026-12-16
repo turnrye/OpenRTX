@@ -122,6 +122,15 @@ void RadioNode::applyProposals(bool &configure)
             continue;
         }
 
+#ifdef CONFIG_DUAL_RX
+        // Selecting the other tuner swaps the tuners here, in one step: had
+        // the UI swapped them, its proposals of the groups that moved could
+        // be refused one by one and pair a tuner with itself
+        if ((p.group == Group::Tuning) && p.data.tuning.has_selected
+            && (p.data.tuning.selected != st.selected))
+            state_swapTuner(&st);
+#endif
+
         groupApply(p.group, p.data, st);
         groupMerge(p.group, p.data, published[g]);
         version[g]++;

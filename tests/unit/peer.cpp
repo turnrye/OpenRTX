@@ -13,7 +13,6 @@
 #include <map>
 #include <memory>
 #include <thread>
-#include <utility>
 #include <vector>
 
 extern "C" {
@@ -192,12 +191,12 @@ TEST_CASE("Peer second tuner crosses, and selecting it swaps both sides",
     REQUIRE(r.rst.alt.channel.rx_frequency == 446000000);
     REQUIRE(r.s2.alt.channel.rx_frequency == 446000000);
 
-    // UI 1 selects the other tuner: the radio follows, its channel too
+    // UI 1 selects the other tuner: the radio swaps the tuners, and every
+    // UI gets them swapped
     state_t &u = r.s1;
     const channel_t a = u.channel;
     const channel_t b = u.alt.channel;
     pthread_mutex_lock(&r.m1);
-    std::swap(u.channel, u.alt.channel);
     u.selected ^= 1u;
     pthread_mutex_unlock(&r.m1);
     r.run(500);
@@ -207,10 +206,52 @@ TEST_CASE("Peer second tuner crosses, and selecting it swaps both sides",
     REQUIRE(r.rst.alt.channel.rx_frequency == a.rx_frequency);
     REQUIRE(r.s2.selected == 1);
     REQUIRE(r.s2.channel.rx_frequency == 446000000);
+    REQUIRE(r.s1.channel.rx_frequency == b.rx_frequency);
+    REQUIRE(r.s1.alt.channel.rx_frequency == a.rx_frequency);
 
     r.radio->setValue(PEER_RSSI_B, -90);
     r.run(300);
     REQUIRE(r.u1->value(PEER_RSSI_B) == -90);
+}
+
+/** Select a UI's other tuner, as the tuner screen does. */
+static void selectOther(state_t &u, pthread_mutex_t &m)
+{
+    pthread_mutex_lock(&m);
+    u.selected ^= 1u;
+    pthread_mutex_unlock(&m);
+}
+
+TEST_CASE("Peer tuners swapped twice come back as they were", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    pthread_mutex_lock(&r.m1);
+    r.s1.alt.channel.rx_frequency = 430000000;
+    pthread_mutex_unlock(&r.m1);
+    r.run(300);
+    const freq_t a = r.s1.channel.rx_frequency;
+
+    // The radio changes the selected tuner's squelch just before each
+    // selection: the selection must not depend on the UI's copy of it
+    for (int i = 0; i < 2; i++) {
+        pthread_mutex_lock(&r.rm);
+        r.rst.channel.sqlLevel = static_cast<uint8_t>(3 + i);
+        pthread_mutex_unlock(&r.rm);
+        selectOther(r.s1, r.m1);
+        r.run(2000);
+        REQUIRE(r.rst.selected == static_cast<uint8_t>((i + 1) & 1));
+        REQUIRE(r.s1.channel.rx_frequency == r.rst.channel.rx_frequency);
+        REQUIRE(r.s1.alt.channel.rx_frequency
+                == r.rst.alt.channel.rx_frequency);
+    }
+
+    REQUIRE(r.rst.selected == 0);
+    REQUIRE(r.rst.channel.rx_frequency == a);
+    REQUIRE(r.rst.alt.channel.rx_frequency == 430000000);
+    REQUIRE(r.s1.channel.rx_frequency == a);
+    REQUIRE(r.s1.alt.channel.rx_frequency == 430000000);
 }
 #endif
 

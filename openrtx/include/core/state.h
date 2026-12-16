@@ -137,8 +137,13 @@ void state_rtxConfig(rtxStatus_t *cfg);
 /**
  * Select the other tuner: the selected tuner's fields and the other's trade
  * places, and the selected receiver changes. The caller holds the state.
+ *
+ * On a radio split over processors only the radio swaps; a UI proposes the
+ * change of `selected` and gets the swapped tuners back.
+ *
+ * @param st: the state to swap in.
  */
-void state_swapTuner();
+void state_swapTuner(state_t *st);
 #endif
 
 #ifdef __cplusplus
