@@ -63,6 +63,9 @@ message Tuning {
     optional bool   tone_enabled  = 6;
     optional bool   ptt_disable   = 7;
     optional bool   emergency     = 8;
+    // Radios with two receivers (CONFIG_DUAL_RX), the selected tuner's group
+    optional uint32 selected      = 9;  // Receiver of the selected tuner
+    optional bool   dual_rx       = 10; // The other tuner receives too
 }
 
 // channel_t, the union of mode information flattened
@@ -123,6 +126,9 @@ message Versions {
     optional uint32 channel  = 2;
     optional uint32 vfo      = 3;
     optional uint32 settings = 4;
+    optional uint32 tuning_alt  = 5;
+    optional uint32 channel_alt = 6;
+    optional uint32 vfo_alt     = 7;
 }
 
 message StateMsg {
@@ -133,6 +139,9 @@ message StateMsg {
         Channel  vfo      = 4;
         Settings settings = 5;
         Versions versions = 6; // STATE_SYNC_REQ
+        Tuning   tuning_alt  = 11; // CONFIG_DUAL_RX: the tuner not selected
+        Channel  channel_alt = 12;
+        Channel  vfo_alt     = 13;
     }
     optional uint32 version      = 7;  // The group's version after it
     optional uint32 base_version = 8;  // A proposal: the version it saw
@@ -170,6 +179,8 @@ message Values {
     optional string m17_refl   = 13;
     optional string m17_meta   = 14;
     optional uint32 refl_state = 15;
+    optional sint32 rssi_b     = 16; // CONFIG_DUAL_RX: the other receiver
+    optional bool   squelch_b  = 17;
     // UI to radio
     optional uint32 knob_vol   = 20; // A UI's controls, 0-255
     optional uint32 knob_vol_b = 21;

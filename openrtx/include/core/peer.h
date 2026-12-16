@@ -76,6 +76,8 @@ enum peerValue {
     PEER_PTT,        ///< Radio: PTT pressed
     PEER_VOLUME,     ///< Radio: the volume it plays at
     PEER_REFL_STATE, ///< Radio: state of the M17 reflector link
+    PEER_RSSI_B,     ///< Radio: RSSI of the other receiver (CONFIG_DUAL_RX)
+    PEER_SQUELCH_B,  ///< Radio: the other receiver's squelch open
     PEER_KNOB_VOL,   ///< UI: volume control, 0-255
     PEER_KNOB_VOL_B, ///< UI: second receiver's volume control
     PEER_KNOB_SQL,   ///< UI: squelch control, 0-255
