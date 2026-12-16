@@ -453,8 +453,13 @@ void TunerView::selectNext()
 {
 #ifdef TUNERS_DUAL_RX
     /* The other receiver's tuner becomes the selected one: the rtx moves to
-     * it, and everything else acts on it, the macro menu and the settings */
-    state_swapTuner();
+     * it, and everything else acts on it, the macro menu and the settings.
+     * Where the radio is on another processor, it swaps the tuners. */
+#ifdef CONFIG_PEER_UI
+    state.selected ^= 1u;
+#else
+    state_swapTuner(&state);
+#endif
     uiMemory.selectedTuner = (shownTuners() == 1) ? 0 : state.selected;
 #else
     uiMemory.selectedTuner =
