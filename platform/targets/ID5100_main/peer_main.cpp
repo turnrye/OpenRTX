@@ -12,6 +12,7 @@
 #include "peer_main.h"
 #include "chardev_rx610.h"
 #include "console.h"
+#include "dsp_host.h"
 #include "hwconfig.h"
 #include "id5100_ports.h"
 #include "mic_keys.h"
@@ -206,11 +207,26 @@ static void onSetTime(const datetime_t *t)
 /** Settings > Restart into Loader on the head. */
 static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
 {
-    (void)payload;
-    (void)len;
+    switch (port) {
+        case ID5100_PORT_LOADER:
+            enterBootloader();
+            break;
 
-    if (port == ID5100_PORT_LOADER)
-        enterBootloader();
+        case ID5100_PORT_BEEP: {
+            if (len < 2)
+                break;
+
+            const uint16_t hz = payload[0] | (payload[1] << 8);
+            if (hz != 0)
+                dspHost_toneStart(hz);
+            else
+                dspHost_toneStop();
+            break;
+        }
+
+        default:
+            break;
+    }
 }
 
 static int areaRead(uint8_t area, uint32_t offset, uint8_t *data, size_t len)
