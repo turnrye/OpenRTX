@@ -22,6 +22,9 @@
 #ifdef CONFIG_M17_REFLECTOR
 #include "interfaces/reflector.h"
 #endif
+#ifdef CONFIG_M17_REMOTE_MODEM
+#include "interfaces/m17modem.h"
+#endif
 
 #ifdef PLATFORM_MOD17
 #include "calibration/calibInfo_Mod17.h"
@@ -223,6 +226,18 @@ void OpMode_M17::offState(rtxStatus_t *const status)
 
     codec_stop(txAudioPath);
     audioPath_release(txAudioPath);
+
+#ifdef CONFIG_M17_REMOTE_MODEM
+    // Without its modem the mode neither receives nor transmits: stay off,
+    // and hand back a packet waiting to be sent
+    if (m17modem_available() == false) {
+        struct pktDesc *pkt = currTxPkt.exchange(nullptr,
+                                                 std::memory_order_acq_rel);
+        setPktError(pkt, -ENODEV);
+        sleepFor(0, 30);
+        return;
+    }
+#endif
 
     if (startRx) {
         status->opStatus = RX;
