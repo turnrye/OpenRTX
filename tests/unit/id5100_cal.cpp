@@ -145,6 +145,10 @@ TEST_CASE("ID-5100 RSSI meets the service manual's S-meter anchors",
     REQUIRE(c.rssiDbm(Band::A, 446 * MHZ, 84) == -113);
     REQUIRE(c.rssiDbm(Band::A, 446 * MHZ, 122) == -97);
     REQUIRE(c.rssiDbm(Band::A, 146520000, 0) == -127);
+
+    // The bench radio's noise with no signal, AN13 about 41: the lowest
+    // squelch level (-127 dBm) opens on it
+    REQUIRE(c.rssiDbm(Band::A, 146520000, 41) == -120);
 }
 
 TEST_CASE("ID-5100 segments end at 174 and 450 MHz inclusive", "[id5100][cal]")

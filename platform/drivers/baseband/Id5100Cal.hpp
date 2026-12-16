@@ -59,8 +59,9 @@ struct Calibration {
 
     /**
      * Signal strength from the RSSI reading, through the S-meter points the
-     * service manual adjusts at -113, -107 and -97 dBm [5.2]. Below and above
-     * them the lines extrapolate.
+     * service manual adjusts at -113, -107 and -97 dBm [5.2]: from a reading
+     * of 0 at -127 dBm to the first point, as stock's display units run, and
+     * extrapolated above the last.
      *
      * @param band: receiver.
      * @param hz: its frequency.

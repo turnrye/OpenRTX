@@ -200,12 +200,17 @@ int Calibration::rssiDbm(Band band, uint32_t hz, uint8_t x) const
     uint8_t p[3];
     smeter(band, hz, p);
 
+    // Below the first point the line runs from a reading of 0, as stock's
+    // display units do (0 to 28 over 0 to p0): the receiver's own noise
+    // then reads about -120 dBm, so the lowest squelch level opens
+    const int d0 = (p[0] > 0) ? p[0] : 1;
     const int d01 = (p[1] > p[0]) ? (p[1] - p[0]) : 1;
     const int d12 = (p[2] > p[1]) ? (p[2] - p[1]) : 1;
-    const int dbm = (x <= p[1]) ? (-113 + (6 * (x - p[0])) / d01) :
-                                  (-107 + (10 * (x - p[1])) / d12);
+    if (x < p[0])
+        return -127 + (14 * x) / d0;
 
-    return (dbm < -127) ? -127 : dbm;
+    return (x <= p[1]) ? (-113 + (6 * (x - p[0])) / d01) :
+                         (-107 + (10 * (x - p[1])) / d12);
 }
 
 void Calibration::bpf(Band band, uint32_t hz, uint8_t out[4]) const
