@@ -112,3 +112,22 @@ TEST_CASE("TX band limits", "[id5100]")
     REQUIRE_FALSE(txAllowed(162550000));
     REQUIRE_FALSE(txAllowed(460000000));
 }
+
+TEST_CASE("Each PLL takes the step whose grid holds its frequency", "[id5100]")
+{
+    SubRegs s;
+    s.setRx(Band::A, 146520000);
+    s.setRx(Band::B, 446006250);
+    s.setTx(430187500);
+    REQUIRE(s.reg(0x14) == 0); // 5 kHz
+    REQUIRE(s.reg(0x15) == 1); // 6.25 kHz
+    REQUIRE(s.reg(0x16) == 1);
+
+    // 12.5 kHz channels off the 5 kHz grid, and a parked receiver
+    s.setRx(Band::A, 145512500);
+    s.setRx(Band::B, 0);
+    s.setTx(441112500);
+    REQUIRE(s.reg(0x14) == 1);
+    REQUIRE(s.reg(0x15) == 0);
+    REQUIRE(s.reg(0x16) == 1);
+}

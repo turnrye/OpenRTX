@@ -36,6 +36,27 @@ constexpr uint8_t LO_MODE[7] = { 0, 0, 0, 0, 0, 1, 1 };
 constexpr uint8_t E_VVCOC = 0x80, E_UVCOC = 0x40, E_VCOSHIFT = 0x20;
 constexpr uint8_t E_VR5C = 0x10, E_UR5C = 0x08, E_400S = 0x04;
 
+// SUB step selectors (regs 0x14-0x16; rx610-radio-control.md 3.4).
+enum : uint8_t {
+    STEP_5K = 0,
+    STEP_6K25 = 1,
+};
+
+/*
+ * The SUB sets N = round(LO / step), so a frequency off the step's grid is
+ * rounded to it. Stock takes the step from the channel's tuning step; we
+ * pick the one whose grid holds the frequency: 5 kHz, else 6.25 kHz, which
+ * covers the 12.5 and 6.25 kHz channels. Both IFs and both references are
+ * multiples of each.
+ */
+uint8_t stepFor(uint32_t hz)
+{
+    if (((hz % 5000) == 0) || ((hz % 6250) != 0))
+        return STEP_5K;
+
+    return STEP_6K25;
+}
+
 template <size_t N>
 size_t segment(const uint32_t (&bp)[N], uint32_t hz)
 {
@@ -56,9 +77,9 @@ SubRegs::SubRegs() : shadowValid(false)
     put32(0x08, PARKED);
     put32(0x0C, PARKED);
     put32(0x10, 0);
-    regs[0x14] = 0; // 5 kHz steps
-    regs[0x15] = 0;
-    regs[0x16] = 0;
+    regs[0x14] = STEP_5K;
+    regs[0x15] = STEP_5K;
+    regs[0x16] = STEP_5K;
     regs[0x17] = 0;
     regs[0x18] = 0x09; // MIC1, MIC2; MAIN_DASEL = 0 (analog FM)
     regs[0x19] = 0x02; // MICMUTE in RX
@@ -99,6 +120,7 @@ void SubRegs::setRx(Band band, uint32_t hz)
                    LO_MODE[segment(LO_BP_B, hz)];
 
     put32(a ? 0x08 : 0x0C, hz);
+    regs[a ? 0x14 : 0x15] = stepFor(hz);
 
     // 0x17: b0-2 band A LO mode, b4-6 band B LO mode; PLL SW bits only in
     // the reverse-heterodyne set, which we don't use. While this band
@@ -116,6 +138,7 @@ void SubRegs::setRx(Band band, uint32_t hz)
 void SubRegs::setTx(uint32_t hz)
 {
     put32(0x10, hz);
+    regs[0x16] = stepFor(hz);
 
     /* The SUB computes the TX PLL's LO from f_TX and the LO mode field of
      * the TX band (reg 0x17). Without this, a UHF key inherited the parked
