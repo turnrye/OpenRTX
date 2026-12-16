@@ -171,16 +171,30 @@ void TunerView::build()
         style = (sizeClass() >= SizeClass::Regular) ? Tuner::Style::Regular :
                                                       Tuner::Style::Compact;
 
-    /* The tuners share the rest of the screen, stacked under the bar. */
+    /* The tuners share the rest of the screen under the bar: side by side
+     * where each would still be at least as wide as it is tall, as on a
+     * wide, short screen; else stacked. */
     const int32_t top = screen.y + barH;
     const int32_t span = screen.h - barH;
+    const bool columns = (screen.w / shown) >= span;
     for (uint8_t i = 0; i < shown; i++) {
-        const int32_t y0 = top + span * i / shown;
-        const int32_t y1 = top + span * (i + 1) / shown;
+        Rect area;
+        if (columns) {
+            const int32_t x0 = screen.x + screen.w * i / shown;
+            const int32_t x1 = screen.x + screen.w * (i + 1) / shown;
+            area = { static_cast<int16_t>(x0), static_cast<int16_t>(top),
+                     static_cast<uint16_t>(x1 - x0),
+                     static_cast<uint16_t>(span) };
+        } else {
+            const int32_t y0 = top + span * i / shown;
+            const int32_t y1 = top + span * (i + 1) / shown;
+            area = { screen.x, static_cast<int16_t>(y0), screen.w,
+                     static_cast<uint16_t>(y1 - y0) };
+        }
+
         Tuner &t = tuners[i];
         t.setup(style, static_cast<uint8_t>(i + 1));
-        t.setArea({ screen.x, static_cast<int16_t>(y0), screen.w,
-                    static_cast<uint16_t>(y1 - y0) });
+        t.setArea(area);
         tree.addChild(&t);
         t.onLayout();
     }
