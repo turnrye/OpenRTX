@@ -40,7 +40,9 @@ Screenshots (PNG) and logs go to OUT.
 
 Environment:
   HEAD_ELF    head ELF (meson target openrtx_id5100_head, cross_cm3.txt)
-  MAIN_IMAGE  main full image (openrtx_id5100_main_full.bin)
+  MAIN_IMAGE  main full image (openrtx_id5100_main_full.bin), or the app area
+              alone (openrtx_id5100_main_app.bin), which runs behind a
+              stand-in for Icom's boot block (fake_boot_block)
   QEMU_RX     qemu-system-rx with the id5100-rx610 machine
   QEMU_ARM    qemu-system-arm (default: from PATH)
   GDB_ARM     ARM gdb (default: arm-miosix-eabi-gdb from PATH, else gdb-multiarch)
@@ -120,6 +122,23 @@ def fake_loader(path):
     code = struct.pack("<HHHH", 0x4801, 0x6800, 0x4780, 0xE7FE)  # ldr, ldr, blx, b .
     code += struct.pack("<I", 0x080BF7FC)
     open(path, "wb").write(struct.pack("<II", 0x20014000, 0x08000009) + code)
+
+
+# ---- main: stand-in for Icom's boot block ------------------------------------
+
+MAIN_BASE, MAIN_APP_SIZE = 0xFFF00000, 0xFC000   # scripts/id5100_image.py
+
+
+def fake_boot_block(app, path):
+    """The app area, then a boot block of only the fixed vector table
+    (0xFFFFFF80), a copy of the app's own 32-word table that 0xFFFFBFE8 points
+    to. Icom's boot block reaches the same words through its own code: a JMP
+    for the reset, a JSR for the exceptions, so a fault's stack is one word
+    shorter here. Nothing of Icom's is needed."""
+    data = open(app, "rb").read()
+    table = struct.unpack(">I", data[0xFBFE8:0xFBFEC])[0] - MAIN_BASE
+    boot = b"\xff" * 0x3F80 + data[table:table + 128]
+    open(path, "wb").write(data + boot)
 
 
 # ---- synthetic NMEA ----------------------------------------------------------
@@ -965,7 +984,12 @@ def dc_connect_off(eeprom):
 
 
 def main():
+    global MAIN_IMAGE
     os.makedirs(OUT, exist_ok=True)
+    if os.path.getsize(MAIN_IMAGE) == MAIN_APP_SIZE:
+        full = os.path.join(OUT, "main_full_stand_in.bin")
+        fake_boot_block(MAIN_IMAGE, full)
+        MAIN_IMAGE = full
     stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
 
     run = System(os.path.join(OUT, "eeprom_stock.bin"), "")
