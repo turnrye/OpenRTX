@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-08 15:04-0600\n"
+"POT-Creation-Date: 2026-12-15 12:04-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -443,6 +443,14 @@ msgstr ""
 
 #: openrtx/include/ui/EnglishStrings.h
 msgid "No contacts"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "Restart into Loader"
+msgstr ""
+
+#: openrtx/include/ui/EnglishStrings.h
+msgid "The radio restarts into its update loader."
 msgstr ""
 
 #: openrtx/include/ui/EnglishStrings.h
