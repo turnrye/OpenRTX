@@ -28,6 +28,12 @@ int peerMain_init(pthread_mutex_t *rtxMutex);
  */
 void peerMain_configure();
 
+/**
+ * @return the band A [SQL] knob as the head last sent it, 0-255, or -1
+ * before the first (diagnostics).
+ */
+int peerMain_sqlKnob();
+
 #ifdef __cplusplus
 }
 #endif
