@@ -45,6 +45,10 @@ static StoreStatus storeStatus(const int err)
  */
 static bool configures(const Group g)
 {
+#ifdef CONFIG_DUAL_RX
+    if (g == Group::VfoAlt)
+        return false;
+#endif
     return g != Group::Vfo;
 }
 
@@ -55,6 +59,10 @@ RadioNode::RadioNode(const struct peerLink *links, const size_t nLinks,
     fieldVer(), version(), sync(), staged(), stageBuf(), out(), reply(), tmp(),
     st(st), stMutex(stMutex), storeStateAt(0), inboxLen(0), lastGen(0),
     lastStoreState(0xFF), primed(false)
+#ifdef CONFIG_DUAL_RX
+    ,
+    swapped(false)
+#endif
 {
     this->epoch = epoch;
     version.fill(1);
@@ -118,6 +126,17 @@ void RadioNode::applyProposals(bool &configure)
             continue;
         }
 
+#ifdef CONFIG_DUAL_RX
+        // Selecting the other tuner swaps the tuners here, in one step: had
+        // the UI swapped them, its proposals of the groups that moved could
+        // be refused one by one and pair a tuner with itself
+        if ((p.group == Group::Tuning) && p.data.tuning.has_selected
+            && (p.data.tuning.selected != st.selected)) {
+            state_swapTuner(&st);
+            swapped = true;
+        }
+#endif
+
         groupApply(p.group, p.data, st);
         groupMerge(p.group, p.data, published[g]);
         version[g]++;
@@ -140,7 +159,15 @@ void RadioNode::detectLocal(bool &configure)
 
         groupEncode(grp, st, tmp);
         const uint32_t fields = groupDiff(grp, published[g], tmp);
-        if (fields == 0)
+#ifdef CONFIG_DUAL_RX
+        // After a swap every tuner goes whole, even one that reads the same:
+        // a UI that swapped its own drops what was sent about the tuners
+        // before, and this replaces it
+        const bool whole = swapped && (grp != Group::Settings);
+#else
+        const bool whole = false;
+#endif
+        if ((fields == 0) && !whole)
             continue;
 
         groupMerge(grp, tmp, published[g]);
@@ -150,9 +177,15 @@ void RadioNode::detectLocal(bool &configure)
                 fieldVer[g][f] = { version[g], ORIGIN_LOCAL };
         }
 
+        if (whole)
+            groupEncode(grp, st, tmp);
         stageDelta(grp, tmp, ORIGIN_LOCAL, 0);
         configure = configure || configures(grp);
     }
+
+#ifdef CONFIG_DUAL_RX
+    swapped = false;
+#endif
 }
 
 void RadioNode::stageDelta(const Group g, const GroupData &fields,
@@ -303,8 +336,12 @@ void RadioNode::onState(LinkState &l, const StateMsg &msg, const long long now)
                 break;
 
             const Versions &v = msg.group.versions;
-            const uint32_t held[GROUP_COUNT] = { v.tuning, v.channel, v.vfo,
-                                                 v.settings };
+            const uint32_t held[GROUP_COUNT] = {
+                v.tuning,     v.channel,     v.vfo,     v.settings,
+#ifdef CONFIG_DUAL_RX
+                v.tuning_alt, v.channel_alt, v.vfo_alt,
+#endif
+            };
             for (size_t g = 0; g < GROUP_COUNT; g++) {
                 if (held[g] != version[g])
                     sync[l.index].full |= (1u << g);

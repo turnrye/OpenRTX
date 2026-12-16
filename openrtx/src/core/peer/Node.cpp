@@ -50,6 +50,14 @@ static void putValue(Values &msg, const enum peerValue v, const int32_t x)
             msg.has_squelch = true;
             msg.squelch = (x != 0);
             break;
+        case PEER_RSSI_B:
+            msg.has_rssi_b = true;
+            msg.rssi_b = x;
+            break;
+        case PEER_SQUELCH_B:
+            msg.has_squelch_b = true;
+            msg.squelch_b = (x != 0);
+            break;
         case PEER_LSF_OK:
             msg.has_lsf_ok = true;
             msg.lsf_ok = (x != 0);
@@ -115,6 +123,12 @@ static bool getValue(const Values &msg, const enum peerValue v, int32_t &x)
         case PEER_SQUELCH:
             x = msg.squelch;
             return msg.has_squelch;
+        case PEER_RSSI_B:
+            x = msg.rssi_b;
+            return msg.has_rssi_b;
+        case PEER_SQUELCH_B:
+            x = msg.squelch_b;
+            return msg.has_squelch_b;
         case PEER_LSF_OK:
             x = msg.lsf_ok;
             return msg.has_lsf_ok;

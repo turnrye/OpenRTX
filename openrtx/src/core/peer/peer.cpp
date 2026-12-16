@@ -107,6 +107,16 @@ void peer_uiSync()
 #endif
 }
 
+#ifdef CONFIG_DUAL_RX
+void peer_selectOtherTuner()
+{
+#if defined(CONFIG_PEER_UI)
+    if (node != nullptr)
+        node->selectOtherTuner();
+#endif
+}
+#endif
+
 int32_t peer_value(enum peerValue value)
 {
     return (node != nullptr) ? node->value(value) : 0;

@@ -105,6 +105,11 @@ typedef struct _Tuning {
     bool ptt_disable;
     bool has_emergency;
     bool emergency;
+    /* Radios with two receivers (CONFIG_DUAL_RX), the selected tuner's group */
+    bool has_selected;
+    uint32_t selected; /* Receiver of the selected tuner */
+    bool has_dual_rx;
+    bool dual_rx; /* The other tuner receives too */
 } Tuning;
 
 /* channel_t, the union of mode information flattened */
@@ -198,6 +203,12 @@ typedef struct _Versions {
     uint32_t vfo;
     bool has_settings;
     uint32_t settings;
+    bool has_tuning_alt;
+    uint32_t tuning_alt;
+    bool has_channel_alt;
+    uint32_t channel_alt;
+    bool has_vfo_alt;
+    uint32_t vfo_alt;
 } Versions;
 
 typedef struct _StateMsg {
@@ -210,6 +221,9 @@ typedef struct _StateMsg {
         Channel vfo;
         Settings settings;
         Versions versions; /* STATE_SYNC_REQ */
+        Tuning tuning_alt; /* CONFIG_DUAL_RX: the tuner not selected */
+        Channel channel_alt;
+        Channel vfo_alt;
     } group;
     bool has_version;
     uint32_t version; /* The group's version after it */
@@ -270,6 +284,10 @@ typedef struct _Values {
     char m17_meta[54];
     bool has_refl_state;
     uint32_t refl_state;
+    bool has_rssi_b;
+    int32_t rssi_b; /* CONFIG_DUAL_RX: the other receiver */
+    bool has_squelch_b;
+    bool squelch_b;
     /* UI to radio */
     bool has_knob_vol;
     uint32_t knob_vol; /* A UI's controls, 0-255 */
@@ -380,13 +398,13 @@ extern "C" {
 #define HelloAck_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Pong_init_default                        {false, 0, false, 0}
 #define LinkMsg_init_default                     {0, {Hello_init_default}}
-#define Tuning_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Tuning_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Channel_init_default                     {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Settings_init_default                    {false, "", false, 0, false, 0, false, 0, false, "", false, 0}
-#define Versions_init_default                    {false, 0, false, 0, false, 0, false, 0}
+#define Versions_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_default                    {false, _StateKind_MIN, 0, {Tuning_init_default}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_default                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default}
+#define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default}
 #define KeyState_init_default                    {false, 0, false, 0}
 #define StoreMsg_init_default                    {0, {StoreReq_init_default}}
 #define StoreReq_init_default                    {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
@@ -396,13 +414,13 @@ extern "C" {
 #define HelloAck_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Pong_init_zero                           {false, 0, false, 0}
 #define LinkMsg_init_zero                        {0, {Hello_init_zero}}
-#define Tuning_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Tuning_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Channel_init_zero                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Settings_init_zero                       {false, "", false, 0, false, 0, false, 0, false, "", false, 0}
-#define Versions_init_zero                       {false, 0, false, 0, false, 0, false, 0}
+#define Versions_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_zero                       {false, _StateKind_MIN, 0, {Tuning_init_zero}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_zero                           {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero}
+#define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero}
 #define KeyState_init_zero                       {false, 0, false, 0}
 #define StoreMsg_init_zero                       {0, {StoreReq_init_zero}}
 #define StoreReq_init_zero                       {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
@@ -436,6 +454,8 @@ extern "C" {
 #define Tuning_tone_enabled_tag                  6
 #define Tuning_ptt_disable_tag                   7
 #define Tuning_emergency_tag                     8
+#define Tuning_selected_tag                      9
+#define Tuning_dual_rx_tag                       10
 #define Channel_mode_tag                         1
 #define Channel_bandwidth_tag                    2
 #define Channel_rx_only_tag                      3
@@ -477,12 +497,18 @@ extern "C" {
 #define Versions_channel_tag                     2
 #define Versions_vfo_tag                         3
 #define Versions_settings_tag                    4
+#define Versions_tuning_alt_tag                  5
+#define Versions_channel_alt_tag                 6
+#define Versions_vfo_alt_tag                     7
 #define StateMsg_kind_tag                        1
 #define StateMsg_tuning_tag                      2
 #define StateMsg_channel_tag                     3
 #define StateMsg_vfo_tag                         4
 #define StateMsg_settings_tag                    5
 #define StateMsg_versions_tag                    6
+#define StateMsg_tuning_alt_tag                  11
+#define StateMsg_channel_alt_tag                 12
+#define StateMsg_vfo_alt_tag                     13
 #define StateMsg_version_tag                     7
 #define StateMsg_base_version_tag                8
 #define StateMsg_seq_tag                         9
@@ -509,6 +535,8 @@ extern "C" {
 #define Values_m17_refl_tag                      13
 #define Values_m17_meta_tag                      14
 #define Values_refl_state_tag                    15
+#define Values_rssi_b_tag                        16
+#define Values_squelch_b_tag                     17
 #define Values_knob_vol_tag                      20
 #define Values_knob_vol_b_tag                    21
 #define Values_knob_sql_tag                      22
@@ -577,7 +605,9 @@ X(a, STATIC,   OPTIONAL, UINT32,   bank,              4) \
 X(a, STATIC,   OPTIONAL, UINT32,   step_index,        5) \
 X(a, STATIC,   OPTIONAL, BOOL,     tone_enabled,      6) \
 X(a, STATIC,   OPTIONAL, BOOL,     ptt_disable,       7) \
-X(a, STATIC,   OPTIONAL, BOOL,     emergency,         8)
+X(a, STATIC,   OPTIONAL, BOOL,     emergency,         8) \
+X(a, STATIC,   OPTIONAL, UINT32,   selected,          9) \
+X(a, STATIC,   OPTIONAL, BOOL,     dual_rx,          10)
 #define Tuning_CALLBACK NULL
 #define Tuning_DEFAULT NULL
 
@@ -630,7 +660,10 @@ X(a, STATIC,   OPTIONAL, UINT32,   refl_module,       6)
 X(a, STATIC,   OPTIONAL, UINT32,   tuning,            1) \
 X(a, STATIC,   OPTIONAL, UINT32,   channel,           2) \
 X(a, STATIC,   OPTIONAL, UINT32,   vfo,               3) \
-X(a, STATIC,   OPTIONAL, UINT32,   settings,          4)
+X(a, STATIC,   OPTIONAL, UINT32,   settings,          4) \
+X(a, STATIC,   OPTIONAL, UINT32,   tuning_alt,        5) \
+X(a, STATIC,   OPTIONAL, UINT32,   channel_alt,       6) \
+X(a, STATIC,   OPTIONAL, UINT32,   vfo_alt,           7)
 #define Versions_CALLBACK NULL
 #define Versions_DEFAULT NULL
 
@@ -644,7 +677,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (group,versions,group.versions),   6) \
 X(a, STATIC,   OPTIONAL, UINT32,   version,           7) \
 X(a, STATIC,   OPTIONAL, UINT32,   base_version,      8) \
 X(a, STATIC,   OPTIONAL, UINT32,   seq,               9) \
-X(a, STATIC,   OPTIONAL, UINT32,   origin,           10)
+X(a, STATIC,   OPTIONAL, UINT32,   origin,           10) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (group,tuning_alt,group.tuning_alt),  11) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (group,channel_alt,group.channel_alt),  12) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (group,vfo_alt,group.vfo_alt),  13)
 #define StateMsg_CALLBACK NULL
 #define StateMsg_DEFAULT NULL
 #define StateMsg_group_tuning_MSGTYPE Tuning
@@ -652,6 +688,9 @@ X(a, STATIC,   OPTIONAL, UINT32,   origin,           10)
 #define StateMsg_group_vfo_MSGTYPE Channel
 #define StateMsg_group_settings_MSGTYPE Settings
 #define StateMsg_group_versions_MSGTYPE Versions
+#define StateMsg_group_tuning_alt_MSGTYPE Tuning
+#define StateMsg_group_channel_alt_MSGTYPE Channel
+#define StateMsg_group_vfo_alt_MSGTYPE Channel
 
 #define Time_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, UINT32,   hour,              1) \
@@ -680,6 +719,8 @@ X(a, STATIC,   OPTIONAL, STRING,   m17_link,         12) \
 X(a, STATIC,   OPTIONAL, STRING,   m17_refl,         13) \
 X(a, STATIC,   OPTIONAL, STRING,   m17_meta,         14) \
 X(a, STATIC,   OPTIONAL, UINT32,   refl_state,       15) \
+X(a, STATIC,   OPTIONAL, SINT32,   rssi_b,           16) \
+X(a, STATIC,   OPTIONAL, BOOL,     squelch_b,        17) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_vol,         20) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_vol_b,       21) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_sql,         22) \
@@ -780,9 +821,9 @@ extern const pb_msgdesc_t StoreState_msg;
 #define StoreReq_size                            529
 #define StoreState_size                          12
 #define Time_size                                42
-#define Tuning_size                              32
-#define Values_size                              262
-#define Versions_size                            24
+#define Tuning_size                              40
+#define Values_size                              272
+#define Versions_size                            42
 
 #ifdef __cplusplus
 } /* extern "C" */

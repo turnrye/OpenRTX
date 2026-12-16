@@ -19,6 +19,22 @@
 extern "C" {
 #endif
 
+#ifdef CONFIG_DUAL_RX
+/**
+ * The tuner not selected on a radio with two receivers: what the selected
+ * one keeps in the state's own fields. Selecting the other tuner swaps them,
+ * so everything that acts on the selected tuner keeps using those fields.
+ */
+struct tunerAlt {
+    channel_t channel;      ///< Its current channel
+    channel_t vfo_channel;  ///< Its VFO
+    uint16_t channel_index; ///< Its channel in memory mode
+    uint16_t bank;          ///< Its bank
+    uint8_t tuner_mode;     ///< VFO or memory
+    bool bank_enabled;      ///< Its channel is from a bank
+};
+#endif
+
 /**
  * Part of this structure has been commented because the corresponding
  * functionality is not yet implemented.
@@ -51,6 +67,12 @@ typedef struct {
     bool restore_eflash;
     bool pttDisable;
     uint8_t step_index;
+#ifdef CONFIG_DUAL_RX
+    struct tunerAlt alt; ///< The tuner not selected
+    rssi_t rssiAlt;      ///< Its RSSI
+    uint8_t selected;    ///< Receiver of the selected tuner, 0 or 1
+    bool dualRx;         ///< The tuner not selected receives too
+#endif
 } state_t;
 
 extern const uint32_t freq_steps[];
@@ -110,6 +132,19 @@ void state_resetSettingsAndVfo();
  * @param cfg: filled with the configuration.
  */
 void state_rtxConfig(rtxStatus_t *cfg);
+
+#ifdef CONFIG_DUAL_RX
+/**
+ * Select the other tuner: the selected tuner's fields and the other's trade
+ * places, and the selected receiver changes. The caller holds the state.
+ *
+ * On a radio split over processors only the radio swaps; a UI proposes the
+ * change of `selected` and gets the swapped tuners back.
+ *
+ * @param st: the state to swap in.
+ */
+void state_swapTuner(state_t *st);
+#endif
 
 #ifdef __cplusplus
 } // extern "C"
