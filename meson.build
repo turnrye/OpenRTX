@@ -682,6 +682,7 @@ id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/drivers/display',
                    'platform/drivers/chardev'] + peer_inc
 id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_PEER_UI': '',
+                    'CONFIG_UI_TUNERS': '2',
                    'CONFIG_PEER_LINKS': '1'} + peer_def
 # The stock clock: the 9.8304MHz crystal (X1), PLL x2 -> 19.6608MHz
 id5100_head_def += {'HSE_VALUE': '9830400', 'CONFIG_STM32F1_PLL_MUL': '2'}
@@ -710,6 +711,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/platform.c',
                    'platform/targets/ID5100_main/main.cpp',
                    'platform/targets/ID5100_main/peer_main.cpp',
+                   'platform/targets/ID5100_main/tuner_store.c',
                    'platform/targets/ID5100_main/head_relay.cpp',
                    'platform/targets/ID5100_main/console.cpp',
                    'platform/targets/ID5100_main/console_diag.c',
