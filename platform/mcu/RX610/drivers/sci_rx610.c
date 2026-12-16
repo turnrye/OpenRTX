@@ -44,6 +44,12 @@ struct ring {
 };
 
 static struct ring rings[3]; /* SCI1, SCI5, SCI3 */
+static bool syncMode[3];     /* clock-synchronous, by ring */
+
+static int ringIdx(int ch)
+{
+    return (ch == 1) ? 0 : ((ch == 5) ? 1 : ((ch == 3) ? 2 : -1));
+}
 
 static struct ring *ringOf(int ch)
 {
@@ -95,6 +101,7 @@ void sci_initSync(int ch, uint8_t smr, uint8_t brr, uint8_t scmr, uint8_t semr)
     struct ring *r = ringOf(ch);
     if (r != 0) {
         r->head = r->tail = 0;
+        syncMode[ringIdx(ch)] = true;
         /* The IPR before the IER: the manual's rule (10.2.4) */
         ICU_IPR(0x80 + ch) = SCI_RX_PRIO;
         ICU_IR(VECT_RXI(ch)) = (uint8_t)~1u;
@@ -113,6 +120,11 @@ void sci_putc(int ch, uint8_t c)
         ;
     SCI_TDR(ch) = c;
     SCI_SSR(ch) &= (uint8_t)~SSR_TDRE;
+}
+
+void sci_writeSync(int ch, uint8_t c)
+{
+    SCI_TDR(ch) = c;
 }
 
 int sci_getc(int ch)
@@ -154,7 +166,12 @@ static void rxi(int ch)
 {
     struct ring *r = ringOf(ch);
     uint8_t c = SCI_RDR(ch);
-    SCI_SSR(ch) &= (uint8_t)~SSR_RDRF;
+
+    /* A synchronous link is run as the ID-5100's stock DSP link: reading
+     * RDR is all, only the error flags are ever written (its RXI3 handler,
+     * icom-id5100 dsp-poweron.md) */
+    if (!syncMode[ringIdx(ch)])
+        SCI_SSR(ch) &= (uint8_t)~SSR_RDRF;
 
     sci_rxHook(ch, c);
 

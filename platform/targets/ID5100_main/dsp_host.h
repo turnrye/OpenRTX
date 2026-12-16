@@ -30,7 +30,7 @@ extern "C" {
  *  possible (the SCI3 interrupt updates it): diagnostics only. */
 struct dspDiag {
     uint8_t started;       /* the bring-up ran */
-    uint8_t present;       /* alive: a status frame arrived in the window */
+    uint8_t present;       /* alive: the hello was answered */
     uint8_t ready;         /* the hello reply arrived (stock's 0x14159) */
     uint8_t status;        /* the last 0x02 frame's first payload byte */
     uint8_t lastStatus[4]; /* that frame, LEN..payload */
@@ -52,14 +52,15 @@ struct dspDiag {
 
 /**
  * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
- * reset assert, IRQ3 and SCI3 enable, reset release, 110 ms of C5517
- * self-boot, then the hello frame and stock's two parameter blocks. Sets
- * the present flag only when the DSP answers within the bounded windows;
- * with a dead or absent DSP it returns silently (no beep, no hang) after
- * about half a second. One thread at a time: Radio::init at boot, and the
- * housekeeping poll for a requested re-run.
+ * reset assert, IRQ3 enable, reset release, 410 ms of C5517 self-boot,
+ * then the hello frame; SCI3 is set up at the start of each burst, as
+ * stock does. A reply later than the first window still counts: the poll
+ * keeps serving the DSP and sends stock's two parameter blocks when it
+ * lands. With no DSP it costs under a second and the radio runs on. One
+ * thread at a time: Radio::init at boot, and the housekeeping poll for a
+ * requested re-run.
  *
- * @return true when the DSP answered the hello and pushed a status frame.
+ * @return true when the DSP answered the hello within the first window.
  */
 bool dspHost_start(void);
 
@@ -94,7 +95,7 @@ void dspHost_setBootMs(uint16_t ms);
  */
 void dspHost_requestReset(void);
 
-/** True when the bring-up saw life: hello answered and a status frame. */
+/** True once the DSP answered the hello, as stock tests it. */
 bool dspHost_present(void);
 
 /**

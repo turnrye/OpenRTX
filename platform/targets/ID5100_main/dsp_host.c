@@ -46,7 +46,6 @@
 #define PD_RELEASE_MS 10
 #define DSP_BOOT_MS 410
 #define HELLO_REPLY_MS 250
-#define STATUS_WINDOW_MS 200
 
 /* The beep sequencer's bounds, in 10 ms polls. */
 #define BEEP_FRAMES 38
@@ -128,8 +127,7 @@ static volatile uint8_t txLen, txIdx;
 static volatile bool linkActive;     /* a burst owns the link, tail included */
 static volatile bool dspReqSeen;     /* the DSP pulled DSP_REQ */
 static volatile bool ready;          /* the hello reply arrived (0x14159) */
-static volatile bool present; /* life seen: hello answered, status pushed */
-static volatile bool started; /* the bring-up ran at least once */
+static volatile bool started;        /* the bring-up ran at least once */
 static volatile uint8_t statusByte; /* the last 0x02 frame's first payload byte */
 static volatile uint8_t lastStatus[4]; /* that frame, LEN..last payload byte */
 static uint8_t rxBuf[0xA6];            /* ISR only: the frame being received */
@@ -137,8 +135,10 @@ static volatile uint8_t rxState, rxLen, rxIdx;
 static volatile bool rxSync; /* false: drop until the next 0xFF filler */
 static volatile uint16_t txFrames, rxFrames, rxOther, resyncs, statusFrames;
 static volatile uint16_t
-    resets; /* completed bring-ups, the console waits on it */
+    resets;            /* completed bring-ups, the console waits on it */
 static volatile bool resetReq;
+static bool initsSent; /* the parameter blocks followed the hello reply */
+static void sendInits(void);
 static volatile uint16_t reqEdges, rxBytes;
 static uint16_t bootMs = DSP_BOOT_MS;
 
@@ -152,6 +152,18 @@ static bool busyRose;       /* the status announce-busy bit was seen set */
 static long long lastFrame; /* ms tick of the last 0x12 sent */
 static long long busyDeadline;
 static uint16_t beepsDone, beepsAbort;
+
+/**
+ * Stock FUN_fff67ae6's register set, run at the start of every burst as
+ * stock does (FUN_fff69172): clock-synchronous, PCLK/4 with BRR 3
+ * (768 kbit/s), LSB-first wire order, RXI3/ERI3 enabled, the RxD3 input
+ * buffer (P16, ICR bit 6) with it.
+ */
+static void linkInit(void)
+{
+    PORT_ICR(1) |= 0x40u;
+    sci_initSync(DSP_SCI, 0x81, 0x03, 0xF2, 0x00);
+}
 
 /** The wire form of a logical byte: stock's bit reversal. */
 static uint8_t wire(uint8_t b)
@@ -170,7 +182,8 @@ static void burstStart(uint8_t firstLogical)
     if (!linkActive) {
         linkActive = true;
         PORT_DR(1) &= (uint8_t)~DSP_STB_BIT;
-        sci_putc(DSP_SCI, wire(firstLogical));
+        linkInit();
+        sci_writeSync(DSP_SCI, wire(firstLogical));
     }
     __asm volatile("setpsw i" ::: "memory");
 }
@@ -300,7 +313,7 @@ void dspHost_rxIsr(uint8_t c)
     }
 
     PORT_DR(1) &= (uint8_t)~DSP_STB_BIT;
-    sci_putc(DSP_SCI, wire(next));
+    sci_writeSync(DSP_SCI, wire(next));
 }
 
 /** DSP_REQ (IRQ3, vector 67): stock FUN_fff68875 is exactly this. */
@@ -353,26 +366,9 @@ static bool waitFor(volatile bool *flag, long long ms)
     return *flag;
 }
 
-/**
- * Bounded wait for the next status frame, the bring-up's alive check.
- */
-static bool waitStatusSince(uint16_t base, long long ms)
-{
-    long long end = getTick() + ms;
-    while (getTick() < end) {
-        pumpReq();
-        if (statusFrames != base)
-            return true;
-        sleepFor(0, 5);
-    }
-
-    return statusFrames != base;
-}
-
 bool dspHost_start(void)
 {
     started = true;
-    present = false;
     ready = false;
     statusByte = 0;
     lastStatus[0] = lastStatus[1] = lastStatus[2] = lastStatus[3] = 0;
@@ -395,28 +391,35 @@ bool dspHost_start(void)
 
     irq3Enable();
 
-    /* Stock FUN_fff67ae6's register set: clock-synchronous, PCLK/4 with
-     * BRR 3 (768 kbit/s), LSB-first wire order, RXI3/ERI3 enabled. The
-     * RxD3 input buffer comes with it (P16, ICR bit 6). */
-    PORT_ICR(1) |= 0x40u;
-    sci_initSync(DSP_SCI, 0x81, 0x03, 0xF2, 0x00);
-
     /* Stock FUN_fff68863: P10 becomes an input, the pull-up on DSP_RESET
      * releases it, and the C5517 self-boots from its NOR. */
     PORT_DDR(1) = 0xB8;
     sleepFor(0, bootMs);
 
-    /* The hello; nothing else goes out until the answer (section 3.1). */
+    /* The hello; nothing else goes out until the answer (section 3.1).
+     * Stock sends it at R+412 ms or later (dsp-poweron.md). */
     static const uint8_t hello[] = { 0x03, 0x00, 0x01, 0xFF };
     sendWait(hello, sizeof(hello));
-    if (!waitFor(&ready, HELLO_REPLY_MS)) {
-        resets++;
-        return false; /* no DSP: degrade silently, no beep, no hang */
-    }
+    initsSent = false;
+    resets++;
 
-    /* The two parameter blocks stock marks dirty at reset and sends right
-     * after the hello reply (section 3.2). Whether the DSP needs them
-     * before audio is open, but stock always sends them before a beep. */
+    /* Stock waits for the reply without a bound; the poll keeps serving
+     * DSP_REQ and sends the parameter blocks whenever the reply lands */
+    if (!waitFor(&ready, HELLO_REPLY_MS))
+        return false;
+
+    sendInits();
+    return true;
+}
+
+/**
+ * The two parameter blocks stock marks dirty at reset and sends right
+ * after the hello reply (section 3.2).
+ */
+static void sendInits(void)
+{
+    /* Whether the DSP needs them before audio is open, but stock always
+     * sends them before a beep. */
     static const uint8_t init30[] = {
         0x12, 0x30, 0x60, 0x00, 0x00, 0x00, 0x2A, 0xF8, 0x00, 0x0A,
         0x00, 0x50, 0x00, 0x50, 0x00, 0x00, 0x00, 0x01, 0xFF,
@@ -427,16 +430,12 @@ bool dspHost_start(void)
     };
     sendWait(init30, sizeof(init30));
     sendWait(init31, sizeof(init31));
-
-    /* Alive: a status frame within the window after the init frames. */
-    present = waitStatusSince(statusFrames, STATUS_WINDOW_MS);
-    resets++;
-    return present;
+    initsSent = true;
 }
 
 bool dspHost_beep(uint8_t level)
 {
-    if ((!present) || (beepState != BEEP_IDLE) || (level > 9))
+    if ((!ready) || (beepState != BEEP_IDLE) || (level > 9))
         return false;
 
     beepLevel = level;
@@ -545,6 +544,8 @@ void dspHost_poll(void)
     }
 
     pumpReq();
+    if (ready && !initsSent && !linkActive)
+        sendInits();
     beepStep();
 }
 
@@ -560,7 +561,7 @@ void dspHost_requestReset(void)
 
 bool dspHost_present(void)
 {
-    return present;
+    return ready;
 }
 
 uint8_t dspHost_status(void)
@@ -571,7 +572,7 @@ uint8_t dspHost_status(void)
 void dspHost_diag(struct dspDiag *out)
 {
     out->started = started;
-    out->present = present;
+    out->present = ready;
     out->ready = ready;
     out->status = statusByte;
     for (unsigned i = 0; i < 4; i++)

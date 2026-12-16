@@ -50,6 +50,18 @@ void sci_initSync(int ch, uint8_t smr, uint8_t brr, uint8_t scmr, uint8_t semr);
 void sci_putc(int ch, uint8_t c);
 
 /**
+ * Write one byte to a clock-synchronous channel as the ID-5100's stock
+ * firmware drives its DSP link: the transmit register only, the status
+ * register untouched (its TDRE clears on the write). The caller knows the
+ * channel is ready, as it writes from the receive interrupt of the byte
+ * before.
+ *
+ * @param ch: channel.
+ * @param c: byte.
+ */
+void sci_writeSync(int ch, uint8_t c);
+
+/**
  * Take one received byte.
  *
  * @param ch: channel.
