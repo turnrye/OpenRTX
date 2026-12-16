@@ -15,46 +15,11 @@
 
 #include <cstdint>
 #include <pthread.h>
+#include "Id5100Cal.hpp"
 #include "Id5100Sub.hpp"
 
 namespace id5100
 {
-
-/**
- * Calibration block read from the EEPROM (588 bytes at 0x3FB80).
- */
-struct Calibration {
-    static constexpr uint32_t EEPROM_ADDR = 0x3FB80;
-    static constexpr uint16_t SIZE = 588;
-
-    uint8_t raw[SIZE];
-    bool valid; ///< False if unreadable or blank: defaults are used.
-
-    /** Reference oscillator trim of a band (SUB regs 0x1C/0x1D). */
-    uint8_t refTrim(Band band) const;
-
-    /** Noise squelch threshold for a band, frequency and IF width. */
-    uint8_t squelch(Band band, uint32_t hz, bool narrow) const;
-
-    /** The three S-meter ADC points (8-bit) of a band at a frequency. */
-    void smeter(Band band, uint32_t hz, uint8_t pts[3]) const;
-
-    /**
-     * RX band-pass filter varactor settings of a band at a frequency
-     * (R2A20169 ch 1-4 for band A, 10-7 for band B), interpolated from the
-     * tracking table: per band, 3 ranges of 3 points {4 D/A bytes, u32 Hz}.
-     */
-    void bpf(Band band, uint32_t hz, uint8_t out[4]) const;
-
-    /**
-     * The CTCSS level for a TX frequency, the same for every tone
-     * (tone-encode.md: EEPROM 0x3FC78, by band and FM/FM-N).
-     */
-    uint8_t toneLevel(uint32_t hz, bool narrow) const;
-
-    /** The DTMF level for a TX frequency (EEPROM 0x3FC80, likewise). */
-    uint8_t dtmfLevel(uint32_t hz, bool narrow) const;
-};
 
 class Radio;
 
@@ -345,6 +310,13 @@ private:
     }
     void apply();
     void applyVolume();
+
+    /**
+     * The TX power while keyed: interpolated, temperature-stepped and
+     * folded back under PA over-current, as stock. Called at key-up (now)
+     * and from the housekeeping poll, which it paces to 100 ms.
+     */
+    void applyApc(bool now);
     void poll();
     static void *threadFunc(void *arg);
 
@@ -357,6 +329,11 @@ private:
     Receiver rxB;
     uint32_t txFreq = 0;
     TxAttempt txAttempt = {};
+    unsigned apcLevel = 2;  ///< TX power level: 0 High, 1 Mid, 2 Low
+    uint8_t apcStep = 0;    ///< PA current foldback, counts
+    int apcOut = -1;        ///< APC last written, -1 none
+    long long apcAt = 0;    ///< Last APC pass, ms
+    bool apcOn = false;     ///< Keyed: the APC is live
     bool subActive = false; ///< First tune done, SUB in use.
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };
