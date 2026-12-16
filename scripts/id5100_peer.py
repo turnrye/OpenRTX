@@ -495,14 +495,18 @@ class Store:
 
 class Radio:
     """The radio's side of the state: the groups, a version each, every proposal applied and echoed."""
-    GROUPS = ("tuning", "channel", "vfo", "settings")
+    # The ID-5100 has two receivers (CONFIG_DUAL_RX): the other tuner's groups too
+    GROUPS = ("tuning", "channel", "vfo", "settings", "tuning_alt", "channel_alt", "vfo_alt")
 
     def __init__(self):
         p = pb()
         ch = dict(mode=1, bandwidth=1, power_mw=5000, rx_frequency=146520000, tx_frequency=146520000,
                   name="VFO", fm_rx_tone_en=False, fm_rx_tone=0, fm_tx_tone_en=False, fm_tx_tone=0, sql_level=3)
-        self.groups = {"tuning": p.Tuning(tuner_mode=0, channel_index=0, step_index=4), "channel": p.Channel(**ch),
-                       "vfo": p.Channel(**ch), "settings": p.Settings(callsign="N0CALL")}
+        alt = dict(ch, rx_frequency=446000000, tx_frequency=446000000)
+        self.groups = {"tuning": p.Tuning(tuner_mode=0, channel_index=0, step_index=4, selected=0, dual_rx=True),
+                       "channel": p.Channel(**ch), "vfo": p.Channel(**ch), "settings": p.Settings(callsign="N0CALL"),
+                       "tuning_alt": p.Tuning(tuner_mode=0, channel_index=0), "channel_alt": p.Channel(**alt),
+                       "vfo_alt": p.Channel(**alt)}
         self.version = {g: 1 for g in self.GROUPS}
         self.epoch = int(time.time()) & 0xFFFFFFFF
 
