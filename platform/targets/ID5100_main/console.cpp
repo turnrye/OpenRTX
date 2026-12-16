@@ -163,6 +163,10 @@ void status()
                   state.dualRx ? 1u : 0u, static_cast<unsigned long>(selN),
                   static_cast<unsigned long>(selAt / 1000));
     puts5(out);
+    uint8_t fanCode, fanTemp;
+    Radio::instance().fanState(fanCode, fanTemp);
+    std::snprintf(out, sizeof(out), "fan %02X temp %02X\r\n", fanCode, fanTemp);
+    puts5(out);
     std::snprintf(
         out, sizeof(out),
         "tuners: ch %lu vfo %lu mode %u | alt ch %lu vfo %lu mode "

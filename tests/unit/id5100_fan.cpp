@@ -32,8 +32,7 @@ TEST_CASE("Fan is off in receive at room temperature", "[id5100][fan]")
     REQUIRE(run(f, 0, 10000, false, HIGH_POWER, ROOM) == OFF);
 }
 
-TEST_CASE("Fan starts after 2 s keyed at High, runs on 60 s",
-          "[id5100][fan]")
+TEST_CASE("Fan starts after 2 s keyed at High, runs on 60 s", "[id5100][fan]")
 {
     Fan f;
     REQUIRE(run(f, 0, 1900, true, HIGH_POWER, ROOM) == OFF);

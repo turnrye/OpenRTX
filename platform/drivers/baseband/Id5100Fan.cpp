@@ -29,8 +29,7 @@ static constexpr uint8_t TEMP_LOW_LEAVE = 0xA1;    // 40 degC
 static constexpr uint8_t TEMP_TX_MID = 0x37;       // after a long TX
 static constexpr uint8_t TEMP_TX_MID_LEAVE = 0x2B; //
 
-Fan::Fan()
-    : keyedAt(0), runOnEnd(0), level(0), wasKeyed(false), longTx(false)
+Fan::Fan() : keyedAt(0), runOnEnd(0), level(0), wasKeyed(false), longTx(false)
 {
 }
 

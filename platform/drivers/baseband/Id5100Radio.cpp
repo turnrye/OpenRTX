@@ -41,9 +41,11 @@ constexpr unsigned TX_LOCK_MS = 35;      // stock's wait before SCTXS
 constexpr unsigned TX_LOCK_MAX_MS = 150; // then polled for the lock up to
 constexpr unsigned TX_LOCK_POLL_MS = 5;
 
-constexpr unsigned AN_IDET = 10;       // PA current sense (calibration.md 4.2)
-constexpr unsigned AN_TEMP = 14;       // the NTC (calibration.md 3.4)
-constexpr long long APC_PASS_MS = 100; // stock's foldback period
+constexpr unsigned AN_IDET = 10;        // PA current sense (calibration.md 4.2)
+constexpr unsigned AN_TEMP = 14;        // the NTC (calibration.md 3.4)
+constexpr long long APC_PASS_MS = 100;  // stock's foldback period
+constexpr long long FAN_TEMP_MS = 1200; // stock's fan temperature period
+constexpr uint8_t DA_FAN = 12;          // R2A20169 channel FANC
 
 // Stock volume knob map, (knob, M61545 code) anchors, interpolated between
 constexpr uint8_t VOL_MAP[][2] = { { 3, 127 }, { 4, 93 },   { 5, 90 },
@@ -374,6 +376,41 @@ void Radio::poll()
         apply();
 
     applyApc(false);
+    runFan();
+}
+
+unsigned Radio::powerLevel(uint32_t mw)
+{
+    // The cal block carries three levels per band (stock's PHL..PLH
+    // items, level 0 High, 1 Mid, 2 Low); 50/25/5 W land on their own
+    if (mw >= 30000)
+        return 0;
+    return (mw >= 12000) ? 1 : 2;
+}
+
+void Radio::runFan()
+{
+    // Stock reads the temperature for the fan every 1.2 s and at key-up
+    // (fan-control.md 6.2); the key-up's read sets fanTempAt
+    const long long now = getTick();
+    if ((fanTempAt < 0) || ((now - fanTempAt) >= FAN_TEMP_MS)) {
+        fanTemp = adc8(AN_TEMP);
+        fanTempAt = now;
+    }
+
+    const bool keyed = (txFreq != 0);
+    const unsigned level = keyed ? apcLevel : powerLevel(txPowerMw);
+    const uint8_t code = fan.update(now, keyed, level, fanTemp);
+    if (code != fanCode) {
+        r2a20169Write(DA_FAN, code);
+        fanCode = code;
+    }
+
+    // At the top level stock transmits at Low until unkey (fan-control.md 3)
+    if (apcOn && fan.overTemp() && (apcLevel != 2)) {
+        apcLevel = 2;
+        applyApc(true);
+    }
 }
 
 void Radio::applyApc(bool now)
@@ -483,15 +520,14 @@ bool Radio::transmit(uint32_t hz)
             // receiver's
             const bool narrow = receiver(active).narrow;
             const uint8_t temp = adc8(AN_TEMP);
+            fanTemp = temp;
+            fanTempAt = getTick();
             sc1445Write(0x02, 0x36);
             sc1445Write(0x14, 0x44);
             sc1445Write(0x06, cal.modulation(6, hz, narrow, temp));
             sc1445Write(0x07, cal.modulation(7, hz, narrow, temp));
-            // The power level: the cal block carries three per band
-            // (stock's PHL..PLH items, level 0 High, 1 Mid, 2 Low); pick
-            // by the configured mW. 50/25/5 W land on their own levels.
-            apcLevel = (txPowerMw >= 30000) ? 0 :
-                                              ((txPowerMw >= 12000) ? 1 : 2);
+            // The power level, Low while the fan is at its top level
+            apcLevel = fan.overTemp() ? 2 : powerLevel(txPowerMw);
             if (txToneDeci != 0)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));
             dtmf_setLevel(cal.dtmfLevel(hz, narrow));
