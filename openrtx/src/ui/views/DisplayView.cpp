@@ -38,9 +38,12 @@ static constexpr RowInfo ROWS[] = {
     { STR(timer), TIMER_OFF, TIMER_1H, 1u }, // Standby timeout
 #endif
     { STR(battery), 0u, 1u, 1u },            // Percent or icon
+#ifdef TUNERS_DUAL_RX
+    { STR(dualRx), 0u, 1u, 1u },             // One tuner or both
+#endif
 #ifdef CONFIG_PIX_FMT_RGB565
-    { STR(theme), 0u, 1u, 1u },              // Standard or high contrast
-    { STR(textStyle), 0u, 1u, 1u },          // Smooth or crisp
+    { STR(theme), 0u, 1u, 1u },     // Standard or high contrast
+    { STR(textStyle), 0u, 1u, 1u }, // Smooth or crisp
 #endif
 };
 
@@ -82,6 +85,10 @@ uint8_t DisplayView::curValue(uint8_t row) const
 #endif
         case RowBattery:
             return state.settings.showBatteryIcon ? 1u : 0u;
+#ifdef TUNERS_DUAL_RX
+        case RowDualRx:
+            return state.dualRx ? 1u : 0u;
+#endif
 #ifdef CONFIG_PIX_FMT_RGB565
         case RowTheme:
             return state.settings.highContrast ? 1u : 0u;
@@ -121,6 +128,13 @@ void DisplayView::applyValue(uint8_t row, uint8_t v)
         case RowBattery:
             state.settings.showBatteryIcon = (v != 0u);
             break;
+#ifdef TUNERS_DUAL_RX
+        case RowDualRx:
+            /* The other receiver stops or starts; the tuner screen shows one
+             * tuner or both when it is built again */
+            state.dualRx = (v != 0u);
+            break;
+#endif
 #ifdef CONFIG_PIX_FMT_RGB565
         case RowTheme:
             /* themeColor() reads this live: repaint in the new palette. */
@@ -155,6 +169,11 @@ void DisplayView::formatValue(uint8_t row, char *out, size_t cap)
         case RowBattery:
             sniprintf(out, cap, "%s", (v ? STR(icon) : STR(percent)).str());
             break;
+#ifdef TUNERS_DUAL_RX
+        case RowDualRx:
+            sniprintf(out, cap, "%s", (v ? STR(on) : STR(off)).str());
+            break;
+#endif
 #ifdef CONFIG_PIX_FMT_RGB565
         case RowTheme:
             sniprintf(out, cap, "%s",

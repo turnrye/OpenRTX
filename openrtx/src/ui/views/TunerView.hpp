@@ -27,6 +27,11 @@
 #define CONFIG_UI_TUNERS 1
 #endif
 
+/* Two tuners on a radio with two receivers: each tuner is a receiver */
+#if defined(CONFIG_DUAL_RX) && (CONFIG_UI_TUNERS == 2)
+#define TUNERS_DUAL_RX
+#endif
+
 namespace ortxui
 {
 
@@ -168,7 +173,11 @@ public:
     static constexpr uint8_t TUNER_COUNT = CONFIG_UI_TUNERS;
 
     /** Tuners that follow the radio; the others are placeholders. */
+#ifdef TUNERS_DUAL_RX
+    static constexpr uint8_t LIVE_TUNERS = 2;
+#else
     static constexpr uint8_t LIVE_TUNERS = 1;
+#endif
 
     /**
      * Key selecting the next tuner on a screen of several: F2, free on the
@@ -179,6 +188,23 @@ public:
 private:
     /** Select the next tuner, wrapping, and speak it. */
     void selectNext();
+
+    /**
+     * Get how many tuners the screen shows: one in the single-tuner mode of
+     * a radio with two receivers, else all of them.
+     *
+     * @return the number shown.
+     */
+    static uint8_t shownTuners();
+
+    /**
+     * Get the receiver a tuner on the screen stands for: tuner n is receiver
+     * n, except a single tuner, which is the selected one.
+     *
+     * @param tuner: tuner on the screen.
+     * @return its receiver.
+     */
+    static uint8_t receiverOf(uint8_t tuner);
 
     /**
      * Get the tuner the keys act on.
