@@ -27,6 +27,8 @@
  *     dsp                   DSP link status: bring-up, frames, counters
  *     dsp reset            re-run the DSP bring-up (the bench tool)
  *     dsp hold | release   hold the DSP in reset (its flash free) or boot it
+ *     dsp m17 [on|off]     M17 on the id5100-dsp firmware: start or stop its
+ *                           modem, or take the frames received and count them
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  */
 #include <cstdio>
@@ -44,6 +46,7 @@ extern "C" {
 }
 #include "Id5100Radio.hpp"
 #include "Id5100Bus.hpp"
+#include "interfaces/m17modem.h"
 #include "M24M02.h"
 #include "adc_rx610.h"
 
@@ -501,6 +504,62 @@ void timeCmd(char *args)
     puts5(out);
 }
 
+/**
+ * dsp m17 [on|off]: start or stop the M17 modem, or take the frames it
+ * received since the last call and count them by syncword, for the bench
+ * (the M17 mode is not built on this unit yet, nothing else takes them).
+ */
+static void dspM17Cmd(const char *args)
+{
+    if ((std::strcmp(args, "on") == 0) || (std::strcmp(args, "off") == 0)) {
+        int ret = 0;
+        if (args[1] == 'n')
+            ret = m17modem_start();
+        else
+            m17modem_stop();
+
+        char out[32];
+        std::snprintf(out, sizeof(out), "dsp m17 %s %d\r\n", args, ret);
+        puts5(out);
+        return;
+    }
+
+    if (args[0] != '\0') {
+        puts5("?\r\n");
+        return;
+    }
+
+    // LSF, stream, packet, BERT, EOT, lost and missed syncwords; new locks
+    static const char names[] = "-LSPBEX";
+    uint16_t count[sizeof(names) - 1] = {};
+    uint16_t locks = 0;
+    uint8_t quality = 0;
+    struct m17ModemFrame f;
+    while (m17modem_receive(&f) == 0) {
+        if (f.sync < (sizeof(names) - 1))
+            count[f.sync]++;
+        if (f.newLock)
+            locks++;
+        if (f.nsym != 0)
+            quality = f.quality;
+    }
+
+    struct dspDiag d;
+    dspHost_diag(&d);
+    char out[112];
+    int k = std::snprintf(out, sizeof(out), "m17 avail=%u on=%u locks=%u",
+                          m17modem_available(), d.m17On, locks);
+    for (size_t i = 0; i < (sizeof(names) - 1); i++)
+        k += std::snprintf(out + k, sizeof(out) - k, " %c=%u", names[i],
+                           count[i]);
+    std::snprintf(out + k, sizeof(out) - k, " q=%u\r\n", quality);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "m17 rx=%u gaps=%u drops=%u tx=%u naks=%u\r\n", d.m17RxFrames,
+                  d.m17RxGaps, d.m17RxDrops, d.m17TxFrames, d.m17TxNaks);
+    puts5(out);
+}
+
 /** dsp [reset]: the DSP link's bring-up state, live pins and counters. */
 void dspCmd(char *args)
 {
@@ -514,6 +573,11 @@ void dspCmd(char *args)
         const bool hold = (args[0] == 'h');
         dspHost_holdReset(hold);
         puts5(hold ? "dsp held in reset\r\n" : "dsp released\r\n");
+        return;
+    }
+
+    if (std::strncmp(args, "m17", 3) == 0) {
+        dspM17Cmd(args[3] == ' ' ? args + 4 : args + 3);
         return;
     }
 
@@ -578,6 +642,10 @@ void dspCmd(char *args)
     puts5(out);
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "firmware %s proto %u.%u m17=%u\r\n",
+                  d.ortx ? "ORTX-DSP" : "stock", d.ortxProto >> 8,
+                  d.ortxProto & 0xFF, d.m17On);
     puts5(out);
 }
 
