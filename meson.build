@@ -2020,6 +2020,17 @@ id5100_store_test = executable('id5100_store_test',
                                           'platform/drivers/NVM/M24M02.c'],
                                kwargs  : unit_test_opts)
 
+# OpMode_M17 on a remote modem: the test stands in for the modem and speaks
+# the ID-5100 DSP's messages
+m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
+m17_remote_modem_test = executable('m17_remote_modem_test',
+                                   sources : unit_test_src + m17_remote_src +
+                                             ['platform/targets/ID5100_main/dsp_m17.c',
+                                              'tests/unit/M17_remote_modem.cpp'],
+                                   kwargs  : unit_test_opts +
+                                             {'c_args' : linux_c_args + m17_remote_def,
+                                              'cpp_args' : linux_cpp_args + m17_remote_def})
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -2083,3 +2094,4 @@ test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
 test('ID-5100 Store Test', id5100_store_test)
+test('M17 Remote Modem Test', m17_remote_modem_test)
