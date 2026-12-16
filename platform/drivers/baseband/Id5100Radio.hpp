@@ -334,6 +334,7 @@ private:
     int apcOut = -1;        ///< APC last written, -1 none
     long long apcAt = 0;    ///< Last APC pass, ms
     bool apcOn = false;     ///< Keyed: the APC is live
+    bool dspAudio = false;  ///< The DSP's DAC on band A's speaker
     bool subActive = false; ///< First tune done, SUB in use.
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };

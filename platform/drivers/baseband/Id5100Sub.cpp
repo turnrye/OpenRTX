@@ -192,6 +192,17 @@ void SubRegs::setSquelchOpen(Band band, bool open)
                                              (regs[0x1A] & ~bit));
 }
 
+void SubRegs::setDspAudio(Band band, bool on)
+{
+    /* L_DASEL is reg 0x1A b2, R_DASEL reg 0x19 b4: IC111 takes that band's
+     * speaker audio from the PCM3008 DAC, the DSP (dsp-beep-playback.md
+     * 5.3, stock FUN_fff5d842 / fff5d7ea) */
+    const size_t reg = (band == Band::A) ? 0x1A : 0x19;
+    const uint8_t bit = (band == Band::A) ? 0x04 : 0x10;
+    regs[reg] = static_cast<uint8_t>(on ? (regs[reg] | bit) :
+                                          (regs[reg] & ~bit));
+}
+
 void SubRegs::setAudio(Band band, bool on)
 {
     uint8_t bit = (band == Band::A) ? 0x08 : 0x10;

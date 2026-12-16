@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The ID-5100's C5517 DSP as the OpenRTX main's audio engine, stage 1:
- * the stock bring-up, the unsolicited status frames and the stock beep.
+ * the stock bring-up, the unsolicited status frames and the PCM player.
  * Every register value, delay and byte sequence is transcribed from the
  * stock MAIN firmware (the analysis docs and the functions cited in
  * them); dsp_host.md holds the sources and the offset arithmetic.
@@ -25,6 +25,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "dsp_host.h"
+#include "toneSine_ID5100.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
 #include "interfaces/arch_registers.h"
@@ -47,9 +48,20 @@
 #define DSP_BOOT_MS 410
 #define HELLO_REPLY_MS 250
 
-/* The beep sequencer's bounds, in 10 ms polls. */
-#define BEEP_FRAMES 38
-#define BEEP_ABORT_POLLS 100
+/* The PCM player (dsp-beep-playback.md 5.5, 5.6 B): 0x17 frames of 80
+ * samples, 10 ms at 8 kHz, played from a ring the DSP starts on CA.4. */
+#define PCM_RATE 8000u
+#define PCM_SAMPLES 80u
+#define PCM_FRAME_LEN (5u + 2u * PCM_SAMPLES + 1u) /* A5 17 id seq..FF */
+#define PCM_FRAME_MS 10
+#define PCM_MIN_FRAMES 5    /* below 50 ms the DSP waits ~100 ms to play */
+#define PCM_LEAD 6          /* frames kept ahead of the playing one */
+#define PCM_DRAIN_MS 60     /* the DSP's 41.7 ms output pre-roll, and margin */
+#define PCM_C9_PLAY 0x08u   /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
+#define PCM_CA_START 0x10u  /* CA.4 */
+#define PCM_CA_REPORT 0x40u /* CA.6: a 0x1A report per frame played */
+#define PCM_TONE_PEAK 8192  /* -12 dBFS; the band A volume knob sets the rest */
+#define TONE_SINE_PEAK 508
 
 /*
  * The byte bit-reversal for SCI3, transcribed byte for byte from the stock
@@ -83,51 +95,14 @@ static const uint8_t dspBitRev[256] = {
     0x3F, 0xBF, 0x7F, 0xFF,
 };
 
-/*
- * The announcer level codes, stock ROM table at 0xFFFC9135 (image offset
- * 0xC9135): index 0..9 = -7..+2 dB. Index 7 (code 0x00) is the value
- * stock writes at boot and restores after every announcement.
- */
-static const uint8_t dspLevelTable[10] = {
-    0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF, 0x00, 0x01, 0x02,
-};
-
-/*
- * The beep: 38 six-byte AMBE frames, stock ROM clip 0x10 at 0xFFFBEF7B
- * (image offset 0xBEF7B, 228 bytes). Stock has no tone opcode -- what the
- * user hears as a beep is this announcer clip.
- */
-static const uint8_t dspBeepClip[228] = {
-    0x8C, 0x19, 0x12, 0xC5, 0x1C, 0x0F, 0x8C, 0x5F, 0xFB, 0xBA, 0x2C, 0x17,
-    0x90, 0xB7, 0xD9, 0x11, 0xEC, 0x18, 0x77, 0x66, 0x50, 0x3B, 0xE4, 0x23,
-    0x73, 0x7C, 0x74, 0xB2, 0xEF, 0xC7, 0x73, 0x6E, 0xE8, 0xB3, 0x57, 0xFE,
-    0x6F, 0x6E, 0xD1, 0x8E, 0x17, 0xC2, 0x6B, 0x74, 0xE8, 0xB3, 0xCF, 0xC5,
-    0x67, 0x99, 0x64, 0xB3, 0xAF, 0x9C, 0x63, 0xCB, 0x87, 0x73, 0xA7, 0xCC,
-    0x63, 0xCA, 0x9F, 0x9D, 0x67, 0xF3, 0x67, 0xDF, 0x4D, 0xA4, 0x2F, 0xE0,
-    0x63, 0xD7, 0xD1, 0x2B, 0x67, 0xF9, 0x67, 0xCE, 0xA9, 0x23, 0xAF, 0xF2,
-    0x6B, 0xD6, 0xB1, 0x3B, 0xAF, 0xC6, 0x6F, 0xCF, 0x3D, 0x1A, 0xEF, 0xB8,
-    0x77, 0x9E, 0x34, 0xEA, 0x4F, 0xDE, 0x87, 0x36, 0xFD, 0x8A, 0x07, 0xA1,
-    0x92, 0x3D, 0xEA, 0x09, 0xEE, 0x4B, 0x45, 0xEE, 0xCC, 0xD7, 0x68, 0x5E,
-    0x99, 0x97, 0x6C, 0xF4, 0x20, 0x38, 0x45, 0xA6, 0x28, 0x55, 0xF8, 0x36,
-    0xB1, 0x87, 0x54, 0x6F, 0x10, 0x1E, 0x81, 0x55, 0x37, 0x32, 0xB0, 0x7F,
-    0xA8, 0x80, 0x8E, 0xC4, 0x28, 0x4E, 0x44, 0x49, 0xA3, 0x94, 0x10, 0x36,
-    0x44, 0x5A, 0xD0, 0xEF, 0x60, 0x16, 0x44, 0x52, 0xB7, 0x95, 0xB0, 0x26,
-    0x44, 0x15, 0x2F, 0x15, 0x60, 0x74, 0x44, 0x15, 0x02, 0x92, 0x90, 0x6E,
-    0xCD, 0xC3, 0xB2, 0x6B, 0xE8, 0x22, 0x47, 0x76, 0xB4, 0x13, 0xA0, 0x2C,
-    0x9B, 0x52, 0x08, 0x4F, 0x28, 0x34, 0x47, 0x03, 0x01, 0x3D, 0x70, 0x76,
-    0xC2, 0x8D, 0xAC, 0x79, 0xA0, 0x7D, 0x46, 0x1B, 0x10, 0xD1, 0x60, 0x7C,
-    0x8D, 0x88, 0xA4, 0x19, 0x90, 0x5C, 0x45, 0x4C, 0x9B, 0x3E, 0xE0, 0x5E,
-};
-
-/* The engine state. Everything but the beep sequencer's variables is
- * written from the RXI3/IRQ3 interrupts; 8-bit volatile accesses are
- * atomic on the RX. */
-static volatile uint8_t txFrame[20]; /* the frame being clocked out */
+/* The engine state. Everything but the player's variables is written from
+ * the RXI3/IRQ3 interrupts; 8-bit volatile accesses are atomic on the RX. */
+static volatile uint8_t txFrame[PCM_FRAME_LEN]; /* the frame clocked out */
 static volatile uint8_t txLen, txIdx;
-static volatile bool linkActive;     /* a burst owns the link, tail included */
-static volatile bool dspReqSeen;     /* the DSP pulled DSP_REQ */
-static volatile bool ready;          /* the hello reply arrived (0x14159) */
-static volatile bool started;        /* the bring-up ran at least once */
+static volatile bool linkActive;    /* a burst owns the link, tail included */
+static volatile bool dspReqSeen;    /* the DSP pulled DSP_REQ */
+static volatile bool ready;         /* the hello reply arrived (0x14159) */
+static volatile bool started;       /* the bring-up ran at least once */
 static volatile uint8_t statusByte; /* the last 0x02 frame's first payload byte */
 static volatile uint8_t lastStatus[4]; /* that frame, LEN..last payload byte */
 static uint8_t rxBuf[0xA6];            /* ISR only: the frame being received */
@@ -144,16 +119,18 @@ static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
 static volatile uint8_t rawRxN;
 static uint16_t bootMs = DSP_BOOT_MS;
 
-/* The beep sequencer, all of it on the housekeeping thread. */
-enum beepState { BEEP_IDLE, BEEP_LEVEL, BEEP_CLIPS, BEEP_BUSY, BEEP_RESTORE };
-static uint8_t beepState;
-static uint8_t beepLevel;
-static uint8_t clipIdx;
-static uint16_t noProgress; /* consecutive polls without a frame sent */
-static bool busyRose;       /* the status announce-busy bit was seen set */
-static long long lastFrame; /* ms tick of the last 0x12 sent */
-static long long busyDeadline;
-static uint16_t beepsDone, beepsAbort;
+/* The PCM player, all of it on the housekeeping thread but the tone's
+ * frequency, which any thread sets. */
+enum pcmState { PCM_IDLE, PCM_PLAY, PCM_DRAIN };
+static uint8_t pcmState;
+static volatile uint16_t toneHz; /* 0 = stop */
+static uint32_t tonePhase;
+static uint16_t pcmSeq;          /* frames sent since the player started */
+static bool pcmStarted;          /* the start-now frame went */
+static long long pcmStartAt;     /* when it went */
+static long long pcmEndAt;       /* when the last frame has played */
+static uint16_t pcmFrames, pcmUnderruns;
+static volatile uint16_t pcmPlayed, pcmPlayedSeq; /* the DSP's 0x1A reports */
 
 /**
  * Stock FUN_fff67ae6's register set, run at the start of every burst as
@@ -287,6 +264,11 @@ static void rxParse(uint8_t b)
         /* the hello reply: 20 bytes, stock's DSP-ready flag 0x14159 */
         ready = true;
         rxFrames++;
+    } else if ((rxLen == 0x05) && (rxBuf[0] == 0x1A)) {
+        /* the player's report of a frame played, its seq (CA.6) */
+        pcmPlayed++;
+        pcmPlayedSeq = (uint16_t)((rxBuf[2] << 8) | rxBuf[3]);
+        rxFrames++;
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
         statusByte = rxBuf[1];
@@ -388,7 +370,7 @@ bool dspHost_start(void)
     dspReqSeen = false;
     linkActive = false;
     txLen = 0;
-    beepState = BEEP_IDLE; /* a reset supersedes any beep in flight */
+    pcmState = PCM_IDLE; /* a reset supersedes any sound in flight */
     txFrames = rxFrames = rxOther = resyncs = 0;
     statusFrames = 0;
     reqEdges = rxBytes = 0;
@@ -445,106 +427,123 @@ static void sendInits(void)
     initsSent = true;
 }
 
-bool dspHost_beep(uint8_t level)
+/**
+ * A flag frame, opcode 0x01: the five bytes C8..CC (dsp-beep-playback.md
+ * 5.2). C9.3 plays the PCM ring, CA.4 starts it now.
+ */
+static void sendFlags(uint8_t c9, uint8_t ca)
 {
-    if ((!ready) || (beepState != BEEP_IDLE) || (level > 9))
-        return false;
-
-    beepLevel = level;
-    busyRose = false;
-    noProgress = 0;
-    clipIdx = 0;
-    beepState = BEEP_LEVEL;
-    return true;
-}
-
-/** Give the sequencer up, from any state: a wedged link, a dead DSP or a
- *  stalled flow-control line must not block the next beep forever. */
-static void beepAbort(void)
-{
-    beepState = BEEP_IDLE;
-    beepsAbort++;
-}
-
-/** The level frame: [04][14][00][code][FF], stock FUN_fff68f64's builder. */
-static bool sendLevelFrame(uint8_t level)
-{
-    uint8_t f[5] = { 0x04, 0x14, 0x00, dspLevelTable[level], 0xFF };
-    return sendFrame(f, sizeof(f));
+    const uint8_t f[] = { 0x07, 0x01, 0x00, c9, ca, 0x00, 0x00, 0xFF };
+    sendWait(f, sizeof(f));
 }
 
 /**
- * One poll step of the beep sequencer. The 10 ms housekeeping period is
- * the pacing: one clip frame per pass, as stock streams one per main-loop
- * pass, gated by P47; the level goes back to stock's default at the end,
- * with the announce-busy handshake bounded so a dead DSP cannot hold it.
+ * One 0x17 frame of the tone, or of silence once it stopped: 80 samples of
+ * 8 kHz little-endian s16 (dsp-beep-playback.md 5.5), a sine from the
+ * phase accumulator.
  */
-static void beepStep(void)
+static void sendPcm(void)
 {
-    if (beepState == BEEP_IDLE)
-        return;
+    uint8_t f[PCM_FRAME_LEN];
+    const uint32_t step = (uint32_t)(((uint64_t)toneHz << 32) / PCM_RATE);
 
-    /* The busy handshake starts with the first frame (stock's 0x13EEF):
-     * busy counts once the status bit has been seen set. */
-    if ((statusByte & 0x40u) != 0)
-        busyRose = true;
+    f[0] = 0xA5;
+    f[1] = 0x17;
+    f[2] = 0x00;
+    f[3] = (uint8_t)(pcmSeq >> 8);
+    f[4] = (uint8_t)pcmSeq;
+    for (unsigned i = 0; i < PCM_SAMPLES; i++) {
+        tonePhase = (step != 0) ? (tonePhase + step) : 0;
+        int32_t v = ((int32_t)toneSine[tonePhase >> 26] * PCM_TONE_PEAK)
+                  / TONE_SINE_PEAK;
+        f[5 + 2 * i] = (uint8_t)v;
+        f[6 + 2 * i] = (uint8_t)((uint16_t)v >> 8);
+    }
+    f[PCM_FRAME_LEN - 1] = 0xFF;
 
-    switch (beepState) {
-        case BEEP_LEVEL:
-            if (sendLevelFrame(beepLevel)) {
-                beepState = BEEP_CLIPS;
-                lastFrame = getTick();
-                noProgress = 0;
-            } else if (++noProgress > BEEP_ABORT_POLLS) {
-                beepAbort();
-            }
+    sendWait(f, sizeof(f));
+    pcmSeq++;
+    pcmFrames++;
+}
+
+/**
+ * One poll step of the player: keep the DSP's ring a few frames ahead of
+ * what it has played, start it once there is enough to start on, and let
+ * it run dry before switching the speaker back (dsp-beep-playback.md 5.6 B).
+ */
+static void pcmStep(void)
+{
+    const long long now = getTick();
+
+    if (pcmState == PCM_IDLE) {
+        if ((toneHz == 0) || !ready)
             return;
 
-        case BEEP_CLIPS: {
-            long long now = getTick();
-            if (now - lastFrame < DSP_BEEP_FRAME_GAP_MS)
-                return;
+        /* The ring clears when C9.3 rises: nothing before this frame */
+        sendFlags(PCM_C9_PLAY, PCM_CA_REPORT);
+        pcmSeq = 0;
+        tonePhase = 0;
+        pcmStarted = false;
+        pcmState = PCM_PLAY;
+    }
 
-            /* P47: the DSP's flow control; stock would wait here forever. */
-            if ((PORT_PORT(4) & P47_FLOW) == 0) {
-                if (++noProgress > BEEP_ABORT_POLLS)
-                    beepAbort();
-                return;
-            }
+    if ((pcmState == PCM_DRAIN) && (toneHz != 0))
+        pcmState = PCM_PLAY; /* another tone: the stream goes on */
 
-            uint8_t f[9] = { 0x08, 0x12, 0, 0, 0, 0, 0, 0, 0xFF };
-            for (uint8_t i = 0; i < 6; i++)
-                f[2 + i] = dspBeepClip[clipIdx * 6 + i];
-            if (sendFrame(f, sizeof(f))) {
-                lastFrame = now;
-                noProgress = 0;
-                if (++clipIdx == BEEP_FRAMES) {
-                    beepState = BEEP_BUSY;
-                    busyDeadline = now + DSP_BEEP_BUSY_TIMEOUT_MS;
-                }
-            } else if (++noProgress > BEEP_ABORT_POLLS) {
-                beepAbort();
-            }
-            return;
+    if (pcmState == PCM_PLAY) {
+        /* Played so far, from the start-now frame at 10 ms a frame */
+        const long long played = pcmStarted ?
+                                     ((now - pcmStartAt) / PCM_FRAME_MS) :
+                                     0;
+        if (pcmStarted && (played >= pcmSeq)) {
+            pcmUnderruns++;
+            pcmStartAt = now - (long long)pcmSeq * PCM_FRAME_MS;
+            sendFlags(PCM_C9_PLAY,
+                      PCM_CA_START | PCM_CA_REPORT); /* restart a dry ring */
         }
 
-        case BEEP_BUSY:
-            /* Done once the announce-busy bit rose and cleared again; the
-         * bound ends it even if the DSP never pushes status. */
-            if (((busyRose) && ((statusByte & 0x40u) == 0))
-                || (getTick() >= busyDeadline))
-                beepState = BEEP_RESTORE;
-            return;
+        while (((long long)pcmSeq < (played + PCM_LEAD))
+               && ((PORT_PORT(4) & P47_FLOW) != 0))
+            sendPcm();
 
-        default: /* BEEP_RESTORE */
-            if (sendLevelFrame(DSP_BEEP_LEVEL_DEFAULT)) {
-                beepState = BEEP_IDLE;
-                beepsDone++;
-            } else if (++noProgress > BEEP_ABORT_POLLS) {
-                beepAbort();
-            }
-            return;
+        /* Start, and start again on every pass: the DSP moves its ring into
+         * its output buffer faster than real time and stops whenever the
+         * ring runs empty, so the start is renewed with each refill */
+        if (pcmSeq >= PCM_MIN_FRAMES) {
+            sendFlags(PCM_C9_PLAY, PCM_CA_START | PCM_CA_REPORT);
+            if (!pcmStarted)
+                pcmStartAt = now;
+            pcmStarted = true;
+        }
+
+        /* Stopped, and at least the shortest sound the DSP starts on is in */
+        if ((toneHz == 0) && pcmStarted) {
+            pcmEndAt = pcmStartAt + (long long)pcmSeq * PCM_FRAME_MS
+                     + PCM_DRAIN_MS;
+            pcmState = PCM_DRAIN;
+        }
+        return;
     }
+
+    if ((pcmState == PCM_DRAIN) && (now >= pcmEndAt)) {
+        sendFlags(0x00, 0x00);
+        pcmState = PCM_IDLE;
+    }
+}
+
+void dspHost_toneStart(uint16_t hz)
+{
+    toneHz = hz;
+}
+
+void dspHost_toneStop(void)
+{
+    toneHz = 0;
+}
+
+bool dspHost_speakerWanted(void)
+{
+    return pcmState != PCM_IDLE;
 }
 
 void dspHost_poll(void)
@@ -558,7 +557,8 @@ void dspHost_poll(void)
     pumpReq();
     if (ready && !initsSent && !linkActive)
         sendInits();
-    beepStep();
+    if (initsSent)
+        pcmStep();
 }
 
 bool dspHost_clock(uint8_t n)
@@ -621,16 +621,17 @@ void dspHost_diag(struct dspDiag *out)
     out->status = statusByte;
     for (unsigned i = 0; i < 4; i++)
         out->lastStatus[i] = lastStatus[i];
-    out->beepState = beepState;
-    out->beepLevel = beepLevel;
+    out->pcmState = pcmState;
     out->linkActive = linkActive;
     out->dspReq = dspReqSeen;
     out->txFrames = txFrames;
     out->rxFrames = rxFrames;
     out->rxOther = rxOther;
     out->resyncs = resyncs;
-    out->beepsDone = beepsDone;
-    out->beepsAbort = beepsAbort;
+    out->pcmFrames = pcmFrames;
+    out->pcmUnderruns = pcmUnderruns;
+    out->pcmPlayed = pcmPlayed;
+    out->pcmPlayedSeq = pcmPlayedSeq;
     out->resets = resets;
     out->reqEdges = reqEdges;
     out->rxBytes = rxBytes;
