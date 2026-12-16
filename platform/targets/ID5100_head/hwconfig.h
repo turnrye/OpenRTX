@@ -83,6 +83,9 @@ extern const struct Adc adc1;
 /* Battery: head is bus-powered from the body, no battery gauge. */
 #define CONFIG_BAT_NONE
 
+/* Two receivers: a second tuner, receiving beside the selected one */
+#define CONFIG_DUAL_RX
+
 /* Settings > Restart into Loader: the main unit restarts into Icom's loader */
 #define CONFIG_BOOTLOADER_ENTRY
 

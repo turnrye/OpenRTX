@@ -153,6 +153,10 @@ void txDiag()
 void status()
 {
     char out[96];
+    std::snprintf(out, sizeof(out), "active %c dual %u\r\n",
+                  (Radio::instance().activeBand() == Band::A) ? 'A' : 'B',
+                  state.dualRx ? 1u : 0u);
+    puts5(out);
     const char name[2] = { 'A', 'B' };
     for (int i = 0; i < 2; i++) {
         Receiver &r = Radio::instance().receiver(i == 0 ? Band::A : Band::B);
