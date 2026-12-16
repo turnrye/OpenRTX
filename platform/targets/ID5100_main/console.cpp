@@ -818,6 +818,10 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "txpwr") == 0 && w1) {
+        // The power the next CAT key-up uses, mW: High, Mid or Low from it
+        Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));
+        puts5("txpwr ok\r\n");
     } else if (std::strcmp(w0, "micforce") == 0 && w1) {
         // Drive the HM-207's decoded keys by hand (bit n = key n, in the
         // order of mic_keys.h); 0 releases the override. The bench's
