@@ -574,6 +574,58 @@ void gfx_drawLine(point_t start, point_t end, color_t color)
     }
 }
 
+/**
+ * Set a run of pixels of one row, as gfx_setPixel() would set each of them but
+ * a byte or a pixel at a time: the rectangles behind every widget are drawn
+ * with it, and a pixel at a time they cost most of a repaint.
+ *
+ * @param x0: first column, inside the screen and the clip.
+ * @param x1: last column, inside the screen and the clip, not before x0.
+ * @param y: row, inside the screen and the clip.
+ * @param color: colour.
+ */
+static void fill_span(int16_t x0, int16_t x1, int16_t y, color_t color)
+{
+    const size_t row = (size_t)(y - band_y0) * CONFIG_SCREEN_WIDTH;
+
+#ifdef CONFIG_PIX_FMT_RGB565
+    if (color.alpha < 255) {
+        // Blended: each pixel mixes with what is under it
+        for (int16_t x = x0; x <= x1; x++) {
+            point_t pos = { x, y };
+            gfx_setPixel(pos, color);
+        }
+        return;
+    }
+
+    const rgb565_t px = _true2highColor(color);
+    for (size_t i = row + x0; i <= row + x1; i++)
+        framebuffer[i] = px;
+#elif defined CONFIG_PIX_FMT_BW
+    // More than half transparent pixels are not drawn
+    if (color.alpha < 128)
+        return;
+
+    const uint8_t fill = (_color2bw(color) == BLACK) ? 0xFF : 0x00;
+    const size_t first = row + x0;
+    const size_t last = row + x1;
+    const size_t c0 = first / 8;
+    const size_t c1 = last / 8;
+    uint8_t m0 = (uint8_t)(0xFF << (first % 8));
+    const uint8_t m1 = (uint8_t)(0xFF >> (7 - (last % 8)));
+
+    if (c0 == c1)
+        m0 &= m1;
+    framebuffer[c0] = (uint8_t)((framebuffer[c0] & ~m0) | (fill & m0));
+    if (c0 == c1)
+        return;
+
+    if (c1 > c0 + 1)
+        memset(&framebuffer[c0 + 1], fill, c1 - c0 - 1);
+    framebuffer[c1] = (uint8_t)((framebuffer[c1] & ~m1) | (fill & m1));
+#endif
+}
+
 void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
                   bool fill)
 {
@@ -583,30 +635,41 @@ void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
         return;
     uint16_t x_max = start.x + width - 1;
     uint16_t y_max = start.y + height - 1;
-    bool perimeter = 0;
     if (x_max > (GFX_SCREEN_WIDTH - 1))
         x_max = GFX_SCREEN_WIDTH - 1;
     if (y_max > (GFX_SCREEN_HEIGHT - 1))
         y_max = GFX_SCREEN_HEIGHT - 1;
 
-    // Visit only the pixels inside the clip, which in a band is a few rows
+    // Visit only the pixels inside the clip and the screen, which in a band
+    // is a few rows
     int16_t x_from = (start.x > clip_x0) ? start.x : clip_x0;
     int16_t y_from = (start.y > clip_y0) ? start.y : clip_y0;
     int16_t x_to = ((int16_t)x_max < clip_x1) ? (int16_t)x_max : clip_x1;
     int16_t y_to = ((int16_t)y_max < clip_y1) ? (int16_t)y_max : clip_y1;
+    if (x_from < 0)
+        x_from = 0;
+    if (y_from < 0)
+        y_from = 0;
+    if (x_to > GFX_SCREEN_WIDTH - 1)
+        x_to = GFX_SCREEN_WIDTH - 1;
+    if (y_to > GFX_SCREEN_HEIGHT - 1)
+        y_to = GFX_SCREEN_HEIGHT - 1;
+    if ((x_from > x_to) || (y_from > y_to))
+        return;
 
     for (int16_t y = y_from; y <= y_to; y++) {
-        for (int16_t x = x_from; x <= x_to; x++) {
-            if (y == start.y || y == y_max || x == start.x || x == x_max)
-                perimeter = 1;
-            else
-                perimeter = 0;
-            // If fill is false, draw only rectangle perimeter
-            if (fill || perimeter) {
-                point_t pos = { x, y };
-                gfx_setPixel(pos, color);
-            }
+        // Without fill, the first and last rows whole, the others at the
+        // first and last columns only
+        if (fill || (y == start.y) || (y == (int16_t)y_max)) {
+            fill_span(x_from, x_to, y, color);
+            continue;
         }
+
+        if ((start.x >= x_from) && (start.x <= x_to))
+            fill_span(start.x, start.x, y, color);
+        if (((int16_t)x_max != start.x) && ((int16_t)x_max >= x_from)
+            && ((int16_t)x_max <= x_to))
+            fill_span((int16_t)x_max, (int16_t)x_max, y, color);
     }
 }
 
@@ -842,6 +905,64 @@ int16_t gfx_scrollOffsetForCursor(fontSize_t size, const char *buf,
     return 0;
 }
 
+#ifdef CONFIG_PIX_FMT_BW
+/**
+ * Draw one row of a glyph on a 1bpp display: its set pixels as runs, clipped
+ * once per row and filled a byte at a time, which draws what setting each
+ * pixel inside the limits of gfx_printBufferClipped() does.
+ *
+ * @param g: glyph.
+ * @param yy: row of the glyph.
+ * @param x0: screen column of the glyph's first column.
+ * @param row: screen row, inside the clip rectangle's rows.
+ * @param max_x: first column past the text.
+ * @param clip_top_y: first row the text may draw.
+ * @param clip_bot_y: last row the text may draw.
+ * @param color: colour.
+ */
+static void draw_glyph_row(const struct lvGlyph *g, uint16_t yy, int16_t x0,
+                           int16_t row, uint16_t max_x, int16_t clip_top_y,
+                           int16_t clip_bot_y, color_t color)
+{
+    if ((row < clip_top_y) || (row > clip_bot_y) || (row < 0)
+        || (row >= GFX_SCREEN_HEIGHT))
+        return;
+
+    int16_t lo = (clip_x0 > 0) ? clip_x0 : 0;
+    int16_t hi = clip_x1;
+    if (hi > (int16_t)max_x - 1)
+        hi = (int16_t)max_x - 1;
+    if (hi > GFX_SCREEN_WIDTH - 1)
+        hi = GFX_SCREEN_WIDTH - 1;
+
+    const bool oneBit = (g->src->bpp == 1);
+    const uint32_t first = g->bmp_bit + (uint32_t)yy * g->box_w;
+    int16_t runFrom = -1;
+    for (uint16_t xx = 0; xx <= g->box_w; xx++) {
+        bool on = false;
+        if (xx < g->box_w) {
+            const uint32_t p = first + xx;
+            on = oneBit ? (((g->bmp[p >> 3] >> (7 - (p & 7))) & 1u) != 0) :
+                          (lvGlyph_pixelRaw(g, xx, yy) >= 128);
+        }
+
+        if (on && (runFrom < 0)) {
+            runFrom = (int16_t)xx;
+        } else if (!on && (runFrom >= 0)) {
+            int16_t a = (int16_t)(x0 + runFrom);
+            int16_t b = (int16_t)(x0 + (int16_t)xx - 1);
+            if (a < lo)
+                a = lo;
+            if (b > hi)
+                b = hi;
+            if (a <= b)
+                fill_span(a, b, row, color);
+            runFrom = -1;
+        }
+    }
+}
+#endif
+
 point_t gfx_printBufferClipped(point_t start, fontSize_t size,
                                textAlign_t alignment, color_t color,
                                const char *buf, uint16_t max_x,
@@ -945,34 +1066,30 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
 #endif
             if (row < clip_y0)
                 continue;
-            for (uint16_t xx = 0; xx < w; xx++) {
 #ifdef CONFIG_PIX_FMT_RGB565
+            for (uint16_t xx = 0; xx < w; xx++) {
                 uint8_t a = decoded ? cov[xx] :
                                       lvGlyph_pixelRaw(&glyph, xx, yy);
                 if (a == 0)
                     continue;
-#else
-                if (lvGlyph_pixelRaw(&glyph, xx, yy) < 128)
-                    continue;
-#endif
                 int16_t px = (int16_t)(start.x + xo + xx);
                 int16_t py = (int16_t)(start.y + top + yy);
 
                 if (py >= clip_top_y && py <= clip_bot_y && py >= 0 && px >= 0
                     && px < (int16_t)max_x) {
                     point_t pos = { (uint16_t)px, (uint16_t)py };
-#ifdef CONFIG_PIX_FMT_RGB565
                     /* Modulate the text colour's alpha by the glyph coverage;
                      * gfx_setPixel blends over the framebuffer. */
                     color_t c = color;
                     c.alpha =
                         (uint8_t)(((uint16_t)color.alpha * a + 127) / 255);
                     gfx_setPixel(pos, c);
-#else
-                    gfx_setPixel(pos, color);
-#endif
                 }
             }
+#else
+            draw_glyph_row(&glyph, yy, glyph_x0, row, max_x, clip_top_y,
+                           clip_bot_y, color);
+#endif
         }
 
         start.x += glyph.adv_w;
