@@ -279,6 +279,7 @@ jobs:
   # devcontainer setup (~3 min warm, ~30 min when the image cache is cold)
   # against about a minute of actual compiling for every target together.
   upload-firmware:
+    name: upload-firmware (${{ matrix.radio }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
