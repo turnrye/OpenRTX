@@ -27,9 +27,18 @@ enum class Group : uint8_t {
     Channel,    ///< The current channel
     Vfo,        ///< The VFO channel
     Settings,   ///< The settings that belong to the radio, not to a screen
+#ifdef CONFIG_DUAL_RX
+    TuningAlt,  ///< The other tuner's mode, channel index and bank
+    ChannelAlt, ///< The other tuner's channel
+    VfoAlt,     ///< The other tuner's VFO
+#endif
 };
 
+#ifdef CONFIG_DUAL_RX
+static constexpr size_t GROUP_COUNT = 7;
+#else
 static constexpr size_t GROUP_COUNT = 4;
+#endif
 
 /**
  * A group's fields as protobuf: all of them, or a delta.

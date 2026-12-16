@@ -55,6 +55,16 @@ public:
      */
     bool synced();
 
+#ifdef CONFIG_DUAL_RX
+    /**
+     * Select the other tuner. The next sync swaps the tuners in the state at
+     * once, so the screen shows it without waiting for the radio, and
+     * proposes only the selection; the radio swaps its own and sends the
+     * tuners back whole. Called by the UI thread, holding the state's mutex.
+     */
+    void selectOtherTuner();
+#endif
+
     /**
      * Read or write the radio's storage and wait for the answer, running the
      * link meanwhile. Called from any thread but the peer thread.
@@ -119,6 +129,10 @@ private:
     void take(const Group g, const GroupData &fields, const uint32_t origin,
               const uint32_t seq, const bool full);
     void onRefused(const StateMsg &msg);
+#ifdef CONFIG_DUAL_RX
+    bool swapTuners();
+    bool selecting() const;
+#endif
 
     std::array<Mirror, GROUP_COUNT> mirror; ///< One per group
     Request req;                            ///< The storage request
@@ -135,6 +149,9 @@ private:
     uint8_t fullSeen;                       ///< Groups received whole
     bool epochKnown;                        ///< A hello answer arrived
     bool syncRequest;                       ///< Ask for the versions held
+#ifdef CONFIG_DUAL_RX
+    bool swapWanted; ///< The UI selected the other tuner, not yet swapped
+#endif
 };
 
 } // namespace peer
