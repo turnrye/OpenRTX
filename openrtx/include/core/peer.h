@@ -7,6 +7,7 @@
 #ifndef PEER_H
 #define PEER_H
 
+#include "hwconfig.h"
 #include "core/datetime.h"
 #include "interfaces/chardev.h"
 #include <pthread.h>
@@ -76,6 +77,8 @@ enum peerValue {
     PEER_PTT,        ///< Radio: PTT pressed
     PEER_VOLUME,     ///< Radio: the volume it plays at
     PEER_REFL_STATE, ///< Radio: state of the M17 reflector link
+    PEER_RSSI_B,     ///< Radio: RSSI of the other receiver (CONFIG_DUAL_RX)
+    PEER_SQUELCH_B,  ///< Radio: the other receiver's squelch open
     PEER_KNOB_VOL,   ///< UI: volume control, 0-255
     PEER_KNOB_VOL_B, ///< UI: second receiver's volume control
     PEER_KNOB_SQL,   ///< UI: squelch control, 0-255
@@ -168,6 +171,15 @@ bool peer_synced(void);
  * UI has run, holding state_mutex.
  */
 void peer_uiSync(void);
+
+#ifdef CONFIG_DUAL_RX
+/**
+ * UI: select the other tuner. The next peer_uiSync() swaps the tuners in the
+ * state, so the screen shows it at once, and the radio follows. Called by
+ * the UI thread, holding state_mutex.
+ */
+void peer_selectOtherTuner(void);
+#endif
 
 /**
  * Get a value: on a UI, the radio's latest reading; on the radio, the

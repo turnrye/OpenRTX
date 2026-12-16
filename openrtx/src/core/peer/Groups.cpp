@@ -73,6 +73,9 @@ static const pb_msgdesc_t *descriptor(const Group g)
 {
     switch (g) {
         case Group::Tuning:
+#ifdef CONFIG_DUAL_RX
+        case Group::TuningAlt:
+#endif
             return Tuning_fields;
         case Group::Settings:
             return Settings_fields;
@@ -92,7 +95,22 @@ static void encodeTuning(const state_t &st, Tuning &t)
     SET(t, tone_enabled, st.tone_enabled);
     SET(t, ptt_disable, st.pttDisable);
     SET(t, emergency, st.emergency);
+#ifdef CONFIG_DUAL_RX
+    SET(t, selected, st.selected);
+    SET(t, dual_rx, st.dualRx);
+#endif
 }
+
+#ifdef CONFIG_DUAL_RX
+static void encodeTuningAlt(const struct tunerAlt &a, Tuning &t)
+{
+    memset(&t, 0, sizeof(t));
+    SET(t, tuner_mode, a.tuner_mode);
+    SET(t, channel_index, a.channel_index);
+    SET(t, bank_enabled, a.bank_enabled);
+    SET(t, bank, a.bank);
+}
+#endif
 
 static void encodeChannel(const channel_t &ch, Channel &c)
 {
@@ -168,7 +186,21 @@ static void applyTuning(const Tuning &t, state_t &st)
     GET(t, tone_enabled, st.tone_enabled);
     GET(t, ptt_disable, st.pttDisable);
     GET(t, emergency, st.emergency);
+#ifdef CONFIG_DUAL_RX
+    GET(t, selected, st.selected);
+    GET(t, dual_rx, st.dualRx);
+#endif
 }
+
+#ifdef CONFIG_DUAL_RX
+static void applyTuningAlt(const Tuning &t, struct tunerAlt &a)
+{
+    GET(t, tuner_mode, a.tuner_mode);
+    GET(t, channel_index, a.channel_index);
+    GET(t, bank_enabled, a.bank_enabled);
+    GET(t, bank, a.bank);
+}
+#endif
 
 static void applyChannel(const Channel &c, channel_t &ch)
 {
@@ -275,6 +307,17 @@ void peer::groupEncode(const Group g, const state_t &st, GroupData &out)
         case Group::Settings:
             encodeSettings(st.settings, out.settings);
             break;
+#ifdef CONFIG_DUAL_RX
+        case Group::TuningAlt:
+            encodeTuningAlt(st.alt, out.tuning);
+            break;
+        case Group::ChannelAlt:
+            encodeChannel(st.alt.channel, out.channel);
+            break;
+        case Group::VfoAlt:
+            encodeChannel(st.alt.vfo_channel, out.channel);
+            break;
+#endif
     }
 }
 
@@ -393,6 +436,17 @@ void peer::groupApply(const Group g, const GroupData &msg, state_t &st)
         case Group::Settings:
             applySettings(msg.settings, st.settings);
             break;
+#ifdef CONFIG_DUAL_RX
+        case Group::TuningAlt:
+            applyTuningAlt(msg.tuning, st.alt);
+            break;
+        case Group::ChannelAlt:
+            applyChannel(msg.channel, st.alt.channel);
+            break;
+        case Group::VfoAlt:
+            applyChannel(msg.channel, st.alt.vfo_channel);
+            break;
+#endif
     }
 }
 
@@ -415,6 +469,20 @@ void peer::groupToMsg(const Group g, const GroupData &data, StateMsg &msg)
             msg.which_group = StateMsg_settings_tag;
             msg.group.settings = data.settings;
             break;
+#ifdef CONFIG_DUAL_RX
+        case Group::TuningAlt:
+            msg.which_group = StateMsg_tuning_alt_tag;
+            msg.group.tuning_alt = data.tuning;
+            break;
+        case Group::ChannelAlt:
+            msg.which_group = StateMsg_channel_alt_tag;
+            msg.group.channel_alt = data.channel;
+            break;
+        case Group::VfoAlt:
+            msg.which_group = StateMsg_vfo_alt_tag;
+            msg.group.vfo_alt = data.channel;
+            break;
+#endif
     }
 }
 
@@ -437,6 +505,20 @@ bool peer::groupFromMsg(const StateMsg &msg, Group &g, GroupData &data)
             g = Group::Settings;
             data.settings = msg.group.settings;
             return true;
+#ifdef CONFIG_DUAL_RX
+        case StateMsg_tuning_alt_tag:
+            g = Group::TuningAlt;
+            data.tuning = msg.group.tuning_alt;
+            return true;
+        case StateMsg_channel_alt_tag:
+            g = Group::ChannelAlt;
+            data.channel = msg.group.channel_alt;
+            return true;
+        case StateMsg_vfo_alt_tag:
+            g = Group::VfoAlt;
+            data.channel = msg.group.vfo_alt;
+            return true;
+#endif
         default:
             return false;
     }
