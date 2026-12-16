@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstddef>
 #include "views/SettingsListView.hpp"
+#include "views/TunerView.hpp"
 #include "core/state.h"
 
 namespace ortxui
@@ -77,11 +78,14 @@ private:
         RowTimer,    ///< Standby timeout
 #endif
         RowBattery,  ///< Battery readout: percentage or icon
-#ifdef CONFIG_PIX_FMT_RGB565
-        RowTheme,    ///< Standard or high contrast palette
-        RowText,     ///< Smooth or crisp text
+#ifdef TUNERS_DUAL_RX
+        RowDualRx,   ///< Both tuners on the screen and receiving, or one
 #endif
-        RowCount,    ///< Number of rows
+#ifdef CONFIG_PIX_FMT_RGB565
+        RowTheme, ///< Standard or high contrast palette
+        RowText,  ///< Smooth or crisp text
+#endif
+        RowCount, ///< Number of rows
     };
 
     std::array<ListItem, RowCount> items = {}; ///< Rows

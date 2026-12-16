@@ -15,6 +15,7 @@
 #include "core/utils.h"
 #include "core/cps.h"
 #include "rtx/rtx.h"
+#include "core/peer.h"
 #include "interfaces/keyboard.h"
 #include "interfaces/cps_io.h"
 #include "core/voicePrompts.h"
@@ -165,17 +166,18 @@ void TunerView::build()
     bar.onLayout();
 
     /* Several tuners, or one on the large screen, are cards. */
+    const uint8_t shown = shownTuners();
     Tuner::Style style = Tuner::Style::Card;
-    if ((TUNER_COUNT == 1) && (sizeClass() < SizeClass::Large))
+    if ((shown == 1) && (sizeClass() < SizeClass::Large))
         style = (sizeClass() >= SizeClass::Regular) ? Tuner::Style::Regular :
                                                       Tuner::Style::Compact;
 
     /* The tuners share the rest of the screen, stacked under the bar. */
     const int32_t top = screen.y + barH;
     const int32_t span = screen.h - barH;
-    for (uint8_t i = 0; i < TUNER_COUNT; i++) {
-        const int32_t y0 = top + span * i / TUNER_COUNT;
-        const int32_t y1 = top + span * (i + 1) / TUNER_COUNT;
+    for (uint8_t i = 0; i < shown; i++) {
+        const int32_t y0 = top + span * i / shown;
+        const int32_t y1 = top + span * (i + 1) / shown;
         Tuner &t = tuners[i];
         t.setup(style, static_cast<uint8_t>(i + 1));
         t.setArea({ screen.x, static_cast<int16_t>(y0), screen.w,
@@ -258,6 +260,24 @@ bool TunerView::selectedLive()
     return uiMemory.selectedTuner < LIVE_TUNERS;
 }
 
+uint8_t TunerView::shownTuners()
+{
+#ifdef TUNERS_DUAL_RX
+    if (!state.dualRx)
+        return 1;
+#endif
+    return TUNER_COUNT;
+}
+
+uint8_t TunerView::receiverOf(uint8_t tuner)
+{
+#ifdef TUNERS_DUAL_RX
+    if (shownTuners() == 1)
+        return state.selected;
+#endif
+    return tuner;
+}
+
 #ifdef CONFIG_M17_REFLECTOR
 bool TunerView::onReflector(const state_t &s)
 {
@@ -315,17 +335,34 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         return;
     }
 
+    /* The selected tuner is the state's own fields and the rtx's; the other
+     * one is the state's second tuner, receiving on its own. */
+#ifdef TUNERS_DUAL_RX
+    const bool isSel = (receiverOf(tuner) == s.selected);
+    const channel_t &ch = isSel ? s.channel : s.alt.channel;
+    const uint8_t tunerMode = isSel ? s.tuner_mode : s.alt.tuner_mode;
+    const uint16_t index = isSel ? s.channel_index : s.alt.channel_index;
+    const rssi_t rssi = isSel ? s.rssi : s.rssiAlt;
+    const bool open = isSel ? ((rtx.opStatus == RX) && squelchOpen) :
+                              rtx_rxSquelchOpenAlt();
+#else
+    const bool isSel = true;
     const channel_t &ch = s.channel;
-    const bool txing = (rtx.opStatus == TX);
+    const uint8_t tunerMode = s.tuner_mode;
+    const uint16_t index = s.channel_index;
+    const rssi_t rssi = s.rssi;
+    const bool open = (rtx.opStatus == RX) && squelchOpen;
+#endif
+    const bool txing = isSel && (rtx.opStatus == TX);
 
     t.rxFreq = ch.rx_frequency;
     t.txFreq = ch.tx_frequency;
     t.txPower = ch.power;
-    t.rssi = s.rssi;
-    t.squelch = s.channel.sqlLevel;
+    t.rssi = rssi;
+    t.squelch = ch.sqlLevel;
     t.opMode = ch.mode;
     t.transmitting = txing;
-    t.receiving = (rtx.opStatus == RX) && squelchOpen;
+    t.receiving = open;
 
     switch (ch.mode) {
         case OPMODE_FM:
@@ -350,7 +387,7 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         if (txing || state.settings.m17_can_rx) {
             t.detailTag = STR(CAN).str();
             sniprintf(t.detail, sizeof(t.detail), "%u",
-                      static_cast<unsigned>(state.channel.m17_can));
+                      static_cast<unsigned>(ch.m17_can));
         }
     } else if (ch.mode == OPMODE_FM) {
         const bool showTx = txing && (ch.fm.txToneEn != 0u);
@@ -364,25 +401,25 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
 
     /* The channel line: "VFO" or the memory index, and the channel name or
      * the M17 destination. An FM VFO has no name. */
-    if (s.tuner_mode == VFO) {
+    if (tunerMode == VFO) {
         sniprintf(t.index, sizeof(t.index), "%s", STR(VFO).str());
-        if (ch.mode == OPMODE_M17)
+        if ((ch.mode == OPMODE_M17) && isSel)
             m17DstLabel(t.name, sizeof(t.name));
         else
             t.name[0] = '\0';
     } else {
-        sniprintf(t.index, sizeof(t.index), "%03u", s.channel_index + 1);
+        sniprintf(t.index, sizeof(t.index), "%03u", index + 1);
         sniprintf(t.name, sizeof(t.name), "%s",
                   (ch.name[0] != '\0') ? ch.name : "---");
     }
 
 #ifdef CONFIG_M17_REFLECTOR
-    if (onReflector(s))
+    if (isSel && onReflector(s))
         describeReflector(s, rtx, t);
 #endif
 
     /* While an M17 station is heard, its callsign takes the name's place. */
-    if ((ch.mode == OPMODE_M17) && t.receiving && rtx.lsfOk
+    if (isSel && (ch.mode == OPMODE_M17) && t.receiving && rtx.lsfOk
         && (rtx.M17_src[0] != '\0'))
         sniprintf(t.name, sizeof(t.name), "%.*s",
                   static_cast<int>(sizeof(rtx.M17_src)), rtx.M17_src);
@@ -402,7 +439,17 @@ void TunerView::syncFromState(const state_t &s)
     /* state.rtxStatus is the mode requested; rtx has the live one. */
     const rtxStatus_t &rtx = *rtx_getStatus();
     const bool squelchOpen = rtx_rxSquelchOpen();
-    for (uint8_t i = 0; i < TUNER_COUNT; i++) {
+#ifdef TUNERS_DUAL_RX
+    /* The keys act on the selected receiver's tuner */
+    uiMemory.selectedTuner = (shownTuners() == 1) ? 0 : s.selected;
+#ifdef CONFIG_PEER_UI
+    if (announceSwap && (s.selected != swapFrom)) {
+        announceSwap = false;
+        announce();
+    }
+#endif
+#endif
+    for (uint8_t i = 0; i < shownTuners(); i++) {
         TunerState t;
         describe(i, s, rtx, squelchOpen, t);
         tuners[i].update(t);
@@ -411,8 +458,24 @@ void TunerView::syncFromState(const state_t &s)
 
 void TunerView::selectNext()
 {
+#ifdef TUNERS_DUAL_RX
+    /* The other receiver's tuner becomes the selected one: the rtx moves to
+     * it, and everything else acts on it, the macro menu and the settings.
+     * Where the radio is on another processor, it swaps the tuners. */
+#ifdef CONFIG_PEER_UI
+    /* The peer swaps them before this pass draws; speak it then */
+    peer_selectOtherTuner();
+    swapFrom = state.selected;
+    announceSwap = true;
+    return;
+#else
+    state_swapTuner(&state);
+#endif
+    uiMemory.selectedTuner = (shownTuners() == 1) ? 0 : state.selected;
+#else
     uiMemory.selectedTuner =
         static_cast<uint8_t>((uiMemory.selectedTuner + 1) % TUNER_COUNT);
+#endif
     announce();
 }
 
@@ -875,6 +938,15 @@ void TunerView::announce()
 
 uint32_t TunerView::onTap(const Point &p)
 {
+#ifdef TUNERS_DUAL_RX
+    /* A tap on the tuner not selected selects it */
+    if ((entry == nullptr) && (shownTuners() > 1)) {
+        const uint8_t other = static_cast<uint8_t>(1u - state.selected);
+        if (contains(tuners[other].area(), p))
+            return TUNER_SELECT_KEY;
+    }
+#endif
+
     if ((entry == nullptr) && selectedLive()) {
         switch (tuners[uiMemory.selectedTuner].partAt(p)) {
             case Tuner::Part::Frequency:
