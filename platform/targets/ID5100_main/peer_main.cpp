@@ -26,6 +26,7 @@
 #include "Id5100Radio.hpp"
 #include "Id5100Sub.hpp"
 #include "dtmf_ID5100.h"
+#include "radio_ID5100.h"
 extern "C" {
 #include "peripherals/rtc.h"
 }
@@ -112,25 +113,29 @@ static void sendDtmf(const bool transmitting, const long long now)
     }
 }
 
-/// The band A [SQL] knob, as the head last sent it; -1 before the first
+/// The [SQL] knobs of bands A and B, as the head last sent them; -1 before
+/// the first
 static volatile int sqlKnob = -1;
+static volatile int sqlKnobB = -1;
 
 /**
- * The band A [SQL] knob sets the squelch OpenRTX runs, the channel's
- * S-level, as the knob sets the squelch on the stock radio. Applied here,
+ * The selected band's [SQL] knob sets the squelch OpenRTX runs, the
+ * channel's S-level, as the knob sets the squelch on the stock radio. Applied here,
  * on the peer thread with no lock held, and only when the knob moved by
  * more than its noise, so a squelch set from the menu stays until then.
  */
 static void applySqlKnob()
 {
     static constexpr int KNOB_DEADBAND = 6;
-    static int applied = -1000;
+    static int applied[2] = { -1000, -1000 };
 
-    const int knob = sqlKnob;
-    if ((knob < 0) || (std::abs(knob - applied) < KNOB_DEADBAND))
+    // The knob of the selected tuner's band sets its level
+    const uint8_t band = state.selected & 1u;
+    const int knob = (band != 0) ? sqlKnobB : sqlKnob;
+    if ((knob < 0) || (std::abs(knob - applied[band]) < KNOB_DEADBAND))
         return;
 
-    applied = knob;
+    applied[band] = knob;
     const uint8_t level = static_cast<uint8_t>((knob * SLEVEL_MAX + 127) / 255);
 
     pthread_mutex_lock(&state_mutex);
@@ -163,6 +168,12 @@ static void poll(long long now)
         peer_setValue(PEER_MIC_LEVEL, platform_getMicLevel());
         peer_setValue(PEER_PTT, platform_getPttStatus());
         peer_setValue(PEER_VOLUME, state.volume);
+
+        Radio &radio = Radio::instance();
+        Receiver &mon =
+            radio.receiver((radio.activeBand() == Band::A) ? Band::B : Band::A);
+        peer_setValue(PEER_RSSI_B, mon.enabled() ? mon.rssi() : -127);
+        peer_setValue(PEER_SQUELCH_B, mon.enabled() && mon.squelchOpen());
         readingsAt = now;
     }
 
@@ -192,6 +203,7 @@ static void onValue(enum peerValue value, int32_t v)
             break;
         case PEER_KNOB_SQL_B:
             radio.receiver(Band::B).setSquelchLevel(knob);
+            sqlKnobB = knob;
             break;
         default:
             break;
@@ -242,9 +254,32 @@ static const struct peerTarget target = {
     poll, onValue, onSetTime, onFrame, peerMain_configure, &storeOps,
 };
 
+/**
+ * The receivers: the selected tuner's to the rtx, the other one receiving
+ * the other tuner's channel on its own, with the noise squelch its own
+ * [SQL] knob sets, or off in the single-tuner mode.
+ */
+static void configureReceivers()
+{
+    const uint8_t sel = state.selected & 1u;
+    radioId5100_select(sel);
+
+    Receiver &mon = Radio::instance().receiver((sel != 0) ? Band::A : Band::B);
+    const channel_t &ch = state.alt.channel;
+    if (!state.dualRx || !mon.tune(ch.rx_frequency)) {
+        mon.disable();
+        return;
+    }
+
+    mon.setBandwidth(ch.bandwidth == BW_12_5);
+    mon.useHardwareSquelch(true);
+    mon.setAudio(true);
+}
+
 void peerMain_configure()
 {
     pthread_mutex_lock(rtxMutex);
+    configureReceivers();
     state_rtxConfig(&cfg);
 
 #ifdef CONFIG_ID5100_TX

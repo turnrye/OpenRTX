@@ -89,6 +89,7 @@ LINK_PORT, CONSOLE_PORT, NMEA_PORT, TAP_PORT, GDB_PORT = range(PORT_BASE, PORT_B
 MON = os.path.join(OUT, "main_monitor.sock")
 
 KEY_ENTER, KEY_ESC, KEY_UP, KEY_DOWN = 0x1000, 0x2000, 0x4000, 0x8000
+KEY_F2 = 1 << 20
 # Main menu rows (MenuView.cpp MAIN_MENU, head with CONFIG_GPS) and ViewIds.
 MENU_ROW_CHANNELS, MENU_ROW_GPS = 1, 3
 VIEW_TUNER, VIEW_MAIN_MENU, VIEW_CHANNELS = 0, 1, 13
@@ -717,6 +718,40 @@ def channel_fields(gdb, label):
               and meta.endswith(f'"{ch.get("meta", "")}"'))
 
 
+def dual_checks(console, gdb):
+    """The second receiver: on the other tuner's channel, off in the single-tuner mode, and
+    selecting the other tuner gives the rtx its receiver."""
+    gdb.run("set var state.alt.channel.rx_frequency = 433500000")
+    gdb.run("set var state.alt.channel.tx_frequency = 433500000")
+    gdb.wait_polls(60)
+    st = console.cmd("st").replace("\r\n", " | ")
+    note("main st, the other tuner on 433.5 MHz: " + st)
+    check("receiver B on the other tuner's channel", "B 433500000 " in st and "active A dual 1" in st)
+
+    gdb.run("set var state.dualRx = 0")
+    gdb.wait_polls(60)
+    st = console.cmd("st").replace("\r\n", " | ")
+    check("single-tuner mode: receiver B off", "B 0 " in st and "dual 0" in st)
+    gdb.run("set var state.dualRx = 1")
+    gdb.wait_polls(60)
+
+    while gdb.num("nav.depth") > 1:              # the tuner screen takes F2
+        gdb.key(KEY_ESC)
+    a0 = gdb.num("state.channel.rx_frequency")
+    gdb.key(KEY_F2)
+    gdb.wait_polls(60)
+    st = console.cmd("st").replace("\r\n", " | ")
+    note(f"after F2: head selected {gdb.value('state.selected')}, channel "
+         f"{gdb.value('state.channel.rx_frequency')}; main st: {st}")
+    check("F2 selects the other tuner, and the rtx moves to receiver B",
+          gdb.num("state.selected") == 1 and gdb.num("state.channel.rx_frequency") == 433500000
+          and "active B" in st and f"A {a0} " in st and "B 433500000 " in st)
+    gdb.key(KEY_F2)
+    gdb.wait_polls(60)
+    st = console.cmd("st").replace("\r\n", " | ")
+    check("F2 again gives the rtx receiver A back", gdb.num("state.selected") == 0 and "active A" in st)
+
+
 def radio_checks(sys_, console, gdb):
     """Tuning, squelch, time and GPS (the checks from before storage)."""
     for hz, name in [(146520000, "02_tune_146520"), (446000000, "03_tune_446000")]:
@@ -978,6 +1013,7 @@ def main():
         note(f"head link up: {gdb.link_up()}")
         gdb.screenshot("01_boot")
         radio_checks(run, console, gdb)
+        dual_checks(console, gdb)
         eeprom = storage_checks(run, console, gdb, stock)
     except Exception as e:
         check(f"phase 1 ran to the end ({e})", False)
