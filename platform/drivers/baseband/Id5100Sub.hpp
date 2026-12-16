@@ -90,6 +90,15 @@ public:
     void setSquelchOpen(Band band, bool open);
 
     /**
+     * Take a band's speaker audio from the DSP's DAC instead of its
+     * receiver (x_DASEL).
+     *
+     * @param band: receiver.
+     * @param on: true for the DSP.
+     */
+    void setDspAudio(Band band, bool on);
+
+    /**
      * Enable or mute a band's audio (x_AFMUTE).
      *
      * @param band: receiver.

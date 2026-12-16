@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The C5517 DSP of the ID-5100 main unit, over SCI3: the stock firmware's
- * bring-up, status and announcer beep. Target code, not a portable driver
- * -- the frame format, the byte-exact ROM tables and the port writes all
- * come from the stock MAIN image (see dsp_host.md for the sources).
+ * bring-up and status, and its PCM player as the speaker's sound card.
+ * Target code, not a portable driver -- the frame format and the port
+ * writes come from the stock MAIN image (see dsp_host.md for the sources).
  */
 #ifndef ID5100_DSP_HOST_H
 #define ID5100_DSP_HOST_H
@@ -18,14 +18,6 @@
 extern "C" {
 #endif
 
-/** The stock announcer level table is indexed 0..9 (-7..+2 dB); 7 is the
- *  power-on value stock resets to after every announcement (0x00). */
-#define DSP_BEEP_LEVEL_DEFAULT 7u
-
-/** The beep's pacing and handshake bounds, in ms. */
-#define DSP_BEEP_FRAME_GAP_MS 10
-#define DSP_BEEP_BUSY_TIMEOUT_MS 1000
-
 /** The last accepted frame plus counters, for the console. Torn reads are
  *  possible (the SCI3 interrupt updates it): diagnostics only. */
 struct dspDiag {
@@ -34,16 +26,17 @@ struct dspDiag {
     uint8_t ready;         /* the hello reply arrived (stock's 0x14159) */
     uint8_t status;        /* the last 0x02 frame's first payload byte */
     uint8_t lastStatus[4]; /* that frame, LEN..payload */
-    uint8_t beepState;     /* the beep sequencer's state, 0 = idle */
-    uint8_t beepLevel;     /* the level the running beep was armed at */
+    uint8_t pcmState;      /* the player: 0 idle, 1 playing, 2 draining */
     uint8_t linkActive;    /* a burst owns SCI3 */
     uint8_t dspReq;        /* DSP_REQ seen, not yet serviced */
     uint16_t txFrames;     /* frames staged to the wire */
     uint16_t rxFrames;     /* hello replies and status frames accepted */
     uint16_t rxOther;      /* well-formed frames outside the whitelist */
     uint16_t resyncs;      /* framing anomalies (bad LEN, missing FF) */
-    uint16_t beepsDone;    /* beep sequences completed */
-    uint16_t beepsAbort;   /* aborted: no progress or the busy timed out */
+    uint16_t pcmFrames;    /* 0x17 frames sent */
+    uint16_t pcmUnderruns; /* times the DSP's ring ran dry mid-sound */
+    uint16_t pcmPlayed;    /* frames the DSP reported played (0x1A) */
+    uint16_t pcmPlayedSeq; /* the last one's seq */
     uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
@@ -65,19 +58,29 @@ struct dspDiag {
 bool dspHost_start(void);
 
 /**
- * Arm the stock beep: the announcer level frame, the 38 AMBE clip frames
- * paced by dspHost_poll, the announce-busy handshake, then the level back
- * to stock's default. Any thread may arm; the poll runs it.
+ * Play a tone on band A's speaker through the DSP's PCM player, until
+ * dspHost_toneStop(). A tone already playing changes pitch without a gap.
+ * Any thread may call; the poll streams it.
  *
- * @param level: announcer level, 0..9 (the stock table's index).
- * @return false when the DSP is not present or a beep is already active.
+ * @param hz: the tone, in Hz.
  */
-bool dspHost_beep(uint8_t level);
+void dspHost_toneStart(uint16_t hz);
+
+/**
+ * Stop the tone. The DSP plays what it holds (at least 50 ms of sound in
+ * all), then the speaker goes back to the receiver.
+ */
+void dspHost_toneStop(void);
+
+/**
+ * @return true while the player needs band A's speaker on the DSP's DAC.
+ */
+bool dspHost_speakerWanted(void);
 
 /**
  * The 10 ms pacer, from the radio housekeeping thread: services a pending
- * DSP_REQ with a filler burst and advances the beep sequence one frame.
- * Never blocks.
+ * DSP_REQ with a filler burst and keeps the PCM player's ring filled. It
+ * blocks only while its own frames go out, about 2 ms each.
  */
 void dspHost_poll(void);
 
