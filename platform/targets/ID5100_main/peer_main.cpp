@@ -212,17 +212,11 @@ static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
             enterBootloader();
             break;
 
-        case ID5100_PORT_BEEP: {
-            if (len < 2)
-                break;
-
-            const uint16_t hz = payload[0] | (payload[1] << 8);
-            if (hz != 0)
-                dspHost_toneStart(hz);
-            else
-                dspHost_toneStop();
+        case ID5100_PORT_BEEP:
+            if (len >= 4)
+                dspHost_toneEvent(payload[0] | (payload[1] << 8),
+                                  payload[2] | (payload[3] << 8));
             break;
-        }
 
         default:
             break;

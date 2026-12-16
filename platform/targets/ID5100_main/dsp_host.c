@@ -54,13 +54,18 @@
 #define PCM_SAMPLES 80u
 #define PCM_FRAME_LEN (5u + 2u * PCM_SAMPLES + 1u) /* A5 17 id seq..FF */
 #define PCM_FRAME_MS 10
-#define PCM_MIN_FRAMES 5    /* below 50 ms the DSP waits ~100 ms to play */
-#define PCM_LEAD 6          /* frames kept ahead of the playing one */
-#define PCM_DRAIN_MS 60     /* the DSP's 41.7 ms output pre-roll, and margin */
-#define PCM_C9_PLAY 0x08u   /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
-#define PCM_CA_START 0x10u  /* CA.4 */
-#define PCM_CA_REPORT 0x40u /* CA.6: a 0x1A report per frame played */
-#define PCM_TONE_PEAK 8192  /* -12 dBFS; the band A volume knob sets the rest */
+#define PCM_MIN_FRAMES 5 /* below 50 ms the DSP waits ~100 ms to play */
+#define PCM_LEAD_MS 100  /* an open tone is generated this far ahead */
+#define PCM_DELAY_MS 30  /* a stream plays this long after its first event */
+#define PCM_AHEAD_MS 300 /* a timed tone is generated up to this far ahead */
+#define PCM_TAIL_MS 60   /* silence after the last tone, before the stop */
+#define PCM_ARM_MS 20    /* the player on this long before its first frame */
+#define PCM_DRAIN_MS 100 /* the DSP's output ring, 62 ms, and margin */
+#define PCM_EVENTS 16    /* tone changes queued ahead of their time */
+#define PCM_SPMS (PCM_RATE / 1000u) /* samples per ms */
+#define PCM_C9_PLAY 0x08u  /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
+#define PCM_CA_START 0x10u /* CA.4 */
+#define PCM_TONE_PEAK 8192 /* -12 dBFS; the band A volume knob sets the rest */
 #define TONE_SINE_PEAK 508
 
 /*
@@ -121,16 +126,34 @@ static uint16_t bootMs = DSP_BOOT_MS;
 
 /* The PCM player, all of it on the housekeeping thread but the tone's
  * frequency, which any thread sets. */
-enum pcmState { PCM_IDLE, PCM_PLAY, PCM_DRAIN };
+enum pcmState { PCM_IDLE, PCM_ARMED, PCM_PLAY, PCM_DRAIN };
 static uint8_t pcmState;
-static volatile uint16_t toneHz; /* 0 = stop */
+
+/* Tone changes, each at its own time: the senders' times mapped onto this
+ * clock with the first one of a stream, so a beep lasts what its sender
+ * timed, however late its messages arrive (up to PCM_DELAY_MS - LEAD). */
+struct toneEvent {
+    long long at; /* ms, local */
+    uint16_t hz;  /* 0 = silence */
+};
+static struct toneEvent events[PCM_EVENTS];
+static volatile uint8_t evHead, evTail; /* push at head, pop at tail */
+static bool anchorValid;                /* a stream's clock mapping holds */
+static long long lastAt;                /* the latest event queued, local */
+static uint16_t lastHz;                 /* and its tone: 0, the end known */
+static uint16_t anchorSender;           /* the sender's time of the first */
+static long long anchorLocal;           /* and when it plays here */
+
+static long long streamStart;           /* ms, local: sample 0 of the stream */
+static uint32_t genSamples;             /* samples generated so far */
+static uint16_t curHz;                  /* the tone at the generation point */
+static long long silentFrom; /* the generation time the last tone ended */
 static uint32_t tonePhase;
-static uint16_t pcmSeq;          /* frames sent since the player started */
-static bool pcmStarted;          /* the start-now frame went */
-static long long pcmStartAt;     /* when it went */
-static long long pcmEndAt;       /* when the last frame has played */
+static uint16_t pcmSeq;      /* frames sent since the player started */
+static long long pcmEndAt;   /* when the last frame has played */
+static long long armedAt;    /* when the player went on */
+static long long playStart;  /* when the DSP was first told to start */
 static uint16_t pcmFrames, pcmUnderruns;
-static volatile uint16_t pcmPlayed, pcmPlayedSeq; /* the DSP's 0x1A reports */
 
 /**
  * Stock FUN_fff67ae6's register set, run at the start of every burst as
@@ -190,11 +213,14 @@ static bool sendFrame(const uint8_t *f, uint8_t n)
  * sendFrame with a bounded retry: a burst drains in about 100 us, so one
  * millisecond of waiting virtually always succeeds.
  */
-static void sendWait(const uint8_t *f, uint8_t n)
+static bool sendWait(const uint8_t *f, uint8_t n)
 {
     long long end = getTick() + 100;
-    while ((!sendFrame(f, n)) && (getTick() < end))
+    bool sent;
+    while (!(sent = sendFrame(f, n)) && (getTick() < end))
         sleepFor(0, 1);
+
+    return sent;
 }
 
 /**
@@ -263,11 +289,6 @@ static void rxParse(uint8_t b)
     if ((rxLen == 0x16) && (rxBuf[0] == 0x00)) {
         /* the hello reply: 20 bytes, stock's DSP-ready flag 0x14159 */
         ready = true;
-        rxFrames++;
-    } else if ((rxLen == 0x05) && (rxBuf[0] == 0x1A)) {
-        /* the player's report of a frame played, its seq (CA.6) */
-        pcmPlayed++;
-        pcmPlayedSeq = (uint16_t)((rxBuf[2] << 8) | rxBuf[3]);
         rxFrames++;
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
@@ -371,6 +392,8 @@ bool dspHost_start(void)
     linkActive = false;
     txLen = 0;
     pcmState = PCM_IDLE; /* a reset supersedes any sound in flight */
+    evTail = evHead;
+    anchorValid = false;
     txFrames = rxFrames = rxOther = resyncs = 0;
     statusFrames = 0;
     reqEdges = rxBytes = 0;
@@ -437,15 +460,72 @@ static void sendFlags(uint8_t c9, uint8_t ca)
     sendWait(f, sizeof(f));
 }
 
+/** Mask interrupts around the tone queue: the console, the peer thread
+ *  and the housekeeping poll all touch it */
+static uint32_t lockEvents(void)
+{
+    uint32_t psw;
+    __asm volatile("mvfc psw, %0\n\tclrpsw i" : "=r"(psw)::"memory");
+    return psw;
+}
+
+static void unlockEvents(uint32_t psw)
+{
+    if ((psw & 0x00010000u) != 0) /* PSW.I */
+        __asm volatile("setpsw i" ::: "memory");
+}
+
+void dspHost_toneEvent(uint16_t hz, uint16_t senderMs)
+{
+    const long long now = getTick();
+    const uint32_t psw = lockEvents();
+
+    if (!anchorValid) {
+        anchorSender = senderMs;
+        anchorLocal = now + PCM_DELAY_MS;
+        anchorValid = true;
+    }
+
+    const uint8_t next = (uint8_t)((evHead + 1u) % PCM_EVENTS);
+    if (next != evTail) {
+        events[evHead].at = anchorLocal + (int16_t)(senderMs - anchorSender);
+        events[evHead].hz = hz;
+        lastAt = events[evHead].at;
+        lastHz = hz;
+        evHead = next;
+    }
+
+    unlockEvents(psw);
+}
+
+/** The first queued event, if any, without taking it. */
+static bool peekEvent(struct toneEvent *ev)
+{
+    const uint32_t psw = lockEvents();
+    const bool any = (evTail != evHead);
+    if (any)
+        *ev = events[evTail];
+    unlockEvents(psw);
+    return any;
+}
+
+static void popEvent(void)
+{
+    const uint32_t psw = lockEvents();
+    if (evTail != evHead)
+        evTail = (uint8_t)((evTail + 1u) % PCM_EVENTS);
+    unlockEvents(psw);
+}
+
 /**
- * One 0x17 frame of the tone, or of silence once it stopped: 80 samples of
- * 8 kHz little-endian s16 (dsp-beep-playback.md 5.5), a sine from the
- * phase accumulator.
+ * One 0x17 frame of the stream: 80 samples of 8 kHz little-endian s16
+ * (dsp-beep-playback.md 5.5), each the tone of the events due by its time,
+ * a sine from the phase accumulator.
  */
 static void sendPcm(void)
 {
     uint8_t f[PCM_FRAME_LEN];
-    const uint32_t step = (uint32_t)(((uint64_t)toneHz << 32) / PCM_RATE);
+    struct toneEvent ev;
 
     f[0] = 0xA5;
     f[1] = 0x17;
@@ -453,73 +533,101 @@ static void sendPcm(void)
     f[3] = (uint8_t)(pcmSeq >> 8);
     f[4] = (uint8_t)pcmSeq;
     for (unsigned i = 0; i < PCM_SAMPLES; i++) {
-        tonePhase = (step != 0) ? (tonePhase + step) : 0;
+        const long long t = streamStart + (long long)(genSamples / PCM_SPMS);
+        while (peekEvent(&ev) && (ev.at <= t)) {
+            if ((curHz != 0) && (ev.hz == 0))
+                silentFrom = t;
+            curHz = ev.hz;
+            popEvent();
+        }
+
+        const uint32_t step = (uint32_t)(((uint64_t)curHz << 32) / PCM_RATE);
+        tonePhase = (curHz != 0) ? (tonePhase + step) : 0;
         int32_t v = ((int32_t)toneSine[tonePhase >> 26] * PCM_TONE_PEAK)
                   / TONE_SINE_PEAK;
         f[5 + 2 * i] = (uint8_t)v;
         f[6 + 2 * i] = (uint8_t)((uint16_t)v >> 8);
+        genSamples++;
     }
     f[PCM_FRAME_LEN - 1] = 0xFF;
 
-    sendWait(f, sizeof(f));
+    if (!sendWait(f, sizeof(f)))
+        pcmUnderruns++; /* a frame lost: the link stayed busy */
     pcmSeq++;
     pcmFrames++;
 }
 
 /**
- * One poll step of the player: keep the DSP's ring a few frames ahead of
- * what it has played, start it once there is enough to start on, and let
- * it run dry before switching the speaker back (dsp-beep-playback.md 5.6 B).
+ * One poll step of the player: from a stream's start time, generate its
+ * samples a little ahead of the time they play, renew the start with every
+ * refill (the DSP stops whenever its ring runs empty), and after the last
+ * tone some silence, then let it drain before handing the speaker back
+ * (dsp-beep-playback.md 5.6 B).
  */
 static void pcmStep(void)
 {
     const long long now = getTick();
+    struct toneEvent ev;
 
     if (pcmState == PCM_IDLE) {
-        if ((toneHz == 0) || !ready)
+        if (!peekEvent(&ev) || !ready)
             return;
 
-        /* The ring clears when C9.3 rises: nothing before this frame */
-        sendFlags(PCM_C9_PLAY, PCM_CA_REPORT);
-        pcmSeq = 0;
+        /* The ring clears when C9.3 rises: the player goes on a little
+         * before the first frame, so none is cleared with it */
+        if (now < (ev.at - PCM_ARM_MS))
+            return;
+
+        sendFlags(PCM_C9_PLAY, 0x00);
+        streamStart = ev.at;
+        silentFrom = ev.at;
+        genSamples = 0;
+        curHz = 0;
         tonePhase = 0;
-        pcmStarted = false;
+        pcmSeq = 0;
+        armedAt = now;
+        pcmState = PCM_ARMED;
+        return;
+    }
+
+    if (pcmState == PCM_ARMED) {
+        if (now < (armedAt + PCM_ARM_MS))
+            return;
         pcmState = PCM_PLAY;
     }
 
-    if ((pcmState == PCM_DRAIN) && (toneHz != 0))
+    if ((pcmState == PCM_DRAIN) && peekEvent(&ev))
         pcmState = PCM_PLAY; /* another tone: the stream goes on */
 
     if (pcmState == PCM_PLAY) {
-        /* Played so far, from the start-now frame at 10 ms a frame */
-        const long long played = pcmStarted ?
-                                     ((now - pcmStartAt) / PCM_FRAME_MS) :
-                                     0;
-        if (pcmStarted && (played >= pcmSeq)) {
-            pcmUnderruns++;
-            pcmStartAt = now - (long long)pcmSeq * PCM_FRAME_MS;
-            sendFlags(PCM_C9_PLAY,
-                      PCM_CA_START | PCM_CA_REPORT); /* restart a dry ring */
-        }
+        /* How far ahead the stream is known: an open tone a little ahead of
+         * now; a tone whose end is queued up to that end, so the DSP holds
+         * all of it and never runs dry, wherever the link's delays fall */
+        long long horizon = now + PCM_LEAD_MS;
+        const uint32_t psw = lockEvents();
+        if ((lastHz == 0) && (lastAt + PCM_TAIL_MS > horizon))
+            horizon = lastAt + PCM_TAIL_MS;
+        unlockEvents(psw);
+        if (horizon > now + PCM_AHEAD_MS)
+            horizon = now + PCM_AHEAD_MS;
 
-        while (((long long)pcmSeq < (played + PCM_LEAD))
+        const long long target = (horizon - streamStart) * (long long)PCM_SPMS;
+        while (((long long)genSamples + PCM_SAMPLES <= target)
                && ((PORT_PORT(4) & P47_FLOW) != 0))
             sendPcm();
 
-        /* Start, and start again on every pass: the DSP moves its ring into
-         * its output buffer faster than real time and stops whenever the
-         * ring runs empty, so the start is renewed with each refill */
         if (pcmSeq >= PCM_MIN_FRAMES) {
-            sendFlags(PCM_C9_PLAY, PCM_CA_START | PCM_CA_REPORT);
-            if (!pcmStarted)
-                pcmStartAt = now;
-            pcmStarted = true;
+            if (playStart < armedAt)
+                playStart = now;
+            sendFlags(PCM_C9_PLAY, PCM_CA_START);
         }
 
-        /* Stopped, and at least the shortest sound the DSP starts on is in */
-        if ((toneHz == 0) && pcmStarted) {
-            pcmEndAt = pcmStartAt + (long long)pcmSeq * PCM_FRAME_MS
-                     + PCM_DRAIN_MS;
+        /* Silent, nothing queued, the tail and the shortest stream sent */
+        const long long genAt = streamStart + genSamples / PCM_SPMS;
+        if ((curHz == 0) && !peekEvent(&ev) && (pcmSeq >= PCM_MIN_FRAMES)
+            && (genAt >= (silentFrom + PCM_TAIL_MS))) {
+            const long long played = playStart + genSamples / PCM_SPMS;
+            pcmEndAt = ((played > now) ? played : now) + PCM_DRAIN_MS;
             pcmState = PCM_DRAIN;
         }
         return;
@@ -527,22 +635,34 @@ static void pcmStep(void)
 
     if ((pcmState == PCM_DRAIN) && (now >= pcmEndAt)) {
         sendFlags(0x00, 0x00);
+        const uint32_t psw = lockEvents();
+        if (evTail == evHead)
+            anchorValid = false; /* the next event starts a new stream */
+        unlockEvents(psw);
         pcmState = PCM_IDLE;
     }
 }
 
 void dspHost_toneStart(uint16_t hz)
 {
-    toneHz = hz;
+    dspHost_toneEvent(hz, (uint16_t)getTick());
 }
 
 void dspHost_toneStop(void)
 {
-    toneHz = 0;
+    dspHost_toneEvent(0, (uint16_t)getTick());
+}
+
+void dspHost_tonePlay(uint16_t hz, uint16_t ms)
+{
+    const uint16_t t = (uint16_t)getTick();
+    dspHost_toneEvent(hz, t);
+    dspHost_toneEvent(0, (uint16_t)(t + ms));
 }
 
 bool dspHost_speakerWanted(void)
 {
+    /* From the stream's first frame, not its first event */
     return pcmState != PCM_IDLE;
 }
 
@@ -630,8 +750,6 @@ void dspHost_diag(struct dspDiag *out)
     out->resyncs = resyncs;
     out->pcmFrames = pcmFrames;
     out->pcmUnderruns = pcmUnderruns;
-    out->pcmPlayed = pcmPlayed;
-    out->pcmPlayedSeq = pcmPlayedSeq;
     out->resets = resets;
     out->reqEdges = reqEdges;
     out->rxBytes = rxBytes;

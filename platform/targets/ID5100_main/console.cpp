@@ -548,10 +548,8 @@ void dspCmd(char *args)
                   d.txFrames, d.rxFrames, d.rxOther, d.resyncs, d.linkActive,
                   d.dspReq, (PORT_PORT(4) >> 7) & 1, (PORT_PORT(3) >> 3) & 1);
     puts5(out);
-    std::snprintf(out, sizeof(out),
-                  "pcm state=%u frames=%u played=%u seq=%u underruns=%u\r\n",
-                  d.pcmState, d.pcmFrames, d.pcmPlayed, d.pcmPlayedSeq,
-                  d.pcmUnderruns);
+    std::snprintf(out, sizeof(out), "pcm state=%u frames=%u lost=%u\r\n",
+                  d.pcmState, d.pcmFrames, d.pcmUnderruns);
     puts5(out);
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
@@ -571,9 +569,7 @@ void toneCmd(char *args)
         return;
     }
 
-    dspHost_toneStart(static_cast<uint16_t>(hz));
-    sleepFor(0, static_cast<unsigned>(ms));
-    dspHost_toneStop();
+    dspHost_tonePlay(static_cast<uint16_t>(hz), static_cast<uint16_t>(ms));
     puts5("tone ok\r\n");
 }
 
