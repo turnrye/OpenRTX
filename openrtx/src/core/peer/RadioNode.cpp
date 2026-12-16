@@ -45,6 +45,10 @@ static StoreStatus storeStatus(const int err)
  */
 static bool configures(const Group g)
 {
+#ifdef CONFIG_DUAL_RX
+    if (g == Group::VfoAlt)
+        return false;
+#endif
     return g != Group::Vfo;
 }
 
@@ -303,8 +307,12 @@ void RadioNode::onState(LinkState &l, const StateMsg &msg, const long long now)
                 break;
 
             const Versions &v = msg.group.versions;
-            const uint32_t held[GROUP_COUNT] = { v.tuning, v.channel, v.vfo,
-                                                 v.settings };
+            const uint32_t held[GROUP_COUNT] = {
+                v.tuning,     v.channel,     v.vfo,     v.settings,
+#ifdef CONFIG_DUAL_RX
+                v.tuning_alt, v.channel_alt, v.vfo_alt,
+#endif
+            };
             for (size_t g = 0; g < GROUP_COUNT; g++) {
                 if (held[g] != version[g])
                     sync[l.index].full |= (1u << g);

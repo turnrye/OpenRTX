@@ -80,6 +80,21 @@ bool rtx_rxSquelchOpen()
     return peer_value(PEER_SQUELCH) != 0;
 }
 
+#ifdef CONFIG_DUAL_RX
+rssi_t rtx_getRssiAlt()
+{
+    if (!peer_linkUp())
+        return NO_RSSI;
+
+    return static_cast<rssi_t>(peer_value(PEER_RSSI_B));
+}
+
+bool rtx_rxSquelchOpenAlt()
+{
+    return peer_value(PEER_SQUELCH_B) != 0;
+}
+#endif
+
 int rtx_addPacketRx(struct pktDesc *packet)
 {
     (void)packet;

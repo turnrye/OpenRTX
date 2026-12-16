@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -178,6 +179,40 @@ TEST_CASE("Peer UI busy at boot takes the radio's state, never sends its own",
     REQUIRE(r.s2.channel.rx_frequency == 146520000);
     REQUIRE(r.s1.channel.rx_frequency == 146520000);
 }
+
+#ifdef CONFIG_DUAL_RX
+TEST_CASE("Peer second tuner crosses, and selecting it swaps both sides",
+          "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    r.s1.alt.channel.rx_frequency = 446000000;
+    r.run(300);
+    REQUIRE(r.rst.alt.channel.rx_frequency == 446000000);
+    REQUIRE(r.s2.alt.channel.rx_frequency == 446000000);
+
+    // UI 1 selects the other tuner: the radio follows, its channel too
+    state_t &u = r.s1;
+    const channel_t a = u.channel;
+    const channel_t b = u.alt.channel;
+    pthread_mutex_lock(&r.m1);
+    std::swap(u.channel, u.alt.channel);
+    u.selected ^= 1u;
+    pthread_mutex_unlock(&r.m1);
+    r.run(500);
+
+    REQUIRE(r.rst.selected == 1);
+    REQUIRE(r.rst.channel.rx_frequency == b.rx_frequency);
+    REQUIRE(r.rst.alt.channel.rx_frequency == a.rx_frequency);
+    REQUIRE(r.s2.selected == 1);
+    REQUIRE(r.s2.channel.rx_frequency == 446000000);
+
+    r.radio->setValue(PEER_RSSI_B, -90);
+    r.run(300);
+    REQUIRE(r.u1->value(PEER_RSSI_B) == -90);
+}
+#endif
 
 TEST_CASE("Peer UI change reaches the radio and the other UI", "[peer]")
 {

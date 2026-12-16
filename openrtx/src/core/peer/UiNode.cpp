@@ -375,6 +375,14 @@ int UiNode::nextRoleFrame(LinkState &l, const int priority, uint8_t &port,
         v.vfo = mirror[2].version;
         v.has_settings = true;
         v.settings = mirror[3].version;
+#ifdef CONFIG_DUAL_RX
+        v.has_tuning_alt = true;
+        v.tuning_alt = mirror[4].version;
+        v.has_channel_alt = true;
+        v.channel_alt = mirror[5].version;
+        v.has_vfo_alt = true;
+        v.vfo_alt = mirror[6].version;
+#endif
         port = PEER_PORT_STATE;
         return encode(StateMsg_fields, &out, buf);
     }
