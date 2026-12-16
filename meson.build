@@ -432,7 +432,8 @@ at32f423_def += miosix_cm4f_def
 rx610_src = ['platform/mcu/RX610/boot/libc_integration.cpp',
              'platform/mcu/RX610/drivers/delays.cpp',
              'platform/mcu/RX610/drivers/sci_rx610.c',
-             'platform/mcu/RX610/drivers/adc_rx610.c']
+             'platform/mcu/RX610/drivers/adc_rx610.c',
+             'platform/mcu/RX610/drivers/dac_rx610.c']
 
 rx610_inc = ['platform/mcu/RX610',
              'platform/mcu/RX610/drivers']
@@ -718,6 +719,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/drivers/baseband/Id5100Sub.cpp',
                    'platform/drivers/baseband/ctcss_ID5100.cpp',
                    'platform/drivers/baseband/dtmf_ID5100.cpp',
+                   'platform/drivers/baseband/toneSine_ID5100.c',
                    'platform/drivers/baseband/Id5100Bus.cpp',
                    'platform/drivers/baseband/Id5100Radio.cpp',
                    'platform/drivers/baseband/radio_ID5100.cpp',

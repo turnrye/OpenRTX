@@ -5,17 +5,9 @@
  */
 
 #include "dtmf_ID5100.h"
+#include "dac_rx610.h"
+#include "toneSine_ID5100.h"
 #include "interfaces/arch_registers.h"
-
-/* The D/A converter, as ctcss_ID5100.cpp drives its channel 0: 10 bits,
- * right-aligned (DADPR.DPSEL = 0) */
-#define DA_DADR1 REG16(0x000880C2u)
-#define DA_DACR REG8(0x000880C4u)
-#define DA_DADPR REG8(0x000880C5u)
-#define DACR_DAOE0 0x40u
-#define DACR_DAOE1 0x80u
-#define DACR_DAE 0x01u
-#define MSTPCRA_DA (1u << 19)
 
 /* TPU2, unit 0: the registers follow TPU0's at 0x10 per channel. Its
  * TGI2A is vector 117 in IPR group 0x50 (RX610/RX630 differences
@@ -34,31 +26,21 @@
 #define PORT_G 16u
 #define DTMUTE_BIT 0x08u
 
+/* Stock sums its two tones at 32,336.8 Hz (tone-encode.md 5.1); 32 kHz
+ * divides PCLK exactly */
 enum {
     PCLK_HZ = 49152000,
-    SAMPLE_HZ = 8000,
-    SINE_LEN = 64,
-    DA_MID = 512,
-    DEFAULT_LEVEL = 255, ///< The whole swing: ~0.95 kHz peak (bench)
+    SAMPLE_HZ = 32000,
+    DEFAULT_LEVEL = 142, ///< The cal byte of the bench radio
     IRQ_PRIO = 5,
 };
 
 static const uint16_t ROW_HZ[4] = { 697, 770, 852, 941 };
 static const uint16_t COL_HZ[4] = { 1209, 1336, 1477, 1633 };
 
-/* One period of a sine, peak 127 */
-static const int8_t SINE[SINE_LEN] = {
-    0,    12,   25,   37,   49,   60,   71,   81,   90,   98,   106,
-    112,  117,  122,  125,  126,  127,  126,  125,  122,  117,  112,
-    106,  98,   90,   81,   71,   60,   49,   37,   25,   12,   0,
-    -12,  -25,  -37,  -49,  -60,  -71,  -81,  -90,  -98,  -106, -112,
-    -117, -122, -125, -126, -127, -126, -125, -122, -117, -112, -106,
-    -98,  -90,  -81,  -71,  -60,  -49,  -37,  -25,  -12,
-};
-
 static volatile uint32_t phaseLo, phaseHi;
 static volatile uint32_t stepLo, stepHi;
-static volatile int16_t level = DEFAULT_LEVEL;
+static volatile uint8_t level = DEFAULT_LEVEL;
 static volatile uint32_t samples;
 static bool sending;
 
@@ -77,10 +59,7 @@ void dtmf_start(uint8_t row, uint8_t col)
 
     phaseLo = 0;
     phaseHi = 0;
-    SYSTEM_MSTPCRA &= ~(MSTPCRA_DA | MSTPCRA_TPU0);
-    DA_DADPR = 0;
-    DA_DACR |= DACR_DAOE1 | DACR_DAE;
-    DA_DADR1 = DA_MID;
+    SYSTEM_MSTPCRA &= ~MSTPCRA_TPU0;
 
     PORT_DR(PORT_G) |= DTMUTE_BIT;
     PORT_DDR(PORT_G) |= DTMUTE_BIT;
@@ -103,20 +82,16 @@ void dtmf_stop()
     TPU_TSTR &= (uint8_t)~TSTR_CST2;
     TPU2_TIER = 0;
     ICU_IER(TGI2A_VECTOR) &= (uint8_t)~ICU_IER_BIT(TGI2A_VECTOR);
+    dacRx610_write(1, DAC_RX610_MID);
 
-    /* Muted, then back to the input it was before the first tone */
+    /* Muted, as stock leaves it outside DTMF */
     PORT_DR(PORT_G) &= (uint8_t)~DTMUTE_BIT;
-    PORT_DDR(PORT_G) &= (uint8_t)~DTMUTE_BIT;
-
-    DA_DACR &= (uint8_t)~DACR_DAOE1;
-    if ((DA_DACR & DACR_DAOE0) == 0)
-        DA_DACR &= (uint8_t)~DACR_DAE;
     sending = false;
 }
 
-void dtmf_setLevel(uint16_t counts)
+void dtmf_setLevel(uint8_t calLevel)
 {
-    level = (int16_t)((counts > 255u) ? 255u : counts);
+    level = calLevel;
 }
 
 uint32_t dtmf_samples()
@@ -124,13 +99,14 @@ uint32_t dtmf_samples()
     return samples;
 }
 
-/** TGI2A: one sample of the two tones into the D/A. */
+/** TGI2A: one sample of the two tones into DA1, each scaled as stock
+ *  scales its two tables, 0x100 + (sin * A >> 9) */
 extern "C" __attribute__((interrupt)) void isr_vector_117()
 {
     samples++;
     phaseLo += stepLo;
     phaseHi += stepHi;
-    int32_t sum = SINE[phaseLo >> 26] + SINE[phaseHi >> 26];
-    int32_t v = DA_MID + (sum * level) / 127;
-    DA_DADR1 = (uint16_t)v;
+    const int32_t lo = (toneSine[phaseLo >> 26] * level) >> 9;
+    const int32_t hi = (toneSine[phaseHi >> 26] * level) >> 9;
+    dacRx610_write(1, (uint16_t)(DAC_RX610_MID + lo + hi));
 }

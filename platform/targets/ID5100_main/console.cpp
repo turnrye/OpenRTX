@@ -754,13 +754,10 @@ void run(char *cmd)
                  *reinterpret_cast<volatile uint16_t *>(0x880C2),
                  *reinterpret_cast<volatile uint8_t *>(0x8C030));
         puts5(out);
-    } else if (std::strcmp(w0, "ctcssdev") == 0 && w1) {
-        // The CTCSS tone's peak deviation in Hz, for the bench
-        ctcss_setDeviation(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
-        puts5("ok\r\n");
     } else if (std::strcmp(w0, "dtmflvl") == 0 && w1) {
-        // The DTMF tones' level on the D/A, for the bench (one tone's peak)
-        dtmf_setLevel(static_cast<uint16_t>(std::strtoul(w1, nullptr, 0)));
+        // The DTMF level, for the bench, until the next key-up sets the
+        // calibration's (one tone's peak in D/A counts, about)
+        dtmf_setLevel(static_cast<uint8_t>(std::strtoul(w1, nullptr, 0)));
         puts5("ok\r\n");
     } else if (std::strcmp(w0, "cal") == 0) {
         // The TX-relevant calibration bytes: the APC power bytes and the

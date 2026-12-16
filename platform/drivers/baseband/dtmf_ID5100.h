@@ -18,8 +18,10 @@ extern "C" {
  *
  * The main's D/A channel 1 (DA1 = P67) drives the DTMF/beep net, which
  * sums into the modulator (rx610-radio-control.md, dual-cpu-architecture.md);
- * DTMUTE (PG3, low = mute) opens it while a tone is sent. The TPU2 runs an
- * 8 kHz sampler that sums the key's two tones into the D/A.
+ * DTMUTE (PG3, low = mute) opens it while a tone is sent. The TPU2 runs a
+ * 32 kHz sampler that sums the key's two tones into the D/A, as stock does
+ * (tone-encode.md in the icom-id5100 analysis). The caller takes the mic
+ * off the modulator meanwhile, as stock does too.
  */
 
 /**
@@ -37,11 +39,12 @@ void dtmf_start(uint8_t row, uint8_t col);
 void dtmf_stop();
 
 /**
- * Set the amplitude of each of the two tones, for the bench.
+ * Set the tones' level, from the next sample.
  *
- * @param counts: peak of one tone in D/A counts (10 bits, centred on 512).
+ * @param calLevel: the calibration's DTMF level byte
+ * (Calibration::dtmfLevel()); each tone's peak is about that many D/A counts.
  */
-void dtmf_setLevel(uint16_t counts);
+void dtmf_setLevel(uint8_t calLevel);
 
 /**
  * @return how many samples the tone sampler has made (diagnostics).

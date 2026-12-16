@@ -45,6 +45,15 @@ struct Calibration {
      * tracking table: per band, 3 ranges of 3 points {4 D/A bytes, u32 Hz}.
      */
     void bpf(Band band, uint32_t hz, uint8_t out[4]) const;
+
+    /**
+     * The CTCSS level for a TX frequency, the same for every tone
+     * (tone-encode.md: EEPROM 0x3FC78, by band and FM/FM-N).
+     */
+    uint8_t toneLevel(uint32_t hz, bool narrow) const;
+
+    /** The DTMF level for a TX frequency (EEPROM 0x3FC80, likewise). */
+    uint8_t dtmfLevel(uint32_t hz, bool narrow) const;
 };
 
 class Radio;
@@ -266,6 +275,14 @@ public:
      * @param bit: 1 sets the bit, 0 clears it.
      */
     void micMuteBitPoke(uint8_t bit);
+
+    /**
+     * Pass the mic to the modulator, or take it off while the D/A's DTMF
+     * is summed there, as stock does (tone-encode.md 5.3).
+     *
+     * @param pass: true to pass the mic.
+     */
+    void setMicPass(bool pass);
 
     /**
      * The configured CTCSS for transmit, in deci-Hz (0 = none): the
