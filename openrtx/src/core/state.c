@@ -194,6 +194,20 @@ void state_init()
         state.settings.brightness = 100;
     }
 
+#ifdef CONFIG_DUAL_RX
+    // The second tuner starts as a VFO on the default channel, both
+    // receiving; a target that stores it loads it over this
+    state.alt.channel = cps_getDefaultChannel();
+    state.alt.vfo_channel = state.alt.channel;
+    state.alt.channel_index = 0;
+    state.alt.bank = 0;
+    state.alt.tuner_mode = VFO;
+    state.alt.bank_enabled = false;
+    state.rssiAlt = -127;
+    state.selected = 0;
+    state.dualRx = true;
+#endif
+
     debouncer_init(&settingsDb, &state.settings, sizeof(settings_t));
     debouncer_init(&vfoDb, &state.channel, sizeof(channel_t));
 }
@@ -250,6 +264,9 @@ void state_task()
 
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = rtx_getRssi();
+#ifdef CONFIG_DUAL_RX
+    state.rssiAlt = rtx_getRssiAlt();
+#endif
 
 #ifdef CONFIG_RTC
     state.time = platform_getCurrentTime();
@@ -271,6 +288,33 @@ void state_resetSettingsAndVfo()
     state.channel = cps_getDefaultChannel();
     state.vfo_channel = state.channel;
 }
+
+#ifdef CONFIG_DUAL_RX
+void state_swapTuner()
+{
+    struct tunerAlt sel = {
+        .channel = state.channel,
+        .vfo_channel = state.vfo_channel,
+        .channel_index = state.channel_index,
+        .bank = state.bank,
+        .tuner_mode = state.tuner_mode,
+        .bank_enabled = state.bank_enabled,
+    };
+
+    state.channel = state.alt.channel;
+    state.vfo_channel = state.alt.vfo_channel;
+    state.channel_index = state.alt.channel_index;
+    state.bank = state.alt.bank;
+    state.tuner_mode = state.alt.tuner_mode;
+    state.bank_enabled = state.alt.bank_enabled;
+    state.alt = sel;
+
+    const rssi_t rssi = state.rssi;
+    state.rssi = state.rssiAlt;
+    state.rssiAlt = rssi;
+    state.selected ^= 1u;
+}
+#endif
 
 void state_rtxConfig(rtxStatus_t *cfg)
 {
