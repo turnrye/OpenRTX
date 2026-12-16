@@ -7,16 +7,19 @@
  * the head the readings, the mic's keys and the storage.
  */
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include "peer_main.h"
 #include "chardev_rx610.h"
 #include "console.h"
+#include "dsp_host.h"
 #include "hwconfig.h"
 #include "id5100_ports.h"
 #include "mic_keys.h"
 #include "store.h"
 #include "core/peer.h"
 #include "core/state.h"
+#include "core/utils.h"
 #include "interfaces/keyboard.h"
 #include "interfaces/platform.h"
 #include "rtx/rtx.h"
@@ -109,6 +112,32 @@ static void sendDtmf(const bool transmitting, const long long now)
     }
 }
 
+/// The band A [SQL] knob, as the head last sent it; -1 before the first
+static volatile int sqlKnob = -1;
+
+/**
+ * The band A [SQL] knob sets the squelch OpenRTX runs, the channel's
+ * S-level, as the knob sets the squelch on the stock radio. Applied here,
+ * on the peer thread with no lock held, and only when the knob moved by
+ * more than its noise, so a squelch set from the menu stays until then.
+ */
+static void applySqlKnob()
+{
+    static constexpr int KNOB_DEADBAND = 6;
+    static int applied = -1000;
+
+    const int knob = sqlKnob;
+    if ((knob < 0) || (std::abs(knob - applied) < KNOB_DEADBAND))
+        return;
+
+    applied = knob;
+    const uint8_t level = static_cast<uint8_t>((knob * SLEVEL_MAX + 127) / 255);
+
+    pthread_mutex_lock(&state_mutex);
+    state.channel.sqlLevel = level;
+    pthread_mutex_unlock(&state_mutex);
+}
+
 /**
  * Every tick of the peer thread: publish the radio's readings, the time and
  * the mic's keys.
@@ -116,6 +145,8 @@ static void sendDtmf(const bool transmitting, const long long now)
 static void poll(long long now)
 {
     static long long readingsAt;
+
+    applySqlKnob();
 
     const bool transmitting = Radio::instance().transmitting();
     peer_setKeys(0, micKeys(transmitting));
@@ -157,6 +188,7 @@ static void onValue(enum peerValue value, int32_t v)
             break;
         case PEER_KNOB_SQL:
             radio.receiver(Band::A).setSquelchLevel(knob);
+            sqlKnob = knob;
             break;
         case PEER_KNOB_SQL_B:
             radio.receiver(Band::B).setSquelchLevel(knob);
@@ -175,11 +207,26 @@ static void onSetTime(const datetime_t *t)
 /** Settings > Restart into Loader on the head. */
 static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
 {
-    (void)payload;
-    (void)len;
+    switch (port) {
+        case ID5100_PORT_LOADER:
+            enterBootloader();
+            break;
 
-    if (port == ID5100_PORT_LOADER)
-        enterBootloader();
+        case ID5100_PORT_BEEP: {
+            if (len < 2)
+                break;
+
+            const uint16_t hz = payload[0] | (payload[1] << 8);
+            if (hz != 0)
+                dspHost_toneStart(hz);
+            else
+                dspHost_toneStop();
+            break;
+        }
+
+        default:
+            break;
+    }
 }
 
 static int areaRead(uint8_t area, uint32_t offset, uint8_t *data, size_t len)
@@ -221,6 +268,11 @@ void peerMain_configure()
     pthread_mutex_unlock(rtxMutex);
 
     rtx_configure(&cfg);
+}
+
+int peerMain_sqlKnob()
+{
+    return sqlKnob;
 }
 
 int peerMain_init(pthread_mutex_t *mutex)
