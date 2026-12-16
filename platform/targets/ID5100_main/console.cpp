@@ -27,12 +27,14 @@
  *     dsp                   DSP link status: bring-up, frames, counters
  *     dsp reset            re-run the DSP bring-up (the bench tool)
  *     dsp hold | release   hold the DSP in reset (its flash free) or boot it
- *     beep [0-9]            the stock beep, at an announcer level
+ *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  */
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "console.h"
+#include "core/state.h"
+#include "peer_main.h"
 #include "interfaces/platform.h"
 #include "head_relay.h"
 #include "hwconfig.h"
@@ -162,11 +164,13 @@ void status()
 
     Radio &radio = Radio::instance();
     const uint8_t *e = radio.expanderWord();
-    std::snprintf(out, sizeof(out),
-                  "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s\r\n", e[0], e[1],
-                  e[2], radio.squelchThreshold(Band::A),
-                  radio.squelchThreshold(Band::B),
-                  radio.calibrated() ? "eeprom" : "default");
+    std::snprintf(
+        out, sizeof(out),
+        "exp %02X %02X %02X  sqlth A=%d B=%d  cal=%s  knob=%d sql=%u\r\n", e[0],
+        e[1], e[2], radio.squelchThreshold(Band::A),
+        radio.squelchThreshold(Band::B),
+        radio.calibrated() ? "eeprom" : "default", peerMain_sqlKnob(),
+        state.channel.sqlLevel);
     puts5(out);
 
     // Raw inputs: RSSI A/D (AN13 A, AN2 B, 8-bit), P3 (P31 L_SQL, P37 R_SQL,
@@ -545,22 +549,32 @@ void dspCmd(char *args)
                   d.dspReq, (PORT_PORT(4) >> 7) & 1, (PORT_PORT(3) >> 3) & 1);
     puts5(out);
     std::snprintf(out, sizeof(out),
-                  "beep state=%u level=%u done=%u abort=%u\r\n", d.beepState,
-                  d.beepLevel, d.beepsDone, d.beepsAbort);
+                  "pcm state=%u frames=%u played=%u seq=%u underruns=%u\r\n",
+                  d.pcmState, d.pcmFrames, d.pcmPlayed, d.pcmPlayedSeq,
+                  d.pcmUnderruns);
     puts5(out);
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
     puts5(out);
 }
 
-/** beep [0-9]: the stock announcer clip at that level (default 7). */
-void beepCmd(char *args)
+/** tone <hz> [ms]: a tone on band A's speaker through the DSP. */
+void toneCmd(char *args)
 {
-    long level = (args[0] != '\0') ? std::strtol(args, nullptr, 0) :
-                                     DSP_BEEP_LEVEL_DEFAULT;
-    bool ok = (level >= 0) && (level <= 9)
-           && dspHost_beep(static_cast<uint8_t>(level));
-    puts5(ok ? "beep ok\r\n" : "?\r\n");
+    char *end = nullptr;
+    const unsigned long hz = std::strtoul(args, &end, 0);
+    const unsigned long ms = (end && *end) ? std::strtoul(end, nullptr, 0) :
+                                             300;
+
+    if ((hz == 0) || (hz > 3500) || (ms > 5000)) {
+        puts5("?\r\n");
+        return;
+    }
+
+    dspHost_toneStart(static_cast<uint16_t>(hz));
+    sleepFor(0, static_cast<unsigned>(ms));
+    dspHost_toneStop();
+    puts5("tone ok\r\n");
 }
 
 /** True if cmd is word, alone or followed by a space. */
@@ -597,8 +611,8 @@ void run(char *cmd)
         return;
     }
 
-    if (isCmd(cmd, "beep")) {
-        beepCmd(cmd[4] == ' ' ? cmd + 5 : cmd + 4);
+    if (isCmd(cmd, "tone")) {
+        toneCmd(cmd[4] == ' ' ? cmd + 5 : cmd + 4);
         return;
     }
 

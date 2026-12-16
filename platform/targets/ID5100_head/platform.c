@@ -236,13 +236,21 @@ void platform_ledOff(led_t led)
     (void)led;
 }
 
+/** The beep, played by the main unit: the head has no audio of its own */
+static void beep(uint16_t freq)
+{
+    const uint8_t payload[2] = { (uint8_t)freq, (uint8_t)(freq >> 8) };
+    peer_sendTarget(ID5100_PORT_BEEP, payload, sizeof(payload));
+}
+
 void platform_beepStart(uint16_t freq)
 {
-    (void)freq;
+    beep(freq);
 }
 
 void platform_beepStop()
 {
+    beep(0);
 }
 
 datetime_t platform_getCurrentTime()
