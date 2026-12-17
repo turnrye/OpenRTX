@@ -40,6 +40,14 @@ extern mod17Calib_t mod17CalData;
 #define CONFIG_M17_DECODE_GAIN 1
 #endif
 
+/*
+ * Received voice is decoded and played: 0 on a target with no sampled audio
+ * path to play it on yet, where the codec could not open its stream.
+ */
+#ifndef CONFIG_M17_RX_VOICE
+#define CONFIG_M17_RX_VOICE 1
+#endif
+
 using namespace std;
 using namespace M17;
 
@@ -430,7 +438,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
                 if ((pthSts == PATH_CLOSED) && (canMatch == true)
                     && (callMatch == true) && (type == FrameType::STREAM)
-                    && payloadOk) {
+                    && payloadOk && CONFIG_M17_RX_VOICE) {
                     rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK,
                                                     PRIO_RX);
                     pthSts = audioPath_getStatus(rxAudioPath);
