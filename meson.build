@@ -460,7 +460,7 @@ stm32f101_inc = ['platform/mcu/CMSIS/Include',
                  'platform/mcu/STM32F1xx',
                  'platform/mcu/STM32F1xx/drivers']
 
-stm32f101_def = {'STM32F101xG': '', 'HSE_VALUE': '9830400'}
+stm32f101_def = {'STM32F101xG': ''}
 
 stm32f101_src += miosix_cm3_src
 stm32f101_inc += miosix_cm3_inc
