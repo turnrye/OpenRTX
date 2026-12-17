@@ -162,6 +162,7 @@ target_sources(app
     openrtx/src/protocols/modem/Demodulator.cpp
     openrtx/src/protocols/modem/GardnerTed.cpp
     openrtx/src/protocols/modem/Synchronizer.cpp
+    openrtx/src/protocols/modem/SymbolSink.cpp
     openrtx/src/protocols/M17/Callsign.cpp
     openrtx/src/protocols/M17/MetaText.cpp
     openrtx/src/protocols/M17/Modulator.cpp
