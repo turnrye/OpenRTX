@@ -48,9 +48,9 @@ typedef struct {
     uint16_t hw_version; /* Hardware version number                          */
     uint16_t flags;      /* Device-specific flags                            */
 
-    uint8_t _unused : 6,
-        uhf_band    : 1,  /* Device allows UHF band operation.                */
-        vhf_band    : 1;  /* Device allows VHF band operation.                */
+    uint8_t _unused  : 6;
+    uint8_t uhf_band : 1; /* Device allows UHF band operation.                */
+    uint8_t vhf_band : 1; /* Device allows VHF band operation.                */
 
     uint16_t uhf_maxFreq; /* Upper bound for UHF band, in MHz.                */
     uint16_t uhf_minFreq; /* Lower bound for UHF band, in MHz.                */
