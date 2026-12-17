@@ -2381,6 +2381,14 @@ m17_replay_test = executable('m17_replay_test',
                              sources : unit_test_src + m17_replay_src + m17_signal_src + ['tests/unit/M17_replay.cpp'],
                              kwargs  : m17_replay_test_opts)
 
+# The remote symbol modem: the same captures through the baseband and through
+# a stand-in for a coprocessor's physical layer (tests/platform/M17DspFake.hpp)
+modem_symbol_source_test = executable('modem_symbol_source_test',
+                             sources : unit_test_src + m17_signal_src + m17_remote_src
+                                     + ['tests/platform/M17DspFake.cpp',
+                                        'tests/unit/modem_symbol_source.cpp'],
+                             kwargs  : m17_replay_test_opts)
+
 modem_digest = executable('modem_digest',
                           sources             : unit_test_src + m17_signal_src + p25_cqpsk_signal_src +
                                         ['tests/platform/modem_digest.cpp'],
@@ -2692,6 +2700,7 @@ test('GFX Framebuffer Test', gfx_frame_test)
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Modem Demodulator Test', modem_demodulator_test)
+test('Modem Remote Symbol Source Test', modem_symbol_source_test)
 test('Ring Buffer Test', ringbuf_test)
 test('CRC Test', crc_test)
 test('BCH Unit Test', bch_test)
