@@ -5,9 +5,8 @@
  */
 
 /*
- * Linker script for STM32F101xF/G (768KB flash, 80KB RAM), used by the
- * Icom ID-5100 controller head. The image is linked at the start of flash
- * (0x08000000) and replaces the whole stock image, Icom bootloader included.
+ * Linker script for STM32F101xF/G (768KB flash, 80KB RAM). The image is
+ * linked at the start of flash (0x08000000) and runs without a bootloader.
  *
  * This linker script puts:
  * - read only data and code (.text, .rodata, .eh_*) in flash

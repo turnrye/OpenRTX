@@ -8,9 +8,8 @@
  * CMSIS system file for the STM32F1 connectivity-less devices (F100-F103).
  *
  * SYSCLK = HSE_VALUE * CONFIG_STM32F1_PLL_MUL, AHB = APB1 = APB2 = SYSCLK.
- * The default multiplier of 2 is the clock tree of the stock Icom ID-5100
- * head firmware (9.8304MHz crystal -> 19.6608MHz). The STM32F101 is rated for
- * 36MHz, so the multiplier may go up to 3 with that crystal.
+ * The target sets both, the crystal's frequency and the multiplier, and
+ * keeps SYSCLK within its part's rating (36MHz for the STM32F101).
  *
  * If the HSE does not start the system stays on the 8MHz HSI, so that a board
  * with a dead crystal still boots and can be debugged.
@@ -23,7 +22,7 @@
 #endif
 
 #ifndef CONFIG_STM32F1_PLL_MUL
-#define CONFIG_STM32F1_PLL_MUL 2
+#error "CONFIG_STM32F1_PLL_MUL must be defined"
 #endif
 
 #if (CONFIG_STM32F1_PLL_MUL < 2) || (CONFIG_STM32F1_PLL_MUL > 16)

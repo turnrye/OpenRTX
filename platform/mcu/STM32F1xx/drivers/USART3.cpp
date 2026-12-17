@@ -11,8 +11,7 @@
 #include "USART3.h"
 
 /*
- * STM32F1 USART3 on its default pins, PB10 (TX) and PB11 (RX). On the Icom
- * ID-5100 head these are the FLTXD/FLRXD lines to the main unit.
+ * STM32F1 USART3 on its default pins, PB10 (TX) and PB11 (RX).
  */
 #define U3TXD GPIOB, 10
 #define U3RXD GPIOB, 11
