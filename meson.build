@@ -768,6 +768,27 @@ endif
 if get_option('id5100_console_diag')
   id5100_main_def += {'ID5100_CONSOLE_DIAG': ''}
 endif
+# M17 on the id5100-dsp firmware's modem, experimental: received frames are
+# decoded, but with no sampled audio path to the DSP yet there is no voice
+# (CONFIG_M17_RX_VOICE 0), and radio_enableTx() keys FM only
+id5100_main_dep = []
+if get_option('id5100_m17')
+  id5100_main_def += {'CONFIG_M17': '', 'CONFIG_M17_REMOTE_MODEM': '',
+                      'CONFIG_M17_RX_VOICE': '0'}
+  id5100_main_src += ['openrtx/src/rtx/OpMode_M17.cpp',
+                      'openrtx/src/core/audio_codec.c',
+                      'openrtx/src/core/audio_stream.c',
+                      'openrtx/src/core/dsp.cpp',
+                      'openrtx/src/protocols/M17/Golay.cpp',
+                      'openrtx/src/protocols/M17/MetaText.cpp',
+                      'openrtx/src/protocols/M17/Callsign.cpp',
+                      'openrtx/src/protocols/M17/FrameEncoder.cpp',
+                      'openrtx/src/protocols/M17/FrameDecoder.cpp',
+                      'openrtx/src/protocols/M17/LinkSetupFrame.cpp',
+                      'openrtx/src/protocols/M17/PacketDeframer.cpp',
+                      'openrtx/src/protocols/M17/PacketFramer.cpp'] + m17_remote_src
+  id5100_main_dep += [codec2_dep]
+endif
 
 id5100_main_src += rx610_src
 id5100_main_inc += openrtx_inc + rx610_inc
@@ -1234,7 +1255,7 @@ rt4d_opts = {
 id5100_main_opts = {
   'sources'            : id5100_main_src,
   'include_directories': id5100_main_inc,
-  'dependencies'       : [],
+  'dependencies'       : id5100_main_dep,
   'c_args'             : id5100_main_args,
   'cpp_args'           : id5100_main_args,
   'link_args'          : ['-Wl,-T../platform/targets/ID5100_main/linker_script.ld',
