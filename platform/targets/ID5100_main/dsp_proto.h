@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at e06ea4f),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 795090d),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -19,7 +19,7 @@
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 2
+#define PROTO_MINOR 3
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -64,8 +64,9 @@
 #define PARAM_STATUS_MS 7  /**< periodic status, 0 = off */
 #define PARAM_M17_BANDS 8  /**< bit 0 band A, bit 1 band B demodulated */
 #define PARAM_M17_TX_HZ 9  /**< TX shaping rate, 0 = the measured one */
-#define PARAM_M17_LEVEL 10 /**< TX DAC level of a +3 symbol, Q15 */
-#define PARAM_COUNT 11
+#define PARAM_M17_LEVEL 10 /**< TX DAC level of a +3 symbol, Q15, to 32767 */
+#define PARAM_M17_POL 11   /**< M17 polarity, POL_* bits (0.3) */
+#define PARAM_COUNT 12
 
 #define LOOP_DISC_A_TO_SPK 0 /**< band A discriminator to the speaker DAC */
 #define LOOP_MIC_TO_TX 1     /**< SC-1445 TX ADC to its TX DAC */
@@ -74,6 +75,10 @@
 #define CAP_SRC_DISC_B 0x02  /**< band B discriminator (PCM3008 right) */
 #define CAP_SRC_I2S2_L 0x04  /**< SC-1445 left slot (mic, expected) */
 #define CAP_SRC_I2S2_R 0x08  /**< SC-1445 right slot */
+
+#define POL_RX_A 0x01        /**< band A discriminator inverted */
+#define POL_RX_B 0x02        /**< band B discriminator inverted */
+#define POL_TX 0x04          /**< TX symbols inverted */
 
 #define CAP_RATE_24K 0       /**< decimated by 2 */
 #define CAP_RATE_48K 1       /**< raw PCM3008 rate */
@@ -95,7 +100,15 @@
 #define ST_TX_UNDERRUNS 16 /**< le16 */
 #define ST_LINK_ERRORS 18  /**< le16 bad frames received */
 #define ST_CAP_DROPS 20    /**< le16 capture frames not sent */
-#define ST_LEN 22
+#define ST_LEN_0_2 22      /**< status length before protocol 0.3 */
+#define ST_LINK_DROPS 22   /**< le16 bytes lost to a full receive ring */
+#define ST_RXS_DROPS 24    /**< le16 OP_RX_SYMBOLS not sent, link full */
+#define ST_TXS_GAPS 26     /**< le16 OP_TX_SYMBOLS sequence gaps */
+#define ST_M17_LOCKS 28    /**< le16 per band, A then B: locks started */
+#define ST_M17_VERIFIED 32 /**< le16 per band: locks past probation */
+#define ST_M17_POL 36      /**< le16 PARAM_M17_POL in force */
+#define ST_M17_DROPS 38    /**< le16 per band: held frames a new lock dropped */
+#define ST_LEN 42
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
@@ -111,15 +124,17 @@
 #define RX_M17_SYMBOLS 184 /**< M17 payload symbols; none with EOT, LOST */
 
 /* OP_RX_SYMBOLS kind: the frame's syncword in the low nibble, flags above. */
-#define RXK_NONE 0        /**< no syncword where one was due, lock held */
-#define RXK_LSF 1         /**< M17 link setup frame */
-#define RXK_STREAM 2      /**< M17 stream frame */
-#define RXK_PACKET 3      /**< M17 packet frame */
-#define RXK_BERT 4        /**< M17 BERT frame */
-#define RXK_EOT 5         /**< M17 end of transmission, lock released */
-#define RXK_LOST 6        /**< lock lost to missed syncwords, no symbols */
+#define RXK_NONE 0          /**< no syncword where one was due, lock held */
+#define RXK_LSF 1           /**< M17 link setup frame */
+#define RXK_STREAM 2        /**< M17 stream frame */
+#define RXK_PACKET 3        /**< M17 packet frame */
+#define RXK_BERT 4          /**< M17 BERT frame */
+#define RXK_EOT 5           /**< M17 end of transmission, lock released */
+#define RXK_LOST 6          /**< lock lost to missed syncwords, no symbols */
 #define RXK_MASK 0x0F
-#define RXK_NEW_LOCK 0x80 /**< first frame of a lock: reset the decoder */
+#define RXK_GUESS_SHIFT 4   /**< RXK_NONE: nearer of STREAM, PACKET (0.3) */
+#define RXK_GUESS_MASK 0x70 /**< the bits of that guess */
+#define RXK_NEW_LOCK 0x80   /**< first frame of a lock: reset the decoder */
 
 /* OP_TX_SYMBOLS payload offsets. */
 #define TXS_SEQ 0          /**< +1 per message, wraps */

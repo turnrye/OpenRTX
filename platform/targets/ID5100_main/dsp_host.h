@@ -15,10 +15,14 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "dsp_m17.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** The M17 frame kinds counted: RXK_NONE to RXK_LOST. */
+#define DSP_M17_KINDS 7
 
 /** The last accepted frame plus counters, for the console. Torn reads are
  *  possible (the SCI3 interrupt updates it): diagnostics only. */
@@ -49,6 +53,16 @@ struct dspDiag {
     uint16_t m17RxDrops;   /* frames dropped: no slot free */
     uint16_t m17TxFrames;  /* symbol frames sent */
     uint16_t m17TxNaks;    /* symbol frames the DSP refused */
+    uint16_t naks;         /* OP_NAK of any opcode */
+    uint16_t m17Locks;     /* first frames of a lock received */
+    uint8_t m17Quality;    /* the latest frame's quality, 0 clean */
+    uint8_t m17Band;       /* the band the DSP demodulates: 0 A, 1 B */
+    uint8_t m17WantBand;   /* the rtx's receiver */
+    uint8_t m17Pol;        /* PARAM_M17_POL sent */
+    uint8_t nakOp;         /* the latest NAK: opcode refused */
+    uint8_t nakReason;     /* and its NAK_* reason */
+    /* M17 frames received by RXK_* kind */
+    uint16_t m17Kinds[DSP_M17_KINDS];
 };
 
 /**
@@ -160,6 +174,43 @@ uint8_t dspHost_status(void);
  * @param c: the byte SCI3 received.
  */
 void dspHost_rxIsr(uint8_t c);
+
+/**
+ * Set the receiver M17 runs on: the one the rtx drives. A running M17 mode
+ * follows at the next poll. Any thread.
+ *
+ * @param band: 0 for receiver A, 1 for B.
+ */
+void dspHost_setRxBand(uint8_t band);
+
+/**
+ * Set the id5100-dsp firmware's M17 polarity (PARAM_M17_POL): POL_RX_A,
+ * POL_RX_B and POL_TX bits. Kept for the next start; sent now, restarting
+ * the demodulators, while M17 runs.
+ *
+ * @param pol: the bits.
+ * @return zero on success, -ENODEV without that firmware, -ENOTSUP before
+ * its protocol 0.3, -EIO if the link stayed busy.
+ */
+int dspHost_setM17Polarity(uint8_t pol);
+
+/**
+ * Ask the id5100-dsp firmware for its status (OP_GET_STATUS); the reply
+ * lands in dspHost_ortxStatus() a few milliseconds later.
+ *
+ * @return zero on success, -ENODEV without that firmware, -EIO if the link
+ * stayed busy.
+ */
+int dspHost_requestStatus(void);
+
+/**
+ * The latest OP_STATUS of the id5100-dsp firmware.
+ *
+ * @param st: filled with it.
+ * @param count: set to the replies received so far.
+ * @return zero on success, -EINVAL if none came yet.
+ */
+int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count);
 
 /**
  * A snapshot for the console.

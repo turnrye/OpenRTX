@@ -30,6 +30,7 @@
  * available and nothing of this runs.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -87,15 +88,22 @@
 #define HELLO_REPLY_LEN 0x16u  /* OP, the 20 bytes, FF */
 #define HELLO_PROTO (1u + 16u) /* the protocol version in the reply */
 
-/* M17 (interfaces/m17modem.h): the DSP firmware's protocol 0.2 brought it.
- * Received frames wait in a few slots for the rtx thread; OpenRTX's
- * receiver is band A. The DSP keeps its TX DAC 10 ms ahead of the symbols
- * and its shaper's tail is under 2 ms (id5100-dsp docs/protocol.md). */
-#define M17_PROTO 0x0002u /* major << 8 | minor */
+/* M17 (interfaces/m17modem.h): the DSP firmware's protocol 0.2 brought it,
+ * 0.3 the polarity parameter and the longer status; a major version other
+ * than ours is not understood. Received frames wait in a few slots for the
+ * rtx thread; the DSP demodulates the band of the receiver the rtx drives.
+ * The DSP keeps its TX DAC 10 ms ahead of the symbols and its shaper's
+ * tail is under 2 ms (id5100-dsp docs/protocol.md). */
+#define M17_PROTO_MINOR 2u
+#define POL_PROTO_MINOR 3u
 #define M17_RX_SLOTS 4u
 #define M17_RX_PAYLOAD (RXS_SYMBOLS + RX_M17_SYMBOLS)
-#define M17_BAND_A 0u
+#define M17_KINDS (RXK_LOST + 1u)
+#if (RXK_LOST + 1) != DSP_M17_KINDS
+#error "struct dspDiag's m17Kinds does not hold every RXK_* kind"
+#endif
 #define M17_SYMBOL_RATE 4800u
+#define M17_TX_PATH 0   /* see m17modem_send() */
 #define M17_DRAIN_MS 15 /* the DAC lead and the shaper's tail, rounded up */
 
 /*
@@ -165,11 +173,27 @@ static struct m17RxSlot m17Rx[M17_RX_SLOTS];
 static volatile uint8_t m17Head, m17Tail; /* ISR writes head, thread tail */
 static volatile bool m17On;               /* the DSP was put in its M17 mode */
 static volatile bool m17Wanted; /* M17 is started: restore it after a reset */
+static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
+static uint8_t m17Band;              /* the band the DSP was set to */
+static volatile uint8_t m17Pol;      /* PARAM_M17_POL wanted */
 static uint8_t m17TxSeq, m17RxSeq;
 static bool m17RxSeqValid;
 static long long m17TxEndAt; /* when the symbols sent are all on air, ms */
 static volatile uint16_t m17RxFrames, m17RxGaps, m17RxDrops, m17TxFrames,
     m17TxNaks;
+static volatile uint16_t m17Kinds[M17_KINDS]; /* frames by RXK_* kind */
+static volatile uint16_t m17Locks;            /* of those, new locks */
+static volatile uint8_t m17Quality;           /* the latest with symbols */
+/* Starting, stopping and setting the M17 mode up: the rtx thread, the
+ * housekeeping poll and the console all do, each a few frames in a row. */
+static pthread_mutex_t m17Mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* The id5100-dsp firmware's replies, from the RXI3 interrupt */
+static uint8_t ortxStatus[ST_LEN]; /* the latest OP_STATUS payload */
+static volatile uint8_t ortxStatusLen;
+static volatile uint16_t ortxStatusCount;
+static volatile uint16_t naks; /* OP_NAK of any opcode */
+static volatile uint8_t nakOp, nakReason;
 
 /* The PCM player, all of it on the housekeeping thread but the tone's
  * frequency, which any thread sets. */
@@ -313,8 +337,19 @@ static void m17RxIn(const uint8_t *payload, uint8_t len)
 {
     const uint8_t next = (uint8_t)((m17Head + 1u) % M17_RX_SLOTS);
 
-    if (!m17On || (len > M17_RX_PAYLOAD))
+    if (!m17On || (len < RXS_SYMBOLS) || (len > M17_RX_PAYLOAD)
+        || (payload[RXS_BAND] != m17WantBand))
         return;
+
+    /* Counted here, whoever takes the frames: the console's tally */
+    const uint8_t kind = payload[RXS_KIND] & RXK_MASK;
+    if (kind < M17_KINDS)
+        m17Kinds[kind]++;
+    if ((payload[RXS_KIND] & RXK_NEW_LOCK) != 0)
+        m17Locks++;
+    if (len > RXS_SYMBOLS)
+        m17Quality = payload[RXS_QUALITY];
+
     if (next == m17Tail) {
         m17RxDrops++;
         return;
@@ -383,9 +418,18 @@ static void rxParse(uint8_t b)
     } else if (ortx && (rxBuf[0] == OP_RX_SYMBOLS)) {
         m17RxIn(&rxBuf[1], (uint8_t)(rxLen - 2));
         rxFrames++;
-    } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)
-               && (rxBuf[1] == OP_TX_SYMBOLS)) {
-        m17TxNaks++;
+    } else if (ortx && (rxBuf[0] == OP_STATUS)
+               && ((uint8_t)(rxLen - 2) <= sizeof(ortxStatus))) {
+        memcpy(ortxStatus, &rxBuf[1], (uint8_t)(rxLen - 2));
+        ortxStatusLen = (uint8_t)(rxLen - 2);
+        ortxStatusCount++;
+        rxFrames++;
+    } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)) {
+        naks++;
+        nakOp = rxBuf[1];
+        nakReason = rxBuf[2];
+        if (rxBuf[1] == OP_TX_SYMBOLS)
+            m17TxNaks++;
         rxFrames++;
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
@@ -769,28 +813,80 @@ bool dspHost_speakerWanted(void)
     return pcmState != PCM_IDLE;
 }
 
+/** The DSP's protocol, major and minor. */
+static uint8_t protoMajor(void)
+{
+    return (uint8_t)(ortxProto >> 8);
+}
+
+static uint8_t protoMinor(void)
+{
+    return (uint8_t)(ortxProto & 0xFFu);
+}
+
 /**
- * Put the DSP in its M17 mode, receiving on band A only: the parameter
- * first, as setting one restarts the mode.
+ * Set an id5100-dsp parameter. In M17 mode it restarts the mode.
+ *
+ * @return zero on success, -EIO if the link stayed busy.
+ */
+static int setParam(uint8_t param, uint16_t value)
+{
+    const uint8_t f[] = {
+        0x05,
+        OP_SET_PARAM,
+        param,
+        (uint8_t)(value & 0xFFu),
+        (uint8_t)(value >> 8),
+        0xFF,
+    };
+
+    return sendWait(f, sizeof(f)) ? 0 : -EIO;
+}
+
+/**
+ * Point the DSP's M17 demodulation at the rtx's receiver, with the
+ * polarity wanted. m17Mutex held.
+ *
+ * @return zero on success, -EIO if the link stayed busy.
+ */
+static int m17Configure(void)
+{
+    const uint8_t band = m17WantBand;
+    int ret = 0;
+
+    if (protoMinor() >= POL_PROTO_MINOR)
+        ret = setParam(PARAM_M17_POL, m17Pol);
+    if (ret == 0)
+        ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
+    if (ret != 0)
+        return ret;
+
+    /* The sequence numbers are the band's own */
+    m17Band = band;
+    m17RxSeqValid = false;
+    return 0;
+}
+
+/**
+ * Put the DSP in its M17 mode on the rtx's receiver: the parameters first,
+ * as setting one restarts the mode. m17Mutex held.
  *
  * @return zero on success, -EIO if the link stayed busy.
  */
 static int m17Enter(void)
 {
-    static const uint8_t bands[] = {
-        0x05, OP_SET_PARAM, PARAM_M17_BANDS, 1u << M17_BAND_A, 0x00, 0xFF,
-    };
     static const uint8_t mode[] = { 0x03, OP_SET_MODE, MODE_M17, 0xFF };
 
     m17Tail = m17Head;
-    m17RxSeqValid = false;
     m17TxSeq = 0;
     m17TxEndAt = 0;
-    if (!sendWait(bands, sizeof(bands)) || !sendWait(mode, sizeof(mode)))
-        return -EIO;
+    int ret = m17Configure();
+    if ((ret == 0) && !sendWait(mode, sizeof(mode)))
+        ret = -EIO;
+    if (ret == 0)
+        m17On = true;
 
-    m17On = true;
-    return 0;
+    return ret;
 }
 
 void dspHost_poll(void)
@@ -808,14 +904,72 @@ void dspHost_poll(void)
     if (initsSent && !ortx)
         pcmStep();
 
-    /* A bring-up left the DSP idle under a running M17 mode */
-    if (m17Wanted && !m17On && m17modem_available())
-        m17Enter();
+    /* A bring-up left the DSP idle under a running M17 mode, or the rtx
+     * moved to the other receiver */
+    const bool restore = m17Wanted && !m17On && m17modem_available();
+    const bool moved = m17On && (m17Band != m17WantBand);
+    if (restore || moved) {
+        pthread_mutex_lock(&m17Mutex);
+        if (m17Wanted && !m17On && m17modem_available())
+            m17Enter();
+        else if (m17On && (m17Band != m17WantBand))
+            m17Configure();
+        pthread_mutex_unlock(&m17Mutex);
+    }
+}
+
+void dspHost_setRxBand(uint8_t band)
+{
+    m17WantBand = band & 1u;
+}
+
+int dspHost_setM17Polarity(uint8_t pol)
+{
+    if (!m17modem_available())
+        return -ENODEV;
+    if (protoMinor() < POL_PROTO_MINOR)
+        return -ENOTSUP;
+
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
+    m17Pol = pol & (POL_RX_A | POL_RX_B | POL_TX);
+    if (m17On)
+        ret = setParam(PARAM_M17_POL, m17Pol);
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+int dspHost_requestStatus(void)
+{
+    static const uint8_t get[] = { 0x02, OP_GET_STATUS, 0xFF };
+
+    if (!ready || !ortx)
+        return -ENODEV;
+
+    return sendWait(get, sizeof(get)) ? 0 : -EIO;
+}
+
+int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count)
+{
+    uint8_t buf[ST_LEN];
+    uint8_t len;
+
+    /* One copy, not torn by the RXI3 interrupt */
+    __asm volatile("clrpsw i" ::: "memory");
+    len = ortxStatusLen;
+    memcpy(buf, ortxStatus, len);
+    *count = ortxStatusCount;
+    __asm volatile("setpsw i" ::: "memory");
+
+    return dspM17_parseStatus(buf, len, st);
 }
 
 bool m17modem_available(void)
 {
-    return ready && ortx && (ortxProto >= M17_PROTO);
+    /* A major version change is a protocol we do not speak */
+    return ready && ortx && (protoMajor() == PROTO_MAJOR)
+        && (protoMinor() >= M17_PROTO_MINOR);
 }
 
 int m17modem_start(void)
@@ -823,23 +977,27 @@ int m17modem_start(void)
     if (!m17modem_available())
         return -ENODEV;
 
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
     m17Wanted = true;
-    if (m17On)
-        return 0;
+    if (!m17On)
+        ret = m17Enter();
+    pthread_mutex_unlock(&m17Mutex);
 
-    return m17Enter();
+    return ret;
 }
 
 void m17modem_stop(void)
 {
     static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
 
+    pthread_mutex_lock(&m17Mutex);
     m17Wanted = false;
-    if (!m17On)
-        return;
-
-    m17On = false;
-    sendWait(idle, sizeof(idle));
+    if (m17On) {
+        m17On = false;
+        sendWait(idle, sizeof(idle));
+    }
+    pthread_mutex_unlock(&m17Mutex);
 }
 
 int m17modem_receive(struct m17ModemFrame *frame)
@@ -852,7 +1010,7 @@ int m17modem_receive(struct m17ModemFrame *frame)
         uint8_t band, seq;
         int ret = dspM17_parseRx(slot->data, slot->len, frame, &band, &seq);
         m17Tail = (uint8_t)((m17Tail + 1u) % M17_RX_SLOTS);
-        if ((ret != 0) || (band != M17_BAND_A))
+        if ((ret != 0) || (band != m17Band))
             continue;
 
         /* A gap in the numbers is a message lost on the link or dropped */
@@ -873,6 +1031,14 @@ int m17modem_send(const uint8_t *dibits, size_t nsym)
 
     if (!m17On)
         return -ENODEV;
+
+    /* No DV transmit path on this unit yet: radio_enableTx() keys the FM
+     * mic path, and MAIN_DASEL (SUB reg 0x18 bit 1) and the SC-1445's DV
+     * deviation are not decoded from the stock firmware
+     * (rx610-radio-control.md 3.4; handoff-2026-12-16 section 6 step 6). The DSP gets no
+     * symbol to modulate. */
+    if (!M17_TX_PATH)
+        return -EPERM;
 
     /* DSP_REMP low: the DSP holds two frames already */
     if ((PORT_PORT(4) & P47_FLOW) == 0)
@@ -983,4 +1149,14 @@ void dspHost_diag(struct dspDiag *out)
     out->m17RxDrops = m17RxDrops;
     out->m17TxFrames = m17TxFrames;
     out->m17TxNaks = m17TxNaks;
+    for (unsigned i = 0; i < M17_KINDS; i++)
+        out->m17Kinds[i] = m17Kinds[i];
+    out->m17Locks = m17Locks;
+    out->m17Quality = m17Quality;
+    out->m17Band = m17Band;
+    out->m17WantBand = m17WantBand;
+    out->m17Pol = m17Pol;
+    out->naks = naks;
+    out->nakOp = nakOp;
+    out->nakReason = nakReason;
 }
