@@ -44,29 +44,45 @@ bool RemoteModulator::start()
     return running;
 }
 
-void RemoteModulator::sendPreamble()
+bool RemoteModulator::sendPreamble()
 {
     frame_t preamble;
     preamble.fill(PREAMBLE_BYTE);
 
-    for (uint8_t i = 0; i < PREAMBLE_FRAMES; i++)
-        sendFrame(preamble);
+    for (uint8_t i = 0; i < PREAMBLE_FRAMES; i++) {
+        if (!sendFrame(preamble))
+            return false;
+    }
+
+    return true;
 }
 
-void RemoteModulator::sendFrame(const frame_t &frame)
+bool RemoteModulator::sendFrame(const frame_t &frame)
 {
+    if (running == false)
+        return false;
+
     frame_t symbols = frame;
     if (invPhase) {
         for (auto &byte : symbols)
             byte ^= INVERT_MASK;
     }
 
+    // A frame refused, or held back for five frames' time, ends the
+    // transmission: the frames after it would go out with a hole before them
+    // or none at all, while the transmitter stays keyed
     for (uint16_t waited = 0; waited < SEND_TIMEOUT_MS; waited += RETRY_MS) {
-        if (m17modem_send(symbols.data(), FRAME_SYMBOLS) != -EAGAIN)
-            return;
+        int ret = m17modem_send(symbols.data(), FRAME_SYMBOLS);
+        if (ret == 0)
+            return true;
+        if (ret != -EAGAIN)
+            break;
 
         sleepFor(0, RETRY_MS);
     }
+
+    running = false;
+    return false;
 }
 
 void RemoteModulator::stop()

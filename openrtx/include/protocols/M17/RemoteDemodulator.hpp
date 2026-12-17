@@ -29,7 +29,8 @@ namespace M17
  * A symbol gives its two coded bits as Demodulator::softSlice() would with
  * the outer level at M17_MODEM_SOFT_OUTER. The syncword bits come from the
  * syncword the modem found, with full confidence; a frame whose syncword was
- * missed takes the one of the latest stream or packet frame.
+ * missed takes the one of the latest stream or packet frame of its lock, or
+ * before there is one the modem's guess.
  */
 class RemoteDemodulator
 {
@@ -98,6 +99,14 @@ private:
     bool takeFrame(const struct m17ModemFrame &frame, const bool invertPhase);
 
     /**
+     * The syncword to decode a frame with, when the modem missed its own.
+     *
+     * @param frame: received frame, M17_MODEM_SYNC_NONE.
+     * @return M17_MODEM_SYNC_STREAM or M17_MODEM_SYNC_PACKET.
+     */
+    uint8_t missedSync(const struct m17ModemFrame &frame) const;
+
+    /**
      * Fill the payload soft bits from the symbols of a frame.
      *
      * @param frame: received frame, with M17_MODEM_SYMBOLS symbols.
@@ -123,7 +132,7 @@ private:
     std::unique_ptr<softFrame_t> softFrame; ///< Soft bits of the latest frame.
     struct m17ModemFrame pending; ///< First frame of a lock, held for a turn.
     uint16_t idleMs;              ///< Time since the latest frame, in ms.
-    uint8_t lastData;             ///< Latest stream or packet syncword.
+    uint8_t lastData;             ///< The lock's stream or packet syncword.
     bool locked;                  ///< The modem holds a lock.
     bool hasPending;              ///< pending holds a frame.
     bool receiving;               ///< Frames are taken from the modem.
