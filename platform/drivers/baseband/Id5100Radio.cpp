@@ -382,7 +382,8 @@ void Radio::poll()
 unsigned Radio::powerLevel(uint32_t mw)
 {
     // The cal block carries three levels per band (stock's PHL..PLH
-    // items, level 0 High, 1 Mid, 2 Low); 50/25/5 W land on their own
+    // items, level 0 High, 1 Mid, 2 Low); stock's 50/15/5 W (service
+    // manual p.1-2) land on their own
     if (mw >= 30000)
         return 0;
     return (mw >= 12000) ? 1 : 2;
