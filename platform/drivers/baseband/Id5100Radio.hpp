@@ -180,9 +180,6 @@ public:
     }
 
     /**
-     * @return the receiver the rtx drives: the selected tuner's.
-     */
-    /**
      * Get the fan's D/A code and the temperature reading it ran on.
      *
      * @param code: the code last written.
@@ -194,6 +191,9 @@ public:
         temp = fanTemp;
     }
 
+    /**
+     * @return the receiver the rtx drives: the selected tuner's.
+     */
     Band activeBand() const
     {
         return active;
