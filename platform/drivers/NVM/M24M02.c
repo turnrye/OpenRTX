@@ -35,14 +35,14 @@ static bool devSelect(const struct m24m02Bus *bus, uint32_t addr)
     return false;
 }
 
-bool m24m02_writable(uint32_t addr, size_t n)
+bool m24m02_writable(const struct m24m02Bus *bus, uint32_t addr, size_t n)
 {
     if ((addr >= M24M02_SIZE) || (n > M24M02_SIZE - addr))
         return false;
 
-    /* No byte of [addr, addr + n) inside the protected range */
-    return (n == 0) || (addr + n <= M24M02_PROT_START)
-        || (addr >= M24M02_PROT_END);
+    /* No byte of [addr, addr + n) inside the protected range, if any */
+    return (bus->protEnd <= bus->protStart) || (n == 0)
+        || (addr + n <= bus->protStart) || (addr >= bus->protEnd);
 }
 
 int m24m02_read(const struct m24m02Bus *bus, uint32_t addr, uint8_t *buf,
@@ -81,7 +81,7 @@ int m24m02_read(const struct m24m02Bus *bus, uint32_t addr, uint8_t *buf,
 int m24m02_write(const struct m24m02Bus *bus, uint32_t addr, const uint8_t *buf,
                  size_t n)
 {
-    if (m24m02_writable(addr, n) == false)
+    if (m24m02_writable(bus, addr, n) == false)
         return -EPERM;
 
     uint32_t last = addr;
