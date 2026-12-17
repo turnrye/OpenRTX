@@ -88,6 +88,11 @@ static LowBatteryScreen lowBattery;
 static bool lowBatteryShown = false;
 #endif
 
+/* A target whose volume knob shows the level itself turns the HUD off. */
+#ifndef CONFIG_VOLUME_HUD
+#define CONFIG_VOLUME_HUD 1
+#endif
+
 /** How long the volume HUD stays after the knob stops, in ms. */
 static constexpr uint32_t VOLUME_HUD_MS = 500;
 
@@ -646,7 +651,7 @@ static void handleTick(long long now, bool *sync_rtx)
 
     /* Turning the volume knob shows the volume HUD, except over the macro
      * menu. */
-    if ((state.volume != lastState.volume) && !macroOpen)
+    if (CONFIG_VOLUME_HUD && (state.volume != lastState.volume) && !macroOpen)
         nav.presentOverlay(&volumeOverlay, now, VOLUME_HUD_MS);
 
     nav.tickOverlay(now);
