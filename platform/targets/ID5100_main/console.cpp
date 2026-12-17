@@ -163,6 +163,14 @@ void status()
                   state.dualRx ? 1u : 0u, static_cast<unsigned long>(selN),
                   static_cast<unsigned long>(selAt / 1000));
     puts5(out);
+    uint32_t by[SEL_ORIGINS];
+    peerMain_selectOrigins(by);
+    std::snprintf(out, sizeof(out),
+                  "selected by link %lu mic %lu local %lu since power-on\r\n",
+                  static_cast<unsigned long>(by[SEL_LINK]),
+                  static_cast<unsigned long>(by[SEL_MIC]),
+                  static_cast<unsigned long>(by[SEL_LOCAL]));
+    puts5(out);
     uint8_t fanCode, fanTemp;
     Radio::instance().fanState(fanCode, fanTemp);
     std::snprintf(out, sizeof(out), "fan %02X temp %02X\r\n", fanCode, fanTemp);

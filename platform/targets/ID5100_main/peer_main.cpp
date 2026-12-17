@@ -38,6 +38,12 @@ static constexpr uint32_t LINK_RATE = 3840;  // 38400 baud, 8N1
 static constexpr long long READINGS_MS = 50; // values go at most every 100 ms
 static constexpr long long TIME_MS = 1000;
 
+/// A configure from the link's proposals, not a local one
+static bool linkConfigure;
+
+/// The last tick the mic's F2, which selects the other tuner, was held
+static long long micF2At = -1;
+
 static const struct chardevRx610Cfg headCfg = { LINK_SCI, SCI_BRR_38400,
                                                 SCI_SEMR_38400 };
 
@@ -194,6 +200,8 @@ static void poll(long long now)
     runMonitorSquelch();
 
     const bool transmitting = Radio::instance().transmitting();
+    if (micKeys_held(MIC_F2))
+        micF2At = now;
     peer_setKeys(0, micKeys(transmitting));
     sendDtmf(transmitting, now);
 
@@ -290,8 +298,16 @@ static const struct peerStoreOps storeOps = {
     store_cpsRead, store_cpsWrite, areaRead, areaWrite, store_state, store_gen,
 };
 
+/** The link's configure: the state changed by the link's proposals. */
+static void onConfigure()
+{
+    linkConfigure = true;
+    peerMain_configure();
+    linkConfigure = false;
+}
+
 static const struct peerTarget target = {
-    poll, onValue, onSetTime, onFrame, peerMain_configure, &storeOps,
+    poll, onValue, onSetTime, onFrame, onConfigure, &storeOps,
 };
 
 /// Changes of the selected tuner since boot, for the console's st.
@@ -299,10 +315,42 @@ static uint8_t lastSelected;
 static uint32_t selectChanges;
 static long long selectChangedAt;
 
+/**
+ * Where the changes of the selected tuner came from, as far as the main can
+ * tell, kept across a reset as relayStats is: a proposal over the link, one
+ * within MIC_F2_MS of the mic's F2 (or the console's micforce), and a local
+ * configure (the console, CAT).
+ */
+struct SelectOrigins {
+    uint32_t magic;
+    uint32_t count[SEL_ORIGINS];
+};
+
+static constexpr uint32_t SELECT_MAGIC = 0x53454C4F; // "SELO"
+static constexpr long long MIC_F2_MS = 2000;
+static SelectOrigins selectOrigins __attribute__((section(".noinit")));
+
 void peerMain_selectChanges(uint32_t *count, long long *at)
 {
     *count = selectChanges;
     *at = selectChangedAt;
+}
+
+void peerMain_selectOrigins(uint32_t count[SEL_ORIGINS])
+{
+    for (unsigned i = 0; i < SEL_ORIGINS; i++)
+        count[i] = selectOrigins.count[i];
+}
+
+/** Count a change of the selected tuner by where it came from. */
+static void countSelect(const long long now)
+{
+    unsigned origin = SEL_LOCAL;
+    if (linkConfigure)
+        origin = ((micF2At >= 0) && ((now - micF2At) < MIC_F2_MS)) ? SEL_MIC :
+                                                                     SEL_LINK;
+
+    selectOrigins.count[origin]++;
 }
 
 /**
@@ -316,6 +364,7 @@ static void configureReceivers()
     if (sel != lastSelected) {
         selectChanges++;
         selectChangedAt = getTick();
+        countSelect(selectChangedAt);
         lastSelected = sel;
     }
     radioId5100_select(sel);
@@ -368,6 +417,10 @@ int peerMain_init(pthread_mutex_t *mutex)
 
     // The store's restore of the selected tuner is not a change
     lastSelected = state.selected & 1u;
+    if (selectOrigins.magic != SELECT_MAGIC) {
+        std::memset(&selectOrigins, 0, sizeof(selectOrigins));
+        selectOrigins.magic = SELECT_MAGIC;
+    }
     chardev_init(&headDev);
 
     return peer_init(links, sizeof(links) / sizeof(links[0]), &target);

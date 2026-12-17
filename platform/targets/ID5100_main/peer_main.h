@@ -46,6 +46,22 @@ int peerMain_sqlKnob(uint8_t band);
  */
 void peerMain_selectChanges(uint32_t *count, long long *at);
 
+/** Where a change of the selected tuner came from. */
+enum selectOrigin {
+    SEL_LINK = 0,  ///< A proposal over the link
+    SEL_MIC = 1,   ///< One within 2 s of the mic's F2 (or micforce)
+    SEL_LOCAL = 2, ///< A local configure: the console, CAT
+    SEL_ORIGINS = 3,
+};
+
+/**
+ * Get the changes of the selected tuner by origin, counted across resets
+ * since power-on.
+ *
+ * @param count: the counts, by selectOrigin.
+ */
+void peerMain_selectOrigins(uint32_t count[SEL_ORIGINS]);
+
 #ifdef __cplusplus
 }
 #endif
