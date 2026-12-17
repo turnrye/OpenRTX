@@ -301,8 +301,13 @@ void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
 
 bool txAllowed(uint32_t hz)
 {
-    return ((hz >= 144000000) && (hz <= 148000000))
-        || ((hz >= 420000000) && (hz <= 450000000));
+    // Stock's wide TX table, ROM 0xFFFCC2B4: 137-174 and 400-470 MHz, which
+    // FUN_fff45077 picks when the region straps D310/D312 are absent (the
+    // narrow 144-148 / 430-450 MHz table is ROM 0xFFFCC2C4). Inside the PA
+    // modules' ratings, RA60H1317M1A 135-175 MHz and RA60H4047M1 400-470 MHz
+    // (service manual parts list); the APC runs on stock's edge lines there.
+    return ((hz >= 137000000) && (hz <= 174000000))
+        || ((hz >= 400000000) && (hz <= 470000000));
 }
 
 } // namespace id5100

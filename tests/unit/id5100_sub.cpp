@@ -107,10 +107,19 @@ TEST_CASE("UHF key keeps band B's TX LO mode and VCO table", "[id5100]")
 
 TEST_CASE("TX band limits", "[id5100]")
 {
+    // Stock's wide table: 137-174 and 400-470 MHz, edges included
     REQUIRE(txAllowed(146520000));
     REQUIRE(txAllowed(446000000));
-    REQUIRE_FALSE(txAllowed(162550000));
-    REQUIRE_FALSE(txAllowed(460000000));
+    REQUIRE(txAllowed(137000000));
+    REQUIRE(txAllowed(174000000));
+    REQUIRE(txAllowed(400000000));
+    REQUIRE(txAllowed(470000000));
+    REQUIRE_FALSE(txAllowed(136999999));
+    REQUIRE_FALSE(txAllowed(174000001));
+    REQUIRE_FALSE(txAllowed(222000000));
+    REQUIRE_FALSE(txAllowed(399999999));
+    REQUIRE_FALSE(txAllowed(470000001));
+    REQUIRE_FALSE(txAllowed(121500000));
 }
 
 TEST_CASE("Each PLL takes the step whose grid holds its frequency", "[id5100]")

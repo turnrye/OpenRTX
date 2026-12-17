@@ -264,7 +264,7 @@ OpenRTX area of a backup.
 | R2A20169 BPF tuning | mid-scale; the stock calibration interpolation is not decoded yet |
 | RSSI from AN13 / AN2 through the S-meter points | done; dBm scale is an estimate |
 | CTCSS/DCS decode, temperature compensation | not yet |
-| TX keying (stock sequence) | behind `id5100_tx`, untested; only 144–148 / 420–450 MHz |
+| TX keying (stock sequence) | behind `id5100_tx`; stock's wide table, 137–174 / 400–470 MHz |
 
 Receiver A serves the rtx stage. Receiver B is reachable through the driver API and the
 debug console.

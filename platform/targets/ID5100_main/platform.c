@@ -18,10 +18,11 @@ static const hwInfo_t hwInfo = {
     .hw_version = 0,
     .uhf_band = 1,
     .vhf_band = 1,
-    .uhf_maxFreq = 450,
-    .uhf_minFreq = 420,
-    .vhf_maxFreq = 148,
-    .vhf_minFreq = 144,
+    // The TX bands, as txAllowed() (stock's wide table)
+    .uhf_maxFreq = 470,
+    .uhf_minFreq = 400,
+    .vhf_maxFreq = 174,
+    .vhf_minFreq = 137,
 };
 
 void platform_init()

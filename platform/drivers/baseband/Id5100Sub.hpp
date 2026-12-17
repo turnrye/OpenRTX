@@ -167,7 +167,7 @@ void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
  * Check whether a frequency is one we allow the radio to transmit on.
  *
  * @param hz: frequency in Hz.
- * @return true for 144-148 MHz and 420-450 MHz.
+ * @return true for 137-174 MHz and 400-470 MHz, stock's wide TX table.
  */
 bool txAllowed(uint32_t hz);
 

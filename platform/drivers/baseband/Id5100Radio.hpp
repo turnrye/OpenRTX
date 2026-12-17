@@ -212,8 +212,8 @@ public:
     /**
      * Key or unkey the transmitter. TX below 400 MHz uses PLL A, from
      * 400 MHz PLL B; that receiver's front end is off while transmitting.
-     * Always fails unless built with CONFIG_ID5100_TX, and outside the
-     * amateur bands (txAllowed()).
+     * Always fails unless built with CONFIG_ID5100_TX, and outside stock's
+     * wide TX bands (txAllowed()).
      *
      * @param hz: TX frequency in Hz, 0 to unkey.
      * @return true if transmitting as requested.
