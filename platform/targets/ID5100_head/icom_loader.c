@@ -106,6 +106,6 @@ const char *const icomLoader_installedVersion
 const char *const icomLoader_imageVersion
     __attribute__((section(".app_entry.image_version"), used)) = icomVersion;
 
-/* Read by the loader at 0x080BF7FC, see linker_script_ID5100_head.ld */
+/* Read by the loader at 0x080BF7FC, see linker_script.ld */
 void (*const icomLoader_entry)(void)
     __attribute__((section(".app_entry"), used)) = appEntry;

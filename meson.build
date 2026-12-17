@@ -461,7 +461,7 @@ stm32f101_inc = ['platform/mcu/CMSIS/Include',
                  'platform/mcu/STM32F1xx',
                  'platform/mcu/STM32F1xx/drivers']
 
-stm32f101_def = {'STM32F101xG': '', 'HSE_VALUE': '9830400'}
+stm32f101_def = {'STM32F101xG': ''}
 
 stm32f101_src += miosix_cm3_src
 stm32f101_inc += miosix_cm3_inc
@@ -684,6 +684,8 @@ id5100_head_inc = ['platform/targets/ID5100_head',
 id5100_head_def = {'PLATFORM_ID5100_HEAD': '', 'CONFIG_PEER_UI': '',
                     'CONFIG_UI_TUNERS': '2',
                    'CONFIG_PEER_LINKS': '1'} + peer_def
+# The stock clock: the 9.8304MHz crystal (X1), PLL x2 -> 19.6608MHz
+id5100_head_def += {'HSE_VALUE': '9830400', 'CONFIG_STM32F1_PLL_MUL': '2'}
 if get_option('id5100_debug')
   id5100_head_def += {'CONFIG_ID5100_DEBUG': '', 'CONFIG_UI_STATS': ''}
   id5100_head_src += ['platform/targets/ID5100_head/ui_stats.c']
@@ -1239,7 +1241,7 @@ id5100_head_opts = {
   'dependencies'       : [codec2_dep],
   'c_args'             : id5100_head_args,
   'cpp_args'           : id5100_head_args,
-  'link_args'          : ['-Wl,-T../platform/mcu/STM32F1xx/linker_script_ID5100_head.ld',
+  'link_args'          : ['-Wl,-T../platform/targets/ID5100_head/linker_script.ld',
                           '-Wl,-Map,openrtx_id5100_head.map',
                           '-Wl,--nmagic',
                           '-Wl,--print-memory-usage'],
