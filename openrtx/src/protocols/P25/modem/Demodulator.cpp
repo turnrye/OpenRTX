@@ -164,6 +164,12 @@ Demodulator::~Demodulator()
     terminate();
 }
 
+void Demodulator::setSymbolSource(const struct symbol_source_ops &ops,
+                                  void *priv)
+{
+    engine.setSymbolSource(ops, priv);
+}
+
 void Demodulator::init()
 {
     engine.init();
