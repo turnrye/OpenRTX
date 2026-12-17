@@ -20,33 +20,34 @@ extern "C" {
  * master. Portable C, no platform dependencies. The device byte carries
  * A17:A16 in bits 2:1, then two address bytes follow.
  *
- * Writes to the protected range are refused before any bus traffic: on the
- * ID-5100 it holds Icom's per-unit calibration (588 bytes at 0x3FB80), and
- * nothing in OpenRTX may ever write it.
+ * A device may have a protected range, for data that must never be written
+ * (a calibration a manufacturer stored there, say): writes touching it are
+ * refused before any bus traffic. By default there is none.
  */
 
 #define M24M02_SIZE 0x40000u
 #define M24M02_PAGE 256u
-#define M24M02_PROT_START 0x3FB00u
-#define M24M02_PROT_END 0x40000u
 
-/** I2C master primitives, one byte at a time. */
+/** I2C master primitives, one byte at a time, and the device's settings. */
 struct m24m02Bus {
     void (*start)(void *ctx);
     void (*stop)(void *ctx);
     bool (*write)(void *ctx, uint8_t b); ///< true on ACK
     uint8_t (*read)(void *ctx, bool ack);
     void *ctx;
+    uint32_t protStart; ///< First byte never written
+    uint32_t protEnd;   ///< Past the last one; protEnd <= protStart: none
 };
 
 /**
- * Check a write range against the device size and the protected range.
+ * Check a write range against the device size and its protected range.
  *
+ * @param bus: the device.
  * @param addr: first byte.
  * @param n: length.
  * @return true if the whole range may be written.
  */
-bool m24m02_writable(uint32_t addr, size_t n);
+bool m24m02_writable(const struct m24m02Bus *bus, uint32_t addr, size_t n);
 
 /**
  * Read bytes, split at the 64 KB device-select boundaries.
