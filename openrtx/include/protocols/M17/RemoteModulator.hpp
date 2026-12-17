@@ -56,18 +56,24 @@ public:
 
     /**
      * Send the 160 ms preamble Modulator sends: alternated +3 and -3 symbols.
+     *
+     * @return false if the transmission failed (see sendFrame()).
      */
-    void sendPreamble();
+    bool sendPreamble();
 
     /**
-     * Send a frame.
+     * Send a frame. A frame the modem refuses, or has no room for within
+     * SEND_TIMEOUT_MS, ends the transmission: this and every later frame
+     * until the next start() are dropped.
      *
      * @param frame: M17 frame to be sent.
+     * @return false if the transmission failed.
      */
-    void sendFrame(const frame_t &frame);
+    bool sendFrame(const frame_t &frame);
 
     /**
-     * End the transmission: return when the modem has sent every symbol.
+     * End the transmission: return when the modem has sent every symbol, at
+     * once if the transmission failed.
      */
     void stop();
 
@@ -92,7 +98,7 @@ private:
     static constexpr uint8_t RETRY_MS = 2;
 
     /// A frame the modem has had no room for during this time, in ms, five
-    /// frames, is dropped.
+    /// frames, ends the transmission.
     static constexpr uint16_t SEND_TIMEOUT_MS = 200;
 
     bool running;  ///< A transmission is under way.
