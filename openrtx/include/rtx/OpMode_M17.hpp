@@ -139,6 +139,34 @@ private:
     void txState(rtxStatus_t *const status);
 
     /**
+     * Whether PTT asks for a voice transmission that may go out: pressed,
+     * allowed, and released since the latest failed one.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @return true if it does.
+     */
+    bool pttKeys(const rtxStatus_t *const status);
+
+    /**
+     * End a packet transmission the modulator could not carry: unkey, hand
+     * the packet back with -EIO, back to receive.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void txPacketAbort(rtxStatus_t *const status);
+
+    /**
+     * End a transmission the modulator could not carry: unkey, back to
+     * receive, and no new transmission until PTT is released.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void txAbort(rtxStatus_t *const status);
+
+    /**
      * Function handling packet TX.
      *
      * @param status: pointer to the rtxStatus_t structure containing the
@@ -288,6 +316,7 @@ private:
     bool extendedCall;               ///< Extended callsign data received
     bool invertTxPhase;              ///< TX signal phase inversion setting.
     bool invertRxPhase;              ///< RX signal phase inversion setting.
+    bool txFailed;                   ///< No voice TX until PTT is released.
     pathId rxAudioPath;              ///< Audio path ID for RX
     pathId txAudioPath;              ///< Audio path ID for TX
     Modulator modulator;             ///< M17 modulator.
