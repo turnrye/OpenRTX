@@ -106,8 +106,11 @@ int main()
     for (;;) {
         peer_task();
 
-        if (console_relayAsked())
+        // The relay ends in a reset: save the tuners before it
+        if (console_relayAsked()) {
+            tunerStore_task(0);
             headRelay_run();
+        }
 
         console_poll();
         state_task();
