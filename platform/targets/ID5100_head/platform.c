@@ -41,12 +41,14 @@ static const struct gpsDevice gps = {
     .getSentence = gpsId5100_getNmeaSentence,
 };
 
+/* The whole receive range, 118-174 and 375-550 MHz (service manual p.1-1);
+ * the main unit refuses TX outside 137-174 / 400-470 MHz. */
 static const hwInfo_t hwInfo = {
     .vhf_maxFreq = 174,
-    .vhf_minFreq = 136,
+    .vhf_minFreq = 118,
     .vhf_band = 1,
-    .uhf_maxFreq = 480,
-    .uhf_minFreq = 400,
+    .uhf_maxFreq = 550,
+    .uhf_minFreq = 375,
     .uhf_band = 1,
     .hw_version = 0,
     .flags = 0,
