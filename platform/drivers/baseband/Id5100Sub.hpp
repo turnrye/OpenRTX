@@ -159,9 +159,15 @@ size_t subEncode(uint8_t idx, const uint8_t *data, size_t n, uint8_t *out);
  * @param narrowB: band B narrow IF filter.
  * @param txHz: transmit frequency in Hz, 0 = receive.
  * @param out: three bytes.
+ * @param keepB: band B powered while parked, as stock runs it.
+ * @param forceA: band A's E byte (VCO and front-end enables) instead of
+ * the table's while it receives, -1 for the table; for the VCO reach and
+ * filter surveys.
+ * @param forceB: the same for band B.
  */
 void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
-                   uint32_t txHz, uint8_t out[3], bool keepB = false);
+                   uint32_t txHz, uint8_t out[3], bool keepB = false,
+                   int forceA = -1, int forceB = -1);
 
 /**
  * Check whether a frequency is one we allow the radio to transmit on.

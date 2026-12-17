@@ -34,6 +34,8 @@ constexpr uint8_t P8_L_UNLK = 0x08; // P83, low = PLL A unlocked
 constexpr uint8_t P8_R_UNLK = 0x04; // P82
 constexpr unsigned AN_L_RSSI = 13;
 constexpr unsigned AN_R_RSSI = 2;
+constexpr unsigned AN_L_LV = 4; // VCO lock voltages (rx610-radio-control.md:82)
+constexpr unsigned AN_R_LV = 3;
 constexpr uint8_t SQL_DEBOUNCE = 3;      // polls of 10 ms
 constexpr long long SUB_BOOT_MS = 150;   // SUB init time after reset release
 constexpr long long SUB_INIT_MS = 400;   // after the ping, as stock leaves
@@ -293,7 +295,7 @@ void Radio::apply()
 
     uint8_t exp[3];
     expanderWords(rxA.freq, rxB.freq, rxA.narrow, rxB.narrow, txFreq, exp,
-                  bandBKeptOn);
+                  bandBKeptOn, vcoForce[0], vcoForce[1]);
     if (std::memcmp(exp, expWord, 3) != 0) {
         expanderLoad(exp);
         std::memcpy(expWord, exp, 3);
@@ -318,8 +320,11 @@ void Radio::apply()
         const bool txBand = (txFreq != 0)
                          && ((txFreq >= 300000000) == (b == 1));
         uint8_t bpf[4] = { 0, 0, 0, 0 };
-        if (r->enabled() && !txBand)
+        if (r->enabled() && !txBand) {
             cal.bpf(r->band, r->freq, bpf);
+            if (bpfForce[b] >= 0)
+                std::memset(bpf, bpfForce[b], sizeof(bpf));
+        }
         int key = static_cast<int>((static_cast<uint32_t>(bpf[0]) << 24)
                                    | (bpf[1] << 16) | (bpf[2] << 8) | bpf[3]);
         if (key != bpfReg[b]) {
@@ -330,6 +335,33 @@ void Radio::apply()
     }
 
     applyVolume();
+}
+
+void Radio::forceVco(Band band, int e)
+{
+    lock();
+    vcoForce[static_cast<unsigned>(band)] = e;
+    apply();
+    unlock();
+}
+
+void Radio::forceBpf(Band band, int v)
+{
+    lock();
+    bpfForce[static_cast<unsigned>(band)] = v;
+    apply();
+    unlock();
+}
+
+bool Radio::pllLocked(Band band) const
+{
+    const uint8_t bit = (band == Band::A) ? P8_L_UNLK : P8_R_UNLK;
+    return (PORT_PORT(8) & bit) != 0;
+}
+
+uint8_t Radio::lockVoltage(Band band) const
+{
+    return adc8((band == Band::A) ? AN_L_LV : AN_R_LV);
 }
 
 void Radio::applyVolume()

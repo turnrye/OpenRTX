@@ -192,6 +192,37 @@ public:
     }
 
     /**
+     * Force a band's E byte (expander VCO and front-end enables) while it
+     * receives, for the VCO reach survey; it never applies while keyed.
+     *
+     * @param band: the band.
+     * @param e: the E byte, -1 to use the stock table again.
+     */
+    void forceVco(Band band, int e);
+
+    /**
+     * Force all four of a band's BPF varactor D/As, for the filter survey.
+     *
+     * @param band: the band.
+     * @param v: 0-255, -1 to use the tracking calibration again.
+     */
+    void forceBpf(Band band, int v);
+
+    /**
+     * @param band: the band.
+     * @return true while that band's PLL reports lock (L_UNLK P83 / R_UNLK
+     * P82 high, rx610-radio-control.md).
+     */
+    bool pllLocked(Band band) const;
+
+    /**
+     * @param band: the band.
+     * @return that band's VCO lock voltage, L_LV AN4 / R_LV AN3 in 8 bits
+     * (rx610-radio-control.md:82).
+     */
+    uint8_t lockVoltage(Band band) const;
+
+    /**
      * @return the receiver the rtx drives: the selected tuner's.
      */
     Band activeBand() const
@@ -389,6 +420,8 @@ private:
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };
     int bpfReg[2] = { -1, -1 };
+    int vcoForce[2] = { -1, -1 }; ///< forceVco(), -1 = the stock table
+    int bpfForce[2] = { -1, -1 }; ///< forceBpf(), -1 = the calibration
     int volReg = -1;
     unsigned subSent = 0;
     unsigned subFailed = 0;

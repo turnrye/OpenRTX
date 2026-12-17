@@ -105,6 +105,30 @@ TEST_CASE("UHF key keeps band B's TX LO mode and VCO table", "[id5100]")
     REQUIRE(e[2] == 0xE2);
 }
 
+TEST_CASE("A forced E byte replaces the table only while receiving", "[id5100]")
+{
+    uint8_t e[3];
+
+    // 222 MHz is in the gap: the table switches band A's VCOs off
+    expanderWords(222000000, 0, false, false, 0, e);
+    REQUIRE((e[2] & 0x0E) == 0);
+
+    // Forced to the shifted VHF row (0xB0: VVCOC, VCOSHIFT, VR5C)
+    expanderWords(222000000, 0, false, false, 0, e, false, 0xB0);
+    REQUIRE((e[2] & 0x0E) == 0x0C); // L_VCOSHIFT, L_VVCOC
+    REQUIRE((e[0] & 0x03) == 0x03); // L_VR5C, band A on
+
+    // Band A off: the force does nothing
+    expanderWords(0, 0, false, false, 0, e, false, 0xB0);
+    REQUIRE((e[2] & 0x0E) == 0);
+
+    // While transmitting, band A follows the TX table, not the force
+    uint8_t tx[3];
+    expanderWords(146520000, 0, false, false, 146520000, tx);
+    expanderWords(146520000, 0, false, false, 146520000, e, false, 0xFF);
+    REQUIRE(std::memcmp(e, tx, 3) == 0);
+}
+
 TEST_CASE("TX band limits", "[id5100]")
 {
     // Stock's wide table: 137-174 and 400-470 MHz, edges included

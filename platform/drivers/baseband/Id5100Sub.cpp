@@ -259,12 +259,17 @@ size_t subEncode(uint8_t idx, const uint8_t *data, size_t n, uint8_t *out)
 }
 
 void expanderWords(uint32_t rxA, uint32_t rxB, bool narrowA, bool narrowB,
-                   uint32_t txHz, uint8_t out[3], bool keepB)
+                   uint32_t txHz, uint8_t out[3], bool keepB, int forceA,
+                   int forceB)
 {
     bool txA = (txHz != 0) && (txHz < 400000000);
     bool txB = (txHz != 0) && !txA;
     uint8_t eA = (rxA != 0) ? RX_E[segment(RX_BP_A, rxA)] : 0;
     uint8_t eB = (rxB != 0) ? RX_E[segment(RX_BP_B, rxB)] : 0;
+    if ((rxA != 0) && (forceA >= 0))
+        eA = static_cast<uint8_t>(forceA);
+    if ((rxB != 0) && (forceB >= 0))
+        eB = static_cast<uint8_t>(forceB);
 
     // In TX the transmitting band's VCO follows the TX table, its front end is off.
     if (txA)
