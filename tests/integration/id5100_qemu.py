@@ -565,8 +565,20 @@ class Gdb:
         return fields == 0 and all(v.strip() == "0" for v in pending.strip("{}").replace("<repeats 32 times>", "").split(",")
                                    if v.strip())
 
+    def settle(self):
+        """Let the head run until its link is up. Held in gdb for longer than
+        the link's liveness timeout (a screenshot, a run of gdb commands), it
+        relinks when it resumes, and the relink's full resync overwrites a
+        change made meanwhile: a KEY_UP stepping from a VFO set by gdb was
+        lost that way, the head left one step below."""
+        for _ in range(10):
+            self.wait_polls(40)
+            if self.link_up():
+                return
+
     def tune(self, hz):
         """Set the VFO one step below hz, then step up with KEY_UP."""
+        self.settle()
         step = int(self.value("freq_steps[state.step_index]"))
         self.run(f"set var state.channel.rx_frequency = {hz - step}")
         self.run(f"set var state.channel.tx_frequency = {hz - step}")
