@@ -42,14 +42,77 @@ int dspM17_parseRx(const uint8_t *payload, size_t len,
     if (len != RXS_SYMBOLS + nsym)
         return -EINVAL;
 
+    /* With a missed syncword, the DSP's guess between stream and packet */
+    const uint8_t guess = (payload[RXS_KIND] & RXK_GUESS_MASK)
+                       >> RXK_GUESS_SHIFT;
+
     *band = payload[RXS_BAND];
     *seq = payload[RXS_SEQ];
     frame->sync = syncOf[kind];
+    frame->guess = M17_MODEM_SYNC_NONE;
+    if ((kind == RXK_NONE) && ((guess == RXK_STREAM) || (guess == RXK_PACKET)))
+        frame->guess = syncOf[guess];
     frame->newLock = (payload[RXS_KIND] & RXK_NEW_LOCK) != 0;
     frame->quality = payload[RXS_QUALITY];
     frame->nsym = (uint8_t)nsym;
     memcpy(frame->symbols, &payload[RXS_SYMBOLS], nsym);
 
+    return 0;
+}
+
+/** A little-endian 16-bit field. */
+static uint16_t le16(const uint8_t *p)
+{
+    return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+/** A little-endian 32-bit field. */
+static uint32_t le32(const uint8_t *p)
+{
+    return (uint32_t)le16(p) | ((uint32_t)le16(p + 2) << 16);
+}
+
+int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
+{
+    if (len < ST_LEN_0_2)
+        return -EINVAL;
+
+    memset(st, 0, sizeof(*st));
+    st->major = payload[ST_PROTO];
+    st->minor = payload[ST_PROTO + 1];
+    st->mode = payload[ST_MODE];
+    st->flags = payload[ST_FLAGS];
+    st->i2s2Hz = le16(&payload[ST_I2S2_HZ]);
+    st->mcbspFrames = le32(&payload[ST_MCBSP_FRAMES]);
+    st->i2s2Frames = le32(&payload[ST_I2S2_FRAMES]);
+    st->overruns = le16(&payload[ST_RX_OVERRUNS]);
+    st->underruns = le16(&payload[ST_TX_UNDERRUNS]);
+    st->linkErrors = le16(&payload[ST_LINK_ERRORS]);
+    st->capDrops = le16(&payload[ST_CAP_DROPS]);
+    if (len < ST_LEN)
+        return 0;
+
+    st->extended = true;
+    st->linkDrops = le16(&payload[ST_LINK_DROPS]);
+    st->rxsDrops = le16(&payload[ST_RXS_DROPS]);
+    st->txsGaps = le16(&payload[ST_TXS_GAPS]);
+    for (size_t b = 0; b < 2; b++) {
+        st->locks[b] = le16(&payload[ST_M17_LOCKS + 2 * b]);
+        st->verified[b] = le16(&payload[ST_M17_VERIFIED + 2 * b]);
+        st->held[b] = le16(&payload[ST_M17_DROPS + 2 * b]);
+    }
+    st->pol = le16(&payload[ST_M17_POL]);
+    return 0;
+}
+
+int dspM17_parseNak(const uint8_t *payload, size_t len, uint8_t *op,
+                    uint8_t *reason)
+{
+    if (len != 2)
+        return -EINVAL;
+
+    *op = payload[0];
+    *reason = payload[1];
     return 0;
 }
 
