@@ -7,11 +7,29 @@
  * analog chain of the receiver the rtx drives (the selected tuner's), gated
  * by the SUB's AF mute for its band. The microphone path needs no switching
  * in FM.
+ *
+ * No endpoint has a sampled stream yet: the main reaches the speaker and the
+ * mic as samples only through the DSP's 8 kHz PCM link, which is not
+ * implemented (dsp_host.c), so every device has no driver and a stream on
+ * one fails with -ENODEV.
  */
+#include <cstddef>
 #include "interfaces/audio.h"
 #include "Id5100Radio.hpp"
 
 using namespace id5100;
+
+const struct audioDevice outputDevices[] = {
+    { NULL, 0, 0, SINK_MCU },
+    { NULL, 0, 0, SINK_RTX },
+    { NULL, 0, 0, SINK_SPK },
+};
+
+const struct audioDevice inputDevices[] = {
+    { NULL, 0, 0, SOURCE_MIC },
+    { NULL, 0, 0, SOURCE_RTX },
+    { NULL, 0, 0, SOURCE_MCU },
+};
 
 /** The receiver the rtx drives: the selected tuner's. */
 static Receiver &rtxReceiver()
