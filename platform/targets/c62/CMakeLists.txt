@@ -74,9 +74,9 @@ target_compile_definitions(app PRIVATE PLATFORM_C62)
 # local copy for offline builds. Either way it ends up next to zephyr.bin.
 #
 set(C62_DSP_FIRMWARE_URL
-    "https://raw.githubusercontent.com/OpenRTX/lsf-zephyr-sdk/2ac605527dcde3e90c814bb4175546cc7fbd36da/resources/dsp_firmware.bin")
+    "https://github.com/turnrye/csk6-dsp-fw/releases/download/v0.1.0-rc.1/dsp_firmware.bin")
 set(C62_DSP_FIRMWARE_SHA256
-    "9579b617f048c646465118f6d0b9e1b765b4d7d811ff9c8649c5754fe45a8903")
+    "176385739bfe177ccadb975067a64dfa908a664350269b7e35e86b6cb708e046")
 set(C62_DSP_FIRMWARE_OUT ${CMAKE_BINARY_DIR}/zephyr/dsp_firmware.bin)
 
 if(NOT DEFINED C62_DSP_FIRMWARE AND DEFINED ENV{C62_DSP_FIRMWARE})
