@@ -45,6 +45,9 @@ enum Mod17Flags {
 /* The modem engine runs the sequence detector of Equaliser::MLSE profiles */
 #define CONFIG_MODEM_MLSE
 
+/* The modem engine takes symbols from, and sends them to, a remote modem */
+#define CONFIG_MODEM_SYMBOLS
+
 /* CAT control over a pseudo-terminal */
 #define CONFIG_CAT
 extern const struct chardev_ops cat_chardev;
