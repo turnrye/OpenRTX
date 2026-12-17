@@ -294,7 +294,7 @@ static const struct peerTarget target = {
     poll, onValue, onSetTime, onFrame, peerMain_configure, &storeOps,
 };
 
-/// Changes of the selected tuner since power-on, for the console's st.
+/// Changes of the selected tuner since boot, for the console's st.
 static uint8_t lastSelected;
 static uint32_t selectChanges;
 static long long selectChangedAt;
@@ -365,6 +365,9 @@ int peerMain_sqlKnob(uint8_t band)
 int peerMain_init(pthread_mutex_t *mutex)
 {
     rtxMutex = mutex;
+
+    // The store's restore of the selected tuner is not a change
+    lastSelected = state.selected & 1u;
     chardev_init(&headDev);
 
     return peer_init(links, sizeof(links) / sizeof(links[0]), &target);

@@ -38,8 +38,8 @@ void peerMain_configure();
 int peerMain_sqlKnob(uint8_t band);
 
 /**
- * Get how often the selected tuner changed since power-on, the first load
- * from the store included, and when it last did.
+ * Get how often the selected tuner changed since boot, the store's restore
+ * not counted, and when it last did.
  *
  * @param count: the number of changes.
  * @param at: the tick of the last one, ms.
