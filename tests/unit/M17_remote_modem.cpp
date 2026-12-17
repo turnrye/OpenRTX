@@ -37,6 +37,7 @@ static struct {
     std::vector<std::vector<uint8_t>> tx;
     unsigned busy;   // sends refused with -EAGAIN before one goes through
     unsigned drains; // calls to m17modem_drain()
+    bool refuse;     // sends refused with -EPERM: the modem may not transmit
     uint8_t txSeq;
     bool available;
     bool started;
@@ -79,6 +80,8 @@ int m17modem_send(const uint8_t *dibits, size_t nsym)
 {
     if (!modem.started)
         return -ENODEV;
+    if (modem.refuse)
+        return -EPERM;
     if (modem.busy > 0) {
         modem.busy--;
         return -EAGAIN;
@@ -103,6 +106,7 @@ static void resetModem()
     modem.tx.clear();
     modem.busy = 0;
     modem.drains = 0;
+    modem.refuse = false;
     modem.txSeq = 0;
     modem.available = true;
     modem.started = false;
@@ -536,5 +540,209 @@ TEST_CASE("M17 remote modem: OpMode_M17 stays off without the modem",
     mode.update(&status, false);
     CHECK(status.opStatus == RX);
 
+    mode.disable();
+}
+
+TEST_CASE("M17 remote modem: a missed syncword's guess", "[m17][remote]")
+{
+    resetModem();
+    FrameEncoder enc;
+    FrameDecoder dec;
+    RemoteDemodulator demod;
+    LinkSetupFrame lsf = testLsf(DATAMODE_PACKET);
+    PacketFrame pf;
+    frame_t frame;
+    const uint8_t guessPacket = RXK_PACKET << RXK_GUESS_SHIFT;
+    const uint8_t guessStream = RXK_STREAM << RXK_GUESS_SHIFT;
+
+    demod.init();
+    demod.startBasebandSampling();
+
+    // Right after the LSF the lock has shown no data syncword: the modem's
+    // guess decides, where a stream was assumed before
+    enc.encodeLsf(lsf, frame);
+    receiveFrame(frame, RXK_LSF | RXK_NEW_LOCK, 0);
+    enc.encodePacketFrame(pf, frame);
+    receiveFrame(frame, RXK_NONE | guessPacket, 1);
+    REQUIRE(nextFrame(demod));
+    CHECK(dec.decodeFrame(demod.getSoftFrame()) == FrameType::LINK_SETUP);
+    REQUIRE(nextFrame(demod));
+    CHECK(dec.decodeFrame(demod.getSoftFrame()) == FrameType::PACKET);
+
+    // Once the lock showed its kind, that wins over the guess
+    receiveFrame(frame, RXK_PACKET, 2);
+    receiveFrame(frame, RXK_NONE | guessStream, 3);
+    REQUIRE(nextFrame(demod));
+    REQUIRE(nextFrame(demod));
+    CHECK(dec.decodeFrame(demod.getSoftFrame()) == FrameType::PACKET);
+
+    // A new lock forgets it; without a guess, a stream is assumed
+    LinkSetupFrame voiceLsf = testLsf(DATAMODE_STREAM);
+    enc.encodeLsf(voiceLsf, frame);
+    receiveFrame(frame, RXK_LSF | RXK_NEW_LOCK, 4);
+    enc.encodeStreamFrame(testPayload(0), frame, false);
+    receiveFrame(frame, RXK_NONE, 5);
+    CHECK(!demod.update()); // the new lock's turn
+    REQUIRE(nextFrame(demod));
+    REQUIRE(nextFrame(demod));
+    CHECK(dec.decodeFrame(demod.getSoftFrame()) == FrameType::STREAM);
+    CHECK(dec.streamFrameValid());
+
+    demod.terminate();
+}
+
+TEST_CASE("M17 remote modem: the DSP's status, NAK and guess messages",
+          "[m17][remote]")
+{
+    // Protocol 0.2: the first 22 bytes only
+    std::vector<uint8_t> p(ST_LEN, 0);
+    p[ST_PROTO] = 0;
+    p[ST_PROTO + 1] = 2;
+    p[ST_MODE] = MODE_M17;
+    p[ST_FLAGS] = STF_CODECS_ON | STF_I2S2_CLOCK;
+    p[ST_I2S2_HZ] = 0x80;       // 48000
+    p[ST_I2S2_HZ + 1] = 0xBB;
+    p[ST_MCBSP_FRAMES + 2] = 1; // 65536
+    p[ST_LINK_ERRORS] = 7;
+    struct dspStatus st;
+    CHECK(dspM17_parseStatus(p.data(), ST_LEN_0_2 - 1, &st) == -EINVAL);
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN_0_2, &st) == 0);
+    CHECK(!st.extended);
+    CHECK(st.minor == 2);
+    CHECK(st.mode == MODE_M17);
+    CHECK(st.i2s2Hz == 48000);
+    CHECK(st.mcbspFrames == 65536);
+    CHECK(st.linkErrors == 7);
+
+    // Protocol 0.3: the counters after it
+    p[ST_PROTO + 1] = 3;
+    p[ST_LINK_DROPS] = 1;
+    p[ST_RXS_DROPS] = 2;
+    p[ST_TXS_GAPS] = 3;
+    p[ST_M17_LOCKS + 2] = 4; // band B
+    p[ST_M17_VERIFIED] = 5;  // band A
+    p[ST_M17_DROPS + 3] = 1; // band B, 256
+    p[ST_M17_POL] = POL_RX_B | POL_TX;
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN, &st) == 0);
+    CHECK(st.extended);
+    CHECK(st.linkDrops == 1);
+    CHECK(st.rxsDrops == 2);
+    CHECK(st.txsGaps == 3);
+    CHECK(st.locks[0] == 0);
+    CHECK(st.locks[1] == 4);
+    CHECK(st.verified[0] == 5);
+    CHECK(st.held[1] == 256);
+    CHECK(st.pol == (POL_RX_B | POL_TX));
+
+    const uint8_t nak[2] = { OP_TX_SYMBOLS, NAK_NOT_READY };
+    uint8_t op, reason;
+    REQUIRE(dspM17_parseNak(nak, sizeof(nak), &op, &reason) == 0);
+    CHECK(op == OP_TX_SYMBOLS);
+    CHECK(reason == NAK_NOT_READY);
+    CHECK(dspM17_parseNak(nak, 1, &op, &reason) == -EINVAL);
+
+    // The guess comes with a missed syncword only, and only stream or packet
+    uint8_t rx[RXS_SYMBOLS + RX_M17_SYMBOLS] = {};
+    struct m17ModemFrame f;
+    uint8_t band, seq;
+    rx[RXS_BAND] = 1;
+    rx[RXS_KIND] = RXK_NONE | (RXK_PACKET << RXK_GUESS_SHIFT);
+    REQUIRE(dspM17_parseRx(rx, sizeof(rx), &f, &band, &seq) == 0);
+    CHECK(band == 1);
+    CHECK(f.sync == M17_MODEM_SYNC_NONE);
+    CHECK(f.guess == M17_MODEM_SYNC_PACKET);
+    rx[RXS_KIND] = RXK_NONE | (RXK_LSF << RXK_GUESS_SHIFT);
+    REQUIRE(dspM17_parseRx(rx, sizeof(rx), &f, &band, &seq) == 0);
+    CHECK(f.guess == M17_MODEM_SYNC_NONE);
+    rx[RXS_KIND] = RXK_STREAM | (RXK_PACKET << RXK_GUESS_SHIFT);
+    REQUIRE(dspM17_parseRx(rx, sizeof(rx), &f, &band, &seq) == 0);
+    CHECK(f.sync == M17_MODEM_SYNC_STREAM);
+    CHECK(f.guess == M17_MODEM_SYNC_NONE);
+}
+
+TEST_CASE("M17 remote modem: a modem that may not transmit", "[m17][remote]")
+{
+    resetModem();
+    modem.refuse = true;
+    RemoteModulator mod;
+    frame_t frame;
+    frame.fill(0);
+
+    // The first frame refused ends the transmission at once: no 200 ms
+    // retries, nothing later goes out, no drain
+    mod.init();
+    REQUIRE(mod.start());
+    CHECK(!mod.sendPreamble());
+    CHECK(!mod.sendFrame(frame));
+    mod.stop();
+    CHECK(modem.tx.empty());
+    CHECK(modem.drains == 0);
+
+    // A modem with no room for five frames' time ends it as well
+    modem.refuse = false;
+    modem.busy = 1000;
+    REQUIRE(mod.start());
+    CHECK(!mod.sendFrame(frame));
+    CHECK(!mod.sendFrame(frame));
+    CHECK(modem.busy > 800); // the second did not wait
+    mod.stop();
+    CHECK(modem.drains == 0);
+
+    // The modem stopping under a transmission too
+    modem.busy = 0;
+    REQUIRE(mod.start());
+    CHECK(mod.sendFrame(frame));
+    m17modem_stop();
+    CHECK(!mod.sendFrame(frame));
+    mod.stop();
+    CHECK(modem.tx.size() == 1);
+
+    // OpMode_M17 hands the packet back and goes back to receiving
+    resetModem();
+    modem.refuse = true;
+    OpMode_M17 mode;
+    rtxStatus_t status = m17Status();
+    static struct m17Packet txPkt;
+    std::strcpy(txPkt.src, "N0CALL");
+    std::strcpy(txPkt.dst, M17_BROADCAST_CALLSIGN);
+    struct pktDesc txDesc = packetDesc(&txPkt, 10);
+
+    mode.enable();
+    REQUIRE(mode.addPacketTx(&txDesc) == 0);
+    for (int i = 0; (i < 5) && (txDesc.status == PKT_STATUS_SUBMITTED); i++)
+        mode.update(&status, false);
+    CHECK(txDesc.status == PKT_STATUS_ERROR);
+    CHECK(txDesc.res == -EIO);
+    CHECK(modem.tx.empty());
+    CHECK(modem.drains == 0);
+    mode.update(&status, false);
+    CHECK(status.opStatus == RX);
+    mode.disable();
+}
+
+TEST_CASE("M17 remote modem: a packet on a TX-disabled channel",
+          "[m17][remote]")
+{
+    resetModem();
+    OpMode_M17 mode;
+    rtxStatus_t status = m17Status();
+    status.txDisable = 1;
+    status.pttDisable = 1;
+    static struct m17Packet txPkt;
+    std::strcpy(txPkt.src, "N0CALL");
+    std::strcpy(txPkt.dst, M17_BROADCAST_CALLSIGN);
+    struct pktDesc txDesc = packetDesc(&txPkt, 10);
+
+    // Refused, and the mode receives again instead of waiting in OFF
+    mode.enable();
+    mode.update(&status, true);
+    REQUIRE(status.opStatus == RX);
+    REQUIRE(mode.addPacketTx(&txDesc) == 0);
+    for (int i = 0; i < 4; i++)
+        mode.update(&status, false);
+    CHECK(txDesc.status == PKT_STATUS_ERROR);
+    CHECK(txDesc.res == -EPERM);
+    CHECK(modem.tx.empty());
+    CHECK(status.opStatus == RX);
     mode.disable();
 }
