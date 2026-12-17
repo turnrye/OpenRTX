@@ -3,8 +3,8 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Seiko S-35390A real-time clock (ID-5100 main unit IC302) on a bit-banged
- * I2C bus: RTC_SCL = P35, RTC_SDA = P36, as the stock MAIN firmware.
+ * Seiko S-35390A real-time clock, on the target's I2C bus rtc_i2c (declared
+ * in its hwconfig.h, set up by the target before rtc_init()).
  *
  * The chip has no register address: the command is in the slave address
  * (0110 ccc r), and every data byte travels LSB first, so bytes read with an
@@ -15,10 +15,8 @@
 extern "C" {
 #include "peripherals/rtc.h"
 }
-#include "Id5100Bus.hpp"
-#include <pthread.h>
-
-using namespace id5100;
+#include "peripherals/i2c.h"
+#include "hwconfig.h"
 
 namespace
 {
@@ -32,8 +30,8 @@ constexpr uint8_t ST1_BLD = 0x02;   // supply dropped below the detect level
 constexpr uint8_t ST1_24H = 0x40;   // 24 hour mode
 constexpr uint8_t ST1_RESET = 0x80; // write 1: reset the chip
 
-BitI2c bus(3, 5, 6);
-pthread_mutex_t busMutex = PTHREAD_MUTEX_INITIALIZER;
+// The command travels in the slave address: 0110 ccc, then R/W
+constexpr uint8_t ADDR = 0x30;
 
 uint8_t bitrev(uint8_t b)
 {
@@ -56,37 +54,24 @@ int fromBcd(uint8_t b)
 /** Read n raw (MSB-first) bytes of a command. */
 bool readCmd(uint8_t cmd, uint8_t *buf, int n)
 {
-    bus.start();
-    if (!bus.write(static_cast<uint8_t>(0x60 | (cmd << 1) | 1))) {
-        bus.stop();
-        return false;
-    }
-
-    for (int i = 0; i < n; i++)
-        buf[i] = bus.read(i + 1 < n);
-
-    bus.stop();
-    return true;
+    return i2c_read(&rtc_i2c, static_cast<uint8_t>(ADDR | cmd), buf,
+                    static_cast<size_t>(n), true)
+        == 0;
 }
 
 /** Write n raw (MSB-first) bytes of a command. */
 bool writeCmd(uint8_t cmd, const uint8_t *buf, int n)
 {
-    bus.start();
-    bool ok = bus.write(static_cast<uint8_t>(0x60 | (cmd << 1)));
-    for (int i = 0; ok && i < n; i++)
-        ok = bus.write(buf[i]);
-
-    bus.stop();
-    return ok;
+    return i2c_write(&rtc_i2c, static_cast<uint8_t>(ADDR | cmd), buf,
+                     static_cast<size_t>(n), true)
+        == 0;
 }
 
 } // namespace
 
 void rtc_init()
 {
-    pthread_mutex_lock(&busMutex);
-    bus.init();
+    i2c_acquire(&rtc_i2c);
 
     // After a power loss (POC/BLD) reset the chip and select 24 h mode;
     // otherwise only make sure it is in 24 h mode.
@@ -101,7 +86,7 @@ void rtc_init()
         }
     }
 
-    pthread_mutex_unlock(&busMutex);
+    i2c_release(&rtc_i2c);
 }
 
 void rtc_terminate()
@@ -119,9 +104,9 @@ void rtc_setTime(datetime_t t)
     for (auto &v : b)
         v = bitrev(v);
 
-    pthread_mutex_lock(&busMutex);
+    i2c_acquire(&rtc_i2c);
     writeCmd(CMD_TIME, b, 7);
-    pthread_mutex_unlock(&busMutex);
+    i2c_release(&rtc_i2c);
 }
 
 void rtc_setHour(uint8_t hours, uint8_t minutes, uint8_t seconds)
@@ -147,9 +132,9 @@ datetime_t rtc_getTime()
     datetime_t t = { 0, 0, 0, 1, 1, 1, 0 };
     uint8_t b[7];
 
-    pthread_mutex_lock(&busMutex);
+    i2c_acquire(&rtc_i2c);
     bool ok = readCmd(CMD_TIME, b, 7);
-    pthread_mutex_unlock(&busMutex);
+    i2c_release(&rtc_i2c);
     if (!ok)
         return t;
 
