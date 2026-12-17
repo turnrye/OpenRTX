@@ -241,3 +241,23 @@ TEST_CASE("ID-5100 tuner record with a bad CRC is ignored", "[id5100][tuner]")
     REQUIRE(state.channel.rx_frequency == 123);
     REQUIRE(part[2] == 2);
 }
+
+TEST_CASE("ID-5100 tuner record keeps an M17 tuner's mode", "[id5100][tuner]")
+{
+    // The console's mode m17 sets the selected tuner's channel mode: a
+    // restart brings it back, the other tuner's FM with it
+    memset(part, 0xFF, sizeof(part));
+    memset(&state, 0, sizeof(state));
+    tunerStore_task(0);
+    setTuners();
+    state.tuner_mode = VFO;
+    state.channel.mode = OPMODE_M17;
+    tunerStore_task(0);
+
+    memset(&state, 0, sizeof(state));
+    tunerStore_load();
+    REQUIRE(state.channel.mode == OPMODE_M17);
+    REQUIRE(state.channel.rx_frequency == 145500000);
+    REQUIRE(state.vfo_channel.mode == OPMODE_FM);
+    REQUIRE(state.alt.channel.mode == OPMODE_FM);
+}
