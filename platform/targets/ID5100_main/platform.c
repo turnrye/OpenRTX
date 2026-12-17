@@ -8,6 +8,7 @@
 #include "interfaces/platform.h"
 #include "interfaces/arch_registers.h"
 #include "peripherals/rtc.h"
+#include "hwconfig.h"
 #include "adc_rx610.h"
 #include "power.h"
 #include "dsp_host.h"
@@ -25,6 +26,7 @@ static const hwInfo_t hwInfo = {
 
 void platform_init()
 {
+    rtcI2c_init();
     rtc_init();
 }
 

@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "peripherals/i2c.h"
 
 namespace id5100
 {
@@ -116,6 +117,14 @@ private:
 
     uint8_t port, sclMask, sdaMask;
 };
+
+/**
+ * The I2C driver of a BitI2c: an i2cDevice with this driver has a BitI2c as
+ * its periph, set up with BitI2c::init() before the first transfer. A
+ * transfer whose address or a written byte is not acknowledged ends with a
+ * stop and returns -EIO.
+ */
+extern const struct i2cApi bitI2cApi;
 
 /**
  * Read the M24M02 EEPROM (IC301). Thread safe.

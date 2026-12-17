@@ -9,9 +9,28 @@
 #ifndef HWCONFIG_H
 #define HWCONFIG_H
 
+#include "peripherals/i2c.h"
+
 #define RX610_EXTAL_HZ 12288000UL /* X300 */
 
 #define CONFIG_RTC
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The S-35390A RTC (IC302) on its own bit-banged I2C bus, RTC_SCL = P35 and
+ * RTC_SDA = P36, as the stock MAIN firmware: rtc_S35390A.cpp's bus. */
+extern const struct i2cDevice rtc_i2c;
+
+/**
+ * Set up the RTC's bus and clock out a stuck slave, before rtc_init().
+ */
+void rtcI2c_init();
+
+#ifdef __cplusplus
+}
+#endif
 
 /* A mobile radio on a DC supply */
 #define CONFIG_BAT_NONE

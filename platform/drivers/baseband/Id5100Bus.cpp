@@ -10,6 +10,7 @@
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
 #include "M24M02.h"
+#include <cerrno>
 #include <pthread.h>
 
 namespace id5100
@@ -301,6 +302,51 @@ uint8_t BitI2c::read(bool ack)
     sda(true);
     return b;
 }
+
+namespace
+{
+
+int bitI2cRead(const struct i2cDevice *dev, const uint8_t addr, void *data,
+               const size_t len, const bool stop)
+{
+    BitI2c *bus = static_cast<BitI2c *>(const_cast<void *>(dev->periph));
+    uint8_t *buf = static_cast<uint8_t *>(data);
+
+    bus->start();
+    if (!bus->write(static_cast<uint8_t>((addr << 1) | 1))) {
+        bus->stop();
+        return -EIO;
+    }
+
+    for (size_t i = 0; i < len; i++)
+        buf[i] = bus->read((i + 1) < len);
+
+    if (stop)
+        bus->stop();
+
+    return 0;
+}
+
+int bitI2cWrite(const struct i2cDevice *dev, const uint8_t addr,
+                const void *data, const size_t len, const bool stop)
+{
+    BitI2c *bus = static_cast<BitI2c *>(const_cast<void *>(dev->periph));
+    const uint8_t *buf = static_cast<const uint8_t *>(data);
+
+    bus->start();
+    bool ok = bus->write(static_cast<uint8_t>(addr << 1));
+    for (size_t i = 0; ok && (i < len); i++)
+        ok = bus->write(buf[i]);
+
+    if (stop || !ok)
+        bus->stop();
+
+    return ok ? 0 : -EIO;
+}
+
+} // namespace
+
+const struct i2cApi bitI2cApi = { bitI2cRead, bitI2cWrite };
 
 namespace
 {

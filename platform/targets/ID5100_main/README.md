@@ -270,7 +270,8 @@ debug console.
 
 ## RTC
 
-The S-35390A is on its own bit-banged bus (P35/P36). It holds UTC.
+The S-35390A is on its own bit-banged bus (P35/P36), `rtc_i2c` in `hwconfig.cpp`. It
+holds UTC.
 
 - **Power-up**: after a power-on or low-voltage flag the chip is reset and set to 24 h
   mode.

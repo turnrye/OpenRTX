@@ -705,6 +705,7 @@ id5100_head_def += openrtx_def + stm32f101_def
 ##
 id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/bsp.cpp',
+                   'platform/targets/ID5100_main/hwconfig.cpp',
                    'platform/targets/ID5100_main/platform.c',
                    'platform/targets/ID5100_main/main.cpp',
                    'platform/targets/ID5100_main/peer_main.cpp',
