@@ -63,6 +63,15 @@ public:
     ~Demodulator();
 
     /**
+     * Receive the symbols of a physical layer outside the MCU in place of
+     * the baseband, before init(): see Modem::Demodulator.
+     *
+     * @param ops: the symbol source, kept by reference.
+     * @param priv: private pointer handed to the source.
+     */
+    void setSymbolSource(const struct symbol_source_ops &ops, void *priv);
+
+    /**
      * Allocate the buffers and initialise the demodulator.
      */
     void init();

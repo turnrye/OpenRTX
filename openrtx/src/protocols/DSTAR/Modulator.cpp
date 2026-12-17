@@ -154,3 +154,13 @@ void Modulator::sendBits(const uint8_t *data, const size_t bits)
         modulator.send(one ? +1 : -1);
     }
 }
+
+void Modulator::setSymbolSink(Modem::SymbolSink *sink)
+{
+    modulator.setSymbolSink(sink);
+}
+
+bool Modulator::failed() const
+{
+    return modulator.failed();
+}
