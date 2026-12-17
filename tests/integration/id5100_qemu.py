@@ -750,6 +750,7 @@ def dual_checks(console, gdb):
     gdb.wait_polls(60)
     st = console.cmd("st").replace("\r\n", " | ")
     check("single-tuner mode: receiver B off", "B 0 " in st and "dual 0" in st)
+    gdb.settle()  # a relink would overwrite the write below
     gdb.run("set var state.dualRx = 1")
     gdb.wait_polls(60)
 
