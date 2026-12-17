@@ -70,8 +70,8 @@ void SystemInit(void)
     /*
      * Prefetch on, and the fewest flash wait states for the clock: none up to
      * 24MHz, one to 48MHz, two above (RM0008 Rev 21, 3.3.3, FLASH_ACR
-     * LATENCY, p. 60). The stock ID-5100 head sets two at 19.66MHz, which
-     * runs code from flash at a third of the speed between prefetches.
+     * LATENCY, p. 60). Each wait state more slows every fetch from flash
+     * between prefetches.
      */
     uint32_t sysclk = HSE_VALUE * CONFIG_STM32F1_PLL_MUL;
     uint32_t latency = FLASH_ACR_LATENCY_1;
