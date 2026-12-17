@@ -53,6 +53,8 @@ enum m17ModemSync {
  */
 struct m17ModemFrame {
     uint8_t sync;    ///< enum m17ModemSync
+    uint8_t guess;   ///< M17_MODEM_SYNC_NONE: the nearer of stream and
+                     ///< packet, or M17_MODEM_SYNC_NONE if unknown
     bool newLock;    ///< First frame of a lock: reset the frame decoder
     uint8_t quality; ///< Mean symbol distance from its level: 0 clean, 32 noise
     uint8_t nsym;    ///< Symbols, M17_MODEM_SYMBOLS or 0
@@ -95,8 +97,8 @@ int m17modem_receive(struct m17ModemFrame *frame);
  *
  * @param dibits: the symbols, four per byte.
  * @param nsym: number of symbols, at most 255.
- * @return zero on success, -EAGAIN if the modem has no room for them yet or
- * -ENODEV if it is not running.
+ * @return zero on success, -EAGAIN if the modem has no room for them yet,
+ * -ENODEV if it is not running or -EPERM if this modem may not transmit.
  */
 int m17modem_send(const uint8_t *dibits, size_t nsym);
 

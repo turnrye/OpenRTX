@@ -25,8 +25,8 @@ static constexpr int32_t OUTER = M17_MODEM_SOFT_OUTER;
 static constexpr int32_t OUTER_THRESHOLD = (2 * OUTER) / 3;
 
 RemoteDemodulator::RemoteDemodulator() :
-    idleMs(0), lastData(M17_MODEM_SYNC_STREAM), locked(false),
-    hasPending(false), receiving(false)
+    idleMs(0), lastData(M17_MODEM_SYNC_NONE), locked(false), hasPending(false),
+    receiving(false)
 {
 }
 
@@ -39,7 +39,7 @@ void RemoteDemodulator::init()
 {
     softFrame = std::make_unique<softFrame_t>();
     idleMs = 0;
-    lastData = M17_MODEM_SYNC_STREAM;
+    lastData = M17_MODEM_SYNC_NONE;
     locked = false;
     hasPending = false;
     receiving = false;
@@ -116,8 +116,9 @@ const softFrame_t &RemoteDemodulator::getSoftFrame()
 bool RemoteDemodulator::takeFrame(const struct m17ModemFrame &frame,
                                   const bool invertPhase)
 {
+    // A new lock has not shown yet whether it carries a stream or packets
     if (frame.newLock)
-        lastData = M17_MODEM_SYNC_STREAM;
+        lastData = M17_MODEM_SYNC_NONE;
 
     uint8_t sync = frame.sync;
     switch (sync) {
@@ -135,7 +136,7 @@ bool RemoteDemodulator::takeFrame(const struct m17ModemFrame &frame,
             return true;
 
         case M17_MODEM_SYNC_NONE:
-            sync = lastData;
+            sync = missedSync(frame);
             break;
 
         case M17_MODEM_SYNC_STREAM:
@@ -162,6 +163,19 @@ bool RemoteDemodulator::takeFrame(const struct m17ModemFrame &frame,
     sliceSymbols(frame, invertPhase);
     locked = true;
     return true;
+}
+
+uint8_t RemoteDemodulator::missedSync(const struct m17ModemFrame &frame) const
+{
+    // The lock's own data syncword, once it showed one; the modem's guess
+    // before that (right after the LSF); a stream, the common case, when the
+    // modem has none
+    if (lastData != M17_MODEM_SYNC_NONE)
+        return lastData;
+    if (frame.guess != M17_MODEM_SYNC_NONE)
+        return frame.guess;
+
+    return M17_MODEM_SYNC_STREAM;
 }
 
 void RemoteDemodulator::sliceSymbols(const struct m17ModemFrame &frame,
