@@ -38,6 +38,23 @@ public:
     ~Modulator();
 
     /**
+     * Send the symbols to a physical layer outside the MCU in place of the
+     * baseband, before init().
+     *
+     * @param sink: the sink, which must outlive the modulator, or nullptr
+     * for the baseband.
+     */
+    void setSymbolSink(Modem::SymbolSink *sink);
+
+    /**
+     * Tell whether the symbol sink ended the transmission on an error: the
+     * frames sent since were dropped.
+     *
+     * @return true if it did, false without a sink.
+     */
+    bool failed() const;
+
+    /**
      * Allocate buffers for baseband audio generation and initialise modulator.
      */
     void init();

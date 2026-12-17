@@ -40,6 +40,15 @@ public:
     ~Demodulator();
 
     /**
+     * Receive the symbols of a physical layer outside the MCU in place of
+     * the baseband, before init(): see Modem::Demodulator.
+     *
+     * @param ops: the symbol source, kept by reference.
+     * @param priv: private pointer handed to the source.
+     */
+    void setSymbolSource(const struct symbol_source_ops &ops, void *priv);
+
+    /**
      * Allocate buffers for baseband signal sampling and initialise
      * demodulator.
      */
@@ -77,6 +86,15 @@ public:
      * @return reference to the soft bits of the latest demodulated frame.
      */
     const softFrame_t &getSoftFrame();
+
+    /**
+     * Get the reliability of the symbols of the last demodulated frame,
+     * from a symbol source: one byte per symbol, 0 erased to
+     * SYMBOL_RELIABLE sure.
+     *
+     * @return the reliabilities, or nullptr on the baseband.
+     */
+    const uint8_t *getReliability() const;
 
     /**
      * Demodulates data from the ADC and fills the idle frame.

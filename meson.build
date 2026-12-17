@@ -120,6 +120,10 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/SmsPacket.cpp',
                'openrtx/src/protocols/M17/MessageSource.cpp']
 
+# M17 through a modem that frames what it receives (interfaces/m17modem.h),
+# for the targets that have one
+m17_remote_src = ['openrtx/src/protocols/M17/FrameSymbolSource.cpp']
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##

@@ -92,6 +92,12 @@ Demodulator::~Demodulator()
     terminate();
 }
 
+void Demodulator::setSymbolSource(const struct symbol_source_ops &ops,
+                                  void *priv)
+{
+    engine.setSymbolSource(ops, priv);
+}
+
 void Demodulator::init()
 {
     engine.init();
@@ -129,6 +135,11 @@ const softFrame_t &Demodulator::getSoftFrame()
     // When a frame is read is not new anymore
     engine.consume();
     return *reinterpret_cast<const softFrame_t *>(engine.soft());
+}
+
+const uint8_t *Demodulator::getReliability() const
+{
+    return engine.reliability();
 }
 
 bool Demodulator::isLocked()

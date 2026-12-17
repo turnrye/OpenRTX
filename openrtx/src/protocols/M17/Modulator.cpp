@@ -92,3 +92,13 @@ void Modulator::setSampleSink(Modem::BasebandOutput::SampleSink sink,
 {
     modulator.setSampleSink(sink, context);
 }
+
+void Modulator::setSymbolSink(Modem::SymbolSink *sink)
+{
+    modulator.setSymbolSink(sink);
+}
+
+bool Modulator::failed() const
+{
+    return modulator.failed();
+}
