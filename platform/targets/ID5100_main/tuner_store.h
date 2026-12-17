@@ -12,9 +12,9 @@ extern "C" {
 #endif
 
 /**
- * The second tuner of the ID-5100, kept in the radio's settings area beside
- * its VFO: which tuner is selected, whether both receive, and the other
- * tuner's mode, channel and VFO. The selected tuner's VFO is vfo.c's.
+ * The tuners of the ID-5100, kept in the radio's settings area beside its
+ * VFO: which tuner is selected, whether both receive, and each tuner's
+ * mode, channel index, bank, channel and VFO.
  *
  * Load it over the state's defaults, after state_init().
  */

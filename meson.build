@@ -2017,6 +2017,12 @@ id5100_store_test = executable('id5100_store_test',
                                           'platform/drivers/NVM/M24M02.c'],
                                kwargs  : unit_test_opts)
 
+id5100_tuner_store_test = executable('id5100_tuner_store_test',
+                                     sources : ['tests/unit/id5100_tuner_store.cpp',
+                                                'platform/targets/ID5100_main/tuner_store.c',
+                                                'openrtx/src/core/crc.c'],
+                                     kwargs  : unit_test_opts)
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -2034,6 +2040,7 @@ test('Settings Test',         settings_test)
 test('VFO Test', vfo_test)
 test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
+test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)

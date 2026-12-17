@@ -57,7 +57,7 @@ static const struct nvmPartition areaParts[] = {
     NVM_PART_DEFINE(0x000, 176), // VFO, in slices (170 bytes)
     NVM_PART_DEFINE(0x100, 128), // Settings, copy A
     NVM_PART_DEFINE(0x180, 128), // Settings, copy B
-    NVM_PART_DEFINE(0x0B0, 80),  // The second tuner (tuner_store.c)
+    NVM_PART_DEFINE(0x0B0, 80),  // The tuners (tuner_store.c)
 };
 
 static const struct nvmDescriptor areaDesc = {
