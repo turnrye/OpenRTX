@@ -84,7 +84,7 @@ bool Modulator::start()
     return true;
 }
 
-void Modulator::sendPreamble()
+bool Modulator::sendPreamble()
 {
     // Fill symbol buffer with preamble, made of alternated +3 and -3 symbols
     for(size_t i = 0; i < symbols.size(); i += 2)
@@ -99,9 +99,11 @@ void Modulator::sendPreamble()
         symbolsToBaseband();
         sendBaseband();
     }
+
+    return txRunning;
 }
 
-void Modulator::sendFrame(const frame_t& frame)
+bool Modulator::sendFrame(const frame_t& frame)
 {
     auto it = symbols.begin();
     for(size_t i = 0; i < frame.size(); i++)
@@ -112,6 +114,8 @@ void Modulator::sendFrame(const frame_t& frame)
 
     symbolsToBaseband();
     sendBaseband();
+
+    return txRunning;
 }
 
 void Modulator::stop()
