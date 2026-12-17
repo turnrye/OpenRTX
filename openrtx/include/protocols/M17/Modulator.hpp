@@ -58,18 +58,19 @@ public:
 
     /**
      * Send an 80ms long transmission preamble.
+     *
+     * @return false if the modulator is not running.
      */
-    void sendPreamble();
+    bool sendPreamble();
 
     /**
      * Generate and transmit the baseband signal obtained by 4FSK modulation of
      * a given block of data.
      *
      * @param frame: M17 frame to be sent.
-     * @param isLast: flag signalling that current block is the last one being
-     * transmitted.
+     * @return false if the modulator is not running.
      */
-    void sendFrame(const frame_t& frame);
+    bool sendFrame(const frame_t& frame);
 
     /**
      * Terminate baseband transmission.
