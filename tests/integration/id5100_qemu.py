@@ -28,6 +28,10 @@ Checked, in OUT/report.txt:
     writes, so the dump stands in for the chip), the main comes on at DC connect and
     the head boots with the changed settings and lists the same channels, with their
     own fields;
+  - the tuners: tuner A on a channel from memory, its VFO elsewhere, comes back after
+    the restart as it was saved (channel, VFO, mode), still selected, with no selection
+    counted at boot; after F2 and a third start on that EEPROM, tuner B is selected and
+    both tuners are intact;
   - power key: a long press sends POWER_OFF, a setting changed just before reaches the
     main's EEPROM, the head answers SHUTDOWN and the main drops PCON, holds the SUB in
     reset and idles; a short press leaves it off, a long one brings it back and the
@@ -62,6 +66,7 @@ usage: HEAD_ELF=... MAIN_IMAGE=... QEMU_RX=... tests/integration/id5100_qemu.py
 """
 import os
 import queue
+import re
 import shutil
 import socket
 import struct
@@ -102,6 +107,7 @@ TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25,
 
 report = []
 checks = []
+tuners_saved = {}               # the main's st tuners line as saved, by phase
 
 
 def check(name, ok):
@@ -901,6 +907,13 @@ def storage_checks(sys_, console, gdb, stock):
     check("head channel list populated from the main", names == [c["name"] for c in TEST_CODEPLUG])
     channel_fields(gdb, "head")
 
+    # Tuner A is now on a channel from memory and its VFO elsewhere: what a
+    # restart must bring back
+    st = save_tuners(console, gdb, "after a restart")
+    check("before the restart: tuner A on a channel from memory, its VFO elsewhere",
+          "active A" in st and " mode 1 " in tuners_saved["after a restart"].split("|")[0]
+          and tuners_saved["after a restart"].split()[2] != tuners_saved["after a restart"].split()[4])
+
     # A setting changed just before the main powers the radio down: the head's
     # shutdown saves it (state_terminate) and writes it back before SHUTDOWN
     gdb.run("set var state.settings.brightness = 55")
@@ -925,6 +938,47 @@ def storage_checks(sys_, console, gdb, stock):
           and s["utc_timezone"] == -10 and s["crisp_text"])
     check("calibration untouched", after[CAL_ADDR:CAL_ADDR + CAL_LEN] == stock[CAL_ADDR:CAL_ADDR + CAL_LEN])
     check("nothing written past the OpenRTX area", after[0x30000:] == stock[0x30000:])
+    return path
+
+
+def tuners_line(console):
+    """The main's st tuners line, each tuner's channel, VFO and mode: not the squelch,
+    which the [SQL] knobs set again at boot."""
+    st = console.cmd("st")
+    line = next((l.strip() for l in st.splitlines() if l.startswith("tuners:")), "")
+    return re.sub(r" S\d+", "", line), st
+
+
+def save_tuners(console, gdb, label):
+    """Let the tuners settle past the main's 3 s save delay; keep its st line for label."""
+    time.sleep(5.0)
+    gdb.wait_polls(40)
+    line, st = tuners_line(console)
+    tuners_saved[label] = line
+    note(f"tuners to come back ({label}): {line}; main st: {st.replace(chr(13) + chr(10), ' | ')}")
+    return st
+
+
+def restored_checks(console, label, active):
+    """After a start on a saved EEPROM: the tuners as saved, nothing counted at boot."""
+    line, st = tuners_line(console)
+    note(f"main st {label}: {st.replace(chr(13) + chr(10), ' | ')}")
+    check(f"{label}: tuner {active} selected, no selection change counted at boot",
+          f"active {active} " in st and "selected changed 0 times" in st)
+    check(f"{label}: both tuners back as saved (channel, VFO, mode)",
+          bool(line) and line == tuners_saved.get(label))
+
+
+def swap_and_dump(console, gdb):
+    """F2 selects tuner B; once saved, dump the EEPROM for a start on it."""
+    while gdb.num("nav.depth") > 1:              # the tuner screen takes F2
+        gdb.key(KEY_ESC)
+    gdb.key(KEY_F2)
+    gdb.wait_polls(60)
+    st = save_tuners(console, gdb, "after F2 and a restart")
+    check("F2 before the restart: tuner B selected", "active B" in st)
+    path = os.path.join(OUT, "eeprom_swapped.bin")
+    open(path, "wb").write(console.dump())
     return path
 
 
@@ -1055,6 +1109,7 @@ def main():
             gdb, console = run.gdb, run.console
             gdb.wait_polls(80)
             check("main came on at DC connect (left on)", main_on())
+            restored_checks(console, "after a restart", "A")
             note("main eest after restart: " + console.cmd("eest"))
             note(f"head after restart: brightness {gdb.value('state.settings.brightness')}, "
                  f"timezone {gdb.value('state.settings.utc_timezone')}, "
@@ -1068,11 +1123,25 @@ def main():
             check("head channel list from the main after a restart",
                   channel_names(gdb) == [c["name"] for c in TEST_CODEPLUG])
             channel_fields(gdb, "after restart")
+            swapped = swap_and_dump(console, gdb)
             power_checks(console, gdb, "_restart")
         except Exception as e:
             check(f"restart phase ran to the end ({e})", False)
+            swapped = None
         finally:
             run.close()
+
+        # Both CPUs again, on the EEPROM left with tuner B selected
+        if swapped:
+            run = System(swapped, "_swap")
+            try:
+                run.gdb.wait_polls(80)
+                check("main came on at DC connect after the swap", main_on())
+                restored_checks(run.console, "after F2 and a restart", "B")
+            except Exception as e:
+                check(f"swap restart phase ran to the end ({e})", False)
+            finally:
+                run.close()
         dc_connect_off(eeprom)
 
     failed = [n for n, ok in checks if not ok]
