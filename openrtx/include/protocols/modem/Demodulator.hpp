@@ -17,6 +17,7 @@
 #include <memory>
 #include "core/dsp.h"
 #include "core/iir.hpp"
+#include "interfaces/symbolmodem.h"
 #include "protocols/modem/BasebandInput.hpp"
 #include "protocols/modem/ClockRecovery.hpp"
 #include "protocols/modem/Correlator.hpp"
@@ -39,6 +40,12 @@ namespace Modem
  * filters, the timing and the levels included, so that nothing learned on
  * one channel survives on the next. Whoever retunes the radio while the
  * demodulator runs calls it; startBasebandSampling() does too.
+ *
+ * A physical layer outside the MCU (interfaces/symbolmodem.h) gives the
+ * engine its symbols in place of the baseband, see setSymbolSource(): the
+ * half of the engine after the symbol timing then runs on them, the
+ * syncword search, the lock, the levels and the mode's hooks, so that a
+ * mode receives through a coprocessor without a change.
  */
 class Demodulator
 {
@@ -57,6 +64,26 @@ public:
      * Destructor.
      */
     ~Demodulator();
+
+    /**
+     * Take the symbols from a physical layer outside the MCU in place of the
+     * baseband, before init(), on a target that defines CONFIG_MODEM_SYMBOLS
+     * (the others do not pay the flash for it, and keep to the baseband).
+     * update() then reads them from the source, startBasebandSampling() and
+     * stopBasebandSampling() start and stop it.
+     *
+     * The syncword search runs on the symbols: a syncword correlating with
+     * at least half its peak at the source's outer level is checked as the
+     * profile's acquisition says, Acquire::VERIFY slicing it exactly,
+     * Acquire::TRUST allowing an eighth of its symbols wrong, and
+     * Acquire::PATTERN matching the hard bits. The profile's syncThreshold
+     * is for filtered samples, it is not used. The levels are estimated as
+     * on the baseband unless the source says they are fixed.
+     *
+     * @param ops: the source, kept by reference.
+     * @param priv: private pointer handed to the source.
+     */
+    void setSymbolSource(const struct symbol_source_ops &ops, void *priv);
 
     /**
      * Allocate the buffers and reset the demodulator.
@@ -100,6 +127,25 @@ public:
      * @return true if a new frame is ready and not yet consumed.
      */
     bool sample(const int16_t rawSample, const bool invertPhase = false);
+
+    /**
+     * Process a symbol from a physical layer outside the MCU, under a
+     * symbol source.
+     *
+     * @param symbol: the symbol.
+     * @param invertPhase: invert the symbol before demodulating.
+     * @return true if a new frame is ready and not yet consumed.
+     */
+    bool symbol(const struct softSymbol &symbol,
+                const bool invertPhase = false);
+
+    /**
+     * The symbol stream of a mode, for a symbol source or sink.
+     *
+     * @param profile: physical layer of the mode.
+     * @return the stream, the fields of the transport cleared.
+     */
+    static struct symbolFormat streamFormat(const struct modemProfile &profile);
 
     /**
      * @return true when locked on a stream.
@@ -176,6 +222,15 @@ public:
     }
 
     /**
+     * @return the reliability of the symbols of the last frame delivered,
+     * one byte per symbol, under a symbol source; nullptr on the baseband.
+     */
+    const uint8_t *reliability() const
+    {
+        return readyRel.get();
+    }
+
+    /**
      * @return the length of the last frame delivered, in symbols.
      */
     size_t frameSymbols() const
@@ -194,6 +249,65 @@ public:
     }
 
 private:
+    /**
+     * Demodulate the symbols of the source, update() under a symbol
+     * source. Stops at a new frame, or for a turn when the stream breaks
+     * under a lock.
+     *
+     * @param invertPhase: invert the symbols.
+     * @return true if a new frame is ready.
+     */
+    bool updateSymbols(const bool invertPhase);
+
+    /**
+     * Search for a syncword in the symbols, under a symbol source.
+     *
+     * @param value: the symbol just in.
+     */
+    void searchSymbol(const int16_t value);
+
+    /**
+     * Lock on the syncword just in, under a symbol source.
+     *
+     * @param sign: sign of its correlation.
+     */
+    void acquireSymbols(const int8_t sign);
+
+    /**
+     * Count the symbols of the syncword just in that are not the profile's,
+     * sliced at the source's outer level, under a symbol source.
+     *
+     * @param sign: sign of its correlation.
+     * @return the number of wrong symbols.
+     */
+    size_t syncSymbolErrors(const int8_t sign) const;
+
+    /**
+     * Initial symbol levels at an acquisition: from the syncword in the
+     * correlator, or the source's when they are fixed.
+     *
+     * @param phase: sampling phase of the syncword.
+     * @return the positive and the negative outer level.
+     */
+    std::pair<int32_t, int32_t> acquireLevels(const uint8_t phase) const;
+
+    /**
+     * @return true under a symbol source, on a target that builds them.
+     */
+    bool fromSymbols() const;
+
+    /**
+     * @return true when the symbol levels are estimated, false under a
+     * source whose levels are fixed.
+     */
+    bool trackLevels() const;
+
+    /**
+     * Check the syncword stored at the start of the frame, slicing it
+     * exactly, and lock on it or search again, Acquire::VERIFY.
+     */
+    void verifySync();
+
     /**
      * Remove the DC, filter and saturate a sample.
      *
@@ -470,6 +584,12 @@ private:
     static constexpr float CROSSING_STEP = 0.6f;
     static constexpr float CROSSING_WINDOW = 2.0f;
 
+    /*
+     * Under a symbol source, the longest wait for symbols in an update, in
+     * ms: an eighth of an M17 frame.
+     */
+    static constexpr uint32_t POLL_MS = 5;
+
     const struct modemProfile *profile;       ///< Physical layer of the mode
     const struct demod_ops &ops;              ///< Mode hooks
     void *priv;                               ///< Private pointer of the hooks
@@ -482,6 +602,10 @@ private:
     std::unique_ptr<float[]> firHist;         ///< Receive filter history
     std::unique_ptr<uint8_t[]> syncBits[2];   ///< Syncword bits, +/- polarity
     std::unique_ptr<int8_t[]> patternSymbols; ///< PATTERN: symbols to pick
+    std::unique_ptr<uint8_t[]> demodRel;      ///< Source: reliability
+    std::unique_ptr<uint8_t[]> readyRel;      ///< Source: reliability out
+    std::unique_ptr<uint8_t[]> syncRel;       ///< Source: syncword's, ring
+    std::unique_ptr<softSymbol[]> symbolBuf;  ///< Source: symbols read
 
     BasebandInput input;                      ///< Baseband on its way in
     Correlator correlator;                    ///< Syncword correlator
@@ -491,6 +615,9 @@ private:
     SequenceSupervisor sequence;              ///< MLSE: detector contract
     Iir<3> thresholdFilter;                   ///< Mean |sample|
     struct dcBlock dcBlock;                   ///< DcRemoval::BLOCK state
+    const struct symbol_source_ops *source;   ///< Symbol source, or none
+    void *sourcePriv;                         ///< Private data of the source
+    struct symbolFormat streamFmt;            ///< Source: its stream
 
     size_t capacity;                          ///< Frame storage, in symbols
     size_t frameBytes;                        ///< Frame storage, in bytes
@@ -498,6 +625,11 @@ private:
     size_t samplePhase;   ///< Phase of the last sample within its symbol
     size_t readySymbols;  ///< Length of the frame delivered
     size_t firPos;        ///< Receive filter history position
+    size_t symbolChunk;   ///< Source: symbols read at once, at most
+    size_t symbolHead;    ///< Source: next symbol read to demodulate
+    size_t symbolCount;   ///< Source: symbols read left to demodulate
+    int32_t syncGate;     ///< Source: least syncword correlation
+    uint32_t idleMs;      ///< Source: time without symbols, in ms
     uint32_t sampleCount; ///< Free-running sample counter
     uint32_t symbolBase;  ///< SYNC_PEAK: sample count of the next symbol
     uint32_t holdoff;     ///< Samples left before searching
@@ -526,6 +658,9 @@ private:
     uint8_t bestPhase;     ///< PATTERN: phase of the best correlation
     uint8_t missedSyncs;   ///< Missed syncs left before the lock is lost
     uint8_t pendingSync;   ///< Sync decision of a fixed frame
+    uint8_t lastRel;       ///< Source: reliability of the last symbol
+    uint8_t symbolFill;    ///< Source: symbols in the correlator, up to
+                           ///< the syncword
     int8_t syncSign;       ///< Sign of the last correlation peak
     State state;           ///< Demodulator state
     bool newFrame;         ///< A frame is ready and not consumed
@@ -533,6 +668,7 @@ private:
     bool lastSyncValid;    ///< The last syncword trained the levels
     bool resetClockRec;    ///< ZERO_CROSSING: reset at the next symbol
     bool updateSampPoint;  ///< ZERO_CROSSING: update the sampling point
+    bool sourceRunning;    ///< Source: started
 };
 
 } // namespace Modem

@@ -45,6 +45,9 @@ enum Mod17Flags {
  * radio: see README.md */
 #define CONFIG_M17_REFLECTOR
 
+/* The modem engine takes symbols from, and sends them to, a remote modem */
+#define CONFIG_MODEM_SYMBOLS
+
 #ifdef __cplusplus
 }
 #endif

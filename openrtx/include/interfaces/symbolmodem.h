@@ -1,0 +1,170 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef SYMBOLMODEM_H
+#define SYMBOLMODEM_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * A physical layer outside the MCU, at the symbol level: a coprocessor (a
+ * DSP, a modem chip) filters, times and detects the symbols, the modem
+ * engine of protocols/modem runs the rest on the MCU: syncword search, the
+ * lock, slicing and framing through the mode's own hooks. Any mode the
+ * engine runs can use it, whatever its frames look like.
+ *
+ * A transport implements struct symbol_source_ops to receive and struct
+ * symbol_sink_ops to transmit, with a private pointer of its own, so that a
+ * radio with two receivers can run two of them.
+ */
+
+/**
+ * Bit of softSymbol.flags: the stream broke before this symbol, a lock held
+ * on what came before must not go on into it.
+ */
+#define SYMBOL_BREAK 0x01
+
+/**
+ * Bit of softSymbol.flags: no symbol, only the flags.
+ */
+#define SYMBOL_EMPTY 0x02
+
+/**
+ * Reliability of a symbol the source is sure of.
+ */
+#define SYMBOL_RELIABLE 255
+
+/**
+ * A received symbol.
+ */
+struct softSymbol {
+    int16_t value;       ///< Soft value at the symbol centre
+    uint8_t reliability; ///< 0 erased to SYMBOL_RELIABLE sure
+    uint8_t flags;       ///< SYMBOL_BREAK, SYMBOL_EMPTY
+};
+
+/**
+ * Pulse shape of a symbol stream, as Modem::Pulse.
+ */
+enum symbolPulse {
+    SYMBOL_PULSE_RRC = 0,           ///< Root raised cosine
+    SYMBOL_PULSE_RAISED_COSINE = 1, ///< Raised cosine
+    SYMBOL_PULSE_GAUSSIAN = 2,      ///< Gaussian
+};
+
+/**
+ * The symbol stream of a mode. The engine fills the first fields from the
+ * mode's profile, enough for a transport to pick its physical layer; the
+ * transport fills the last ones when it starts.
+ */
+struct symbolFormat {
+    uint32_t symbolRate;   ///< Symbols per second
+    uint32_t deviation;    ///< Outer symbol deviation, in Hz
+    uint16_t frameSymbols; ///< Frame length, 0 when it varies
+    uint8_t levels;        ///< Symbol levels: 2 or 4
+    uint8_t pulse;         ///< enum symbolPulse
+
+    int16_t outer;         ///< Source: soft value of an outer symbol
+    uint16_t idleMs;       ///< Source: lock held this long without symbols
+    uint16_t chunk;        ///< Sink: symbols per write, at most
+    bool trackLevels;      ///< Source: the levels drift, estimate them
+};
+
+/**
+ * Received symbols from a transport. The functions are called from the
+ * thread running the demodulator.
+ */
+struct symbol_source_ops {
+    /**
+     * Start receiving the stream of a mode. Symbols the transport held
+     * before are dropped.
+     *
+     * @param priv: transport private data.
+     * @param format: the stream, its last fields to be filled.
+     * @return zero on success, -ENODEV if there is no transport, -ENOTSUP
+     * if it cannot receive the stream or another negative error code.
+     */
+    int (*start)(void *priv, struct symbolFormat *format);
+
+    /**
+     * Stop receiving.
+     *
+     * @param priv: transport private data.
+     */
+    void (*stop)(void *priv);
+
+    /**
+     * Take the oldest symbols received, waiting for some at most waitMs.
+     *
+     * @param priv: transport private data.
+     * @param symbols: where the symbols go.
+     * @param max: room in symbols.
+     * @param waitMs: longest wait for a symbol, in ms.
+     * @return the number of symbols taken, zero if none came, or a negative
+     * error code: -ENODEV if the transport is not running.
+     */
+    int (*read)(void *priv, struct softSymbol *symbols, size_t max,
+                uint32_t waitMs);
+};
+
+/**
+ * Symbols to transmit through a transport, which shapes and modulates them.
+ * The functions are called from the thread running the modulator.
+ */
+struct symbol_sink_ops {
+    /**
+     * Start a transmission of the stream of a mode.
+     *
+     * @param priv: transport private data.
+     * @param format: the stream, its chunk to be filled.
+     * @return zero on success, -ENODEV if there is no transport, -ENOTSUP
+     * if it cannot send the stream, -EPERM if it may not transmit or another
+     * negative error code.
+     */
+    int (*start)(void *priv, struct symbolFormat *format);
+
+    /**
+     * Queue symbols, waiting for room at most waitMs.
+     *
+     * @param priv: transport private data.
+     * @param bits: the symbols' bits, packed as in a frame of the engine:
+     * two bits a symbol for four levels (01 +3, 00 +1, 10 -1, 11 -3), one
+     * for two (1 the negative level), most significant first.
+     * @param count: symbols, at most format->chunk.
+     * @param waitMs: longest wait for room, in ms.
+     * @return zero when queued, -EAGAIN if there was no room, -ENODEV if the
+     * transport is not running, -EPERM if it may not transmit or another
+     * negative error code.
+     */
+    int (*write)(void *priv, const uint8_t *bits, size_t count,
+                 uint32_t waitMs);
+
+    /**
+     * Return when every symbol queued has been transmitted.
+     *
+     * @param priv: transport private data.
+     */
+    void (*drain)(void *priv);
+
+    /**
+     * End the transmission.
+     *
+     * @param priv: transport private data.
+     */
+    void (*stop)(void *priv);
+};
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // SYMBOLMODEM_H
