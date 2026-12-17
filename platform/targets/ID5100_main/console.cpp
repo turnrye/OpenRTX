@@ -668,6 +668,9 @@ void run(char *cmd)
     char *w1 = strtok_r(nullptr, " ", &save);
     char *w2 = strtok_r(nullptr, " ", &save);
     char *w3 = strtok_r(nullptr, " ", &save);
+    char *w4 = strtok_r(nullptr, " ", &save);
+    char *w5 = strtok_r(nullptr, " ", &save);
+    char *w6 = strtok_r(nullptr, " ", &save);
     if (w0 == nullptr)
         return;
 
@@ -691,6 +694,62 @@ void run(char *cmd)
         if (ok)
             sc1445Write(reg, num(w2));
         puts5(ok ? "ok\r\n" : "?\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "vco") == 0 && pick(w1) && w2) {
+        /* The VCO reach survey, receive only: force a band's expander E byte
+         * (VCO and front-end enables, Id5100Sub.cpp RX_E) while it
+         * receives, or step its frequency and log the PLL's lock.
+         *   vco a|b <E byte>|off
+         *   vco a|b sweep <start Hz> <stop Hz> <step Hz> [settle ms]
+         * Each sweep line is "<Hz> <locked 0/1> <lock voltage 0-255>". */
+        Receiver *r = pick(w1);
+        const Band band = (w1[0] == 'a') ? Band::A : Band::B;
+        Radio &radio = Radio::instance();
+        if (std::strcmp(w2, "off") == 0) {
+            radio.forceVco(band, -1);
+        } else if ((std::strcmp(w2, "sweep") == 0) && w3 && w4 && w5) {
+            const uint32_t start = std::strtoul(w3, nullptr, 10);
+            const uint32_t stop = std::strtoul(w4, nullptr, 10);
+            const uint32_t step = std::strtoul(w5, nullptr, 10);
+            const unsigned settle = w6 ? std::strtoul(w6, nullptr, 10) : 30;
+            if ((step == 0) || (stop < start)
+                || ((stop - start) / step > 1000)) {
+                puts5("?\r\n");
+                return;
+            }
+            const uint32_t was = r->frequency();
+            char line[48];
+            for (uint32_t f = start; f <= stop; f += step) {
+                if (!r->tune(f)) {
+                    std::snprintf(line, sizeof(line), "%lu -\r\n",
+                                  static_cast<unsigned long>(f));
+                } else {
+                    sleepFor(0, settle);
+                    std::snprintf(line, sizeof(line), "%lu %u %u\r\n",
+                                  static_cast<unsigned long>(f),
+                                  radio.pllLocked(band) ? 1u : 0u,
+                                  radio.lockVoltage(band));
+                }
+                puts5(line);
+                if (stop - f < step)
+                    break;
+            }
+            if (was != 0)
+                r->tune(was);
+        } else {
+            radio.forceVco(band, num(w2));
+        }
+        puts5("ok\r\n");
+        return;
+    }
+    if (std::strcmp(w0, "bpf") == 0 && pick(w1) && w2) {
+        // All four BPF varactor D/As of a band, for the filter survey:
+        // bpf a|b <0-255>|off ("off" = the tracking calibration again)
+        const Band band = (w1[0] == 'a') ? Band::A : Band::B;
+        Radio::instance().forceBpf(
+            band, (std::strcmp(w2, "off") == 0) ? -1 : num(w2));
+        puts5("ok\r\n");
         return;
     }
     if (std::strcmp(w0, "daw") == 0 && w1 && w2) {
