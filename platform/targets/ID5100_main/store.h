@@ -54,6 +54,14 @@ extern "C" {
  */
 
 #define STORE_AREA_END 0x30000u
+
+/*
+ * Icom's per-unit calibration area, 0x3FB00-0x3FFFF (README.md, "Settings
+ * and codeplug (EEPROM)"; the block is 588 bytes at 0x3FB80): the EEPROM
+ * driver is given it as its protected range and refuses every write to it.
+ */
+#define STORE_ICOM_CAL_START 0x3FB00u
+#define STORE_ICOM_CAL_END 0x40000u
 #define STORE_LAYOUT 3u
 #define STORE_CH_MAX 1024u
 #define STORE_CT_MAX 256u

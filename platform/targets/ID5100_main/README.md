@@ -150,9 +150,10 @@ QEMU does not model software standby: there the CPU waits in WAIT for the same i
 The head has no storage of its own: its `nvmem.h` and `cps_io.h` reach this unit through
 `core/peer`'s storage messages (`peer.proto`). This unit's own settings and VFO are kept
 in a second area, through `nvmem_ID5100.c`. `store.c` keeps them all in the M24M02 (IC301,
-256 KB, P56/P57). The driver (`platform/drivers/NVM/M24M02.c`) refuses any write to
-0x3FB00–0x3FFFF before touching the bus, so Icom's per-unit calibration (588 bytes at
-0x3FB80) can never be written; `store.c` also never writes past 0x2FFFF.
+256 KB, P56/P57). The driver (`platform/drivers/NVM/M24M02.c`) is given 0x3FB00–0x3FFFF
+as its protected range (`STORE_ICOM_CAL_START`/`_END` in `store.h`) and refuses any write
+to it before touching the bus, so Icom's per-unit calibration (588 bytes at 0x3FB80) can
+never be written; `store.c` also never writes past 0x2FFFF.
 
 | Address | Content |
 |---|---|

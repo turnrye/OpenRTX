@@ -10,6 +10,7 @@
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
 #include "M24M02.h"
+#include "store.h"
 #include <cerrno>
 #include <pthread.h>
 
@@ -372,7 +373,16 @@ uint8_t eeRead(void *ctx, bool ack)
     return static_cast<BitI2c *>(ctx)->read(ack);
 }
 
-const m24m02Bus eeOps = { eeStart, eeStop, eeWrite, eeRead, &eeBus };
+// Icom's calibration is the EEPROM's protected range
+const m24m02Bus eeOps = {
+    eeStart,
+    eeStop,
+    eeWrite,
+    eeRead,
+    &eeBus,
+    STORE_ICOM_CAL_START,
+    STORE_ICOM_CAL_END,
+};
 
 /** Take the EEPROM bus, initialising it on first use. */
 void eeLock()

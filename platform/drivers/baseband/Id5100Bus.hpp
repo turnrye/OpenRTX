@@ -138,7 +138,8 @@ int eepromRead(uint32_t addr, uint8_t *buf, size_t n);
 
 /**
  * Write the M24M02 EEPROM (IC301). Thread safe. Icom's calibration
- * (0x3FB00-0x3FFFF) is refused by the driver, see M24M02.h.
+ * (0x3FB00-0x3FFFF) is refused by the driver, its protected range, see
+ * store.h.
  *
  * @param addr: byte address, 18 bits.
  * @param buf: data.

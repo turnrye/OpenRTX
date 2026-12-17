@@ -417,13 +417,13 @@ void restoreLine(char *l)
     }
 
     // Icom's calibration is never written, whatever the backup holds
-    if (addr >= M24M02_PROT_START) {
+    if (addr >= STORE_ICOM_CAL_START) {
         restoreSkipped++;
         putsf("SKIP %05lX\r\n", addr);
         return;
     }
 
-    if (addr + n > M24M02_PROT_START) {
+    if (addr + n > STORE_ICOM_CAL_START) {
         putsf("ERR %05lX ADDR\r\n", addr);
         return;
     }

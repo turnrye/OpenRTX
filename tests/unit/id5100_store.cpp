@@ -70,7 +70,7 @@ static void fStop(void *ctx)
             uint32_t a = chip.page + i;
             if (!chip.cut)
                 chip.mem[a] = chip.buf[i];
-            if ((a >= M24M02_PROT_START) && (a < M24M02_PROT_END))
+            if ((a >= STORE_ICOM_CAL_START) && (a < STORE_ICOM_CAL_END))
                 chip.protWrites++;
             if (a > chip.maxWrite)
                 chip.maxWrite = a;
@@ -141,7 +141,17 @@ static uint8_t fRead(void *ctx, bool ack)
     return b;
 }
 
-static const struct m24m02Bus bus = { fStart, fStop, fWrite, fRead, nullptr };
+// The ID-5100's device, Icom's calibration protected, and the default one
+static const struct m24m02Bus bus = {
+    fStart,
+    fStop,
+    fWrite,
+    fRead,
+    nullptr,
+    STORE_ICOM_CAL_START,
+    STORE_ICOM_CAL_END,
+};
+static const struct m24m02Bus plain = { fStart, fStop, fWrite, fRead, nullptr };
 
 static int eeRead(uint32_t addr, uint8_t *buf, size_t n)
 {
@@ -216,16 +226,16 @@ static void writeHeader(const uint16_t layout, const uint16_t banks)
 TEST_CASE("M24M02 refuses the protected range and splits pages",
           "[id5100][store]")
 {
-    REQUIRE(m24m02_writable(0x3FAFF, 1));
-    REQUIRE(m24m02_writable(0x3FA00, 0x100));
-    REQUIRE_FALSE(m24m02_writable(0x3FAFF, 2));
-    REQUIRE_FALSE(m24m02_writable(0x3FB00, 1));
-    REQUIRE_FALSE(m24m02_writable(CAL_ADDR, CAL_LEN));
-    REQUIRE_FALSE(m24m02_writable(0x3FFFF, 1));
-    REQUIRE_FALSE(m24m02_writable(0x00000, M24M02_SIZE));
-    REQUIRE_FALSE(m24m02_writable(0x40000, 1));
-    REQUIRE_FALSE(m24m02_writable(0x00100, SIZE_MAX));
-    REQUIRE_FALSE(m24m02_writable(0xFFFFFFFFu, 2));
+    REQUIRE(m24m02_writable(&bus, 0x3FAFF, 1));
+    REQUIRE(m24m02_writable(&bus, 0x3FA00, 0x100));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0x3FAFF, 2));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0x3FB00, 1));
+    REQUIRE_FALSE(m24m02_writable(&bus, CAL_ADDR, CAL_LEN));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0x3FFFF, 1));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0x00000, M24M02_SIZE));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0x40000, 1));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0x00100, SIZE_MAX));
+    REQUIRE_FALSE(m24m02_writable(&bus, 0xFFFFFFFFu, 2));
 
     // Refused writes never reach the bus
     static uint8_t junk[M24M02_SIZE];
@@ -261,6 +271,27 @@ TEST_CASE("M24M02 refuses the protected range and splits pages",
     REQUIRE(memcmp(&chip.mem[0x3FAF0], d, 0x10) == 0);
     REQUIRE(chip.protWrites == 0);
     REQUIRE(calIntact());
+}
+
+TEST_CASE("M24M02 without a protected range writes everywhere",
+          "[id5100][store]")
+{
+    REQUIRE(m24m02_writable(&plain, 0x3FB00, 1));
+    REQUIRE(m24m02_writable(&plain, CAL_ADDR, CAL_LEN));
+    REQUIRE(m24m02_writable(&plain, 0x3FFFF, 1));
+    REQUIRE(m24m02_writable(&plain, 0x00000, M24M02_SIZE));
+    REQUIRE_FALSE(m24m02_writable(&plain, 0x40000, 1));
+    REQUIRE_FALSE(m24m02_writable(&plain, 0x3FFFF, 2));
+
+    uint8_t d[16];
+    for (size_t i = 0; i < sizeof(d); i++)
+        d[i] = static_cast<uint8_t>(i ^ 0x3C);
+    blank(0xFF);
+    REQUIRE(m24m02_write(&plain, CAL_ADDR, d, sizeof(d)) == 0);
+    REQUIRE(memcmp(&chip.mem[CAL_ADDR], d, sizeof(d)) == 0);
+    REQUIRE(chip.protWrites == sizeof(d));
+    REQUIRE(m24m02_write(&plain, 0x3FFF0, d, sizeof(d)) == 0);
+    REQUIRE(memcmp(&chip.mem[0x3FFF0], d, sizeof(d)) == 0);
 }
 
 TEST_CASE("ID-5100 store writes nothing before eeinit", "[id5100][store]")
