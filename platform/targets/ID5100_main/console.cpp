@@ -28,7 +28,12 @@
  *     dsp reset            re-run the DSP bring-up (the bench tool)
  *     dsp hold | release   hold the DSP in reset (its flash free) or boot it
  *     dsp m17 [on|off]     M17 on the id5100-dsp firmware: start or stop its
- *                           modem, or take the frames received and count them
+ *                           modem by hand, or show the frames received by
+ *                           syncword, and the rtx's callsigns in M17 mode
+ *     dsp m17 st           the id5100-dsp firmware's status counters
+ *     dsp m17 pol [rx|tx 0|1]  its M17 polarity; rx: the selected tuner's band
+ *     mode fm|m17          the selected tuner's mode, as the head sets it
+ *                           (m17 with -Did5100_m17=true only)
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  */
 #include <cstdio>
@@ -47,6 +52,7 @@ extern "C" {
 #include "Id5100Radio.hpp"
 #include "Id5100Bus.hpp"
 #include "interfaces/m17modem.h"
+#include "rtx/rtx.h"
 #include "M24M02.h"
 #include "adc_rx610.h"
 
@@ -73,6 +79,7 @@ extern "C" {
 #include "ctcss_ID5100.h"
 #include "dtmf_ID5100.h"
 #include "dsp_host.h"
+#include "dsp_proto.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
@@ -513,9 +520,104 @@ void timeCmd(char *args)
 }
 
 /**
- * dsp m17 [on|off]: start or stop the M17 modem, or take the frames it
- * received since the last call and count them by syncword, for the bench
- * (the M17 mode is not built on this unit yet, nothing else takes them).
+ * The rtx's M17 fields, while it runs M17: whether the LSF decoded, and the
+ * callsigns in it.
+ */
+static void m17RtxLine()
+{
+    const rtxStatus_t *rtx = rtx_getStatus();
+    if (rtx->opMode != OPMODE_M17)
+        return;
+
+    char out[80];
+    std::snprintf(out, sizeof(out), "m17 rtx lsf=%u src=%.9s dst=%.9s\r\n",
+                  rtx->lsfOk, rtx->lsfOk ? rtx->M17_src : "",
+                  rtx->lsfOk ? rtx->M17_dst : "");
+    puts5(out);
+}
+
+/**
+ * dsp m17 st: ask the id5100-dsp firmware for its status and show it.
+ */
+static void dspM17Status()
+{
+    struct dspStatus st;
+    uint16_t before, count;
+    char out[112];
+
+    dspHost_ortxStatus(&st, &before);
+    int ret = dspHost_requestStatus();
+    for (int i = 0; (ret == 0) && (i < 20); i++) {
+        sleepFor(0, 5);
+        dspHost_ortxStatus(&st, &count);
+        if (count != before)
+            break;
+    }
+
+    if ((ret != 0) || (dspHost_ortxStatus(&st, &count) != 0)
+        || (count == before)) {
+        std::snprintf(out, sizeof(out), "dsp st none %d\r\n", ret);
+        puts5(out);
+        return;
+    }
+
+    std::snprintf(out, sizeof(out),
+                  "dsp st proto %u.%u mode %u flags %02X i2s2 %u Hz "
+                  "linkerr %u ovr %u udr %u\r\n",
+                  st.major, st.minor, st.mode, st.flags, st.i2s2Hz,
+                  st.linkErrors, st.overruns, st.underruns);
+    puts5(out);
+    if (!st.extended)
+        return;
+
+    std::snprintf(out, sizeof(out),
+                  "dsp st ringdrops %u rxsdrops %u txsgaps %u pol %u\r\n",
+                  st.linkDrops, st.rxsDrops, st.txsGaps, st.pol);
+    puts5(out);
+    for (size_t b = 0; b < 2; b++) {
+        std::snprintf(out, sizeof(out),
+                      "dsp st %c locks %u verified %u held-dropped %u\r\n",
+                      'A' + static_cast<char>(b), st.locks[b], st.verified[b],
+                      st.held[b]);
+        puts5(out);
+    }
+}
+
+/**
+ * dsp m17 pol [rx|tx 0|1 | <bits>]: show or set the DSP's M17 polarity;
+ * rx is the band of the selected tuner.
+ */
+static void dspM17Pol(const char *args)
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+    uint8_t pol = d.m17Pol;
+    int ret = 0;
+
+    const bool rx = std::strncmp(args, "rx ", 3) == 0;
+    const bool tx = std::strncmp(args, "tx ", 3) == 0;
+    if (rx || tx) {
+        const uint8_t bit = tx ? POL_TX : (d.m17WantBand ? POL_RX_B : POL_RX_A);
+        pol = (args[3] == '1') ? (pol | bit) : (pol & ~bit);
+        ret = dspHost_setM17Polarity(pol);
+    } else if (args[0] != '\0') {
+        pol = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+        ret = dspHost_setM17Polarity(pol);
+    }
+
+    dspHost_diag(&d);
+    char out[80];
+    std::snprintf(out, sizeof(out), "m17 pol=%u (rxA %u rxB %u tx %u) %d\r\n",
+                  d.m17Pol, (d.m17Pol & POL_RX_A) != 0,
+                  (d.m17Pol & POL_RX_B) != 0, (d.m17Pol & POL_TX) != 0, ret);
+    puts5(out);
+}
+
+/**
+ * dsp m17 [on|off|st|pol ...]: start or stop the M17 modem by hand, or show
+ * what it received, counted as the frames arrive by syncword, for the
+ * bench. With the rtx in M17 mode the frames are its; otherwise nothing
+ * else takes them, so this drops those waiting.
  */
 static void dspM17Cmd(const char *args)
 {
@@ -532,40 +634,48 @@ static void dspM17Cmd(const char *args)
         return;
     }
 
+    if (std::strcmp(args, "st") == 0) {
+        dspM17Status();
+        return;
+    }
+
+    if (std::strncmp(args, "pol", 3) == 0) {
+        dspM17Pol(args[3] == ' ' ? args + 4 : args + 3);
+        return;
+    }
+
     if (args[0] != '\0') {
         puts5("?\r\n");
         return;
     }
 
-    // LSF, stream, packet, BERT, EOT, lost and missed syncwords; new locks
-    static const char names[] = "-LSPBEX";
-    uint16_t count[sizeof(names) - 1] = {};
-    uint16_t locks = 0;
-    uint8_t quality = 0;
-    struct m17ModemFrame f;
-    while (m17modem_receive(&f) == 0) {
-        if (f.sync < (sizeof(names) - 1))
-            count[f.sync]++;
-        if (f.newLock)
-            locks++;
-        if (f.nsym != 0)
-            quality = f.quality;
+    if (rtx_getStatus()->opMode != OPMODE_M17) {
+        struct m17ModemFrame f;
+        while (m17modem_receive(&f) == 0)
+            ;
     }
 
+    // Missed, LSF, stream, packet, BERT, EOT and lost syncwords
+    static const char names[] = "-LSPBEX";
     struct dspDiag d;
     dspHost_diag(&d);
-    char out[112];
-    int k = std::snprintf(out, sizeof(out), "m17 avail=%u on=%u locks=%u",
-                          m17modem_available(), d.m17On, locks);
+    char out[128];
+    int k = std::snprintf(out, sizeof(out),
+                          "m17 avail=%u on=%u band=%c want=%c pol=%u locks=%u",
+                          m17modem_available(), d.m17On, d.m17Band ? 'B' : 'A',
+                          d.m17WantBand ? 'B' : 'A', d.m17Pol, d.m17Locks);
     for (size_t i = 0; i < (sizeof(names) - 1); i++)
         k += std::snprintf(out + k, sizeof(out) - k, " %c=%u", names[i],
-                           count[i]);
-    std::snprintf(out + k, sizeof(out) - k, " q=%u\r\n", quality);
+                           d.m17Kinds[i]);
+    std::snprintf(out + k, sizeof(out) - k, " q=%u\r\n", d.m17Quality);
     puts5(out);
     std::snprintf(out, sizeof(out),
-                  "m17 rx=%u gaps=%u drops=%u tx=%u naks=%u\r\n", d.m17RxFrames,
-                  d.m17RxGaps, d.m17RxDrops, d.m17TxFrames, d.m17TxNaks);
+                  "m17 rx=%u gaps=%u drops=%u tx=%u naks=%u last nak=%02X/%u"
+                  "\r\n",
+                  d.m17RxFrames, d.m17RxGaps, d.m17RxDrops, d.m17TxFrames,
+                  d.naks, d.nakOp, d.nakReason);
     puts5(out);
+    m17RtxLine();
 }
 
 /** dsp [reset]: the DSP link's bring-up state, live pins and counters. */
@@ -923,6 +1033,26 @@ void run(char *cmd)
         state.alt.channel.tx_frequency = hz;
         pthread_mutex_unlock(&state_mutex);
         puts5("alt ok\r\n");
+    } else if (std::strcmp(w0, "mode") == 0 && w1) {
+        // The selected tuner's mode as the head would set it: the state,
+        // then the peer publishes it to the head and reconfigures the rtx.
+        // It is saved with the tuner: set fm back before flashing a main
+        // without M17
+        uint8_t mode = OPMODE_NONE;
+        if (std::strcmp(w1, "fm") == 0)
+            mode = OPMODE_FM;
+#ifdef CONFIG_M17
+        else if (std::strcmp(w1, "m17") == 0)
+            mode = OPMODE_M17;
+#endif
+        if (mode != OPMODE_NONE) {
+            pthread_mutex_lock(&state_mutex);
+            state.channel.mode = mode;
+            pthread_mutex_unlock(&state_mutex);
+            puts5("mode set\r\n");
+        } else {
+            ok = false;
+        }
     } else if (std::strcmp(w0, "txpwr") == 0 && w1) {
         // The power the next CAT key-up uses, mW: High, Mid or Low from it
         Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));
