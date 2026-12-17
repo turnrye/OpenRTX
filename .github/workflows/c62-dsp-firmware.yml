@@ -5,12 +5,15 @@
 # platform/targets/c62/CMakeLists.txt) on the newest csk6-dsp-fw release,
 # prereleases included. When a newer release has dsp_firmware.bin and its
 # .sha256, this downloads both, checks the image against the hash, and opens
-# (or updates) one pull request moving the pin to it.
+# (or updates) one pull request moving the pin to it. Until there is such a
+# release it does nothing.
 #
-# Only GITHUB_TOKEN is used: no cross-repository secret. A pull request
-# opened with GITHUB_TOKEN starts no pull_request or push workflow, so the
-# build is started explicitly with workflow_dispatch, which GITHUB_TOKEN may
-# do; its checks show on the pull request's head commit.
+# Only GITHUB_TOKEN is used: no cross-repository secret. Its pushes start no
+# workflow, and the pull_request runs of a pull request it opens wait for a
+# maintainer to approve them. So it also starts "Build and test" on the bump
+# branch with workflow_dispatch, which GITHUB_TOKEN may do: the openrtx-c62
+# artifact is there without waiting, though those checks are not listed on
+# the pull request.
 #
 # Schedules and workflow_dispatch only run from the default branch, so this
 # file lives there and checks out the branch that carries the C62 target.
@@ -72,8 +75,13 @@ jobs:
                        | select(any(.assets[]; .name == "dsp_firmware.bin.sha256"))
                   ][0].tag_name // empty')
           fi
+          if [ -z "$TAG" ]; then
+              echo "::notice::$DSP_REPO has no release with dsp_firmware.bin yet"
+              echo "found=false" >> "$GITHUB_OUTPUT"
+              exit 0
+          fi
           if [[ ! $TAG =~ ^v[0-9A-Za-z.+-]+$ ]]; then
-              echo "::error::No usable release in $DSP_REPO (tag '$TAG')"
+              echo "::error::Unexpected release tag '$TAG' in $DSP_REPO"
               exit 1
           fi
           base="https://github.com/$DSP_REPO/releases/download/$TAG"
@@ -87,6 +95,7 @@ jobs:
           fi
           sha256sum -c dsp_firmware.bin.sha256
           {
+              echo "found=true"
               echo "tag=$TAG"
               echo "url=$base/dsp_firmware.bin"
               echo "sha256=$(cut -d' ' -f1 dsp_firmware.bin.sha256)"
@@ -95,11 +104,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.release.outputs.found == 'true'
         with:
           ref: ${{ env.TARGET_BRANCH }}
 
       - name: Update the pin
         id: pin
+        if: steps.release.outputs.found == 'true'
         env:
           URL: ${{ steps.release.outputs.url }}
           SHA256: ${{ steps.release.outputs.sha256 }}
