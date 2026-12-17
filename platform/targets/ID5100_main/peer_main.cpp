@@ -347,7 +347,10 @@ void peerMain_configure()
 #else
     bool txOk = false;
 #endif
-    // TX only where the radio may transmit: the amateur bands, TX builds
+    // TX only where the radio may transmit: the amateur bands, TX builds,
+    // FM (radio_enableTx() has no digital path to key)
+    if (cfg.opMode != OPMODE_FM)
+        txOk = false;
     if (!txOk) {
         cfg.txDisable = 1;
         cfg.pttDisable = 1;
