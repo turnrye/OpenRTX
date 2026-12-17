@@ -94,7 +94,8 @@ modem_src = ['openrtx/src/core/dsp_kernels.c',
              'openrtx/src/protocols/modem/Correlator.cpp',
              'openrtx/src/protocols/modem/Demodulator.cpp',
              'openrtx/src/protocols/modem/GardnerTed.cpp',
-             'openrtx/src/protocols/modem/Synchronizer.cpp']
+             'openrtx/src/protocols/modem/Synchronizer.cpp',
+             'openrtx/src/protocols/modem/SymbolSink.cpp']
 
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 

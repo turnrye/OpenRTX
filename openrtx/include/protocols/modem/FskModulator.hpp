@@ -12,8 +12,10 @@
 #endif
 
 #include "core/fir.hpp"
+#include "hwconfig.h"
 #include "protocols/modem/BasebandOutput.hpp"
 #include "protocols/modem/PwmCompensator.hpp"
+#include "protocols/modem/SymbolSink.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +34,10 @@ namespace Modem
  * Symbols are queued and shaped a chunk at a time. A mode picks the chunk for
  * the memory it costs (two chunks of samples) and for how its transmissions
  * divide: a mode with frames of one size makes a chunk a frame.
+ *
+ * With a SymbolSink, on a target that defines CONFIG_MODEM_SYMBOLS, the
+ * symbols go to a physical layer outside the MCU in place of the baseband,
+ * and the sink paces the modulator.
  *
  * @tparam CHUNK_SYMBOLS: symbols shaped and sent at once.
  * @tparam SAMPLES_PER_SYMBOL: baseband samples per symbol.
@@ -54,8 +60,8 @@ public:
      */
     FskModulator(const std::array<float, TAPS> &taps, const uint32_t sampleRate,
                  const float gain) :
-        pulse(taps), sampleRate(sampleRate), gain(gain), pending(0),
-        invert(false)
+        pulse(taps), sink(nullptr), sampleRate(sampleRate), gain(gain),
+        pending(0), invert(false)
     {
     }
 
@@ -71,7 +77,9 @@ public:
      */
     void init()
     {
-        output.init(CHUNK_SAMPLES);
+        if (symbolSink() == nullptr)
+            output.init(CHUNK_SAMPLES);
+
         pending = 0;
 #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
         pwmComp.reset();
@@ -83,7 +91,32 @@ public:
      */
     void terminate()
     {
-        output.terminate();
+        if (symbolSink() != nullptr)
+            sink->stop();
+        else
+            output.terminate();
+    }
+
+    /**
+     * Send the symbols to a physical layer outside the MCU, in place of the
+     * baseband, before init().
+     *
+     * @param sink: the sink, which must outlive the modulator, or nullptr
+     * for the baseband.
+     */
+    void setSymbolSink(SymbolSink *sink)
+    {
+        this->sink = sink;
+    }
+
+    /**
+     * Tell whether the symbol sink ended the transmission on an error.
+     *
+     * @return true if it did, false without a sink.
+     */
+    bool failed() const
+    {
+        return (symbolSink() != nullptr) && (sink->error() != 0);
     }
 
     /**
@@ -93,6 +126,9 @@ public:
      */
     bool start()
     {
+        if (symbolSink() != nullptr)
+            return sink->start();
+
         if (output.running())
             return true;
 
@@ -112,6 +148,9 @@ public:
      */
     bool running() const
     {
+        if (symbolSink() != nullptr)
+            return sink->running();
+
         return output.running();
     }
 
@@ -123,6 +162,11 @@ public:
      */
     void send(const int8_t symbol)
     {
+        if (symbolSink() != nullptr) {
+            sink->send(invert ? -symbol : symbol);
+            return;
+        }
+
         symbols[pending] = symbol;
         pending += 1;
 
@@ -163,6 +207,11 @@ public:
      */
     void stop()
     {
+        if (symbolSink() != nullptr) {
+            sink->stop();
+            return;
+        }
+
         if (output.running() == false)
             return;
 
@@ -210,6 +259,19 @@ public:
 
 private:
     /**
+     * @return the symbol sink, nullptr for the baseband or on a target
+     * that does not build them.
+     */
+    SymbolSink *symbolSink() const
+    {
+#ifdef CONFIG_MODEM_SYMBOLS
+        return sink;
+#else
+        return nullptr;
+#endif
+    }
+
+    /**
      * Shape the chunk of symbols queued into baseband and send it.
      */
     void shapeChunk()
@@ -243,6 +305,7 @@ private:
 
     Fir<float, TAPS> pulse;                    ///< Pulse shaping filter.
     BasebandOutput output;                     ///< Baseband on its way out.
+    SymbolSink *sink;                          ///< Symbols on their way out.
     std::array<int8_t, CHUNK_SYMBOLS> symbols; ///< Symbols queued.
     uint32_t sampleRate;                       ///< Baseband sample rate, Hz.
     float gain;                                ///< Counts per symbol unit.
