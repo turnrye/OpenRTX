@@ -8,8 +8,9 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-02-13 19:26\n"
-"PO-Revision-Date: 2026-02-13 23:49+0000\n"
-"Last-Translator: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>\n"
+"PO-Revision-Date: 2026-12-17 17:51+0000\n"
+"Last-Translator: \"S.NAKAO(JG3HLX)\" <nakao@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Japanese <https://hosted.weblate.org/projects/openrtx/openrtx/"
 "ja/>\n"
 "Language: ja\n"
@@ -17,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.16-dev\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. This should be the endonym for the language/locale; it is used in the
 #. locale selection menu
@@ -25,247 +26,247 @@ msgid "English"
 msgstr "日本語"
 
 msgid "OFF"
-msgstr ""
+msgstr "OFF"
 
 msgid "ON"
-msgstr ""
+msgstr "ON"
 
 msgid "Banks"
-msgstr ""
+msgstr "バンク"
 
 msgid "Channels"
-msgstr ""
+msgstr "チャンネル"
 
 msgid "Contacts"
-msgstr ""
+msgstr "連絡先"
 
 msgid "GPS"
-msgstr ""
+msgstr "GPS"
 
 msgid "Settings"
-msgstr ""
+msgstr "設定"
 
 msgid "Backup & Restore"
-msgstr ""
+msgstr "バックアップと復元"
 
 msgid "Info"
-msgstr ""
+msgstr "情報"
 
 msgid "About"
-msgstr ""
+msgstr "説明"
 
 msgid "Display"
-msgstr ""
+msgstr "画面"
 
 msgid "Time & Date"
-msgstr ""
+msgstr "日時"
 
 msgid "FM"
-msgstr ""
+msgstr "FM"
 
 msgid "M17"
-msgstr ""
+msgstr "M17"
 
 msgid "DMR"
-msgstr ""
+msgstr "DMR"
 
 msgid "Default Settings"
-msgstr ""
+msgstr "デフォルト設定"
 
 msgid "Brightness"
-msgstr ""
+msgstr "輝度"
 
 msgid "Contrast"
-msgstr ""
+msgstr "コントラスト"
 
 msgid "Timer"
-msgstr ""
+msgstr "タイマー"
 
 msgid "GPS Enabled"
-msgstr ""
+msgstr "GPS機能有効"
 
 msgid "GPS Set Time"
-msgstr ""
+msgstr "GPS設定時刻"
 
 msgid "UTC Timezone"
-msgstr ""
+msgstr "UTCタイムゾーン"
 
 msgid "Voice"
-msgstr ""
+msgstr "音声"
 
 msgid "Level"
-msgstr ""
+msgstr "レベル"
 
 msgid "Phonetic"
-msgstr ""
+msgstr "フォネティック"
 
 msgid "Beep"
-msgstr ""
+msgstr "ビープ"
 
 msgid "Backup"
-msgstr ""
+msgstr "バックアップ"
 
 msgid "Restore"
-msgstr ""
+msgstr "復元"
 
 msgid "Bat. Voltage"
-msgstr ""
+msgstr "バッテリー電圧"
 
 msgid "Bat. Charge"
-msgstr ""
+msgstr "充電設定"
 
 msgid "RSSI"
-msgstr ""
+msgstr "RSSI"
 
 msgid "Model"
-msgstr ""
+msgstr "モデル"
 
 msgid "Band"
-msgstr ""
+msgstr "バンド"
 
 msgid "VHF"
-msgstr ""
+msgstr "VHF"
 
 msgid "UHF"
-msgstr ""
+msgstr "UHF"
 
 msgid "LCD Type"
-msgstr ""
+msgstr "液晶タイプ"
 
 msgid "Niccolo' IU2KIN"
-msgstr ""
+msgstr "Niccolo' IU2KIN"
 
 msgid "Silvano IU2KWO"
-msgstr ""
+msgstr "Silvano IU2KWO"
 
 msgid "Federico IU2NUO"
-msgstr ""
+msgstr "Federico IU2NUO"
 
 msgid "Fred IU2NRO"
-msgstr ""
+msgstr "Fred IU2NRO"
 
 msgid "Joseph VK7JS"
-msgstr ""
+msgstr "Joseph VK7JS"
 
 msgid "All channels"
-msgstr ""
+msgstr "すべてのチャンネル"
 
 msgid "Menu"
-msgstr ""
+msgstr "メニュー"
 
 msgid "GPS OFF"
-msgstr ""
+msgstr "GPSオフ"
 
 msgid "No Fix"
-msgstr ""
+msgstr "修正なし"
 
 msgid "Fix Lost"
-msgstr ""
+msgstr "測位不能"
 
 msgid "ERROR"
-msgstr ""
+msgstr "エラー"
 
 msgid "Flash Backup"
-msgstr ""
+msgstr "フラッシュバックアップ"
 
 msgid "Connect to RTXTool"
-msgstr ""
+msgstr "RTXToolに接続"
 
 msgid "to backup flash and"
-msgstr ""
+msgstr "設定データを保存する"
 
 msgid "press PTT to start."
-msgstr ""
+msgstr "PTTボタンを押して開始。"
 
 msgid "Flash Restore"
-msgstr ""
+msgstr "フラッシュ復元"
 
 msgid "to restore flash and"
-msgstr ""
+msgstr "フラッシュを復元して"
 
 msgid "OpenRTX"
-msgstr ""
+msgstr "OpenRTX"
 
 msgid "GPS Settings"
-msgstr ""
+msgstr "GPS設定"
 
 msgid "M17 Settings"
-msgstr ""
+msgstr "M17の設定"
 
 msgid "Callsign:"
-msgstr ""
+msgstr "コールサイン:"
 
 msgid "Reset to Defaults"
-msgstr ""
+msgstr "初期設定に戻す"
 
 msgid "To reset:"
-msgstr ""
+msgstr "リセットするには："
 
 msgid "Press Enter twice"
-msgstr ""
+msgstr "Enterキーを2回押してください"
 
 msgid "Macro Menu"
-msgstr ""
+msgstr "マクロメニュー"
 
 msgid "For emergency use"
-msgstr ""
+msgstr "非常通信用"
 
 msgid "press any button."
-msgstr ""
+msgstr "いずれかのボタンを押してください。"
 
 msgid "Accessibility"
-msgstr ""
+msgstr "アクセシビリティ"
 
 msgid "Used heap"
-msgstr ""
+msgstr "ヒープ使用量"
 
 msgid "ALL"
-msgstr ""
+msgstr "全て"
 
 msgid "Radio Settings"
-msgstr ""
+msgstr "ラジオ設定"
 
 msgid "Offset"
-msgstr ""
+msgstr "オフセット"
 
 msgid "Macro Latch"
-msgstr ""
+msgstr "マクロ固定"
 
 msgid "No GPS"
-msgstr ""
+msgstr "GPSなし"
 
 msgid "Battery Icon"
-msgstr ""
+msgstr "バッテリーアイコン"
 
 msgid "CTCSS Tone"
-msgstr ""
+msgstr "CTCSS"
 
 msgid "CTCSS En."
-msgstr ""
+msgstr "CTCSSエンコード。"
 
 msgid "Encode"
-msgstr ""
+msgstr "エンコード"
 
 msgid "Decode"
-msgstr ""
+msgstr "デコード"
 
 msgid "Both"
-msgstr ""
+msgstr "両方"
 
 msgid "None"
-msgstr ""
+msgstr "なし"
 
 msgid "Direction"
-msgstr ""
+msgstr "方向"
 
 msgid "Step"
-msgstr ""
+msgstr "ステップ"
 
 msgid "Radio"
-msgstr ""
+msgstr "無線"
 
 msgid "CAN"
-msgstr ""
+msgstr "可"
 
 msgid "CAN RX Check"
-msgstr ""
+msgstr "受信状態の確認"
