@@ -432,8 +432,9 @@ class Console:
         """eedump: the whole EEPROM, CRC-32 checked (framing: main README)."""
         self.log.write("\n>>> eedump\n")
         self.s.sendall(b"eedump\r")
-        # 256 KB at the console's rate: about 120 s, longer on a loaded host
-        buf, end = b"", time.time() + 400
+        # 256 KB at 38400 baud is 68 s; an emulated main on a loaded host
+        # took 207-238 s (2026-12-18, load ~29), so 240 s was no margin
+        buf, end = b"", time.time() + 480
         while time.time() < end:
             try:
                 buf += self.s.recv(65536)
