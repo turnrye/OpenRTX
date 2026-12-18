@@ -773,17 +773,31 @@ endif
 if get_option('id5100_console_diag')
   id5100_main_def += {'ID5100_CONSOLE_DIAG': ''}
 endif
-# M17 on the id5100-dsp firmware's modem, experimental: received frames are
-# decoded, but with no sampled audio path to the DSP yet there is no voice
-# (CONFIG_M17_RX_VOICE 0), and radio_enableTx() keys FM only
+# M17 on the id5100-dsp firmware's modem, experimental. Voice needs
+# id5100_voice: Codec 2 runs on the main, whose CPU clock it raises to
+# 98.304 MHz, and its samples go through the DSP's 8 kHz PCM link; without
+# it received frames are decoded but not heard (CONFIG_M17_RX_VOICE 0).
+# M17 transmits only with id5100_m17_tx, on the DV path (radio_enableTx()).
 id5100_main_dep = []
-if get_option('id5100_m17')
-  id5100_main_def += {'CONFIG_M17': '', 'CONFIG_M17_REMOTE_MODEM': '',
-                      'CONFIG_M17_RX_VOICE': '0'}
-  id5100_main_src += ['openrtx/src/rtx/OpMode_M17.cpp',
-                      'openrtx/src/core/audio_codec.c',
+id5100_voice = get_option('id5100_voice')
+if id5100_voice
+  id5100_main_def += {'CONFIG_ID5100_VOICE': '', 'CONFIG_ID5100_ICLK_X8': ''}
+  id5100_main_src += ['openrtx/src/core/audio_codec.c',
                       'openrtx/src/core/audio_stream.c',
                       'openrtx/src/core/dsp.cpp',
+                      'platform/targets/ID5100_main/voice_main.c']
+  id5100_main_dep += [codec2_dep]
+endif
+if get_option('id5100_m17_tx')
+  if not (get_option('id5100_m17') and get_option('id5100_tx') and id5100_voice)
+    error('id5100_m17_tx needs id5100_m17, id5100_tx and id5100_voice')
+  endif
+  id5100_main_def += {'CONFIG_ID5100_M17_TX': ''}
+endif
+if get_option('id5100_m17')
+  id5100_main_def += {'CONFIG_M17': '', 'CONFIG_M17_REMOTE_MODEM': '',
+                      'CONFIG_M17_RX_VOICE': id5100_voice ? '1' : '0'}
+  id5100_main_src += ['openrtx/src/rtx/OpMode_M17.cpp',
                       'openrtx/src/protocols/M17/Golay.cpp',
                       'openrtx/src/protocols/M17/MetaText.cpp',
                       'openrtx/src/protocols/M17/Callsign.cpp',
@@ -792,7 +806,13 @@ if get_option('id5100_m17')
                       'openrtx/src/protocols/M17/LinkSetupFrame.cpp',
                       'openrtx/src/protocols/M17/PacketDeframer.cpp',
                       'openrtx/src/protocols/M17/PacketFramer.cpp'] + m17_remote_src
-  id5100_main_dep += [codec2_dep]
+  if not id5100_voice
+    # OpMode_M17 links the codec; it never runs without voice
+    id5100_main_src += ['openrtx/src/core/audio_codec.c',
+                        'openrtx/src/core/audio_stream.c',
+                        'openrtx/src/core/dsp.cpp']
+    id5100_main_dep += [codec2_dep]
+  endif
 endif
 
 id5100_main_src += rx610_src
