@@ -1,0 +1,101 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Voice codecs on the C5517 DSP, over the link (dsp_proto.h opcodes
+ * 0x80-0x8F; the id5100-dsp firmware's docs/vocoder.md): the codec runs on
+ * the DSP, PCM and coded frames cross the link. D-STAR's AMBE there is the
+ * owner's own Icom vocoder, which the firmware loads from the upper half of
+ * the DSP's boot flash when the owner has put it there.
+ */
+#ifndef ID5100_DSP_VOCODER_H
+#define ID5100_DSP_VOCODER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "core/vocoder.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * The D-STAR vocoder on the DSP: AMBE 3600x2400, frames of 9 bytes in the
+ * D-STAR voice field's byte order (the same as dstar_vocoder_ambe's), both
+ * directions. init() fails with -ENODEV without the id5100-dsp firmware,
+ * -ENOTSUP before its vocoder, and -ENOENT when its overlay is not loaded.
+ */
+extern const struct vocoder_ops dsp_vocoder_ambe;
+
+/**
+ * Ask for the vocoder's status (OP_VOC_STATUS).
+ *
+ * @param vst: VST_LEN bytes, filled in.
+ * @return VST_LEN; -ENODEV without the id5100-dsp firmware, -ENOTSUP
+ * without its vocoder, -EIO if the link stayed busy, -ETIMEDOUT.
+ */
+int dspVoc_status(uint8_t *vst);
+
+/**
+ * Set the codec up (OP_VOC_CFG): resets both directions.
+ *
+ * @param codec: VOC_CODEC_*.
+ * @param flags: VOC_CF_*.
+ * @param vst: VST_LEN bytes for the status it answers with, or NULL.
+ * @return 0; -EINVAL if the DSP refused it (NAK), and as dspVoc_status().
+ */
+int dspVoc_config(uint8_t codec, uint8_t flags, uint8_t *vst);
+
+/**
+ * Encode 20 ms: two OP_VOC_ENC halves, one OP_VOC_BITS back.
+ *
+ * @param pcm: 160 samples at 8 kHz.
+ * @param frame: room for 9 bytes.
+ * @param len: set to the frame's length (9, or 6 with VOC_CF_RAW).
+ * @return 0, or as dspVoc_config().
+ */
+int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len);
+
+/**
+ * Decode 20 ms: one OP_VOC_DEC, two OP_VOC_PCM halves back.
+ *
+ * @param frame: the frame.
+ * @param len: its length, 9 (6 with VOC_CF_RAW).
+ * @param pcm: 160 samples at 8 kHz, filled in.
+ * @return 0, or as dspVoc_config().
+ */
+int dspVoc_decode(const uint8_t *frame, uint8_t len, int16_t *pcm);
+
+/**
+ * Run the vocoder's self-test (OP_VOC_SELFTEST).
+ *
+ * @param frames: frames per test, 5 or more (0: the DSP's 25).
+ * @param buf: room for the report.
+ * @param size: VSLT_LEN for all of it.
+ * @return the report's length, or as dspVoc_status().
+ */
+int dspVoc_selftest(uint8_t frames, uint8_t *buf, uint8_t size);
+
+/**
+ * A vocoder reply (OP_VOC_STATUS..0x8F) from the link's receive interrupt.
+ *
+ * @param op: its opcode.
+ * @param p: its payload.
+ * @param n: the payload's length.
+ */
+void dspVoc_rxIsr(uint8_t op, const uint8_t *p, uint8_t n);
+
+/**
+ * A NAK of a vocoder command, from the link's receive interrupt.
+ *
+ * @param op: the command refused.
+ * @param reason: NAK_*.
+ */
+void dspVoc_nakIsr(uint8_t op, uint8_t reason);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ID5100_DSP_VOCODER_H */
