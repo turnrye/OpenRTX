@@ -5,6 +5,7 @@
  */
 
 #include "views/MessagesView.hpp"
+#include "base/UiFormat.hpp"
 #include "views/MessageDetailView.hpp"
 #include "views/MessageComposeView.hpp"
 #include "base/Event.hpp"
@@ -89,7 +90,9 @@ void MessagesView::rowAt(uint16_t index, ListItem &out) const
     const char *other = (msg->direction == MSG_DIR_TX) ? msg->recipient :
                                                          msg->sender;
     const char *mark = "";
-    if (msg->status == MSG_STATUS_FAILED)
+    if ((msg->status == MSG_STATUS_FAILED)
+        || (msg->status == MSG_STATUS_REJECTED)
+        || (msg->status == MSG_STATUS_UNACKED))
         mark = SYMBOL_WARNING " ";
     else if (msg->unread)
         mark = SYMBOL_ENVELOPE " ";
@@ -167,15 +170,16 @@ void MessagesView::restore()
 
 void MessagesView::onShow()
 {
-    reload(state.channel.mode);
+    reload(inboxMode(state.channel.mode));
 }
 
 void MessagesView::syncFromState(const state_t &s)
 {
     View::syncFromState(s);
 
-    if (digest(s.channel.mode) != shownDigest)
-        reload(s.channel.mode);
+    const uint8_t mode = inboxMode(s.channel.mode);
+    if (digest(mode) != shownDigest)
+        reload(mode);
 }
 
 NavIntent MessagesView::onEvent(const Event &e)

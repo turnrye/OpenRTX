@@ -5,6 +5,7 @@
  */
 
 #include "views/TunerView.hpp"
+#include "core/stations.h"
 #include "core/dstar_route.h"
 #include "style/Symbols.hpp"
 #include "widgets/Charsets.hpp"
@@ -706,6 +707,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         case OPMODE_DSTAR:
             t.mode = STR(dstar).str();
             break;
+        case OPMODE_APRS:
+            t.mode = STR(aprs).str();
+            break;
         default:
             t.mode = "--";
             break;
@@ -729,7 +733,7 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
             formatTone(showTx ? ch.fm.txTone : ch.fm.rxTone, t.detail,
                        sizeof(t.detail));
         }
-    } else {
+    } else if (ch.mode != OPMODE_APRS) {
         digitalDetail(s, rtx, ch, txing, t);
     }
 
@@ -743,6 +747,11 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
             idDstLabel(ch.mode, t.name, sizeof(t.name));
         else if (ch.mode == OPMODE_DSTAR)
             dstarDstLabel(t.name, sizeof(t.name));
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+        else if ((ch.mode == OPMODE_APRS) && (stations_count() > 0))
+            /* The station heard last */
+            sniprintf(t.name, sizeof(t.name), "%s", stations_get(0)->call);
+#endif
         else
             t.name[0] = '\0';
     } else {

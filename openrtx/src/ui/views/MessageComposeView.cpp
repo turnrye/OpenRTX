@@ -8,6 +8,7 @@
 #include "views/TextInputView.hpp"
 #include "base/Event.hpp"
 #include "views/UiMemory.hpp"
+#include "base/UiFormat.hpp"
 #include "core/state.h"
 #include "core/voicePrompts.h"
 #include "core/voicePromptUtils.h"
@@ -73,7 +74,7 @@ bool MessageComposeView::send()
 
     /* An empty To field goes on the air as the source's broadcast address,
      * never the display string. */
-    const uint8_t mode = state.channel.mode;
+    const uint8_t mode = inboxMode(state.channel.mode);
     const char *rcpt = (d->recipient[0] != '\0') ? d->recipient :
                                                    messages_broadcastAddr(mode);
     if (rcpt == nullptr) {
@@ -87,13 +88,22 @@ bool MessageComposeView::send()
     msg.body = d->body;
     msg.bodyLen = static_cast<uint16_t>(len);
     msg.mode = mode;
-    strncpy(msg.sender, state.settings.callsign, sizeof(msg.sender) - 1);
+#ifdef CONFIG_APRS
+    /* An APRS station is the callsign and its SSID */
+    if (mode == OPMODE_APRS)
+        aprsSettings_address(state.settings.callsign, state.aprs.ssid,
+                             msg.sender, sizeof(msg.sender));
+    else
+#endif
+        strncpy(msg.sender, state.settings.callsign, sizeof(msg.sender) - 1);
     strncpy(msg.recipient, rcpt, sizeof(msg.recipient) - 1);
 
     /* The entry records its own SENDING/SENT/FAILED status, so the form
      * closes whatever the immediate result: staying open on a transient
      * -EBUSY would only store a duplicate entry on each retry. */
-    messages_send(&msg);
+    /* Longer than the protocol carries in one message (APRS: 67
+     * characters): sent as several, cut between words */
+    messages_sendSplit(&msg);
     return true;
 }
 

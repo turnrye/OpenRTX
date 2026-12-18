@@ -102,6 +102,17 @@ static constexpr Builder BUILDERS[] = {
     { ViewId::Dstar, nullptr },
 #endif
     { ViewId::Heard, make<HeardView> },
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+    { ViewId::Aprs, make<AprsView> },
+    { ViewId::Stations, make<StationsView> },
+    { ViewId::StationDetail, make<StationDetailView> },
+    { ViewId::AprsSettings, make<AprsSettingsView> },
+#else
+    { ViewId::Aprs, nullptr },
+    { ViewId::Stations, nullptr },
+    { ViewId::StationDetail, nullptr },
+    { ViewId::AprsSettings, nullptr },
+#endif
 };
 
 /**

@@ -319,6 +319,10 @@ ui_src = ['openrtx/src/ui/app/ui_shim.cpp',
           'openrtx/src/ui/views/P25View.cpp',
           'openrtx/src/ui/views/DstarView.cpp',
           'openrtx/src/ui/views/HeardView.cpp',
+          'openrtx/src/ui/views/AprsView.cpp',
+          'openrtx/src/ui/views/AprsSettingsView.cpp',
+          'openrtx/src/ui/views/StationsView.cpp',
+          'openrtx/src/ui/views/StationDetailView.cpp',
           'openrtx/src/ui/views/TxTarget.cpp',
           'openrtx/src/ui/views/GpsSettingsView.cpp',
           'openrtx/src/ui/views/DefaultsView.cpp',
@@ -2158,7 +2162,7 @@ heard_test = executable('heard_test',
 ui_head_screens_def = ['-UCONFIG_GFX_BAND_ROWS', '-UCONFIG_PIX_FMT_RGB565', '-DCONFIG_PIX_FMT_BW',
                                        '-UCONFIG_SCREEN_WIDTH', '-DCONFIG_SCREEN_WIDTH=320',
                                        '-UCONFIG_SCREEN_HEIGHT', '-DCONFIG_SCREEN_HEIGHT=128',
-                                       '-DCONFIG_UI_TUNERS=2']
+                                       '-DCONFIG_UI_TUNERS=2', '-DCONFIG_MESSAGES']
 ui_head_screens_src = ['tests/unit/ui_head_screens.cpp']
 foreach f : unit_test_full_src
   if f != 'platform/drivers/display/display_libSDL.c'

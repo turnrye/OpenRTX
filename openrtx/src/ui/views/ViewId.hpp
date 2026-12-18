@@ -50,6 +50,10 @@ enum class ViewId : uint8_t {
     P25,             ///< Settings > P25
     Dstar,           ///< Settings > D-STAR
     Heard,           ///< Last Heard
+    Aprs,            ///< The APRS station
+    Stations,        ///< The APRS stations heard
+    StationDetail,   ///< One APRS station
+    AprsSettings,    ///< Settings > APRS
     Count,           ///< Number of screens
 };
 

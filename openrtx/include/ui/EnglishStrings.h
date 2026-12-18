@@ -320,5 +320,59 @@ const stringsTable_t englishStrings =
     .unlink            = N_("Unlink"),
     // i18n: D-STAR UR command: the echo test, the repeater plays us back
     .echo              = N_("Echo"),
+    // i18n: the APRS mode and its menu entry, as the protocol is called; usually kept as is
+    .aprs              = N_("APRS"),
+    // i18n: APRS: menu entry and title, the stations heard, newest first
+    .stations          = N_("Stations"),
+    // i18n: APRS: the list of stations heard is empty
+    .noStations        = N_("No stations heard"),
+    // i18n: APRS: send our position now
+    .beaconNow         = N_("Beacon Now"),
+    // i18n: APRS settings row: how our position is sent
+    .beacon            = N_("Beacon"),
+    // i18n: APRS beacon: only when asked
+    .beaconManual      = N_("Manual"),
+    // i18n: APRS beacon: at a fixed interval; also the row of that interval
+    .beaconInterval    = N_("Interval"),
+    // i18n: APRS beacon: SmartBeaconing, more often while moving and turning
+    .beaconSmart       = N_("Smart"),
+    // i18n: APRS settings row: the number after our callsign, 0 to 15
+    .ssid              = N_("SSID"),
+    // i18n: APRS settings row: the map icon of our station
+    .symbol            = N_("Symbol"),
+    // i18n: APRS settings row: the text sent with our position
+    .comment           = N_("Comment"),
+    // i18n: APRS settings row: the digipeaters that relay us, e.g. WIDE1-1,WIDE2-1
+    .path              = N_("Path"),
+    // i18n: APRS settings row: where our position comes from, GPS or fixed
+    .position          = N_("Position"),
+    // i18n: APRS settings row: a position typed in, latitude and longitude
+    .fixedPosition     = N_("Fixed"),
+    // i18n: APRS settings: put this tuner on the APRS frequency, in APRS mode
+    .tuneAprs          = N_("Tune to APRS"),
+    // i18n: APRS: no GPS fix and no fixed position to beacon
+    .noPosition        = N_("No position"),
+    // i18n: APRS: how long ago our position was sent
+    .lastBeacon        = N_("Last Beacon"),
+    // i18n: APRS: our position was never sent
+    .never             = N_("Never"),
+    // i18n: message status: the station acknowledged it
+    .delivered         = N_("Delivered"),
+    // i18n: message status: sent, no acknowledgement expected or yet
+    .sent              = N_("Sent"),
+    // i18n: message status: waiting to go out
+    .sending           = N_("Sending"),
+    // i18n: message status: sent several times, never acknowledged
+    .noAck             = N_("No ack"),
+    // i18n: message status: the station refused it
+    .rejected          = N_("Rejected"),
+    // i18n: message status: it could not be sent
+    .failed            = N_("Failed"),
+    // i18n: APRS station detail: how far it is from us
+    .distance          = N_("Distance"),
+    // i18n: APRS station detail: how long ago it was heard
+    .heardAgo          = N_("Heard"),
+    // i18n: APRS station detail and settings: a frequency, in MHz
+    .frequency         = N_("Frequency"),
 };
 #endif  // ENGLISHSTRINGS_H

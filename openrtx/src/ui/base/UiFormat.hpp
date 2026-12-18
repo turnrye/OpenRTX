@@ -95,7 +95,19 @@ static constexpr uint8_t MODES[] = {
 #ifdef CONFIG_DSTAR
     OPMODE_DSTAR,
 #endif
+#ifdef CONFIG_APRS
+    OPMODE_APRS,
+#endif
 };
+
+/**
+ * The mode the message inbox runs in for a tuner's mode: APRS while the
+ * other tuner receives APRS beside it (the data band), else the mode.
+ *
+ * @param mode: the selected tuner's mode, enum opmode.
+ * @return the inbox's mode.
+ */
+uint8_t inboxMode(uint8_t mode);
 
 /**
  * Tell whether the UI offers an operating mode: one it knows, which the

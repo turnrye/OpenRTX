@@ -5,6 +5,7 @@
  */
 
 #include "views/MessageDetailView.hpp"
+#include "base/UiFormat.hpp"
 #include "views/MessageComposeView.hpp"
 #include "base/Event.hpp"
 #include "views/UiMemory.hpp"
@@ -162,7 +163,35 @@ void MessageDetailView::refresh(const struct message *msg, size_t idx,
 {
     const char *rcpt = (msg->recipient[0] != '\0') ? msg->recipient :
                                                      STR(broadcast).str();
-    sniprintf(headerBuf, sizeof(headerBuf), "%s > %s", msg->sender, rcpt);
+    /* What became of a message sent: the acks of APRS tell */
+    const char *status = nullptr;
+    if (msg->direction == MSG_DIR_TX) {
+        switch (msg->status) {
+            case MSG_STATUS_SENDING:
+                status = STR(sending).str();
+                break;
+            case MSG_STATUS_SENT:
+                status = STR(sent).str();
+                break;
+            case MSG_STATUS_DELIVERED:
+                status = STR(delivered).str();
+                break;
+            case MSG_STATUS_REJECTED:
+                status = STR(rejected).str();
+                break;
+            case MSG_STATUS_UNACKED:
+                status = STR(noAck).str();
+                break;
+            default:
+                status = STR(failed).str();
+                break;
+        }
+    }
+    if (status != nullptr)
+        sniprintf(headerBuf, sizeof(headerBuf), "%s > %s  %s", msg->sender,
+                  rcpt, status);
+    else
+        sniprintf(headerBuf, sizeof(headerBuf), "%s > %s", msg->sender, rcpt);
     sniprintf(positionBuf, sizeof(positionBuf), "%u/%u",
               static_cast<unsigned>(idx + 1),
               static_cast<unsigned>(messages_count()));
@@ -196,10 +225,11 @@ void MessageDetailView::syncFromState(const state_t &s)
     }
 
     const size_t count = messages_count();
-    const bool reply = canReply(msg, s.channel.mode);
+    const bool reply = canReply(msg, inboxMode(s.channel.mode));
     if ((seq == shownSeq) && (idx == shownIdx) && (count == shownCount)
-        && (reply == shownReply))
+        && (reply == shownReply) && (msg->status == shownStatus))
         return;
+    shownStatus = msg->status;
 
     refresh(msg, idx, reply);
     shownSeq = seq;
@@ -229,7 +259,7 @@ NavIntent MessageDetailView::onEvent(const Event &e)
         return NavIntent::pop();
 
     if (!repeat && ((k & KEY_ENTER) != 0u)) {
-        if (canReply(msg, state.channel.mode)
+        if (canReply(msg, inboxMode(state.channel.mode))
             && MessageComposeView::open(msg->sender, true))
             return NavIntent::push(ViewId::MessageCompose);
         return NavIntent::none();

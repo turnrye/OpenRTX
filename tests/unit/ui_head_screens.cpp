@@ -22,11 +22,16 @@
 
 extern "C" {
 #include "core/graphics.h"
+#include "core/aprs_msg.h"
+#include "core/aprs_station.h"
 #include "core/heard.h"
+#include "core/messages.h"
+#include "core/stations.h"
 #include "core/settings.h"
 #include "core/state.h"
 #include "core/ui.h"
 #include "interfaces/cps_io.h"
+#include "interfaces/delays.h"
 #include "interfaces/display.h"
 #include "interfaces/keyboard.h"
 #include "rtx/rtx.h"
@@ -37,6 +42,10 @@ extern "C" {
 #include "base/UiFormat.hpp"
 #include "render/DrawCtx.hpp"
 #include "views/TunerView.hpp"
+#include "views/AprsSettingsView.hpp"
+#include "views/SettingsListView.hpp"
+#include "views/StationsView.hpp"
+#include "views/MessageDetailView.hpp"
 #include "views/UiMemory.hpp"
 
 using namespace ortxui;
@@ -210,7 +219,8 @@ TEST_CASE("Head: the mode cycle runs through every digital mode", "[ui][head]")
     REQUIRE(nextMode(OPMODE_M17) == OPMODE_DMR);
     REQUIRE(nextMode(OPMODE_DMR) == OPMODE_P25);
     REQUIRE(nextMode(OPMODE_P25) == OPMODE_DSTAR);
-    REQUIRE(nextMode(OPMODE_DSTAR) == OPMODE_FM);
+    REQUIRE(nextMode(OPMODE_DSTAR) == OPMODE_APRS);
+    REQUIRE(nextMode(OPMODE_APRS) == OPMODE_FM);
     REQUIRE(strcmp(modeLabel(OPMODE_DSTAR).str(), "D-STAR") == 0);
 }
 
@@ -454,4 +464,133 @@ TEST_CASE("Head: the macro menu's mode tile", "[ui][head]")
     paint(v);
     shot("macro_mode_p25");
     REQUIRE(inked() > 0);
+}
+
+/** Hear an APRS station: as the source files what a frame says. */
+static void hearStation(const char *call, int32_t lat, int32_t lon, char table,
+                        char code, const char *text, uint32_t ago)
+{
+    struct station *s =
+        stations_update(call, STATION_CARRIER_APRS,
+                        static_cast<uint32_t>(getTick() / 1000) - ago);
+    REQUIRE(s != nullptr);
+    s->latitude = lat;
+    s->longitude = lon;
+    s->symTable = table;
+    s->symCode = code;
+    s->valid = STATION_HAS_POSITION | STATION_HAS_SYMBOL;
+    strncpy(s->text, text, sizeof(s->text) - 1);
+}
+
+TEST_CASE("Head: the APRS station's screens", "[ui][head][aprs]")
+{
+    twoModes();
+    state.channel.mode = OPMODE_APRS;
+    state.channel.rx_frequency = 144390000;
+    state.aprs = aprsSettings_default;
+    state.aprs.beaconFixed = 1;
+    state.aprs.fixedLat = 35149000;
+    state.aprs.fixedLon = -90049000;
+    redraw();
+    shot("aprs_tuner");
+
+    stations_init();
+    hearStation("N5ABC", 35083333, -90000000, '/', '-', "home station", 300);
+    hearStation("KC5XYZ-9", 35166667, -89833333, '/', '>', "mobile", 20);
+    struct station *k = const_cast<struct station *>(stations_find("KC5XYZ-9"));
+    k->course = 90;
+    k->speed = 56;
+    k->valid |= STATION_HAS_VELOCITY;
+
+    /* The tuner card: APRS, and the station heard last */
+    redraw();
+    shot("aprs_tuner_heard");
+    TunerState a;
+    TunerView::describe(0, state, rtxStatus(), false, a);
+    REQUIRE(strcmp(a.mode, "APRS") == 0);
+    REQUIRE(strcmp(a.name, "KC5XYZ-9") == 0);
+
+    ViewSlot slot;
+    View *v = slot.build(ViewId::Stations);
+    paint(v);
+    shot("aprs_stations");
+    REQUIRE(inked() > 0);
+
+    char range[16];
+    REQUIRE(
+        formatStationRange(*stations_find("KC5XYZ-9"), range, sizeof(range)));
+    REQUIRE(strcmp(range, "19km 84") == 0);
+
+    /* The newest first: ENTER shows it */
+    press(v, KEY_ENTER);
+    v = slot.build(ViewId::StationDetail);
+    paint(v);
+    shot("aprs_station_detail");
+    REQUIRE(inked() > 0);
+
+    v = slot.build(ViewId::Aprs);
+    paint(v);
+    shot("aprs_hub");
+
+    v = slot.build(ViewId::AprsSettings);
+    paint(v);
+    shot("aprs_settings");
+
+    /* Tune to APRS: the selected tuner on the APRS frequency */
+    state.channel.mode = OPMODE_FM;
+    state.channel.rx_frequency = VHF;
+    for (int i = 0; i < 8; i++)
+        press(v, KEY_DOWN);
+    press(v, KEY_ENTER);
+    REQUIRE(state.channel.mode == OPMODE_APRS);
+    REQUIRE(state.channel.rx_frequency == 144390000);
+}
+
+TEST_CASE("Head: an APRS message sent, and delivered", "[ui][head][aprs]")
+{
+    twoModes();
+    state.channel.mode = OPMODE_APRS;
+    messages_init();
+    REQUIRE(messages_registerSource(&aprs_msg_ops) == 0);
+    messages_task(OPMODE_APRS);
+
+    struct message m;
+    memset(&m, 0, sizeof(m));
+    m.mode = OPMODE_APRS;
+    m.direction = MSG_DIR_TX;
+    m.status = MSG_STATUS_SENT;
+    strcpy(m.sender, "N0RYE-7");
+    strcpy(m.recipient, "KC5XYZ-9");
+    m.body = "Thanks, 73";
+    m.bodyLen = static_cast<uint16_t>(strlen(m.body));
+    const int32_t seq = messages_store(&m);
+    REQUIRE(seq > 0);
+    messages_setStatus(static_cast<uint32_t>(seq), MSG_STATUS_DELIVERED);
+
+    ViewSlot slot;
+    View *v = slot.build(ViewId::Messages);
+    paint(v);
+    shot("aprs_messages_sent");
+
+    MessageDetailView::open(static_cast<uint32_t>(seq));
+    v = slot.build(ViewId::MessageDetail);
+    v->restore();
+    paint(v);
+    shot("aprs_message_delivered");
+    REQUIRE(inked() > 0);
+    messages_terminate();
+}
+
+TEST_CASE("Head: a fixed position typed for APRS", "[ui][head][aprs]")
+{
+    int32_t lat, lon;
+    REQUIRE(parseAprsPosition("35.149,-90.049", &lat, &lon));
+    REQUIRE(lat == 35149000);
+    REQUIRE(lon == -90049000);
+    REQUIRE(parseAprsPosition(" -33.8688 , 151.2093 ", &lat, &lon));
+    REQUIRE(lat == -33868800);
+    REQUIRE(lon == 151209300);
+    REQUIRE_FALSE(parseAprsPosition("91,0", &lat, &lon));
+    REQUIRE_FALSE(parseAprsPosition("35.1", &lat, &lon));
+    REQUIRE_FALSE(parseAprsPosition("35.1,x", &lat, &lon));
 }

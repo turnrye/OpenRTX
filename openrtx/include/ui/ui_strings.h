@@ -231,6 +231,33 @@ typedef struct
     const char* nothingHeard;
     const char* unlink;
     const char* echo;
+    const char* aprs;
+    const char* stations;
+    const char* noStations;
+    const char* beaconNow;
+    const char* beacon;
+    const char* beaconManual;
+    const char* beaconInterval;
+    const char* beaconSmart;
+    const char* ssid;
+    const char* symbol;
+    const char* comment;
+    const char* path;
+    const char* position;
+    const char* fixedPosition;
+    const char* tuneAprs;
+    const char* noPosition;
+    const char* lastBeacon;
+    const char* never;
+    const char* delivered;
+    const char* sent;
+    const char* sending;
+    const char* noAck;
+    const char* rejected;
+    const char* failed;
+    const char* distance;
+    const char* heardAgo;
+    const char* frequency;
 }
 stringsTable_t;
 

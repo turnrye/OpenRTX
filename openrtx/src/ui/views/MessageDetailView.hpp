@@ -109,8 +109,9 @@ private:
     size_t shownIdx = SIZE_MAX; ///< Index the position label shows
     size_t shownCount = 0;      ///< Inbox size the position label shows
     bool shownReply = false;    ///< The Reply hint is shown
-    char headerBuf[2 * MSG_ADDR_MAX_LEN + 4] = {}; ///< Header text
-    char positionBuf[12] = {};                     ///< Position text
+    uint8_t shownStatus = 0xFF; ///< Status shown, of a message sent
+    char headerBuf[2 * MSG_ADDR_MAX_LEN + 16] = {}; ///< Header text
+    char positionBuf[12] = {};                      ///< Position text
 };
 
 } // namespace ortxui

@@ -42,6 +42,12 @@
 #include "views/MessagesView.hpp"
 #include "views/MessageDetailView.hpp"
 #include "views/MessageComposeView.hpp"
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+#include "views/AprsView.hpp"
+#include "views/AprsSettingsView.hpp"
+#include "views/StationsView.hpp"
+#include "views/StationDetailView.hpp"
+#endif
 
 namespace ortxui
 {
@@ -96,6 +102,12 @@ public:
         sizeof(MessagesView),
         sizeof(MessageDetailView),
         sizeof(MessageComposeView),
+#endif
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+        sizeof(AprsView),
+        sizeof(AprsSettingsView),
+        sizeof(StationsView),
+        sizeof(StationDetailView),
 #endif
     });
 

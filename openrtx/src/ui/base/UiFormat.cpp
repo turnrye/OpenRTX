@@ -5,6 +5,7 @@
  */
 
 #include "base/UiFormat.hpp"
+#include "core/aprs_station.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
 
@@ -78,6 +79,15 @@ uint32_t nextPower(uint32_t mw)
     return POWER_STEPS_MW[0];
 }
 
+uint8_t inboxMode(uint8_t mode)
+{
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+    return aprsStation_inboxMode(mode);
+#else
+    return mode;
+#endif
+}
+
 bool modeAvailable(uint8_t mode)
 {
     bool built = false;
@@ -142,6 +152,8 @@ UiText modeLabel(uint8_t mode)
             return STR(p25);
         case OPMODE_DSTAR:
             return STR(dstar);
+        case OPMODE_APRS:
+            return STR(aprs);
         default:
             return STR(fm);
     }

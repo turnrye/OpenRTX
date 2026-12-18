@@ -26,6 +26,9 @@ static constexpr MenuRow MAIN_MENU[] = {
 #ifdef CONFIG_MESSAGES
     { STR(messages), ViewId::Messages },
 #endif
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+    { STR(aprs), ViewId::Aprs },
+#endif
     { STR(settings), ViewId::SettingsMenu },
     { STR(info), ViewId::Info },
     { STR(about), ViewId::About },
@@ -52,6 +55,9 @@ static constexpr MenuRow SETTINGS_MENU[] = {
 #endif
 #ifdef CONFIG_DSTAR
     { STR(dstar), ViewId::Dstar },
+#endif
+#if defined(CONFIG_APRS) && defined(CONFIG_MESSAGES)
+    { STR(aprs), ViewId::AprsSettings },
 #endif
     { STR(fm), ViewId::Fm },
     { STR(accessibility), ViewId::Accessibility },
@@ -83,6 +89,16 @@ static bool rowShown(ViewId target)
             return modeAvailable(OPMODE_P25);
         case ViewId::Dstar:
             return modeAvailable(OPMODE_DSTAR);
+#ifdef CONFIG_APRS
+        case ViewId::Aprs:
+        case ViewId::AprsSettings:
+            return modeAvailable(OPMODE_APRS);
+#ifndef CONFIG_M17_SMS
+        /* APRS is the only source of messages here */
+        case ViewId::Messages:
+            return modeAvailable(OPMODE_APRS);
+#endif
+#endif
         default:
             return true;
     }
