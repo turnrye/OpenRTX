@@ -121,12 +121,17 @@ enum bandwidth {
 
 /**
  * \enum opmode Enumeration type defining the current rtx operating mode.
+ * The numbers are a file format, channel_t.mode in the codeplug; 7 and up
+ * are free, analog AM to take the first of them.
  */
 enum opmode {
-    OPMODE_NONE = 0, /**< No opMode selected */
-    OPMODE_FM = 1,   /**< Analog FM          */
-    OPMODE_DMR = 2,  /**< DMR                */
-    OPMODE_M17 = 3   /**< M17                */
+    OPMODE_NONE = 0,  /**< No opMode selected */
+    OPMODE_FM = 1,    /**< Analog FM          */
+    OPMODE_DMR = 2,   /**< DMR                */
+    OPMODE_M17 = 3,   /**< M17                */
+    OPMODE_P25 = 4,   /**< P25                */
+    OPMODE_DSTAR = 5, /**< D-STAR             */
+    OPMODE_TETRA = 6, /**< TETRA              */
 };
 
 /**
