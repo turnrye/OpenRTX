@@ -1146,6 +1146,14 @@ def m17_call_checks(console):
           after["enters"] == enters0 + 1
           and " on=1 " in console.cmd("dsp m17", 2.0))
 
+    # The PTT held from the console in M17: the encoder starts and stops,
+    # the main keeps running (it rebooted on the bench)
+    tx = console.cmd("dv txtest m17 600", 6.0)
+    note("main dv txtest m17: " + tx)
+    check("dv txtest in M17 keys or is refused, and the main runs on",
+          ("dv txtest mode 3 " in tx or "dv txtest ERR refused" in tx)
+          and "OpenRTX radio" not in tx
+          and "store ok" in console.cmd("eest"))
     check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
     check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
     dsp = console.cmd("dsp", 2.0)

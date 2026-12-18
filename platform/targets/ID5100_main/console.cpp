@@ -294,6 +294,9 @@ void txDiag()
  * power rules (amateur bands, Low), its header, voice from the mic route
  * (the mic's input as it is: no test tone) and its terminator. Then txd.
  */
+static void dspM17Cmd(const char *args);
+void phyCmd();
+
 void dvTxtest(const char *arg)
 {
     const uint8_t mode = rtx_getStatus()->opMode;
@@ -305,6 +308,16 @@ void dvTxtest(const char *arg)
     unsigned long ms = arg ? std::strtoul(arg, nullptr, 0) : 0;
     if ((ms == 0) || (ms > 3000))
         ms = 1000;
+
+    // P25 refuses a key-up without its own unit ID (OpMode_P25::refuseTx(),
+    // the talk reject tone): say so rather than key nothing
+    if ((mode == OPMODE_P25)
+        && ((rtx_getStatus()->p25SrcId == 0)
+            || (rtx_getStatus()->p25DstId == 0))) {
+        puts5("dv txtest ERR p25 ids (unit ID and talkgroup: set them in "
+              "Settings > P25)\r\n");
+        return;
+    }
 
     const long long start = getTick();
     if (rtx_holdPtt(start + static_cast<long long>(ms)) != 0) {
@@ -326,6 +339,12 @@ void dvTxtest(const char *arg)
                   mode, ms, keyed ? 1u : 0u);
     puts5(out);
     txDiag();
+    // What went to the DSP: the PHY's TX frames and refusals (P25, D-STAR),
+    // M17's symbols, the vocoder's route
+    if (mode == OPMODE_M17)
+        dspM17Cmd("");
+    else
+        phyCmd();
 }
 
 void status()
