@@ -998,6 +998,38 @@ def voice_checks(console):
         check("m17bits: the little-endian host's bits on the air, decoded back",
               "m17bits crc 3E29D66A type 01A5 lsf 1 gnss 1 streams 6/6 eos 1 lich 1"
               in bits)
+        check("m17bits: the same back from soft bits as the DSP sends them",
+              "m17bits soft lsf 1 streams 6/6" in bits)
+        m17_call_checks(console)
+
+
+def m17_call_checks(console):
+    """A call as the id5100-dsp firmware hands it over (OP_RX_SYMBOLS soft
+    symbols, from its make m17-voice-loop): LSF, 24 stream frames, EOT, fed
+    to the M17 receiver at the DSP's 40 ms pace, must reach the decoder."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
+                        "id5100_m17_call.txt")
+    call = [l for l in open(path).read().split("\n") if l]
+    check("dsp m17 fake: the M17 mode on a link with no DSP",
+          "fake on" in console.cmd("dsp m17 fake"))
+    check("mode m17", "mode set" in console.cmd("mode m17", 2.0))
+    for line in call:
+        console.cmd(line, 0.4)
+    go = console.cmd("J go", 6.0)
+    note("main J go: " + go)
+    check(f"J go: the {len(call)} frames handed over",
+          f"J played {len(call)} errors 0" in go)
+    m17 = console.cmd("dsp m17", 2.0)
+    note("main dsp m17: " + m17)
+    check("M17 call: LSF, 24 stream frames with LICH and payload, EOT",
+          "call frames=26 lsfs=1 streams=24 lich=24 ok=24 fn=23 " in m17)
+    check("M17 call: the voice reaches the Codec 2 decoder",
+          " audio=4 " in m17 and " voice=0 " not in m17)
+    check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
+    check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
+    dsp = console.cmd("dsp", 2.0)
+    note("main dsp: " + dsp)
+    check("M17 call over: the decoder stopped", " codec=0 " in dsp)
 
 
 # enum opmode bits (rtx.h) and what each main build runs
