@@ -267,7 +267,9 @@ static volatile bool phyRefused;   /* the DSP NAKed the mode */
 static uint8_t phyTxSeq;
 static long long phyTxEndAt; /* when the symbols sent are all on air, ms */
 static volatile uint16_t phyTxFrames, phyTxNaks;
+static uint16_t phyTxLevel;  /* dspHost_keyPhyLevel(), for the sink's start */
 #ifdef CONFIG_SYMBOL_MODEM
+static bool phyTxEntered;    /* the sink entered the PHY mode for its TX */
 static uint8_t phyTxMode, phyTxLevels;
 static uint16_t phyTxNakMark;
 #endif
@@ -1701,27 +1703,29 @@ int dspHost_keyM17Level(uint16_t level)
     return ret;
 }
 
+/** The TX level parameter of a PHY mode, 0 for none. */
+static uint8_t phyLevelParam(uint8_t mode)
+{
+    switch (mode) {
+        case MODE_DMR:
+            return PARAM_PHY_LEVEL_DMR;
+        case MODE_P25:
+            return PARAM_PHY_LEVEL_P25;
+        case MODE_DSTAR:
+            return PARAM_PHY_LEVEL_DSTAR;
+        default:
+            return 0;
+    }
+}
+
 int dspHost_keyPhyLevel(uint16_t level)
 {
-    uint8_t param;
-
     pthread_mutex_lock(&m17Mutex);
-    switch (phyOn ? phyRx.mode : 0) {
-        case MODE_DMR:
-            param = PARAM_PHY_LEVEL_DMR;
-            break;
-        case MODE_P25:
-            param = PARAM_PHY_LEVEL_P25;
-            break;
-        case MODE_DSTAR:
-            param = PARAM_PHY_LEVEL_DSTAR;
-            break;
-        default:
-            pthread_mutex_unlock(&m17Mutex);
-            return -ENODEV;
-    }
-
-    const int ret = setParam(param, (level > 32767u) ? 32767u : level);
+    /* Kept for the sink's start: the mode's receiver may have stopped for
+     * the key-up, the DSP left its PHY mode, and the sink enters it again */
+    phyTxLevel = (level > 32767u) ? 32767u : level;
+    const uint8_t param = phyLevelParam(phyOn ? phyRx.mode : 0);
+    const int ret = (param != 0) ? setParam(param, phyTxLevel) : 0;
     pthread_mutex_unlock(&m17Mutex);
     return ret;
 }
@@ -1985,7 +1989,20 @@ static int phySinkStart(void *priv, struct symbolFormat *format)
     const uint8_t mode = dspPhy_modeOf(format);
     if (mode == 0)
         return -ENOTSUP;
-    if (!phyOn || (phyRx.mode != mode) || phyRefused)
+    /* The receiver stops for a key-up (its source's stop leaves the PHY
+     * mode, MODE_IDLE): the transmission enters the mode itself, with the
+     * level the key-up asked for, and leaves it again at its stop */
+    pthread_mutex_lock(&m17Mutex);
+    if ((!phyOn || (phyRx.mode != mode)) && phyAvailable() && !borrowed) {
+        if (phyEnter(mode) == 0) {
+            phyTxEntered = true;
+            if ((phyTxLevel != 0) && (phyLevelParam(mode) != 0))
+                (void)setParam(phyLevelParam(mode), phyTxLevel);
+        }
+    }
+    const bool ready = phyOn && (phyRx.mode == mode) && !phyRefused;
+    pthread_mutex_unlock(&m17Mutex);
+    if (!ready)
         return -ENODEV;
 
     phyTxMode = mode;
@@ -2044,7 +2061,19 @@ static void phySinkDrain(void *priv)
 
 static void phySinkStop(void *priv)
 {
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
     (void)priv;
+    /* Entered for the transmission alone: idle again, as the receiver's
+     * stop had left it, unless the receiver wants the mode back already */
+    pthread_mutex_lock(&m17Mutex);
+    if (phyTxEntered && (phyWanted == 0) && phyOn) {
+        phyOn = false;
+        dspPhy_rxReset(&phyRx, 0, 0);
+        sendWait(idle, sizeof(idle));
+    }
+    phyTxEntered = false;
+    pthread_mutex_unlock(&m17Mutex);
 }
 
 static const struct symbol_sink_ops phySink = {
