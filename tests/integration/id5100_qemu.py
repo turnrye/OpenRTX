@@ -50,6 +50,7 @@ Checked, in OUT/report.txt:
     keys at Low with the High power asked; the ceiling unkeys a calibration
     carrier; a console byte stops a table. A receive-only main refuses to key and
     never sends the SUB TX mode. Both stream the discriminator (fsk rx).
+    The DSP path (fsk dload / dgo / drx) refuses with no DSP and keys nothing.
     MAIN_TX=1/0 says which main this is; unset, the main's answer to fsk cal is
     taken.
 QEMU does not model software standby: the main waits in WAIT for the key's IRQ0.
@@ -1328,6 +1329,35 @@ def fsk_checks(console):
     fsk_stream_check(console, "fsk, TX main")
 
 
+def fsk_dsp_checks(console):
+    """The DSP path of the FSK engine (fsk d...) with no DSP: every command
+    that needs one refuses, nothing keys; the unit id and the DSP gain."""
+    tx = os.environ.get("MAIN_TX") == "1"
+    uid = console.cmd("fsk id", wait=0.5)
+    check("fsk: fsk id gives the unit id (the factory calibration's CRC-32)",
+          re.search(r"fsk id [0-9A-F]{8} cal (factory|default)", uid) is not None)
+    par = console.cmd("fsk par a h 61", wait=0.5) + console.cmd("fsk par a v 40", wait=0.5)
+    check("fsk: fsk par takes the DSP gain (h) and the DV reg 6 (v)",
+          " h 61 v 40" in par)
+    console.cmd("fsk par a v -1", wait=0.5)
+    n0 = len(sub_frames())
+    out = {c: console.cmd(c, wait=0.8) for c in (
+        "fsk dsp", "fsk dload t 500000 0 4", "fsk dsym 0123", "fsk dlev 0 1000 -1000",
+        "fsk dgo 144175000 0", "fsk drx a", "fsk drel")}
+    note("fsk dsp path without a DSP: " + "; ".join(v.strip() for v in out.values()))
+    check("fsk: with no DSP, fsk dsp / dload / drx answer nodsp",
+          all("fsk ERR nodsp" in out[c] for c in ("fsk dsp", "fsk dload t 500000 0 4",
+                                                    "fsk drx a")))
+    check("fsk: fsk dsym and fsk dgo refuse without a loaded DSP table",
+          "fsk ERR incomplete" in out["fsk dsym 0123"]
+          and ("fsk ERR incomplete" if tx else "fsk ERR notx") in out["fsk dgo 144175000 0"])
+    check("fsk: fsk dlev takes the levels, fsk drel answers",
+          "fsk dlev ok 3" in out["fsk dlev 0 1000 -1000"] and "fsk drel ok" in out["fsk drel"])
+    time.sleep(0.5)
+    check("fsk: the DSP path keyed nothing", not keyed_spans(sub_frames()[n0:]))
+    console.cmd("fsk par a h 0", wait=0.5)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
@@ -1348,6 +1378,7 @@ def main():
         eeprom = storage_checks(run, console, gdb, stock)
         try:
             fsk_checks(console)
+            fsk_dsp_checks(console)
         except Exception as e:
             check(f"fsk checks ran to the end ({e})", False)
     except Exception as e:
