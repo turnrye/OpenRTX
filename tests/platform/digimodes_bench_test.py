@@ -144,6 +144,71 @@ class DryRun(unittest.TestCase):
             self.assertEqual(CalStore("id5100-11111111", path).band("a")["k_mhz"], -5000)
 
 
+class BenchFixes(unittest.TestCase):
+    """What the second and third bench runs (2026-12-18) found."""
+
+    def test_rx_captures_consecutive_periods(self):
+        """A 9 s analysis per period: every 15 s period is still captured
+        (it took every other one, and --every 2 transmissions fell between)."""
+        import time as real_time
+        now = [1000.2]
+        saved = (hrf.time, hrf.dm.utc_next_start, hrf.dm.HackrfStream, hrf.analyze_wsjt)
+        hrf.time = types.SimpleNamespace(
+            time=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s),
+            gmtime=real_time.gmtime, strftime=real_time.strftime)
+        hrf.dm.utc_next_start = lambda p, s, lead: (int((now[0] + lead) // p) + 1) * p + s
+
+        class Stream:
+            def __init__(self, *a):
+                pass
+
+            def window(self, a, b):
+                return np.zeros(10, dtype=np.complex64)
+
+            def clip_fraction(self):
+                return 0.0
+
+            def close(self):
+                pass
+        tags = []
+
+        def slow(bb, fs, args, out, tag, *a):
+            tags.append(int(tag[-2:]) + 60 * int(tag[-4:-2]))
+            now[0] += 9.0
+            return {"tag": tag}
+        hrf.dm.HackrfStream, hrf.analyze_wsjt = Stream, slow
+        try:
+            with tempfile.TemporaryDirectory() as d, \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                hrf.cmd_rx(types.SimpleNamespace(
+                    mode="ft8", dial=144173481, periods=4, lna=0, vga=4, ppm=0.0, out=d,
+                    expect="CQ K1ABC FN42", save_iq=False, ramp=None, audio=None,
+                    repeat_table=None))
+        finally:
+            hrf.time, hrf.dm.utc_next_start, hrf.dm.HackrfStream, hrf.analyze_wsjt = saved
+        self.assertEqual(np.diff(tags).tolist(), [15, 15, 15])
+
+    def test_psk31_loads_with_the_ramp_inside_a_symbol(self):
+        """The main refuses ramp > period (fsk ERR inval, bench step 3)."""
+        clock = SimClock()
+        con = SimConsole(clock)
+        radio = Id5100("sim", ser=con)
+        radio.dsp_upload(dm.make_table("psk31", "TEST", preamble=12, postamble=6))
+        w = next(c for c in con.commands if c.startswith("fsk dload")).split()
+        self.assertLessEqual(int(w[4]), int(w[3]))
+
+    def test_a_slow_refc_does_not_block_the_dsp_modes(self):
+        """Band B's REFC with a 10 s pole: graded INFO, E2 GO on the DSP."""
+        u = sim.SimUnit(k_hz={"a": 14.4, "b": 188.0}, refc_fast={"a": 0.07, "b": 0.23},
+                        refc_tau_s={"a": 0.334, "b": 10.0}, dsp_tau_s=0.6)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out = DryRun().run_cal(432175000, os.path.join(d, "u.json"), unit=u)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("E2 GO", out)
+        self.assertIn("modes: INFO", out)
+
+
 class StreamCal(unittest.TestCase):
     """disc-cal on the DSP's stream: its jumps give the gain whether the
     stream is DC-coupled or AC-coupled (the PCM3008's ~3 Hz high-pass), and
