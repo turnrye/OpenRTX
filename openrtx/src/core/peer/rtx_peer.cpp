@@ -57,8 +57,15 @@ const rtxStatus_t *rtx_getStatus()
 
     // The call information the radio's operating mode keeps there
     struct peerCall call;
-    if (peer_getCall(&call))
+    if (peer_getCall(&call)) {
         peer_callToStatus(&call, &status);
+
+        // A P25 or D-STAR call being received has its header, in place of
+        // M17's LSF
+        if (((call.mode == OPMODE_P25) || (call.mode == OPMODE_DSTAR))
+            && ((call.flags & PEER_CALL_ACTIVE) != 0))
+            status.lsfOk = true;
+    }
 #ifdef CONFIG_M17_REFLECTOR
     status.reflLink = static_cast<uint8_t>(peer_value(PEER_REFL_STATE));
 #endif
