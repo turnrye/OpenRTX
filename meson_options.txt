@@ -8,7 +8,7 @@ option('id5100_tx', type : 'boolean', value : false, description : 'ID-5100 main
 option('id5100_m17', type : 'boolean', value : false, description : 'ID-5100 main unit: build the M17 mode on the id5100-dsp firmware (experimental: voice with id5100_voice, transmit with id5100_m17_tx)')
 option('id5100_voice', type : 'boolean', value : false, description : 'ID-5100 main unit: sampled voice through the DSP (voice prompts, and M17 voice with id5100_m17): Codec 2 on the main, its CPU clock at 98.304 MHz')
 option('id5100_m17_tx', type : 'boolean', value : false, description : 'ID-5100 main unit: M17 transmits, on the DV path, amateur bands, Low power (needs id5100_tx, id5100_m17 and id5100_voice)')
-option('id5100_digital', type : 'boolean', value : false, description : 'ID-5100 main unit: build P25 and D-STAR on the id5100-dsp firmware\'s physical layers (receive; transmit with id5100_digital_tx)')
+option('id5100_digital', type : 'boolean', value : false, description : 'ID-5100 main unit: build DMR, P25 and D-STAR on the id5100-dsp firmware\'s physical layers (receive; P25 and D-STAR transmit with id5100_digital_tx)')
 option('id5100_digital_tx', type : 'boolean', value : false, description : 'ID-5100 main unit: P25 and D-STAR transmit, on the DV path, amateur bands, Low power (needs id5100_digital, id5100_tx and id5100_voice)')
 option('id5100_vocoders', type : 'array', choices : ['imbe'], value : [], description : 'ID-5100 main unit: the vocoders of the digital modes the main runs (imbe: P25 on the main); without one a mode runs mute, its calls, IDs and data only')
 option('id5100_console_diag', type : 'boolean', value : false, description : 'ID-5100 main unit: build the [DATA] console diagnostic probe (never returns; not a radio)')

@@ -983,7 +983,7 @@ if get_option('id5100_m17')
   endif
 endif
 
-# P25 and D-STAR on the id5100-dsp firmware's physical layers: the DSP is
+# DMR, P25 and D-STAR on the id5100-dsp firmware's physical layers: the DSP is
 # the modes' symbol modem (dsp_phy.c), the frame layers run on the main.
 # Their voice needs a vocoder (id5100_vocoders); without one they run mute.
 # They transmit only with id5100_digital_tx, on M17's DV path.
@@ -991,10 +991,11 @@ id5100_digital = get_option('id5100_digital')
 if id5100_digital
   id5100_main_def += {'CONFIG_ID5100_DIGITAL': '', 'CONFIG_SYMBOL_MODEM': '',
                       'CONFIG_MODEM_SYMBOLS': '', 'CONFIG_MODEM_PATTERN': '',
-                      'CONFIG_P25': '', 'CONFIG_DSTAR': ''}
+                      'CONFIG_P25': '', 'CONFIG_DSTAR': '', 'CONFIG_DMR': ''}
   id5100_main_src += modem_src + fec_src + vocoder_src
   id5100_main_src += p25_src + p25_src_com + p25_modem_src
   id5100_main_src += dstar_src + dstar_modem_src + dstar_rtx_src
+  id5100_main_src += dmr_src + dmr_soft_src + dmr_symbols_src
   id5100_main_src += ['openrtx/src/core/rtttl.c',
                       'openrtx/src/core/tones.c',
                       'openrtx/src/core/call_session.c']
