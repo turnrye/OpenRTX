@@ -5,6 +5,7 @@
  */
 
 #include "views/TunerView.hpp"
+#include "core/dstar_route.h"
 #include "style/Symbols.hpp"
 #include "widgets/Charsets.hpp"
 #include "base/Event.hpp"
@@ -49,6 +50,15 @@ static constexpr char PLACEHOLDER = '-';
 
 /** How long an out-of-band entry stays flagged. */
 static constexpr long long INPUT_ERROR_MS = 1500;
+
+/** How long a P25 emergency call stays shown after it ended. */
+static constexpr long long EMERGENCY_SHOW_MS = 10000;
+
+/** Source of the last P25 emergency call, 0 for none. */
+static uint32_t emergencySrc;
+
+/** When it was last heard. */
+static long long emergencyAt;
 
 /**
  * Get the digit of a bare number key (KEY_0..KEY_9 are bits 0..9).
@@ -269,6 +279,297 @@ static void m17DstLabel(char *out, uint16_t sz)
         sniprintf(out, sz, "@%s", dst);
 }
 
+/**
+ * Compose the D-STAR destination label, "@" and the UR callsign.
+ *
+ * @param out: output buffer.
+ * @param sz: size of out.
+ */
+static void dstarDstLabel(char *out, uint16_t sz)
+{
+    sniprintf(out, sz, "@%s", state.settings.dstar_ur);
+}
+
+/**
+ * Compose the D-STAR transmission being received: "MY: message" once its
+ * text message came, "MY>UR" before.
+ *
+ * @param rs: rtx status.
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if no transmission with a header is being received.
+ */
+static bool dstarCallLabel(const rtxStatus_t *rs, char *out, uint16_t sz)
+{
+#ifdef CONFIG_DSTAR
+    if (!rs->lsfOk || (rs->dstarRxMy[0] == '\0'))
+        return false;
+
+    if (rs->dstarRxText[0] != '\0')
+        sniprintf(out, sz, "%s: %s", rs->dstarRxMy, rs->dstarRxText);
+    else
+        sniprintf(out, sz, "%s>%s", rs->dstarRxMy, rs->dstarRxUr);
+    return true;
+#else
+    (void)rs;
+    (void)out;
+    (void)sz;
+    return false;
+#endif
+}
+
+/**
+ * Compose the DMR or P25 destination label, "TG" or "ID" and its
+ * number.
+ *
+ * @param mode: OPMODE_DMR or OPMODE_P25.
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ */
+static void idDstLabel(uint8_t mode, char *out, uint16_t sz)
+{
+    const struct settings &st = state.settings;
+    bool individual = false;
+    uint32_t dst = st.p25_dstId;
+    if (mode == OPMODE_DMR) {
+        individual = (st.dmr_private_call != 0u);
+        dst = st.dmr_talkgroup;
+    }
+
+    sniprintf(out, sz, "%s%lu",
+              (individual ? STR(idShort) : STR(talkgroupShort)).str(),
+              static_cast<unsigned long>(dst));
+}
+
+/**
+ * Get the talker alias of the DMR call being received.
+ *
+ * @param rs: rtx status.
+ * @return the alias, complete or its known beginning, empty for none.
+ */
+static const char *dmrAlias(const rtxStatus_t *rs)
+{
+#ifdef CONFIG_DMR
+    return rs->dmrRxAlias;
+#else
+    (void)rs;
+    return "";
+#endif
+}
+
+/**
+ * Compose the addresses of the DMR or P25 call being received,
+ * "source>TG destination". A DMR station that sent its talker alias goes by
+ * it.
+ *
+ * @param mode: OPMODE_DMR or OPMODE_P25.
+ * @param rs: rtx status.
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if no call is being received.
+ */
+static bool callLabel(uint8_t mode, const rtxStatus_t *rs, char *out,
+                      uint16_t sz)
+{
+    const char *alias = "";
+    uint32_t src;
+    uint32_t dst;
+    bool group = true;
+
+    if (mode == OPMODE_DMR) {
+        if (rs->dmrLcValid == 0u)
+            return false;
+        src = rs->dmrRxSrcId;
+        dst = rs->dmrRxDstId;
+        group = (rs->dmrRxGroupCall != 0u);
+        alias = dmrAlias(rs);
+    } else if (mode == OPMODE_P25) {
+        if (!rs->lsfOk || (rs->P25_SrcId == 0u))
+            return false;
+        src = rs->P25_SrcId;
+        dst = rs->P25_DstId;
+        group = (rs->p25RxGroupCall != 0u);
+    } else {
+        return false;
+    }
+
+    char to[16];
+    sniprintf(to, sizeof(to), ">%s%lu", group ? STR(talkgroupShort).str() : "",
+              static_cast<unsigned long>(dst));
+
+    if (alias[0] == '\0') {
+        sniprintf(out, sz, "%lu%s", static_cast<unsigned long>(src), to);
+        return true;
+    }
+
+    /* The alias is cut short, between two characters, to leave room for the
+     * destination. */
+    const size_t room = sz - 1 - strlen(to);
+    size_t n = strnlen(alias, room);
+    if (n == room) {
+        while ((n > 0) && ((static_cast<uint8_t>(alias[n]) & 0xC0u) == 0x80u))
+            n--;
+    }
+
+    sniprintf(out, sz, "%.*s%s", static_cast<int>(n), alias, to);
+    return true;
+}
+
+/**
+ * Compose the notice of a P25 emergency call, which a subscriber shall
+ * indicate (TIA-102.BAAD-B 6.2.1.2): "EMRG source>TG destination" while it
+ * is received, then "EMRG source" for a while after it ended, unless
+ * another call is being received.
+ *
+ * @param rs: rtx status.
+ * @param out: output buffer.
+ * @param sz: output buffer size.
+ * @return false if there is none to show.
+ */
+static bool emergencyLabel(const rtxStatus_t *rs, char *out, uint16_t sz)
+{
+    char call[sizeof(TunerState::name)];
+
+    if (callLabel(OPMODE_P25, rs, call, sizeof(call))) {
+        /* A routine call being received shows as such. */
+        if (rs->p25RxEmergency == 0u)
+            return false;
+
+        emergencySrc = rs->P25_SrcId;
+        emergencyAt = getTick();
+        sniprintf(out, sz, "%s %s", STR(emergencyShort).str(), call);
+        return true;
+    }
+
+    if ((emergencySrc == 0u)
+        || ((getTick() - emergencyAt) >= EMERGENCY_SHOW_MS))
+        return false;
+
+    sniprintf(out, sz, "%s %lu", STR(emergencyShort).str(),
+              static_cast<unsigned long>(emergencySrc));
+    return true;
+}
+
+/**
+ * Put "EMRG" ahead of the channel line, for our P25 emergency state.
+ *
+ * @param name: channel line, rewritten in place.
+ * @param sz: its buffer size.
+ */
+static void prefixEmergency(char *name, uint16_t sz)
+{
+    char line[sizeof(TunerState::name)];
+    sniprintf(line, sizeof(line), "%s", name);
+    sniprintf(name, sz, "%s %s", STR(emergencyShort).str(), line);
+}
+
+/**
+ * Put the call being received in place of a tuner's channel line: the M17
+ * source, the DMR or P25 addresses, the D-STAR MY and UR or message.
+ *
+ * @param s: state snapshot.
+ * @param rtx: rtx status.
+ * @param mode: operating mode of the tuner.
+ * @param t: model, whose name is rewritten.
+ */
+static void callName(const state_t &s, const rtxStatus_t &rtx, uint8_t mode,
+                     TunerState &t)
+{
+    bool shown = false;
+
+    switch (mode) {
+        case OPMODE_M17:
+            if (t.receiving && rtx.lsfOk && (rtx.M17_src[0] != '\0')) {
+                sniprintf(t.name, sizeof(t.name), "%.*s",
+                          static_cast<int>(sizeof(rtx.M17_src)), rtx.M17_src);
+                shown = true;
+            }
+            break;
+        case OPMODE_DMR:
+            shown = callLabel(mode, &rtx, t.name, sizeof(t.name));
+            break;
+        case OPMODE_P25:
+            shown = callLabel(mode, &rtx, t.name, sizeof(t.name));
+            shown = emergencyLabel(&rtx, t.name, sizeof(t.name)) || shown;
+            break;
+        case OPMODE_DSTAR:
+            shown = dstarCallLabel(&rtx, t.name, sizeof(t.name));
+            break;
+        default:
+            break;
+    }
+
+    /* Our P25 emergency state shows ahead of the channel, but not of a
+     * call being received, which would read as an emergency call. */
+    if ((mode == OPMODE_P25) && !shown && (s.settings.p25_emergency != 0u)) {
+        char line[sizeof(t.name)];
+        sniprintf(line, sizeof(line), "%s", t.name);
+        sniprintf(t.name, sizeof(t.name), "%s %s", STR(emergencyShort).str(),
+                  line);
+    }
+}
+
+/**
+ * Describe what a digital mode works on: the DMR timeslot and colour code,
+ * the P25 NAC, the D-STAR route.
+ *
+ * @param s: state snapshot.
+ * @param rtx: rtx status.
+ * @param ch: channel of the tuner.
+ * @param txing: the radio transmits on it.
+ * @param t: model, whose detail is written.
+ */
+static void digitalDetail(const state_t &s, const rtxStatus_t &rtx,
+                          const channel_t &ch, bool txing, TunerState &t)
+{
+    const struct settings &st = s.settings;
+    const bool simplex = (ch.rx_frequency == ch.tx_frequency);
+
+    switch (ch.mode) {
+        case OPMODE_DMR:
+            /* The timeslot and colour code the radio works on; direct mode
+             * has no timeslot to keep. */
+            if (simplex) {
+                t.detailTag = STR(simplexShort).str();
+                sniprintf(t.detail, sizeof(t.detail), "%s%u",
+                          STR(colorCodeShort).str(),
+                          static_cast<unsigned>(st.dmr_colorcode));
+            } else {
+                t.detailTag = STR(timeslotShort).str();
+                sniprintf(t.detail, sizeof(t.detail), "%u %s%u",
+                          static_cast<unsigned>(st.dmr_timeslot + 1u),
+                          STR(colorCodeShort).str(),
+                          static_cast<unsigned>(st.dmr_colorcode));
+            }
+            break;
+        case OPMODE_P25:
+            /* An encrypted call being received, muted, shows its ALGID in
+             * place of the NAC. */
+            if (!txing && rtx.lsfOk && (rtx.p25RxEncrypted != 0u)) {
+                t.detailTag = STR(encryptedShort).str();
+                sniprintf(t.detail, sizeof(t.detail), "%02X",
+                          static_cast<unsigned>(rtx.p25RxAlgId));
+            } else {
+                t.detailTag = STR(NAC).str();
+                sniprintf(t.detail, sizeof(t.detail), "%03X",
+                          static_cast<unsigned>(st.p25_nac & 0xFFFu));
+            }
+            break;
+        case OPMODE_DSTAR:
+            /* Direct, or the module of the repeater reached. */
+            if (dstarRoute_isDirect(st.dstar_rpt1)) {
+                t.detailTag = STR(simplexShort).str();
+            } else {
+                t.detailTag = STR(repeaterShort).str();
+                sniprintf(t.detail, sizeof(t.detail), "%c",
+                          st.dstar_rpt1[DSTAR_CALL_SIZE - 2]);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
 bool TunerView::selectedLive()
 {
     return uiMemory.selectedTuner < LIVE_TUNERS;
@@ -388,6 +689,12 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         case OPMODE_M17:
             t.mode = SYMBOL_M17;
             break;
+        case OPMODE_P25:
+            t.mode = STR(p25).str();
+            break;
+        case OPMODE_DSTAR:
+            t.mode = STR(dstar).str();
+            break;
         default:
             t.mode = "--";
             break;
@@ -411,6 +718,8 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
             formatTone(showTx ? ch.fm.txTone : ch.fm.rxTone, t.detail,
                        sizeof(t.detail));
         }
+    } else {
+        digitalDetail(s, rtx, ch, txing, t);
     }
 
     /* The channel line: "VFO" or the memory index, and the channel name or
@@ -419,6 +728,10 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         sniprintf(t.index, sizeof(t.index), "%s", STR(VFO).str());
         if ((ch.mode == OPMODE_M17) && isSel)
             m17DstLabel(t.name, sizeof(t.name));
+        else if ((ch.mode == OPMODE_DMR) || (ch.mode == OPMODE_P25))
+            idDstLabel(ch.mode, t.name, sizeof(t.name));
+        else if (ch.mode == OPMODE_DSTAR)
+            dstarDstLabel(t.name, sizeof(t.name));
         else
             t.name[0] = '\0';
     } else {
@@ -432,11 +745,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         describeReflector(s, rtx, t);
 #endif
 
-    /* While an M17 station is heard, its callsign takes the name's place. */
-    if (isSel && (ch.mode == OPMODE_M17) && t.receiving && rtx.lsfOk
-        && (rtx.M17_src[0] != '\0'))
-        sniprintf(t.name, sizeof(t.name), "%.*s",
-                  static_cast<int>(sizeof(rtx.M17_src)), rtx.M17_src);
+    /* While a station is heard, who calls whom takes the name's place. */
+    if (isSel && !txing)
+        callName(s, rtx, ch.mode, t);
 }
 
 void TunerView::syncFromState(const state_t &s)
