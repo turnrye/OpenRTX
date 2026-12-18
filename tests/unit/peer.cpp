@@ -674,6 +674,131 @@ TEST_CASE("Peer values cross both ways", "[peer]")
     REQUIRE(got.year == 26);
 }
 
+TEST_CASE("Peer DMR, P25 and D-STAR settings cross", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    r.s1.settings.dmr_talkgroup = 3100;
+    r.s1.settings.dmr_timeslot = 0;
+    r.s1.settings.dmr_private_call = 1;
+    r.s1.settings.p25_nac = 0x1F7;
+    r.s1.settings.call_hang = 6;
+    strcpy(r.s1.settings.dstar_ur, "W4BS");
+    strcpy(r.s1.settings.dstar_rpt1, "W4BS   B");
+    r.run(300);
+
+    for (const state_t *s : { &r.rst, &r.s2 }) {
+        REQUIRE(s->settings.dmr_talkgroup == 3100);
+        REQUIRE(s->settings.dmr_timeslot == 0);
+        REQUIRE(s->settings.dmr_private_call == 1);
+        REQUIRE(s->settings.p25_nac == 0x1F7);
+        REQUIRE(s->settings.call_hang == 6);
+        REQUIRE(strcmp(s->settings.dstar_ur, "W4BS") == 0);
+        REQUIRE(strcmp(s->settings.dstar_rpt1, "W4BS   B") == 0);
+    }
+}
+
+TEST_CASE("Peer call heard reaches the UIs", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    struct callInfo got;
+    REQUIRE_FALSE(r.u1->call(got));
+
+    rtxStatus_t st;
+    memset(&st, 0, sizeof(st));
+    st.opMode = OPMODE_DMR;
+    st.dmrLcValid = 1;
+    st.dmrRxSrcId = 3112345;
+    st.dmrRxDstId = 91;
+    st.dmrRxGroupCall = 1;
+    st.dmrRxColorCode = 3;
+
+    struct callInfo call;
+    callInfo_fromStatus(&st, 1, &call);
+    r.radio->setCall(call);
+    r.run(300);
+
+    REQUIRE(r.u1->call(got));
+    REQUIRE(got.mode == OPMODE_DMR);
+    REQUIRE(got.receiver == 1);
+    REQUIRE(got.active == 1);
+    REQUIRE(got.srcId == 3112345);
+    REQUIRE(r.u2->call(got));
+
+    rtxStatus_t ui;
+    memset(&ui, 0xFF, sizeof(ui));
+    callInfo_toStatus(&got, &ui);
+    REQUIRE(ui.dmrRxSrcId == 3112345);
+    REQUIRE(ui.dmrRxDstId == 91);
+    REQUIRE(ui.dmrRxGroupCall == 1);
+    REQUIRE(ui.dmrRxColorCode == 3);
+    REQUIRE(ui.dmrLcValid == 1);
+    REQUIRE(ui.P25_SrcId == 0);
+    REQUIRE(ui.M17_src[0] == '\0');
+
+    /* The call ends: the UIs keep who it was, no longer active */
+    st.dmrLcValid = 0;
+    callInfo_fromStatus(&st, 1, &call);
+    r.radio->setCall(call);
+    r.run(300);
+    REQUIRE(r.u1->call(got));
+    REQUIRE(got.active == 0);
+    REQUIRE(got.srcId == 3112345);
+}
+
+TEST_CASE("Peer call fields of each mode round-trip", "[peer]")
+{
+    rtxStatus_t st;
+    rtxStatus_t back;
+    struct callInfo call;
+
+    memset(&st, 0, sizeof(st));
+    st.opMode = OPMODE_P25;
+    st.lsfOk = true;
+    st.P25_SrcId = 1234567;
+    st.P25_DstId = 65535;
+    st.p25RxNac = 0x293;
+    st.p25RxEmergency = 1;
+    callInfo_fromStatus(&st, 0, &call);
+    REQUIRE(call.mode == OPMODE_P25);
+    REQUIRE(call.code == 0x293);
+    memset(&back, 0, sizeof(back));
+    callInfo_toStatus(&call, &back);
+    REQUIRE(back.P25_SrcId == 1234567);
+    REQUIRE(back.P25_DstId == 65535);
+    REQUIRE(back.p25RxNac == 0x293);
+    REQUIRE(back.p25RxEmergency == 1);
+
+    memset(&st, 0, sizeof(st));
+    st.opMode = OPMODE_M17;
+    st.lsfOk = true;
+    strcpy(st.M17_src, "N0RYE");
+    strcpy(st.M17_dst, "ALL");
+    callInfo_fromStatus(&st, 0, &call);
+    REQUIRE(call.mode == OPMODE_M17);
+    memset(&back, 0, sizeof(back));
+    callInfo_toStatus(&call, &back);
+    REQUIRE(strcmp(back.M17_src, "N0RYE") == 0);
+    REQUIRE(strcmp(back.M17_dst, "ALL") == 0);
+
+    /* Nothing heard yet is no call */
+    memset(&st, 0, sizeof(st));
+    st.opMode = OPMODE_DMR;
+    callInfo_fromStatus(&st, 0, &call);
+    REQUIRE(call.mode == OPMODE_NONE);
+}
+
+TEST_CASE("Peer UI learns the modes the radio runs", "[peer]")
+{
+    Rig r;
+    REQUIRE(r.u1->radioModes() == 0);
+    r.run(500);
+    REQUIRE((r.u1->radioModes() & (1u << OPMODE_FM)) != 0);
+}
+
 TEST_CASE("Peer key events go to the front UI only", "[peer]")
 {
     Rig r;

@@ -32,6 +32,7 @@ message HelloAck {
     optional bool   remote_tx     = 4; // This link may key the transmitter
     optional bool   front         = 5; // This UI receives the radio's events
     optional uint32 origin        = 6; // How this UI's changes are marked
+    optional uint32 modes         = 7; // Bit n: operating mode n runs here
 }
 
 message Pong {
@@ -111,6 +112,29 @@ message Settings {
     optional bool   refl_enabled = 4;
     optional string refl_host    = 5;
     optional uint32 refl_module  = 6;
+    optional uint32 dmr_id           = 7;
+    optional uint32 dmr_talkgroup    = 8;
+    optional uint32 dmr_colorcode    = 9;
+    optional uint32 dmr_timeslot     = 10;
+    optional bool   dmr_rx_promisc   = 11;
+    optional bool   dmr_private_call = 12;
+    optional bool   dmr_alias_off    = 13;
+    optional uint32 p25_src_id       = 14;
+    optional uint32 p25_dst_id       = 15;
+    optional uint32 p25_nac          = 16;
+    optional bool   p25_dst_check    = 17;
+    optional bool   p25_emergency    = 18;
+    optional uint32 p25_mod          = 19;
+    optional uint32 tx_timeout       = 20;
+    optional uint32 p25_trunk        = 21;
+    optional uint32 call_hang        = 22;
+    optional bool   call_answer_off  = 23;
+    optional string dstar_suffix     = 24;
+    optional string dstar_ur         = 25;
+    optional string dstar_rpt1       = 26;
+    optional string dstar_rpt2       = 27;
+    optional string dstar_message    = 28;
+    optional bool   p25_net_time_off = 29;
 }
 
 enum StateKind {
@@ -162,6 +186,26 @@ message Time {
     optional uint32 year   = 7;
 }
 
+// The call being received, or the last one: who, to whom and through what
+message Call {
+    optional uint32 mode      = 1;  // Operating mode it is heard in
+    optional uint32 receiver  = 2;  // Receiver it is heard on
+    optional bool   active    = 3;  // Being received now
+    optional uint32 src_id    = 4;  // DMR or P25 source
+    optional uint32 dst_id    = 5;  // DMR or P25 destination
+    optional bool   group     = 6;  // To a talkgroup, not to one station
+    optional uint32 code      = 7;  // DMR colour code or P25 NAC
+    optional bool   encrypted = 8;
+    optional bool   emergency = 9;
+    optional uint32 alg_id    = 10; // P25 encryption algorithm
+    optional string src       = 11; // M17 source, D-STAR MY
+    optional string suffix    = 12; // D-STAR MY suffix
+    optional string dst       = 13; // M17 destination, D-STAR UR
+    optional string rpt1      = 14; // D-STAR RPT1, M17 traffic originator
+    optional string rpt2      = 15; // D-STAR RPT2, M17 reflector module
+    optional string text      = 16; // Talker alias, slow data or meta text
+}
+
 message Values {
     // Radio to UIs
     optional sint32 rssi       = 1;  // dBm
@@ -181,6 +225,7 @@ message Values {
     optional uint32 refl_state = 15;
     optional sint32 rssi_b     = 16; // CONFIG_DUAL_RX: the other receiver
     optional bool   squelch_b  = 17;
+    optional Call   call       = 18; // The call heard
     // UI to radio
     optional uint32 knob_vol   = 20; // A UI's controls, 0-255
     optional uint32 knob_vol_b = 21;

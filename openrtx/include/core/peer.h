@@ -9,6 +9,7 @@
 
 #include "hwconfig.h"
 #include "core/datetime.h"
+#include "core/call_info.h"
 #include "interfaces/chardev.h"
 #include <pthread.h>
 #include <stdbool.h>
@@ -197,6 +198,28 @@ int32_t peer_value(enum peerValue value);
  * @param v: its value.
  */
 void peer_setValue(enum peerValue value, int32_t v);
+
+/**
+ * Radio: publish the call a receiver hears. Sent if it changed.
+ *
+ * @param call: the call, OPMODE_NONE as its mode for none.
+ */
+void peer_setCall(const struct callInfo *call);
+
+/**
+ * UI: get the call the radio hears, as last received.
+ *
+ * @param call: filled with it, cleared if none arrived.
+ * @return true if the radio heard one since the link came up.
+ */
+bool peer_call(struct callInfo *call);
+
+/**
+ * UI: get the operating modes the radio runs.
+ *
+ * @return bit n set for mode n (enum opmode), 0 when the radio did not say.
+ */
+uint32_t peer_radioModes(void);
 
 /**
  * Get the time: on a UI, the radio's clock as last received.

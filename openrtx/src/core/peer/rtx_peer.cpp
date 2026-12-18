@@ -5,6 +5,7 @@
  */
 
 #include "core/peer.h"
+#include "core/state.h"
 #include "interfaces/delays.h"
 #include "rtx/rtx.h"
 #include <cerrno>
@@ -24,6 +25,7 @@ static constexpr rssi_t NO_RSSI = -127;
 
 static pthread_mutex_t *cfgMutex;
 static rtxStatus_t status;
+static uint8_t cfgMode; ///< Operating mode of the last configuration
 
 void rtx_init(pthread_mutex_t *m)
 {
@@ -31,6 +33,7 @@ void rtx_init(pthread_mutex_t *m)
     memset(&status, 0, sizeof(status));
     status.opMode = OPMODE_NONE;
     status.opStatus = OFF;
+    cfgMode = OPMODE_NONE;
 }
 
 void rtx_terminate()
@@ -46,6 +49,7 @@ void rtx_configure(const rtxStatus_t *cfg)
     uint8_t opStatus = status.opStatus;
     memcpy(&status, cfg, offsetof(rtxStatus_t, lsfOk));
     status.opStatus = opStatus;
+    cfgMode = cfg->opMode;
 
     pthread_mutex_unlock(cfgMutex);
 }
@@ -54,6 +58,20 @@ const rtxStatus_t *rtx_getStatus()
 {
     status.opStatus = static_cast<uint8_t>(peer_value(PEER_OP_STATUS));
     status.lsfOk = (peer_value(PEER_LSF_OK) != 0);
+
+    // The call the radio hears, if on the receiver this status stands for:
+    // P25 and D-STAR have a header in place of M17's LSF
+    struct callInfo call;
+    peer_call(&call);
+#ifdef CONFIG_DUAL_RX
+    if (call.receiver != state.selected)
+        call.mode = OPMODE_NONE;
+#endif
+    callInfo_toStatus(&call, &status);
+    // A call is heard in the mode the radio runs, whatever the UI asked
+    status.opMode = (call.mode != OPMODE_NONE) ? call.mode : cfgMode;
+    if ((call.mode == OPMODE_P25) || (call.mode == OPMODE_DSTAR))
+        status.lsfOk = call.active;
 #ifdef CONFIG_M17_REFLECTOR
     status.reflLink = static_cast<uint8_t>(peer_value(PEER_REFL_STATE));
 #endif

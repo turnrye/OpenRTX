@@ -10,6 +10,7 @@
 #include "interfaces/delays.h"
 #include "interfaces/platform.h"
 #include <cerrno>
+#include <cstring>
 #include <new>
 
 #if defined(CONFIG_PEER_RADIO)
@@ -126,6 +127,27 @@ void peer_setValue(enum peerValue value, int32_t v)
 {
     if (node != nullptr)
         node->setValue(value, v);
+}
+
+void peer_setCall(const struct callInfo *call)
+{
+    if (node != nullptr)
+        node->setCall(*call);
+}
+
+bool peer_call(struct callInfo *call)
+{
+    if (node == nullptr) {
+        memset(call, 0, sizeof(*call));
+        return false;
+    }
+
+    return node->call(*call);
+}
+
+uint32_t peer_radioModes()
+{
+    return (node != nullptr) ? node->radioModes() : 0;
 }
 
 bool peer_getTime(datetime_t *t)

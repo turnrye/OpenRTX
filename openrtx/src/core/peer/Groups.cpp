@@ -32,6 +32,13 @@ using namespace peer;
         copyString((msg).field, sizeof((msg).field), (src), sizeof(src)); \
     } while (0)
 
+/// Copy an optional field of a message into a bitfield, if it is there
+#define GET_BITS(msg, field, dst)                      \
+    do {                                               \
+        if ((msg).has_##field)                         \
+            (dst) = static_cast<uint8_t>((msg).field); \
+    } while (0)
+
 /// Copy an optional string field of a message into a char array
 #define GET_STR(msg, field, dst)                                              \
     do {                                                                      \
@@ -174,6 +181,29 @@ static void encodeSettings(const struct settings &s, Settings &m)
     SET_STR(m, refl_host, s.m17_refl_host);
     SET(m, refl_module, static_cast<uint8_t>(s.m17_refl_module));
 #endif
+    SET(m, dmr_id, s.dmr_id);
+    SET(m, dmr_talkgroup, s.dmr_talkgroup);
+    SET(m, dmr_colorcode, s.dmr_colorcode);
+    SET(m, dmr_timeslot, s.dmr_timeslot);
+    SET(m, dmr_rx_promisc, s.dmr_rx_promisc);
+    SET(m, dmr_private_call, s.dmr_private_call);
+    SET(m, dmr_alias_off, s.dmr_alias_off);
+    SET(m, p25_src_id, s.p25_srcId);
+    SET(m, p25_dst_id, s.p25_dstId);
+    SET(m, p25_nac, s.p25_nac);
+    SET(m, p25_dst_check, s.p25_dst_check);
+    SET(m, p25_emergency, s.p25_emergency);
+    SET(m, p25_mod, s.p25_mod);
+    SET(m, tx_timeout, s.tx_timeout);
+    SET(m, p25_trunk, s.p25_trunk);
+    SET(m, call_hang, s.call_hang);
+    SET(m, call_answer_off, s.call_answer_off);
+    SET_STR(m, dstar_suffix, s.dstar_suffix);
+    SET_STR(m, dstar_ur, s.dstar_ur);
+    SET_STR(m, dstar_rpt1, s.dstar_rpt1);
+    SET_STR(m, dstar_rpt2, s.dstar_rpt2);
+    SET_STR(m, dstar_message, s.dstar_message);
+    SET(m, p25_net_time_off, s.p25_net_time_off);
 }
 
 static void applyTuning(const Tuning &t, state_t &st)
@@ -290,6 +320,29 @@ static void applySettings(const Settings &m, struct settings &s)
     GET_STR(m, refl_host, s.m17_refl_host);
     GET(m, refl_module, s.m17_refl_module);
 #endif
+    GET(m, dmr_id, s.dmr_id);
+    GET(m, dmr_talkgroup, s.dmr_talkgroup);
+    GET_BITS(m, dmr_colorcode, s.dmr_colorcode);
+    GET_BITS(m, dmr_timeslot, s.dmr_timeslot);
+    GET_BITS(m, dmr_rx_promisc, s.dmr_rx_promisc);
+    GET_BITS(m, dmr_private_call, s.dmr_private_call);
+    GET_BITS(m, dmr_alias_off, s.dmr_alias_off);
+    GET(m, p25_src_id, s.p25_srcId);
+    GET(m, p25_dst_id, s.p25_dstId);
+    GET(m, p25_nac, s.p25_nac);
+    GET_BITS(m, p25_dst_check, s.p25_dst_check);
+    GET_BITS(m, p25_emergency, s.p25_emergency);
+    GET_BITS(m, p25_mod, s.p25_mod);
+    GET(m, tx_timeout, s.tx_timeout);
+    GET_BITS(m, p25_trunk, s.p25_trunk);
+    GET_BITS(m, call_hang, s.call_hang);
+    GET_BITS(m, call_answer_off, s.call_answer_off);
+    GET_STR(m, dstar_suffix, s.dstar_suffix);
+    GET_STR(m, dstar_ur, s.dstar_ur);
+    GET_STR(m, dstar_rpt1, s.dstar_rpt1);
+    GET_STR(m, dstar_rpt2, s.dstar_rpt2);
+    GET_STR(m, dstar_message, s.dstar_message);
+    GET_BITS(m, p25_net_time_off, s.p25_net_time_off);
 }
 
 void peer::groupEncode(const Group g, const state_t &st, GroupData &out)
