@@ -1046,14 +1046,14 @@ def voice_checks(console):
               in bits)
         check("m17bits: the same back from soft bits as the DSP sends them",
               "m17bits soft lsf 1 streams 6/6" in bits)
-        # The injected call needs the CPU of a voice-only build: with the
-        # digital modes (a vocoder build) QEMU's slower CPU, saturated by the
-        # decoder, starves the console (a700c860a as well). The speaker's
-        # steps are checked on c2play there.
-        if console.cmd("dsp voc") == "?":
+        # The injected call needs the CPU of a build without the digital
+        # modes: with them QEMU's slower CPU, saturated by the decoder,
+        # starves the console (a700c860a as well). The speaker's steps are
+        # checked on c2play there.
+        if main_modes(console) & (1 << OPMODE_P25) == 0:
             m17_call_checks(console)
         else:
-            note("vocoder build: the injected M17 call is not run in QEMU")
+            note("digital modes build: the injected M17 call is not run in QEMU")
 
 
 def af_state(dsp):
