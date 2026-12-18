@@ -2779,6 +2779,13 @@ id5100_dsp_update_test = executable('id5100_dsp_update_test',
                                                'platform/targets/ID5100_main/dsp_update.c'],
                                     kwargs  : unit_test_lean_opts)
 
+# The SUB CPU's update through Icom's loader and OpenRTX's RAM flasher,
+# against a model of both
+id5100_sub_update_test = executable('id5100_sub_update_test',
+                                    sources : ['tests/unit/id5100_sub_update.cpp',
+                                               'platform/targets/ID5100_main/sub_update.c'],
+                                    kwargs  : unit_test_lean_opts)
+
 # OpenRTX's M17 frames, the reference the big-endian main is checked against
 id5100_m17_bits_test = executable('id5100_m17_bits_test',
                                   sources : unit_test_src +
@@ -2852,6 +2859,7 @@ test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
 test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
 test('ID-5100 DSP Update Test', id5100_dsp_update_test)
+test('ID-5100 SUB Update Test', id5100_sub_update_test)
 test('ID-5100 Voice Test', id5100_voice_test)
 test('ID-5100 M17 Bits Test', id5100_m17_bits_test)
 test('ID-5100 Fan Test', id5100_fan_test)
