@@ -43,10 +43,17 @@ constexpr uint8_t P6_DA_DATA = 0x20;  // P65
 constexpr uint8_t P8_VOL_CK = 0x01;   // P80
 constexpr uint8_t P8_VOL_DATA = 0x02; // P81
 
-/** About half a microsecond: keeps every bus at or below 1 Mbit/s. */
+/** About half a microsecond: keeps every bus at or below 1 Mbit/s. Eight
+ *  iterations at stock's 49.152 MHz ICLK, sixteen at 98.304 MHz. */
+#ifdef CONFIG_ID5100_ICLK_X8
+constexpr int HALF_BIT_LOOPS = 16;
+#else
+constexpr int HALF_BIT_LOOPS = 8;
+#endif
+
 inline void halfBit()
 {
-    for (volatile int i = 0; i < 8; i++)
+    for (volatile int i = 0; i < HALF_BIT_LOOPS; i++)
         ;
 }
 
