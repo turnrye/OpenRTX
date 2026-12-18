@@ -343,8 +343,9 @@ def cal_unkey_safe(r):
 
 def run_refc(bench, centre, steps, dwell, step_d=None, step_hold=1.3):
     """One short key-up per step size d: REFC_SEQ (the drift cancels out of
-    a plain slope), then one step-response key-up: the centre 0.3 s, then
-    centre + step_d held `step_hold` s (the time constant). Each move is
+    a plain slope), then one step-response key-up: the centre 0.2 s, then
+    centre + step_d and centre - step_d, each held `step_hold` / 2 s (the
+    time constant; balanced, so a slow pole is left uncharged). Each move is
     stamped when sent and when answered: (t_send, name, value, t_reply).
     A key-up that ends under it (the ceiling) ends the run cleanly, with
     its cause in the result."""
@@ -352,7 +353,11 @@ def run_refc(bench, centre, steps, dwell, step_d=None, step_hold=1.3):
     keys, aborted = [], None
     plan = [(d, REFC_SEQ, dwell) for d in steps]
     if step_d:
-        plan.append((step_d, ("c", "p"), None))
+        # +d then -d for the same time: a slow pole's charge (band B's runs
+        # for tens of seconds) ends near zero, not under the next key-ups or
+        # the first transmission after the calibration (bench 2026-12-18:
+        # FT8 at 70 cm 12 s after a +40 hold drifted 10 Hz and failed)
+        plan.append((step_d, ("c", "p", "m", "c"), None))
     for d, seq, dw in plan:
         if centre + d > 255 or centre - d < 0:
             continue
@@ -371,7 +376,7 @@ def run_refc(bench, centre, steps, dwell, step_d=None, step_hold=1.3):
                     break
             marks.append((t_send, name, v, ck.now()))
             if dw is None:
-                ck.sleep(0.3 if name == "c" else step_hold)
+                ck.sleep((0.2 if i == 0 else 0.1) if name == "c" else step_hold / 2)
             else:
                 ck.sleep(dw)
         end = cal_unkey_safe(r)
@@ -427,7 +432,9 @@ def refc_samples(x, start, keys, centre, spans, rate=16000, avg_s=0.01):
         f0, _ = seg_freq(x, fs, start, on + 0.06, on + 0.16)
         if math.isnan(f0):
             continue
-        t, tr = wide_trace(x, fs, start, on + 0.05, off - 0.02, f0, 7000, rate)
+        # Past the key-up's own settling (about 100 ms on 70 cm, bench
+        # 2026-12-18: -420 Hz coming back)
+        t, tr = wide_trace(x, fs, start, on + 0.12, off - 0.02, f0, 7000, rate)
         k = max(1, int(avg_s * rate))
         n = len(tr) // k
         if n < 10:
@@ -519,6 +526,8 @@ def analyse_refc(x, start, keys, centre, settle_s=0.0, **_):
     r0, tau0, dl0, _, _ = best
     for tau in tau0 * np.linspace(0.8, 1.25, 19):
         for dl in dl0 + np.arange(-0.006, 0.0061, 0.001):
+            if v3 and dl < 0:
+                continue                 # a write cannot precede its command
             A, names, kp = refc_design(t, kk, keys, centre, ons, dl, tau)
             sol, *_ = np.linalg.lstsq(A, f * kp, rcond=None)
             r = float(np.sum((f * kp - A @ sol) ** 2))
@@ -641,8 +650,8 @@ def analyse_da(x, start, marks, centre_hz, reach_hz=3000.0):
 
 DSP_PLACEHOLDER_MHZ = 1000    # 1 Hz per DAC count while calibrating: the
                               # levels below are DAC counts x 1000
-DSP_STEP_S = 0.5
-DSP_LEAD_S = 0.3              # the table's 0 before +L
+DSP_STEP_S = 0.7              # each plateau: long enough for a 0.8 s coupling
+DSP_LEAD_S = 0.2              # the table's 0 before +L
 
 
 def run_dsp(bench, level, step_s=DSP_STEP_S):
@@ -657,8 +666,8 @@ def run_dsp(bench, level, step_s=DSP_STEP_S):
     lv = [0, level * 1000, -level * 1000]
     n = int(round(step_s / 0.1))
     lead = int(round(DSP_LEAD_S / 0.1))
-    steps = Table("dcal", [0] * lead + [1] * n + [2] * n + [0] * 3,
-                  [1] * (lead + 3 + 2 * n), 100000, 0,
+    steps = Table("dcal", [0] * lead + [1] * n + [2] * n + [0] * 2,
+                  [1] * (lead + 2 + 2 * n), 100000, 0,
                   levels_mhz=lv, unit_ns=100_000_000, path="fast")
     out = {"level": level, "step_s": step_s, "lead_s": DSP_LEAD_S}
     try:
@@ -681,6 +690,42 @@ def run_dsp(bench, level, step_s=DSP_STEP_S):
         r.dsp_release()
     ck.sleep(0.5)
     return out
+
+
+def two_pole_fit(t, tr, rate, edges):
+    """rest + A1 exp(-t/tau1) + A2 exp(-t/tau2) on the plateau after the
+    middle edge: the two time constants and the slow one's share, or None.
+    A single-pole pre-compensation leaves the slow pole's share of every
+    held tone drooping (or overshooting) at its own rate."""
+    if len(edges) < 3:
+        return None
+    a = np.searchsorted(t, edges[1]) + int(0.003 * rate)
+    b = np.searchsorted(t, edges[2]) - int(0.003 * rate)
+    seg = np.asarray(tr[a:b], dtype=float)
+    k = max(1, int(0.002 * rate))
+    seg = seg[:len(seg) // k * k].reshape(-1, k).mean(axis=1)
+    tt = np.arange(len(seg)) * k / rate
+    if len(seg) < 40:
+        return None
+    best = None
+    grid = np.logspace(-2.5, 1.3, 30)
+    for i, t1 in enumerate(grid):
+        for t2 in grid[i + 2:]:
+            B = np.column_stack([np.ones(len(tt)), np.exp(-tt / t1), np.exp(-tt / t2)])
+            sol, *_ = np.linalg.lstsq(B, seg, rcond=None)
+            r = float(np.sum((seg - B @ sol) ** 2))
+            if best is None or r < best[0]:
+                best = (r, t1, t2, sol)
+    one = decay_fit(seg, rate / k)
+    r1 = None
+    if one is not None:
+        rest, a1, tau = one
+        r1 = float(np.sum((seg - rest - a1 * np.exp(-tt / tau)) ** 2))
+    r, t1, t2, sol = best
+    share = abs(sol[2]) / (abs(sol[1]) + abs(sol[2])) if (sol[1] or sol[2]) else 0.0
+    return {"tau1_ms": round(t1 * 1000, 1), "tau2_ms": round(t2 * 1000, 1),
+            "slow_share": round(float(share), 3),
+            "better_than_one_pole": (r1 / r) if (r1 and r) else None}
 
 
 def analyse_dsp(x, start, run, level, centre_hz):
@@ -714,6 +759,10 @@ def analyse_dsp(x, start, run, level, centre_hz):
                 out["note"] = (f"edges disagree by {100 * e['spread']:.0f} % "
                                f"({', '.join(f'{v * 1000:.0f}' for v in e['edge_gains'])} "
                                "mHz/count)")
+            # Two poles? (the DV path drives the VCO through ~0.2 s and the
+            # reference through a slower node: on 70 cm X201's, the same that
+            # makes REFC slow.) The plateau after the -2L edge, the longest
+            out["two_pole"] = two_pole_fit(t, tr, 24000, e["edge_times"])
     sq = run.get("square")
     if sq:
         sp = span_of(spans, sq["t_go"], sq["t_go"] + sq["ms"] / 1000 + 0.5)
@@ -775,6 +824,11 @@ def load_session(path):
     return x, s["start"], runs, s["meta"]
 
 
+def modes_use_refc(refc):
+    """True when REFC can carry tones (fast and fine enough)."""
+    return refc["t90_ms"] <= 5 and abs(refc["hz_per_count"]) <= 7
+
+
 def modes_advice(refc, band):
     """What REFC's measured response means for the modes: which lever
     carries their tones (digimodes/cli.py's --lever auto does the same)."""
@@ -787,7 +841,10 @@ def modes_advice(refc, band):
     why = []
     if t90 > 5:
         why.append(f"REFC reaches {100 * refc['reached_after_ms'][160]:.0f} % of a step in "
-                   f"160 ms (FT8's symbol), 90 % only after {t90:.0f} ms")
+                   f"160 ms (FT8's symbol), 90 % only after "
+                   f"{t90:.0f} ms" if math.isfinite(t90) else
+                   f"REFC reaches {100 * refc['reached_after_ms'][160]:.0f} % of a step in "
+                   "160 ms (FT8's symbol), 90 % not within 10 s")
     if max(k, k_now) > 7:
         why.append(f"{max(k, k_now):.1f} Hz a count is coarser than FT8's 6.25 Hz tones")
     return ("; ".join(why) + ": REFC stays at its centre (the table's mean on the 5 kHz grid "
@@ -828,7 +885,9 @@ def analyse(x, start, runs, meta, args):
                                     f"per step {', '.join(f'{v:+.2f}' for _, v in refc['k_per_step'])}"
                                     f", spread {100 * spread:.0f} %), response: "
                                     f"{100 * refc['fast_fraction']:.0f} % at once, the rest with "
-                                    f"tau {refc['tau_ms']} ms, t90 {refc['t90_ms']} ms; write "
+                                    f"tau {refc['tau_ms']} ms, t90 "
+                                    f"{refc['t90_ms'] if math.isfinite(refc['t90_ms']) else '> 10000'}"
+                                    f" ms; write "
                                     f"{refc['write_delay_ms']} ms after the {refc['delay_from']}; "
                                     f"model residual {refc['residual_rms_hz']:.1f} Hz rms; drift "
                                     f"over each key-up {', '.join(f'{v:+.0f}' for v in refc['drift_over_keyup_hz'])}"
@@ -842,7 +901,13 @@ def analyse(x, start, runs, meta, args):
                               refc_t90_ms=refc["t90_ms"] if math.isfinite(refc["t90_ms"]) else 1e6,
                               refc_160ms=round(refc["reached_after_ms"][160], 3))
             result["modes"] = modes_advice(refc, band)
-            verdicts["modes"] = (None, result["modes"])
+            verdicts["modes"] = ("info", result["modes"])
+            if not modes_use_refc(refc) and "dsp" in runs and "skipped" not in runs["dsp"]:
+                # The modes keep REFC at its centre: its slow pole and an
+                # extrapolated static gain don't block them
+                verdicts["refc"] = ("info" if not ok else True, verdicts["refc"][1]
+                                    + ("" if ok else " (INFO: the modes keep REFC at its "
+                                       "centre and use the DSP lever)"))
         else:
             verdicts["refc"] = (False, "no REFC plateaus measured (no carrier heard?)")
     if len(x):
@@ -978,7 +1043,7 @@ def main(argv=None):
                 raise SystemExit(f"the console's {1000 * rtt:.0f} ms round trip leaves no time "
                                  "for the REFC values in a 2 s key-up")
             runs["refc"] = run_refc(bench, centre, steps, dwell, step_d=max(steps),
-                                    step_hold=min(1.3, args.max_key - 0.65 - rtt))
+                                    step_hold=min(1.3, args.max_key - 0.55 - 3 * rtt))
         if "da" in levers and args.da:
             runs["da"] = run_da(bench, args.da, min(0.4, (args.max_key - 0.5) / 3))
         if "dsp" in levers:
@@ -1019,8 +1084,8 @@ def report(meta, result, verdicts, store_vals, args):
                       **store_vals}, default=float))
     all_ok = True
     for name, (ok, text) in verdicts.items():
-        tag = "GO" if ok else ("INFO" if (ok is None and name == "modes") else
-                               "SKIP" if ok is None else "NO-GO")
+        tag = ("INFO" if ok == "info" else "GO" if ok is True else
+               "SKIP" if ok is None else "NO-GO")
         print(f"{name}: {tag}: {text}")
         all_ok &= ok is not False
     print("E2 GO" if all_ok else "E2 NO-GO")
