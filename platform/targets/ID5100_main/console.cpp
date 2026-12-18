@@ -1143,6 +1143,25 @@ static void dspM17Status()
                       st.fsk.underruns, st.fsk.rxDrops);
         puts5(out);
     }
+    // The longest main-loop pass and its parts since the last status, in
+    // PCM3008 frames (20.8 us)
+    if (st.hasLoop) {
+        std::snprintf(out, sizeof(out),
+                      "dsp st loop pass %u link %u audio %u voc %u uart %u\r\n",
+                      st.loop.pass, st.loop.link, st.loop.audio, st.loop.voc,
+                      st.loop.uart);
+        puts5(out);
+    }
+    // 0.8: which output underran (the split of ovr/udr), and how long we
+    // left the DSP's frames waiting (frames of 20.8 us) since the last status
+    if (st.hasDiag) {
+        std::snprintf(out, sizeof(out),
+                      "dsp st diag udr spk %u tx %u ovr disc %u sc1445 %u "
+                      "link high %u wait %u\r\n",
+                      st.diag.spkUnder, st.diag.txUnder, st.diag.discOver,
+                      st.diag.i2sOver, st.diag.linkHigh, st.diag.linkWait);
+        puts5(out);
+    }
 }
 
 /**

@@ -148,6 +148,25 @@ static void parseFsk(const struct section *s, struct dspStatusFsk *fsk)
     fsk->rxDrops = s16(s, ST_FSK_RX_DROPS);
 }
 
+static void parseLoop(const struct section *s, struct dspStatusLoop *loop)
+{
+    loop->pass = s16(s, ST_LOOP_PASS);
+    loop->link = s16(s, ST_LOOP_LINK);
+    loop->audio = s16(s, ST_LOOP_AUDIO);
+    loop->voc = s16(s, ST_LOOP_VOC);
+    loop->uart = s16(s, ST_LOOP_UART);
+}
+
+static void parseDiag(const struct section *s, struct dspStatusDiag *diag)
+{
+    diag->spkUnder = s16(s, ST_DIAG_SPK_UNDER);
+    diag->txUnder = s16(s, ST_DIAG_TX_UNDER);
+    diag->discOver = s16(s, ST_DIAG_DISC_OVER);
+    diag->i2sOver = s16(s, ST_DIAG_I2S_OVER);
+    diag->linkHigh = s16(s, ST_DIAG_LINK_HIGH);
+    diag->linkWait = s16(s, ST_DIAG_LINK_WAIT);
+}
+
 /* The sections from ST_SECTIONS on, each by its id; unknown ids skipped */
 static int parseSections(const uint8_t *payload, size_t len,
                          struct dspStatus *st)
@@ -175,6 +194,16 @@ static int parseSections(const uint8_t *payload, size_t len,
                 s.base = ST_FSK_SEC;
                 parseFsk(&s, &st->fsk);
                 st->hasFsk = true;
+                break;
+            case STS_LOOP:
+                s.base = ST_LOOP_SEC;
+                parseLoop(&s, &st->loop);
+                st->hasLoop = true;
+                break;
+            case STS_DIAG:
+                s.base = ST_DIAG_SEC;
+                parseDiag(&s, &st->diag);
+                st->hasDiag = true;
                 break;
             default:
                 break;

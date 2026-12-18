@@ -53,6 +53,29 @@ struct dspStatusVoc {
     uint8_t spkDrops;  ///< Decoded frames the player dropped, wraps
 };
 
+/** The main loop's longest passes and their parts since the last status,
+ *  in PCM3008 frames of 20.8 us (STS_LOOP, protocol 0.7). */
+struct dspStatusLoop {
+    uint16_t pass;  ///< Whole pass
+    uint16_t link;  ///< Its host-link commands
+    uint16_t audio; ///< The codec service
+    uint16_t voc;   ///< A vocoder step
+    uint16_t uart;  ///< The debug UART
+};
+
+/** Which output underran, and the MAIN's reading (STS_DIAG, 0.8). The
+ *  four counts are on the basis of overruns/underruns: since the mode was
+ *  set or restarted, self-tests left out; linkHigh and linkWait since the
+ *  last status. */
+struct dspStatusDiag {
+    uint16_t spkUnder; ///< Speaker (PCM3008) underruns
+    uint16_t txUnder;  ///< TX DAC (SC-1445) underruns
+    uint16_t discOver; ///< Discriminator input overruns
+    uint16_t i2sOver;  ///< SC-1445 input overruns
+    uint16_t linkHigh; ///< Most bytes queued for us (of 2048)
+    uint16_t linkWait; ///< Longest we left them untaken, PCM3008 frames
+};
+
 /** The FSK feature's section of an OP_STATUS (STS_FSK, protocol 0.7). */
 struct dspStatusFsk {
     uint32_t played;    ///< Symbols played, repeats included
@@ -75,8 +98,10 @@ struct dspStatus {
     uint32_t mcbspFrames;  ///< PCM3008 frames since boot
     uint32_t i2s2Frames;   ///< SC-1445 frames since boot
     uint16_t i2s2Hz;       ///< Measured SC-1445 frame rate
-    uint16_t overruns;     ///< Codec input overruns
-    uint16_t underruns;    ///< Codec output underruns
+    uint16_t overruns;     ///< Codec input overruns (0.8: since the mode
+                           ///< was entered, self-tests left out; before,
+                           ///< since boot and wrapping)
+    uint16_t underruns;    ///< Codec output underruns, the same basis
     uint16_t linkErrors;   ///< Bad frames the DSP received
     uint16_t capDrops;     ///< Capture frames not sent
     uint16_t linkDrops;    ///< Bytes lost to the DSP's full receive ring
@@ -106,9 +131,13 @@ struct dspStatus {
     bool hasPhy;           ///< An STS_PHY section came
     bool hasVoc;           ///< An STS_VOC section came
     bool hasFsk;           ///< An STS_FSK section came
+    bool hasLoop;          ///< An STS_LOOP section came
+    bool hasDiag;          ///< An STS_DIAG section came (0.8)
     struct dspStatusPhy phy;
     struct dspStatusVoc voc;
     struct dspStatusFsk fsk;
+    struct dspStatusLoop loop;
+    struct dspStatusDiag diag;
 };
 
 /** Samples in an 0x17 / 0x18 frame: 10 ms at 8 kHz. */

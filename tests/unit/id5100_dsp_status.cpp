@@ -163,18 +163,48 @@ TEST_CASE("ID-5100 DSP status: the 0.7 layout of protocol.md", "[id5100][dsp]")
     CHECK(st.fsk.rxDrops == 4);
 }
 
-TEST_CASE("ID-5100 DSP status: a later firmware's section is skipped",
+TEST_CASE("ID-5100 DSP status: the 0.8 loop and diagnostic sections",
           "[id5100][dsp]")
 {
-    // dsp-next-5 appends STS_LOOP (5), ten bytes, which this parser skips
+    STATIC_REQUIRE((STS_LOOP == 5) && (STS_AFSK == 6) && (STS_DIAG == 7));
+    STATIC_REQUIRE((ST_LOOP_SEC == 130) && (ST_LOOP_LEN == 10));
+    STATIC_REQUIRE((ST_AFSK_SEC == 142) && (ST_AFSK_LEN == 22));
+    STATIC_REQUIRE((ST_DIAG_SEC == 166) && (ST_DIAG_LEN == 12));
+    STATIC_REQUIRE(ST_LEN == 180);
+
+    // dsp-next-6: STS_LOOP, then STS_AFSK (which this parser skips), then
+    // STS_DIAG
     std::vector<uint8_t> p = status07();
+    p[1] = 8;
     p.insert(p.end(), { 5, 10, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0 });
+    p.push_back(6);
+    p.push_back(22);
+    p.insert(p.end(), 22, 0xEE);
+    p.insert(p.end(),
+             { 7, 12, 11, 0, 12, 0, 13, 0, 14, 0, 0x00, 0x08, 0x34, 0x12 });
+    REQUIRE(p.size() == ST_LEN);
     struct dspStatus st;
     REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
+    CHECK(st.minor == 8);
     REQUIRE(st.hasPhy);
     REQUIRE(st.hasVoc);
     REQUIRE(st.hasFsk);
     CHECK(st.fsk.rxDrops == 4);
+
+    REQUIRE(st.hasLoop);
+    CHECK(st.loop.pass == 1);
+    CHECK(st.loop.link == 2);
+    CHECK(st.loop.audio == 3);
+    CHECK(st.loop.voc == 4);
+    CHECK(st.loop.uart == 5);
+
+    REQUIRE(st.hasDiag);
+    CHECK(st.diag.spkUnder == 11);
+    CHECK(st.diag.txUnder == 12);
+    CHECK(st.diag.discOver == 13);
+    CHECK(st.diag.i2sOver == 14);
+    CHECK(st.diag.linkHigh == 2048);
+    CHECK(st.diag.linkWait == 0x1234);
 }
 
 TEST_CASE("ID-5100 DSP status: sections found by id and length",
