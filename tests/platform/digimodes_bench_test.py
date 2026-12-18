@@ -31,6 +31,7 @@ from digimodes import core as dm  # noqa: E402
 from digimodes import decoders  # noqa: E402
 from digimodes.calstore import CalStore  # noqa: E402
 from digimodes.radios.id5100 import Id5100  # noqa: E402
+from digimodes import sim  # noqa: E402
 from digimodes.sim import SimClock, SimConsole, SimUnit  # noqa: E402
 
 
@@ -40,10 +41,16 @@ def have(tool):
 
 class DryRun(unittest.TestCase):
 
-    def run_cal(self, freq, path):
+    def run_cal(self, freq, path, *extra, unit=None):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            rc = cal.main(["--dry-run", "--freq", str(freq), "--cal", path])
+        saved = sim.SimUnit
+        if unit is not None:
+            sim.SimUnit = lambda: unit
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                rc = cal.main(["--dry-run", "--freq", str(freq), "--cal", path, *extra])
+        finally:
+            sim.SimUnit = saved
         return rc, out.getvalue()
 
     def test_dry_run_recovers_the_levers(self):
@@ -55,15 +62,48 @@ class DryRun(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertIn("E2 GO", out)
                 b = CalStore(f"id5100-{u.unit.lower()}", path).band(band)
+                # REFC through a carrier warming 140 Hz while keyed: the
+                # first bench run's bias is gone
                 self.assertAlmostEqual(b["k_mhz"] / 1000, u.k_hz[band], delta=0.02 * abs(u.k_hz[band]))
                 self.assertAlmostEqual(b["dsp_mhz"] / 1000, u.dsp_hz, delta=0.05 * u.dsp_hz)
-                self.assertAlmostEqual(b["da_mhz"] / 1000, u.da_hz, delta=0.15 * u.da_hz)
+                self.assertAlmostEqual(b["da_mhz"] / 1000, u.da_hz, delta=0.05 * u.da_hz)
                 self.assertLess(abs(b["dsp_tau_ms"] - 1000 * u.dsp_tau_s), 0.25 * 1000 * u.dsp_tau_s)
             # Both bands in the one unit's file
             with open(path) as f:
                 data = json.load(f)
             self.assertEqual(set(data["bands"]), {"a", "b"})
             self.assertEqual(data["unit"], f"id5100-{u.unit.lower()}")
+
+    def test_either_sign_any_coupling(self):
+        """Negative REFC and DSP gains, a slow DV coupling, no warm-up; then a
+        positive DSP gain with a 4 ms coupling (the gain from the square)."""
+        cases = [sim.SimUnit(k_hz={"a": -4.87, "b": 13.0}, dsp_hz=-0.09, dsp_tau_s=0.9,
+                             warmup_hz=0.0),
+                 sim.SimUnit(dsp_hz=0.6, dsp_tau_s=0.004, warmup_hz=250.0, warmup_tau_s=0.8)]
+        for u in cases:
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "u.json")
+                rc, out = self.run_cal(144175000, path, unit=u)
+                self.assertEqual(rc, 0, out)
+                b = CalStore(f"id5100-{u.unit.lower()}", path).band("a")
+                self.assertAlmostEqual(b["k_mhz"] / 1000, u.k_hz["a"], delta=0.02 * abs(u.k_hz["a"]))
+                self.assertAlmostEqual(b["dsp_mhz"] / 1000, u.dsp_hz, delta=0.06 * abs(u.dsp_hz))
+
+    def test_save_and_reanalyse(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, keep = os.path.join(d, "u.json"), os.path.join(d, "run")
+            rc, first = self.run_cal(144175000, path, "--save-iq", keep)
+            self.assertEqual(rc, 0, first)
+            self.assertTrue(os.path.exists(os.path.join(keep, "iq.npy")))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                rc = cal.main(["--reanalyse", keep])
+            self.assertEqual(rc, 0, out.getvalue())
+            # The same verdicts from the kept capture
+            pick = [line for line in first.splitlines() if line.startswith(("refc:", "dsp:"))]
+            again = [line for line in out.getvalue().splitlines()
+                     if line.startswith(("refc:", "dsp:"))]
+            self.assertEqual(pick, again)
 
     def test_keyups_stay_short(self):
         clock = SimClock()
@@ -73,8 +113,8 @@ class DryRun(unittest.TestCase):
                                        clip_fraction=lambda: 0.0, close=lambda: None)
         bench = cal.Bench(radio, stream, clock, 144175000, 2.0)
         radio.check("fsk max 2")
-        cal.run_refc(bench, 117, [10, 20, 30, 40], 0.45)
-        cal.run_da(bench, 200, 0.6)
+        cal.run_refc(bench, 117, [10, 20, 30, 40], 0.16)
+        cal.run_da(bench, 200, 0.4)
         cal.run_dsp(bench, 4000)
         spans, on = [], None
         for t, what, _ in con.events:
