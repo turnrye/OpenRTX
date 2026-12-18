@@ -727,12 +727,20 @@ class System:
 def channel_names(gdb, tries=10):
     """Channel names in the head's record cache, once every one came: the
     view reads them a record at a time, and a request the head repeats
-    after its time-out takes seconds on a loaded host."""
-    for _ in range(tries):
+    after its time-out takes seconds on a loaded host. A settings write
+    just before bumps the store's generation and the head drops its cache,
+    maybe between two records of the list: halfway, the view is opened
+    again, which reads the list anew."""
+    for i in range(tries):
         out = gdb.run("print cache")
         names = [c["name"] for c in TEST_CODEPLUG if c["name"] in out]
         if len(names) == len(TEST_CODEPLUG):
             break
+        if i == tries // 2:
+            note(f"channel list incomplete ({names}): the view opened again")
+            while gdb.num("nav.depth") > 1:
+                gdb.key(KEY_ESC)
+            open_channels(gdb)
         gdb.wait_polls(40)
     return names
 
