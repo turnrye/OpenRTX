@@ -935,6 +935,14 @@ def voice_checks(console):
         # An M17 transmit build: never keyed without the DSP (or off-band)
         check("dsp m17 txtest without a DSP: not keyed",
               "refused" in tx or (" frames 0 " in tx and tx.endswith("-19")))
+    # This main is a big-endian CPU: OpenRTX's M17 frames must carry the bits a
+    # little-endian host encodes (tests/unit/id5100_m17_bits.cpp) and decode
+    bits = console.cmd("m17bits", 6.0)
+    note("main m17bits: " + bits)
+    if bits != "?":
+        check("m17bits: the little-endian host's bits on the air, decoded back",
+              "m17bits crc 3E29D66A type 01A5 lsf 1 gnss 1 streams 6/6 eos 1 lich 1"
+              in bits)
 
 
 def storage_checks(sys_, console, gdb, stock):
