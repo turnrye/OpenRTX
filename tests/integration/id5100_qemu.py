@@ -54,6 +54,8 @@ Checked, in OUT/report.txt:
     The DSP path (fsk dload / dgo / drx) refuses with no DSP and keys nothing.
     MAIN_TX=1/0 says which main this is; unset, the main's answer to fsk cal is
     taken.
+  - dmr dump (a main with the digital modes): nothing kept before on or after
+    off, with no call heard an empty dump while on, bad arguments refused;
   - the SUB link's bench tools (sub console command): pins show the SUB released and
     idle, hello reads the stand-in's version, a raw frame reaches the SUB and shows in
     the trace, raw refuses the loader entry and TX mode, sync sends the whole image
@@ -1384,6 +1386,19 @@ def digital_checks(console, gdb):
               f"phy want {phy} on 0 " in p and " avail 0 " in p)
         check(f"{name}: the head shows the mode the main set",
               head_mode(gdb, mode) == mode)
+
+    # dmr dump: nothing kept before on; no DMR call heard here (no DSP), so
+    # an empty dump; on and off; bad arguments refused
+    dump = [console.cmd(c) for c in ("dmr dump st", "dmr dump", "dmr dump on",
+                                     "dmr dump", "dmr dump off", "dmr dump",
+                                     "dmr dump x")]
+    note(f"main dmr dump without a call: {dump}")
+    check("dmr dump: off until on, an empty dump, off, bad arguments refused",
+          "DMRDUMP frames 0 call 0 kept 0" in dump[0]
+          and "DMRDUMP ERR off" in dump[1] and "DMRDUMP ON" in dump[2]
+          and "DMRDUMP 0 from 0" in dump[3] and "DMRDUMP END lost 0" in dump[3]
+          and "DMRDUMP OFF" in dump[4] and "DMRDUMP ERR off" in dump[5]
+          and "DMRDUMP ERR args" in dump[6])
 
     # Back to FM through CAT: the DSP's layer let go
     check("CAT ZM00 back to FM, silent", console.cmd("ZM00;") == "")
