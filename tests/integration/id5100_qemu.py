@@ -22,6 +22,8 @@ Checked, in OUT/report.txt:
     and leaves no session open;
   - the DSP's M17 self-test command: with no DSP it answers -ENODEV;
   - the DSP vocoder's commands: with no DSP they answer -ENODEV;
+  - M17's Codec 2: with no DSP to run it (codec 4), the main's own runs the
+    call (codec dsp fails, the decoder's stream on the speaker);
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -964,6 +966,10 @@ def dsp_update_checks(console):
     reply = console.cmd("dsp voc selftest", 4.0)
     note("main dsp voc selftest: " + reply)
     check("dsp voc selftest without a DSP: -ENODEV", "dsp voc selftest -19" in reply)
+    reply = console.cmd("dsp voc selftest c2", 4.0)
+    note("main dsp voc selftest c2: " + reply)
+    check("dsp voc selftest c2 (Codec 2, codec 4) without a DSP: -ENODEV",
+          "dsp voc selftest2 4 -19" in reply)
 
 
 def voice_checks(console):
@@ -1101,6 +1107,14 @@ def m17_call_checks(console):
     note("main J go: " + go)
     check(f"J go: the {len(call)} frames handed over",
           f"J played {len(call)} errors 0" in go)
+    # Codec 2 on the DSP (codec 4) is tried first; with no DSP it is
+    # refused and the main's own Codec 2 decodes, as the checks below see
+    dspc = console.cmd("dsp", 2.0)
+    m = re.search(r"codec dsp starts=(\d+) fails=(\d+) err=(-?\d+)", dspc)
+    note("main codec dsp: " + (m.group(0) if m else "missing"))
+    if m:
+        check("M17 call without a DSP: codec 4 refused, the main's Codec 2 runs",
+              m.group(1) == "0" and int(m.group(2)) >= 1)
     m17 = console.cmd("dsp m17", 2.0)
     note("main dsp m17: " + m17)
     check("M17 call: LSF, 24 stream frames with LICH and payload, EOT",
