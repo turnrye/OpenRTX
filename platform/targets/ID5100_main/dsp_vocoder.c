@@ -343,8 +343,11 @@ static int routeStart(uint8_t codec, uint8_t bytes, bool encode)
 {
     uint8_t vst[VST_LEN];
 
-    if (dspHost_ortxMinor() < ROUTE_PROTO_MINOR)
+    if (dspHost_ortxMinor() < ROUTE_PROTO_MINOR) {
+        diag.routeFails++;
+        diag.routeErr = -ENOTSUP;
         return -ENOTSUP; /* the MAIN carries the samples, as before */
+    }
 
     const uint8_t band = dspHost_rxBand();
     uint8_t flags = VOC_CF_MIC;
@@ -356,10 +359,14 @@ static int routeStart(uint8_t codec, uint8_t bytes, bool encode)
     if ((ret == 0) && ((vst[VST_FLAGS] & flags) != flags))
         ret = -ENOTSUP;
     if (ret < 0) {
+        diag.routeFails++;
+        diag.routeErr = (int8_t)ret;
         (void)dspVoc_config(codec, 0, NULL);
         return (ret == -ENOTSUP) ? ret : -EIO;
     }
 
+    diag.routes++;
+    diag.routeFlags = flags;
     routeCodec = codec;
     routeFlags = flags;
     routeBytes = bytes;
@@ -379,8 +386,12 @@ static int routePlay(const uint8_t *frame, uint8_t gainPercent)
         return -EPERM;
     p[0] = routeSeq++;
     memcpy(&p[1], frame, routeBytes);
-    return exchange(OP_VOC_DEC, p, (uint8_t)(1 + routeBytes), 0, 0, NULL, 0,
-                    NULL, 0);
+    const int ret = exchange(OP_VOC_DEC, p, (uint8_t)(1 + routeBytes), 0, 0,
+                             NULL, 0, NULL, 0);
+    diag.played++;
+    if (ret < 0)
+        diag.playFails++;
+    return ret;
 }
 
 static int routeRecord(uint8_t *frame)
@@ -395,8 +406,10 @@ static int routeRecord(uint8_t *frame)
         diag.badReplies++;
         ret = dspVoc_micFrame(buf, &len);
     }
-    if (ret == 0)
+    if (ret == 0) {
         memcpy(frame, buf, routeBytes);
+        diag.recorded++;
+    }
     return ret;
 }
 
@@ -405,6 +418,7 @@ static void routeStop(void)
     if (routeFlags & VOC_CF_SPEAKER)
         dspHost_vocSpeaker(false, 0);
     routeFlags = 0;
+    diag.routeFlags = 0;
     (void)dspVoc_config(routeCodec, 0, NULL);
 }
 

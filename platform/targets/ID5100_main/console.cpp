@@ -1359,6 +1359,31 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   d.badReplies, d.naks, d.timeouts, d.sendFails, d.lastOp,
                   d.lastLen);
     puts5(out);
+    // The routes on the DSP (0.7), and the codec thread's frames
+    std::snprintf(out, sizeof(out),
+                  "dsp voc route flags %02X starts %u fails %u err %d "
+                  "played %lu (fails %lu) recorded %lu\r\n",
+                  d.routeFlags, d.routes, d.routeFails, d.routeErr,
+                  static_cast<unsigned long>(d.played),
+                  static_cast<unsigned long>(d.playFails),
+                  static_cast<unsigned long>(d.recorded));
+    puts5(out);
+#ifdef CONFIG_ID5100_DIGITAL
+    struct vocoderStats vs;
+    vocoder_getStats(&vs);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc codec pushed %lu full %lu played %lu starts %lu "
+                  "exits %lu/%lu encoded %lu running %u\r\n",
+                  static_cast<unsigned long>(vs.pushed),
+                  static_cast<unsigned long>(vs.pushFull),
+                  static_cast<unsigned long>(vs.played),
+                  static_cast<unsigned long>(vs.starts),
+                  static_cast<unsigned long>(vs.exitPath),
+                  static_cast<unsigned long>(vs.exitBuffer),
+                  static_cast<unsigned long>(vs.encoded),
+                  vocoder_running() ? 1u : 0u);
+    puts5(out);
+#endif
 }
 
 /**

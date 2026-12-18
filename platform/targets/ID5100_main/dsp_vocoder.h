@@ -124,6 +124,13 @@ struct dspVocDiag {
     uint16_t micDrops;   ///< frames the DSP sent by itself, queue full
     uint8_t lastOp;      ///< the latest reply's opcode
     uint8_t lastLen;     ///< and its payload's length
+    uint16_t routes;     ///< routes started (routeStart() taken)
+    uint16_t routeFails; ///< routes refused: none before 0.7, or failed
+    int8_t routeErr;     ///< the last refusal's error
+    uint8_t routeFlags;  ///< VOC_CF_* of the route in force, 0 none
+    uint32_t played;     ///< frames sent to play on the DSP's speaker
+    uint32_t playFails;  ///< of those, the link did not take
+    uint32_t recorded;   ///< frames the DSP encoded from the mic, taken
 };
 
 /**
