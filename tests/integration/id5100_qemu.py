@@ -1594,13 +1594,24 @@ def digital_checks(console, gdb):
 
 def digital_settings(sys_, console, gdb):
     """The digital modes' identities, set on the head, reach the main."""
-    gdb.run("set var state.settings.dmr_id = 3100001")
-    gdb.run("set var state.settings.dmr_talkgroup = 91")
-    gdb.run("set var state.settings.p25_nac = 0x3A1")
-    gdb.run("set var state.settings.p25_dstId = 10100")
-    gdb.run("set var state.settings.tx_timeout = 4")
-    gdb.wait_polls(80)
-    ids = console.cmd("ids")
+    # Written on the head once its link is settled (a relink's resync
+    # overwrites a write made during it), read until the main has them
+    want = lambda ids: ("ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids
+                        and ids.endswith("tot 4"))
+    for _ in range(3):
+        gdb.settle()
+        gdb.run("set var state.settings.dmr_id = 3100001")
+        gdb.run("set var state.settings.dmr_talkgroup = 91")
+        gdb.run("set var state.settings.p25_nac = 0x3A1")
+        gdb.run("set var state.settings.p25_dstId = 10100")
+        gdb.run("set var state.settings.tx_timeout = 4")
+        for _ in range(4):
+            gdb.wait_polls(40)
+            ids = console.cmd("ids")
+            if want(ids):
+                break
+        if want(ids):
+            break
     note(f"main ids: {ids}")
     # The console sets them too, as the head's screens do, and refuses 0
     set_ids = console.cmd("ids p25 1234567 1234")
