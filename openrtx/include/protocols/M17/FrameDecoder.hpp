@@ -97,6 +97,16 @@ public:
     }
 
     /**
+     * Check whether the LICH of the last stream frame was decoded.
+     *
+     * @return true if the last stream frame's LICH segment was decoded.
+     */
+    bool lichValid() const
+    {
+        return lichOk;
+    }
+
+    /**
      * Get the latest packet data frame decoded.
      *
      * @return a reference to the latest packet data frame decoded.
@@ -176,6 +186,7 @@ private:
     LinkSetupFrame lsfFromLich; ///< LSF assembled from LICH segments.
     StreamFrame streamFrame;    ///< Latest stream dat frame received.
     bool streamValid;           ///< Last stream frame payload accepted.
+    bool lichOk;                ///< Last stream frame LICH decoded.
     PacketFrame packetFrame;    ///< Latest packet data frame received.
     SoftViterbi viterbi;        ///< Soft-decision Viterbi decoder.
 };

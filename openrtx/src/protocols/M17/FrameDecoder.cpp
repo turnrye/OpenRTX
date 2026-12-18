@@ -15,7 +15,7 @@
 
 using namespace M17;
 
-FrameDecoder::FrameDecoder() : streamValid(false)
+FrameDecoder::FrameDecoder() : streamValid(false), lichOk(false)
 {
 }
 
@@ -30,6 +30,7 @@ void FrameDecoder::reset()
     lsfFromLich.clear();
     streamFrame.clear();
     streamValid = false;
+    lichOk = false;
     packetFrame.clear();
 }
 
@@ -167,6 +168,7 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
 {
     std::array<uint8_t, 6> lsfSegment;
     bool decodeOk = decodeLich(lsfSegment, soft);
+    lichOk = decodeOk;
 
     if (decodeOk) {
         // Append LICH segment
