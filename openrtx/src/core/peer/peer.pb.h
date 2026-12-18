@@ -192,6 +192,38 @@ typedef struct _Settings {
     char refl_host[41];
     bool has_refl_module;
     uint32_t refl_module;
+    bool has_dmr_id;
+    uint32_t dmr_id; /* The digital modes' identities */
+    bool has_dmr_talkgroup;
+    uint32_t dmr_talkgroup;
+    bool has_dmr_cc;
+    uint32_t dmr_cc;
+    bool has_dmr_ts;
+    uint32_t dmr_ts; /* 0 TS1, 1 TS2 */
+    bool has_dmr_promisc;
+    bool dmr_promisc;
+    bool has_dmr_private;
+    bool dmr_private;
+    bool has_p25_src;
+    uint32_t p25_src;
+    bool has_p25_dst;
+    uint32_t p25_dst;
+    bool has_p25_nac;
+    uint32_t p25_nac;
+    bool has_p25_dst_check;
+    bool p25_dst_check;
+    bool has_dstar_suffix;
+    char dstar_suffix[5];
+    bool has_dstar_ur;
+    char dstar_ur[9];
+    bool has_dstar_rpt1;
+    char dstar_rpt1[9];
+    bool has_dstar_rpt2;
+    char dstar_rpt2[9];
+    bool has_dstar_message;
+    char dstar_message[21];
+    bool has_tx_timeout;
+    uint32_t tx_timeout; /* enum txTimeout steps */
 } Settings;
 
 typedef struct _Versions {
@@ -252,6 +284,41 @@ typedef struct _Time {
     uint32_t year;
 } Time;
 
+/* The last call the radio heard, as its operating mode tells it: what a UI
+ shows of a digital call */
+typedef struct _CallInfo {
+    bool has_mode;
+    uint32_t mode; /* enum opmode of the call */
+    bool has_seq;
+    uint32_t seq; /* Bumped for each new call */
+    bool has_active;
+    bool active; /* Being received */
+    bool has_src_id;
+    uint32_t src_id; /* DMR, P25: the caller's ID */
+    bool has_dst_id;
+    uint32_t dst_id; /* DMR, P25: talkgroup or unit called */
+    bool has_group;
+    bool group; /* A call to a group */
+    bool has_encrypted;
+    bool encrypted;
+    bool has_emergency;
+    bool emergency;
+    bool has_access;
+    uint32_t access; /* P25 NAC, DMR color code */
+    bool has_src;
+    char src[21]; /* M17, D-STAR: callsign; DMR: alias */
+    bool has_src_ext;
+    char src_ext[5]; /* D-STAR: suffix */
+    bool has_dst;
+    char dst[11]; /* M17: destination; D-STAR: UR */
+    bool has_rpt1;
+    char rpt1[9]; /* D-STAR: RPT1 */
+    bool has_rpt2;
+    char rpt2[9]; /* D-STAR: RPT2 */
+    bool has_text;
+    char text[54]; /* D-STAR message, M17 meta text */
+} CallInfo;
+
 typedef struct _Values {
     /* Radio to UIs */
     bool has_rssi;
@@ -299,6 +366,10 @@ typedef struct _Values {
     uint32_t knob_sql_b;
     bool has_set_time;
     Time set_time; /* Set the radio's clock */
+    bool has_call;
+    CallInfo call; /* The last call heard */
+    bool has_modes;
+    uint32_t modes; /* Bit n: the radio runs enum opmode n */
 } Values;
 
 typedef struct _KeyState {
@@ -386,6 +457,7 @@ extern "C" {
 
 
 
+
 #define StoreReq_kind_ENUMTYPE StoreKind
 
 #define StoreReply_status_ENUMTYPE StoreStatus
@@ -400,11 +472,12 @@ extern "C" {
 #define LinkMsg_init_default                     {0, {Hello_init_default}}
 #define Tuning_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Channel_init_default                     {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define Settings_init_default                    {false, "", false, 0, false, 0, false, 0, false, "", false, 0}
+#define Settings_init_default                    {false, "", false, 0, false, 0, false, 0, false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0}
 #define Versions_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_default                    {false, _StateKind_MIN, 0, {Tuning_init_default}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_default                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default}
+#define CallInfo_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, ""}
+#define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, CallInfo_init_default, false, 0}
 #define KeyState_init_default                    {false, 0, false, 0}
 #define StoreMsg_init_default                    {0, {StoreReq_init_default}}
 #define StoreReq_init_default                    {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
@@ -416,11 +489,12 @@ extern "C" {
 #define LinkMsg_init_zero                        {0, {Hello_init_zero}}
 #define Tuning_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Channel_init_zero                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define Settings_init_zero                       {false, "", false, 0, false, 0, false, 0, false, "", false, 0}
+#define Settings_init_zero                       {false, "", false, 0, false, 0, false, 0, false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0}
 #define Versions_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_zero                       {false, _StateKind_MIN, 0, {Tuning_init_zero}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_zero                           {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero}
+#define CallInfo_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, ""}
+#define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, CallInfo_init_zero, false, 0}
 #define KeyState_init_zero                       {false, 0, false, 0}
 #define StoreMsg_init_zero                       {0, {StoreReq_init_zero}}
 #define StoreReq_init_zero                       {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
@@ -493,6 +567,22 @@ extern "C" {
 #define Settings_refl_enabled_tag                4
 #define Settings_refl_host_tag                   5
 #define Settings_refl_module_tag                 6
+#define Settings_dmr_id_tag                      7
+#define Settings_dmr_talkgroup_tag               8
+#define Settings_dmr_cc_tag                      9
+#define Settings_dmr_ts_tag                      10
+#define Settings_dmr_promisc_tag                 11
+#define Settings_dmr_private_tag                 12
+#define Settings_p25_src_tag                     13
+#define Settings_p25_dst_tag                     14
+#define Settings_p25_nac_tag                     15
+#define Settings_p25_dst_check_tag               16
+#define Settings_dstar_suffix_tag                17
+#define Settings_dstar_ur_tag                    18
+#define Settings_dstar_rpt1_tag                  19
+#define Settings_dstar_rpt2_tag                  20
+#define Settings_dstar_message_tag               21
+#define Settings_tx_timeout_tag                  22
 #define Versions_tuning_tag                      1
 #define Versions_channel_tag                     2
 #define Versions_vfo_tag                         3
@@ -520,6 +610,21 @@ extern "C" {
 #define Time_date_tag                            5
 #define Time_month_tag                           6
 #define Time_year_tag                            7
+#define CallInfo_mode_tag                        1
+#define CallInfo_seq_tag                         2
+#define CallInfo_active_tag                      3
+#define CallInfo_src_id_tag                      4
+#define CallInfo_dst_id_tag                      5
+#define CallInfo_group_tag                       6
+#define CallInfo_encrypted_tag                   7
+#define CallInfo_emergency_tag                   8
+#define CallInfo_access_tag                      9
+#define CallInfo_src_tag                         10
+#define CallInfo_src_ext_tag                     11
+#define CallInfo_dst_tag                         12
+#define CallInfo_rpt1_tag                        13
+#define CallInfo_rpt2_tag                        14
+#define CallInfo_text_tag                        15
 #define Values_rssi_tag                          1
 #define Values_op_status_tag                     2
 #define Values_squelch_tag                       3
@@ -542,6 +647,8 @@ extern "C" {
 #define Values_knob_sql_tag                      22
 #define Values_knob_sql_b_tag                    23
 #define Values_set_time_tag                      24
+#define Values_call_tag                          25
+#define Values_modes_tag                         26
 #define KeyState_source_tag                      1
 #define KeyState_held_tag                        2
 #define StoreReq_kind_tag                        1
@@ -652,7 +759,23 @@ X(a, STATIC,   OPTIONAL, UINT32,   vox_level,         2) \
 X(a, STATIC,   OPTIONAL, BOOL,     m17_can_rx,        3) \
 X(a, STATIC,   OPTIONAL, BOOL,     refl_enabled,      4) \
 X(a, STATIC,   OPTIONAL, STRING,   refl_host,         5) \
-X(a, STATIC,   OPTIONAL, UINT32,   refl_module,       6)
+X(a, STATIC,   OPTIONAL, UINT32,   refl_module,       6) \
+X(a, STATIC,   OPTIONAL, UINT32,   dmr_id,            7) \
+X(a, STATIC,   OPTIONAL, UINT32,   dmr_talkgroup,     8) \
+X(a, STATIC,   OPTIONAL, UINT32,   dmr_cc,            9) \
+X(a, STATIC,   OPTIONAL, UINT32,   dmr_ts,           10) \
+X(a, STATIC,   OPTIONAL, BOOL,     dmr_promisc,      11) \
+X(a, STATIC,   OPTIONAL, BOOL,     dmr_private,      12) \
+X(a, STATIC,   OPTIONAL, UINT32,   p25_src,          13) \
+X(a, STATIC,   OPTIONAL, UINT32,   p25_dst,          14) \
+X(a, STATIC,   OPTIONAL, UINT32,   p25_nac,          15) \
+X(a, STATIC,   OPTIONAL, BOOL,     p25_dst_check,    16) \
+X(a, STATIC,   OPTIONAL, STRING,   dstar_suffix,     17) \
+X(a, STATIC,   OPTIONAL, STRING,   dstar_ur,         18) \
+X(a, STATIC,   OPTIONAL, STRING,   dstar_rpt1,       19) \
+X(a, STATIC,   OPTIONAL, STRING,   dstar_rpt2,       20) \
+X(a, STATIC,   OPTIONAL, STRING,   dstar_message,    21) \
+X(a, STATIC,   OPTIONAL, UINT32,   tx_timeout,       22)
 #define Settings_CALLBACK NULL
 #define Settings_DEFAULT NULL
 
@@ -703,6 +826,25 @@ X(a, STATIC,   OPTIONAL, UINT32,   year,              7)
 #define Time_CALLBACK NULL
 #define Time_DEFAULT NULL
 
+#define CallInfo_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, UINT32,   mode,              1) \
+X(a, STATIC,   OPTIONAL, UINT32,   seq,               2) \
+X(a, STATIC,   OPTIONAL, BOOL,     active,            3) \
+X(a, STATIC,   OPTIONAL, UINT32,   src_id,            4) \
+X(a, STATIC,   OPTIONAL, UINT32,   dst_id,            5) \
+X(a, STATIC,   OPTIONAL, BOOL,     group,             6) \
+X(a, STATIC,   OPTIONAL, BOOL,     encrypted,         7) \
+X(a, STATIC,   OPTIONAL, BOOL,     emergency,         8) \
+X(a, STATIC,   OPTIONAL, UINT32,   access,            9) \
+X(a, STATIC,   OPTIONAL, STRING,   src,              10) \
+X(a, STATIC,   OPTIONAL, STRING,   src_ext,          11) \
+X(a, STATIC,   OPTIONAL, STRING,   dst,              12) \
+X(a, STATIC,   OPTIONAL, STRING,   rpt1,             13) \
+X(a, STATIC,   OPTIONAL, STRING,   rpt2,             14) \
+X(a, STATIC,   OPTIONAL, STRING,   text,             15)
+#define CallInfo_CALLBACK NULL
+#define CallInfo_DEFAULT NULL
+
 #define Values_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, SINT32,   rssi,              1) \
 X(a, STATIC,   OPTIONAL, UINT32,   op_status,         2) \
@@ -725,11 +867,14 @@ X(a, STATIC,   OPTIONAL, UINT32,   knob_vol,         20) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_vol_b,       21) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_sql,         22) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_sql_b,       23) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  set_time,         24)
+X(a, STATIC,   OPTIONAL, MESSAGE,  set_time,         24) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  call,             25) \
+X(a, STATIC,   OPTIONAL, UINT32,   modes,            26)
 #define Values_CALLBACK NULL
 #define Values_DEFAULT NULL
 #define Values_time_MSGTYPE Time
 #define Values_set_time_MSGTYPE Time
+#define Values_call_MSGTYPE CallInfo
 
 #define KeyState_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, UINT32,   source,            1) \
@@ -781,6 +926,7 @@ extern const pb_msgdesc_t Settings_msg;
 extern const pb_msgdesc_t Versions_msg;
 extern const pb_msgdesc_t StateMsg_msg;
 extern const pb_msgdesc_t Time_msg;
+extern const pb_msgdesc_t CallInfo_msg;
 extern const pb_msgdesc_t Values_msg;
 extern const pb_msgdesc_t KeyState_msg;
 extern const pb_msgdesc_t StoreMsg_msg;
@@ -799,6 +945,7 @@ extern const pb_msgdesc_t StoreState_msg;
 #define Versions_fields &Versions_msg
 #define StateMsg_fields &StateMsg_msg
 #define Time_fields &Time_msg
+#define CallInfo_fields &CallInfo_msg
 #define Values_fields &Values_msg
 #define KeyState_fields &KeyState_msg
 #define StoreMsg_fields &StoreMsg_msg
@@ -807,6 +954,7 @@ extern const pb_msgdesc_t StoreState_msg;
 #define StoreState_fields &StoreState_msg
 
 /* Maximum encoded size of messages (where known) */
+#define CallInfo_size                            153
 #define Channel_size                             301
 #define HelloAck_size                            28
 #define Hello_size                               20
@@ -814,7 +962,7 @@ extern const pb_msgdesc_t StoreState_msg;
 #define LinkMsg_size                             30
 #define PEER_PB_H_MAX_SIZE                       StoreMsg_size
 #define Pong_size                                12
-#define Settings_size                            72
+#define Settings_size                            191
 #define StateMsg_size                            330
 #define StoreMsg_size                            532
 #define StoreReply_size                          525
@@ -822,7 +970,7 @@ extern const pb_msgdesc_t StoreState_msg;
 #define StoreState_size                          12
 #define Time_size                                42
 #define Tuning_size                              40
-#define Values_size                              272
+#define Values_size                              436
 #define Versions_size                            42
 
 #ifdef __cplusplus

@@ -174,6 +174,22 @@ static void encodeSettings(const struct settings &s, Settings &m)
     SET_STR(m, refl_host, s.m17_refl_host);
     SET(m, refl_module, static_cast<uint8_t>(s.m17_refl_module));
 #endif
+    SET(m, dmr_id, s.dmr_id);
+    SET(m, dmr_talkgroup, s.dmr_talkgroup);
+    SET(m, dmr_cc, s.dmr_colorcode);
+    SET(m, dmr_ts, s.dmr_timeslot);
+    SET(m, dmr_promisc, s.dmr_rx_promisc);
+    SET(m, dmr_private, s.dmr_private_call);
+    SET(m, p25_src, s.p25_srcId);
+    SET(m, p25_dst, s.p25_dstId);
+    SET(m, p25_nac, s.p25_nac);
+    SET(m, p25_dst_check, s.p25_dst_check);
+    SET_STR(m, dstar_suffix, s.dstar_suffix);
+    SET_STR(m, dstar_ur, s.dstar_ur);
+    SET_STR(m, dstar_rpt1, s.dstar_rpt1);
+    SET_STR(m, dstar_rpt2, s.dstar_rpt2);
+    SET_STR(m, dstar_message, s.dstar_message);
+    SET(m, tx_timeout, s.tx_timeout);
 }
 
 static void applyTuning(const Tuning &t, state_t &st)
@@ -290,6 +306,32 @@ static void applySettings(const Settings &m, struct settings &s)
     GET_STR(m, refl_host, s.m17_refl_host);
     GET(m, refl_module, s.m17_refl_module);
 #endif
+    GET(m, dmr_id, s.dmr_id);
+    GET(m, dmr_talkgroup, s.dmr_talkgroup);
+    v = s.dmr_colorcode;
+    GET(m, dmr_cc, v);
+    s.dmr_colorcode = v & 0x0F;
+    v = s.dmr_timeslot;
+    GET(m, dmr_ts, v);
+    s.dmr_timeslot = v & 1;
+    v = s.dmr_rx_promisc;
+    GET(m, dmr_promisc, v);
+    s.dmr_rx_promisc = v;
+    v = s.dmr_private_call;
+    GET(m, dmr_private, v);
+    s.dmr_private_call = v;
+    GET(m, p25_src, s.p25_srcId);
+    GET(m, p25_dst, s.p25_dstId);
+    GET(m, p25_nac, s.p25_nac);
+    v = s.p25_dst_check;
+    GET(m, p25_dst_check, v);
+    s.p25_dst_check = v;
+    GET_STR(m, dstar_suffix, s.dstar_suffix);
+    GET_STR(m, dstar_ur, s.dstar_ur);
+    GET_STR(m, dstar_rpt1, s.dstar_rpt1);
+    GET_STR(m, dstar_rpt2, s.dstar_rpt2);
+    GET_STR(m, dstar_message, s.dstar_message);
+    GET(m, tx_timeout, s.tx_timeout);
 }
 
 void peer::groupEncode(const Group g, const state_t &st, GroupData &out)

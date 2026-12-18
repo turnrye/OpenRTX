@@ -54,6 +54,11 @@ const rtxStatus_t *rtx_getStatus()
 {
     status.opStatus = static_cast<uint8_t>(peer_value(PEER_OP_STATUS));
     status.lsfOk = (peer_value(PEER_LSF_OK) != 0);
+
+    // The call information the radio's operating mode keeps there
+    struct peerCall call;
+    if (peer_getCall(&call))
+        peer_callToStatus(&call, &status);
 #ifdef CONFIG_M17_REFLECTOR
     status.reflLink = static_cast<uint8_t>(peer_value(PEER_REFL_STATE));
 #endif
@@ -78,6 +83,13 @@ rssi_t rtx_getRssi()
 bool rtx_rxSquelchOpen()
 {
     return peer_value(PEER_SQUELCH) != 0;
+}
+
+uint32_t rtx_modes()
+{
+    // FM until the radio told its own
+    const uint32_t modes = static_cast<uint32_t>(peer_value(PEER_MODES));
+    return (modes != 0) ? modes : (1u << OPMODE_FM);
 }
 
 #ifdef CONFIG_DUAL_RX

@@ -105,6 +105,21 @@ public:
     void setTime(const datetime_t &t);
 
     /**
+     * Get the last call received from the radio.
+     *
+     * @param c: filled with it, left as is if none arrived.
+     * @return true if one arrived since the link came up.
+     */
+    bool call(struct peerCall &c);
+
+    /**
+     * Radio: publish the last call heard.
+     *
+     * @param c: the call.
+     */
+    void setCall(const struct peerCall &c);
+
+    /**
      * Publish the keys held on a device, sent to the front UI.
      *
      * @param source: device, below KEY_SOURCES.
@@ -185,6 +200,7 @@ protected:
         uint8_t control;              ///< Control messages to send
         uint8_t keysDirty;            ///< Key sources to send, bit each
         bool timeDirty;               ///< Time to send
+        bool callDirty;               ///< Call to send
         bool up;                      ///< Hello answered
         bool shutdownSeen;            ///< UI answered a power off
     };
@@ -301,12 +317,16 @@ protected:
     const struct peerTarget *const target;          ///< The target's hooks
     datetime_t rxTime;                              ///< Time received
     datetime_t txTime;                              ///< Time published
+    struct peerCall rxCall;                         ///< Call received
+    struct peerCall txCall;                         ///< Call published
     long long powerOffAt;                           ///< Radio: power off sent
     size_t nLinks;                                  ///< Links in use
     uint32_t epoch;                                 ///< The radio's boot
     const Role role;                                ///< This processor's role
     bool txTimeSet;                                 ///< setTime() was called
     bool rxTimeValid;                               ///< A time arrived
+    bool txCallSet;                                 ///< setCall() was called
+    bool rxCallValid;                               ///< A call arrived
     bool powerOffRx;                                ///< UI: the radio said so
 
 private:

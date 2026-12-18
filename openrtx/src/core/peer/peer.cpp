@@ -139,6 +139,17 @@ void peer_setTime(const datetime_t *t)
         node->setTime(*t);
 }
 
+void peer_setCall(const struct peerCall *call)
+{
+    if (node != nullptr)
+        node->setCall(*call);
+}
+
+bool peer_getCall(struct peerCall *call)
+{
+    return (node != nullptr) && node->call(*call);
+}
+
 void peer_setKeys(uint8_t source, uint32_t held)
 {
     if (node != nullptr)

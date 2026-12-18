@@ -111,6 +111,22 @@ message Settings {
     optional bool   refl_enabled = 4;
     optional string refl_host    = 5;
     optional uint32 refl_module  = 6;
+    optional uint32 dmr_id        = 7;  // The digital modes' identities
+    optional uint32 dmr_talkgroup = 8;
+    optional uint32 dmr_cc        = 9;
+    optional uint32 dmr_ts        = 10; // 0 TS1, 1 TS2
+    optional bool   dmr_promisc   = 11;
+    optional bool   dmr_private   = 12;
+    optional uint32 p25_src       = 13;
+    optional uint32 p25_dst       = 14;
+    optional uint32 p25_nac       = 15;
+    optional bool   p25_dst_check = 16;
+    optional string dstar_suffix  = 17;
+    optional string dstar_ur      = 18;
+    optional string dstar_rpt1    = 19;
+    optional string dstar_rpt2    = 20;
+    optional string dstar_message = 21;
+    optional uint32 tx_timeout    = 22; // enum txTimeout steps
 }
 
 enum StateKind {
@@ -162,6 +178,26 @@ message Time {
     optional uint32 year   = 7;
 }
 
+// The last call the radio heard, as its operating mode tells it: what a UI
+// shows of a digital call
+message CallInfo {
+    optional uint32 mode      = 1;  // enum opmode of the call
+    optional uint32 seq       = 2;  // Bumped for each new call
+    optional bool   active    = 3;  // Being received
+    optional uint32 src_id    = 4;  // DMR, P25: the caller's ID
+    optional uint32 dst_id    = 5;  // DMR, P25: talkgroup or unit called
+    optional bool   group     = 6;  // A call to a group
+    optional bool   encrypted = 7;
+    optional bool   emergency = 8;
+    optional uint32 access    = 9;  // P25 NAC, DMR color code
+    optional string src       = 10; // M17, D-STAR: callsign; DMR: alias
+    optional string src_ext   = 11; // D-STAR: suffix
+    optional string dst       = 12; // M17: destination; D-STAR: UR
+    optional string rpt1      = 13; // D-STAR: RPT1
+    optional string rpt2      = 14; // D-STAR: RPT2
+    optional string text      = 15; // D-STAR message, M17 meta text
+}
+
 message Values {
     // Radio to UIs
     optional sint32 rssi       = 1;  // dBm
@@ -187,6 +223,8 @@ message Values {
     optional uint32 knob_sql   = 22;
     optional uint32 knob_sql_b = 23;
     optional Time   set_time   = 24; // Set the radio's clock
+    optional CallInfo call     = 25; // The last call heard
+    optional uint32 modes      = 26; // Bit n: the radio runs enum opmode n
 }
 
 // ---------------------------------------------------------------------------

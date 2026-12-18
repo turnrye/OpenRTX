@@ -17,3 +17,14 @@ Values.m17_refl       max_size:11
 Values.m17_meta       max_size:54
 StoreReq.data         max_size:512
 StoreReply.data       max_size:512
+Settings.dstar_suffix max_size:5
+Settings.dstar_ur     max_size:9
+Settings.dstar_rpt1   max_size:9
+Settings.dstar_rpt2   max_size:9
+Settings.dstar_message max_size:21
+CallInfo.src          max_size:21
+CallInfo.src_ext      max_size:5
+CallInfo.dst          max_size:11
+CallInfo.rpt1         max_size:9
+CallInfo.rpt2         max_size:9
+CallInfo.text         max_size:54

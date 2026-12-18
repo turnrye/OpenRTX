@@ -372,7 +372,8 @@ peer_core_src = ['openrtx/src/core/peer/peer.pb.c',
                  'openrtx/src/core/peer/Node.cpp',
                  'openrtx/src/core/peer/RadioNode.cpp',
                  'openrtx/src/core/peer/UiNode.cpp',
-                 'openrtx/src/core/peer/cps_records.c']
+                 'openrtx/src/core/peer/cps_records.c',
+                 'openrtx/src/core/peer/call_info.c']
 peer_core_src += nanopb_proj.get_variable('nanopb_src')
 peer_src = peer_core_src + ['openrtx/src/core/peer/peer.cpp']
 # A UI also runs its rtx stage and its storage through the radio

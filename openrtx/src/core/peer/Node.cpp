@@ -82,6 +82,10 @@ static void putValue(Values &msg, const enum peerValue v, const int32_t x)
             msg.has_refl_state = true;
             msg.refl_state = u;
             break;
+        case PEER_MODES:
+            msg.has_modes = true;
+            msg.modes = u;
+            break;
         case PEER_KNOB_VOL:
             msg.has_knob_vol = true;
             msg.knob_vol = u;
@@ -147,6 +151,9 @@ static bool getValue(const Values &msg, const enum peerValue v, int32_t &x)
         case PEER_REFL_STATE:
             x = static_cast<int32_t>(msg.refl_state);
             return msg.has_refl_state;
+        case PEER_MODES:
+            x = static_cast<int32_t>(msg.modes);
+            return msg.has_modes;
         case PEER_KNOB_VOL:
             x = static_cast<int32_t>(msg.knob_vol);
             return msg.has_knob_vol;
@@ -183,6 +190,81 @@ static void putTime(Time &msg, const datetime_t &t)
     msg.year = t.year;
 }
 
+/** Copy a text into a message's string field, cut to its room. */
+template <size_t N, size_t M>
+static void putText(char (&dst)[N], bool &has, const char (&src)[M])
+{
+    static_assert(N >= M, "a call's text must fit its message");
+    strncpy(dst, src, N - 1);
+    dst[N - 1] = '\0';
+    has = true;
+}
+
+/** Take a message's string field, cut to the room of the call's text. */
+template <size_t N, size_t M>
+static void getText(char (&dst)[N], const char (&src)[M])
+{
+    strncpy(dst, src, N - 1);
+    dst[N - 1] = '\0';
+}
+
+static void putCall(CallInfo &msg, const struct peerCall &c)
+{
+    memset(&msg, 0, sizeof(msg));
+    msg.has_mode = true;
+    msg.mode = c.mode;
+    msg.has_seq = true;
+    msg.seq = c.seq;
+    msg.has_active = true;
+    msg.active = (c.flags & PEER_CALL_ACTIVE) != 0;
+    msg.has_src_id = true;
+    msg.src_id = c.srcId;
+    msg.has_dst_id = true;
+    msg.dst_id = c.dstId;
+    msg.has_group = true;
+    msg.group = (c.flags & PEER_CALL_GROUP) != 0;
+    msg.has_encrypted = true;
+    msg.encrypted = (c.flags & PEER_CALL_ENCRYPTED) != 0;
+    msg.has_emergency = true;
+    msg.emergency = (c.flags & PEER_CALL_EMERGENCY) != 0;
+    msg.has_access = true;
+    msg.access = c.access;
+    putText(msg.src, msg.has_src, c.src);
+    putText(msg.src_ext, msg.has_src_ext, c.srcExt);
+    putText(msg.dst, msg.has_dst, c.dst);
+    putText(msg.rpt1, msg.has_rpt1, c.rpt1);
+    putText(msg.rpt2, msg.has_rpt2, c.rpt2);
+    putText(msg.text, msg.has_text, c.text);
+}
+
+static struct peerCall getCall(const CallInfo &msg)
+{
+    struct peerCall c;
+
+    memset(&c, 0, sizeof(c));
+    c.mode = static_cast<uint8_t>(msg.mode);
+    c.seq = static_cast<uint16_t>(msg.seq);
+    if (msg.active)
+        c.flags |= PEER_CALL_ACTIVE;
+    if (msg.group)
+        c.flags |= PEER_CALL_GROUP;
+    if (msg.encrypted)
+        c.flags |= PEER_CALL_ENCRYPTED;
+    if (msg.emergency)
+        c.flags |= PEER_CALL_EMERGENCY;
+    c.srcId = msg.src_id;
+    c.dstId = msg.dst_id;
+    c.access = static_cast<uint16_t>(msg.access);
+    getText(c.src, msg.src);
+    getText(c.srcExt, msg.src_ext);
+    getText(c.dst, msg.dst);
+    getText(c.rpt1, msg.rpt1);
+    getText(c.rpt2, msg.rpt2);
+    getText(c.text, msg.text);
+
+    return c;
+}
+
 static datetime_t getTime(const Time &msg)
 {
     datetime_t t;
@@ -201,9 +283,10 @@ static datetime_t getTime(const Time &msg)
 Node::Node(const Role role, const struct peerLink *links, const size_t nLinks,
            const struct peerTarget *target) :
     lnk(), scratch(), rxValues(), txValues(), txKeys(), rxKeys(),
-    target(target), rxTime(), txTime(), powerOffAt(0),
+    target(target), rxTime(), txTime(), rxCall(), txCall(), powerOffAt(0),
     nLinks(std::min(nLinks, MAX_LINKS)), epoch(0), role(role), txTimeSet(false),
-    rxTimeValid(false), powerOffRx(false), rxState(), rxStore(), values()
+    rxTimeValid(false), txCallSet(false), rxCallValid(false), powerOffRx(false),
+    rxState(), rxStore(), values()
 {
     pthread_mutex_init(&mutex, nullptr);
 
@@ -292,6 +375,29 @@ void Node::setTime(const datetime_t &t)
         txTimeSet = true;
         for (size_t i = 0; i < nLinks; i++)
             lnk[i].timeDirty = true;
+    }
+    pthread_mutex_unlock(&mutex);
+}
+
+bool Node::call(struct peerCall &c)
+{
+    pthread_mutex_lock(&mutex);
+    bool valid = rxCallValid;
+    if (valid)
+        c = rxCall;
+    pthread_mutex_unlock(&mutex);
+
+    return valid;
+}
+
+void Node::setCall(const struct peerCall &c)
+{
+    pthread_mutex_lock(&mutex);
+    if (!txCallSet || (memcmp(&txCall, &c, sizeof(c)) != 0)) {
+        txCall = c;
+        txCallSet = true;
+        for (size_t i = 0; i < nLinks; i++)
+            lnk[i].callDirty = true;
     }
     pthread_mutex_unlock(&mutex);
 }
@@ -532,6 +638,7 @@ void Node::onLink(LinkState &l, const uint8_t *payload, const size_t len,
             l.up = true;
             l.valuesDirty = 0xFFFFFFFFu;
             l.timeDirty = txTimeSet;
+            l.callDirty = txCallSet;
             epoch = msg.msg.hello_ack.epoch;
             onLinkUp(l, &msg.msg.hello_ack);
             break;
@@ -570,6 +677,7 @@ void Node::accept(LinkState &l, const long long now)
 
     l.valuesDirty = 0xFFFFFFFFu;
     l.timeDirty = txTimeSet;
+    l.callDirty = txCallSet;
     l.keysDirty = 0xFF;
     onLinkUp(l, nullptr);
 }
@@ -599,6 +707,11 @@ void Node::onValues(const uint8_t *payload, const size_t len)
     if (msg.has_time) {
         rxTime = getTime(msg.time);
         rxTimeValid = true;
+    }
+
+    if (msg.has_call && (role == Role_ROLE_UI)) {
+        rxCall = getCall(msg.call);
+        rxCallValid = true;
     }
 
     if (msg.has_set_time && (role == Role_ROLE_RADIO) && (target != nullptr)
@@ -634,6 +747,7 @@ void Node::linkDown(LinkState &l)
         rxValues.fill(0);
         rxKeys.fill(0);
         rxTimeValid = false;
+        rxCallValid = false;
     }
 }
 
@@ -783,7 +897,10 @@ int Node::valuesFrame(LinkState &l, const long long now)
     const uint32_t mine = (role == Role_ROLE_RADIO) ? ~knobs : knobs;
 
     l.valuesDirty &= mine & ((1u << PEER_VALUE_COUNT) - 1u);
-    if (((l.valuesDirty == 0) && !l.timeDirty)
+    // The radio sends its calls, a UI none
+    if (role != Role_ROLE_RADIO)
+        l.callDirty = false;
+    if (((l.valuesDirty == 0) && !l.timeDirty && !l.callDirty)
         || ((now - l.valuesAt) < VALUES_MS))
         return -1;
 
@@ -805,8 +922,14 @@ int Node::valuesFrame(LinkState &l, const long long now)
         }
     }
 
+    if (l.callDirty) {
+        msg.has_call = true;
+        putCall(msg.call, txCall);
+    }
+
     l.valuesDirty = 0;
     l.timeDirty = false;
+    l.callDirty = false;
     l.valuesAt = now;
 
     return encode(Values_fields, &msg, scratch.data());

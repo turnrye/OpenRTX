@@ -10,6 +10,7 @@
 #include "hwconfig.h"
 #include "core/datetime.h"
 #include "interfaces/chardev.h"
+#include "rtx/rtx.h"
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -79,6 +80,7 @@ enum peerValue {
     PEER_REFL_STATE, ///< Radio: state of the M17 reflector link
     PEER_RSSI_B,     ///< Radio: RSSI of the other receiver (CONFIG_DUAL_RX)
     PEER_SQUELCH_B,  ///< Radio: the other receiver's squelch open
+    PEER_MODES,      ///< Radio: bit n set if it runs enum opmode n
     PEER_KNOB_VOL,   ///< UI: volume control, 0-255
     PEER_KNOB_VOL_B, ///< UI: second receiver's volume control
     PEER_KNOB_SQL,   ///< UI: squelch control, 0-255
@@ -212,6 +214,66 @@ bool peer_getTime(datetime_t *t);
  * @param t: time.
  */
 void peer_setTime(const datetime_t *t);
+
+/** Bits of peerCall.flags. */
+#define PEER_CALL_ACTIVE 0x01    ///< Being received
+#define PEER_CALL_GROUP 0x02     ///< A call to a group
+#define PEER_CALL_ENCRYPTED 0x04 ///< Encrypted
+#define PEER_CALL_EMERGENCY 0x08 ///< An emergency call
+
+/**
+ * The last call the radio heard, as its operating mode tells it: what a UI
+ * shows of a digital call. Texts are terminated, empty when unknown.
+ */
+struct peerCall {
+    uint8_t mode;    ///< enum opmode of the call, OPMODE_NONE for none
+    uint8_t flags;   ///< PEER_CALL_*
+    uint16_t seq;    ///< Bumped for each new call
+    uint32_t srcId;  ///< DMR, P25: the caller's ID
+    uint32_t dstId;  ///< DMR, P25: the talkgroup or unit called
+    uint16_t access; ///< P25 NAC, DMR color code
+    char src[21];    ///< M17, D-STAR: callsign; DMR: talker alias
+    char srcExt[5];  ///< D-STAR: suffix
+    char dst[11];    ///< M17: destination; D-STAR: UR
+    char rpt1[9];    ///< D-STAR: RPT1
+    char rpt2[9];    ///< D-STAR: RPT2
+    char text[54];   ///< D-STAR message, M17 meta text
+};
+
+/**
+ * Radio: take the last call heard from the rtx status, as its operating
+ * mode left it there; a new call bumps the sequence number.
+ *
+ * @param status: the rtx status.
+ * @param active: the call is being received (the squelch is open).
+ * @param call: the call published last, updated.
+ */
+void peer_callFromStatus(const rtxStatus_t *status, bool active,
+                         struct peerCall *call);
+
+/**
+ * UI: put the last call the radio heard in the fields of the rtx status its
+ * operating mode fills on the radio, for the views to show.
+ *
+ * @param call: the call.
+ * @param status: the rtx status.
+ */
+void peer_callToStatus(const struct peerCall *call, rtxStatus_t *status);
+
+/**
+ * Radio: publish the last call heard. Sent to every UI when it changes.
+ *
+ * @param call: the call.
+ */
+void peer_setCall(const struct peerCall *call);
+
+/**
+ * UI: get the last call the radio heard.
+ *
+ * @param call: filled with it, left as is if none arrived.
+ * @return true if one arrived since the link came up.
+ */
+bool peer_getCall(struct peerCall *call);
 
 /**
  * Radio: publish the keys held on a device of the radio without a screen,
