@@ -11,6 +11,9 @@
 #include "interfaces/dmr_codec.h"
 #include "core/dmr_audio.h"
 #include "core/dmr_debug.h"
+#ifdef CONFIG_DMR_DUMP
+#include "core/dmr_dump.h"
+#endif
 #include "core/gps.h"
 #include "core/state.h"
 #include "core/tones.h"
@@ -492,9 +495,12 @@ static enum dmrRxAction takeBurst(const struct dmrBurst *burst)
     pthread_mutex_lock(&rxMutex);
     enum dmrRxAction action = dmrRx_takeBurst(&receiver, burst, now);
     heard = receiver.call;
-    if (action == DMR_RX_FOLLOW)
+    if (action == DMR_RX_FOLLOW) {
         resetTalker();
-    else
+#ifdef CONFIG_DMR_DUMP
+        dmrDump_callStart();
+#endif
+    } else
         takeTalkerLc(burst);
     takeCsbk(burst, now);
     if ((data != nullptr) && (burst->kind == DMR_BURST_DATA))
@@ -588,6 +594,9 @@ static void publishServices(rtxStatus_t *const status,
  */
 static void playVoice(const uint8_t *payload)
 {
+#ifdef CONFIG_DMR_DUMP
+    dmrDump_frames(payload, DMR_BURST_VOICE_FRAMES);
+#endif
     for (size_t f = 0; f < DMR_BURST_VOICE_FRAMES; f++)
         dmrAudio_pushFrame(&payload[f * DMR_VOICE_FRAME_LENGTH]);
 }
