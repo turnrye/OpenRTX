@@ -45,6 +45,7 @@
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  */
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -57,8 +58,20 @@
 #include "sci_rx610.h"
 extern "C" {
 #include "peripherals/rtc.h"
+#if defined(CONFIG_ID5100_VOICE) || defined(CONFIG_M17)
+#include "core/audio_codec.h"
+#endif
+#ifdef CONFIG_ID5100_VOICE
+#include <pthread.h>
+#include "codec2.h"
+#include "core/audio_path.h"
+#include "core/threads.h"
+#include "voice_main.h"
+#endif
 }
 #include "Id5100Radio.hpp"
+#include "audio_ID5100.h"
+#include "util/util.h"
 #include "Id5100Bus.hpp"
 #include "interfaces/m17modem.h"
 #include "rtx/rtx.h"
@@ -874,10 +887,14 @@ static void m17RtxLine()
     if (rtx->opMode != OPMODE_M17)
         return;
 
-    char out[80];
+    char out[96];
     std::snprintf(out, sizeof(out), "m17 rtx lsf=%u src=%.9s dst=%.9s\r\n",
                   rtx->lsfOk, rtx->lsfOk ? rtx->M17_src : "",
                   rtx->lsfOk ? rtx->M17_dst : "");
+    puts5(out);
+    // What gates the voice: the CAN check, and the call to us or a group
+    std::snprintf(out, sizeof(out), "m17 rtx can=%u canrx=%u me=%.9s\r\n",
+                  rtx->m17_can, rtx->canRxEn, rtx->source_address);
     puts5(out);
 }
 
@@ -943,6 +960,20 @@ static void dspM17Status()
     else
         std::snprintf(out, sizeof(out), "dsp st flash %s\r\n",
                       (st.flags & STF_FLASH_ERR) ? "unreadable" : "pending");
+    puts5(out);
+    if (!st.pcm)
+        return;
+
+    // Protocol 0.6: the speaker's PCM player and the mic
+    std::snprintf(out, sizeof(out),
+                  "dsp st pcm state %02X fill %u frames %lu drops %u udr %u "
+                  "gaps %u\r\n",
+                  st.pcmState, st.pcmFill,
+                  static_cast<unsigned long>(st.pcmFrames), st.pcmDrops,
+                  st.pcmUnderruns, st.pcmGaps);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "dsp st mic frames %lu drops %u\r\n",
+                  static_cast<unsigned long>(st.micFrames), st.micDrops);
     puts5(out);
 }
 
@@ -1186,7 +1217,7 @@ void dspCmd(char *args)
         return;
     }
 
-    char out[96];
+    char out[128];
     std::snprintf(out, sizeof(out),
                   "dsp %s ready=%u resets=%u status=%02X "
                   "last=%02X %02X %02X %02X\r\n",
@@ -1200,8 +1231,35 @@ void dspCmd(char *args)
                   d.txFrames, d.rxFrames, d.rxOther, d.resyncs, d.linkActive,
                   d.dspReq, (PORT_PORT(4) >> 7) & 1, (PORT_PORT(3) >> 3) & 1);
     puts5(out);
-    std::snprintf(out, sizeof(out), "pcm state=%u frames=%u lost=%u\r\n",
-                  d.pcmState, d.pcmFrames, d.pcmUnderruns);
+    std::snprintf(out, sizeof(out),
+                  "pcm state=%u band=%c frames=%u lost=%u voice=%u gaps=%u "
+                  "P46=%u\r\n",
+                  d.pcmState, d.pcmBand ? 'B' : 'A', d.pcmFrames,
+                  d.pcmUnderruns, d.voiceOn, d.voiceGaps,
+                  (PORT_PORT(4) >> 6) & 1);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "mic on=%u frames=%u drops=%u gaps=%u\r\n",
+                  d.micOn, d.micFrames, d.micDrops, d.micGaps);
+    puts5(out);
+    // While a stream plays: the polls with a frame due and the flow line
+    // (P46 on our DSP, P47 on Icom's) high or low, the polls voice waited
+    std::snprintf(out, sizeof(out),
+                  "flow hi=%u lo=%u voice fill=%u waits=%u P47=%u\r\n",
+                  d.flowHigh, d.flowLow, d.voiceFill, d.voiceWaits,
+                  (PORT_PORT(4) >> 7) & 1);
+    puts5(out);
+    struct audioId5100Diag a;
+    audioId5100_diag(&a);
+    int codec = -1;
+#if defined(CONFIG_ID5100_VOICE) || defined(CONFIG_M17)
+    codec = codec_running() ? 1 : 0;
+#endif
+    std::snprintf(out, sizeof(out),
+                  "audio spk starts=%u rejects=%u syncs=%u mic starts=%u "
+                  "fails=%u codec=%d heap=%u\r\n",
+                  a.spkStarts, a.spkRejects, a.spkSyncs, a.micStarts,
+                  a.micFails, codec,
+                  miosix::MemoryProfiling::getCurrentFreeHeap());
     puts5(out);
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
@@ -1228,6 +1286,239 @@ void toneCmd(char *args)
     dspHost_tonePlay(static_cast<uint16_t>(hz), static_cast<uint16_t>(ms));
     puts5("tone ok\r\n");
 }
+
+/**
+ * voice <hz> [ms]: up to 3 s of a sine through the voice path (the FIFO the codec's
+ * samples take), not the tone generator: the bench's check of voice output
+ * without Codec 2.
+ */
+void voiceCmd(char *args)
+{
+    char *end = nullptr;
+    const unsigned long hz = std::strtoul(args, &end, 0);
+    const unsigned long ms = (end && *end) ? std::strtoul(end, nullptr, 0) :
+                                             1000;
+
+    if ((hz == 0) || (hz > 3500) || (ms > 3000)) {
+        puts5("?\r\n");
+        return;
+    }
+
+    static int16_t buf[160];
+    float ph = 0.0f;
+    const float step = 6.2831853f * static_cast<float>(hz) / 8000.0f;
+    dspHost_voiceOpen();
+    for (unsigned long t = 0; t < ms; t += 20) {
+        for (int16_t &v : buf) {
+            v = static_cast<int16_t>(8000.0f * sinf(ph));
+            ph += step;
+            if (ph > 6.2831853f)
+                ph -= 6.2831853f;
+        }
+        if (dspHost_voiceWrite(buf, 160) < 0)
+            break;
+    }
+    dspHost_voiceClose();
+    puts5("voice ok\r\n");
+}
+
+/** clock: the CPU's clocks, from SCKCR. */
+void clockCmd()
+{
+    char out[64];
+    std::snprintf(out, sizeof(out), "clock iclk %lu pclk %lu sckcr %08lX\r\n",
+                  static_cast<unsigned long>(rx610_iclkHz()),
+                  static_cast<unsigned long>(rx610_pclkHz()),
+                  static_cast<unsigned long>(SYSTEM_SCKCR));
+    puts5(out);
+}
+
+#ifdef CONFIG_ID5100_VOICE
+/** The Codec 2 benchmark's job: its own thread, for Codec 2's 15 KB stack. */
+struct C2Bench {
+    unsigned n;
+    long long encMs, decMs;
+    unsigned worstEnc, worstDec; // ms of the slowest frame
+    bool ok;
+};
+
+void *c2benchThread(void *arg)
+{
+    C2Bench *b = static_cast<C2Bench *>(arg);
+    struct CODEC2 *c2 = codec2_create(CODEC2_MODE_3200);
+    if (c2 == nullptr)
+        return nullptr;
+
+    // A voiced test signal: a 140 Hz pulse train's first harmonics, the
+    // level swinging at 4 Hz; Codec 2's work hardly depends on the input
+    static int16_t pcm[160];
+    uint8_t bits[8];
+    float t = 0.0f;
+    for (unsigned i = 0; i < b->n; i++) {
+        for (int16_t &v : pcm) {
+            float s = 0.0f;
+            for (int h = 1; h <= 12; h++)
+                s += sinf(6.2831853f * 140.0f * h * t) / static_cast<float>(h);
+            s *= 0.5f + 0.5f * sinf(6.2831853f * 4.0f * t);
+            v = static_cast<int16_t>(6000.0f * s);
+            t += 1.0f / 8000.0f;
+        }
+        const long long t0 = getTick();
+        codec2_encode(c2, bits, pcm);
+        const long long t1 = getTick();
+        codec2_decode(c2, pcm, bits);
+        const long long t2 = getTick();
+        b->encMs += t1 - t0;
+        b->decMs += t2 - t1;
+        if (static_cast<unsigned>(t1 - t0) > b->worstEnc)
+            b->worstEnc = static_cast<unsigned>(t1 - t0);
+        if (static_cast<unsigned>(t2 - t1) > b->worstDec)
+            b->worstDec = static_cast<unsigned>(t2 - t1);
+    }
+    codec2_destroy(c2);
+    b->ok = true;
+    return nullptr;
+}
+
+/**
+ * c2bench [n]: encode and decode n Codec 2 3200 frames (default 50, at most 200) on
+ * this CPU and report the wall time per 20 ms frame, the load M17 voice
+ * puts on it. Wall time includes whatever else runs: bench it idle.
+ */
+void c2benchCmd(char *args)
+{
+    unsigned long n = std::strtoul(args, nullptr, 0);
+    // The console holds the main thread, and with it the head's link:
+    // keep it to a few seconds
+    if ((n == 0) || (n > 200))
+        n = 50;
+
+    C2Bench b = {};
+    b.n = static_cast<unsigned>(n);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, CODEC2_THREAD_STKSIZE);
+    pthread_t th;
+    if (pthread_create(&th, &attr, c2benchThread, &b) != 0) {
+        puts5("c2bench no thread\r\n");
+        return;
+    }
+    pthread_join(th, nullptr);
+    if (!b.ok) {
+        puts5("c2bench no memory\r\n");
+        return;
+    }
+
+    // us per frame, and the load: per cent of the frame's 20 ms
+    const unsigned long encUs = static_cast<unsigned long>(b.encMs * 1000 / n);
+    const unsigned long decUs = static_cast<unsigned long>(b.decMs * 1000 / n);
+    char out[128];
+    std::snprintf(out, sizeof(out),
+                  "c2bench n %lu iclk %lu enc %lu us (%lu%%, worst %u ms) "
+                  "dec %lu us (%lu%%, worst %u ms)\r\n",
+                  n, static_cast<unsigned long>(rx610_iclkHz()), encUs,
+                  encUs / 200, b.worstEnc, decUs, decUs / 200, b.worstDec);
+    puts5(out);
+}
+
+/** c2play's encoder job: a tone's Codec 2 frames, in its own thread. */
+struct C2Play {
+    unsigned n;
+    uint8_t frames[150][8];
+    bool ok;
+};
+
+void *c2playThread(void *arg)
+{
+    C2Play *p = static_cast<C2Play *>(arg);
+    struct CODEC2 *c2 = codec2_create(CODEC2_MODE_3200);
+    if (c2 == nullptr)
+        return nullptr;
+
+    static int16_t pcm[160];
+    float t = 0.0f;
+    for (unsigned i = 0; i < p->n; i++) {
+        for (int16_t &v : pcm) {
+            v = static_cast<int16_t>(8000.0f * sinf(6.2831853f * 700.0f * t));
+            t += 1.0f / 8000.0f;
+        }
+        codec2_encode(c2, p->frames[i], pcm);
+    }
+    codec2_destroy(c2);
+    p->ok = true;
+    return nullptr;
+}
+
+/**
+ * c2play [ms]: a 700 Hz tone, Codec 2 encoded first, then played through
+ * the chain M17 receive voice and the prompts take: an MCU to speaker audio
+ * path (at the prompts' priority, so an FM receiver's open squelch does not
+ * refuse it), the codec's decoder thread, the speaker stream into the DSP's
+ * player. At most 3 s.
+ */
+void c2playCmd(char *args)
+{
+    static C2Play p;
+    unsigned long ms = std::strtoul(args, nullptr, 0);
+    if ((ms < 20) || (ms > 3000))
+        ms = 1000;
+    p.n = static_cast<unsigned>(ms / 20);
+    p.ok = false;
+
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, CODEC2_THREAD_STKSIZE);
+    pthread_t th;
+    if ((pthread_create(&th, &attr, c2playThread, &p) != 0)
+        || (pthread_join(th, nullptr) != 0) || !p.ok) {
+        puts5("c2play no encoder\r\n");
+        return;
+    }
+
+    struct audioId5100Diag before, after;
+    audioId5100_diag(&before);
+    // The prompts' priority, over an FM receiver's open squelch (RX)
+    const pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_PROMPT);
+    const int status = audioPath_getStatus(path);
+    bool started = (status == PATH_OPEN) && codec_startDecode(path, 1);
+    unsigned pushed = 0;
+    for (unsigned i = 0; started && (i < p.n); i++) {
+        if (codec_pushFrame(p.frames[i], true) != 0)
+            break;
+        pushed++;
+    }
+    const long long end = getTick() + 500;
+    while (started && !codec_queueEmpty(path) && (getTick() < end))
+        sleepFor(0, 10);
+    const bool running = codec_running();
+    codec_stop(path);
+    audioPath_release(path);
+    audioId5100_diag(&after);
+
+    char out[112];
+    std::snprintf(out, sizeof(out),
+                  "c2play path %d status %d decoder %u frames %u/%u running %u "
+                  "spk starts +%u syncs +%u\r\n",
+                  static_cast<int>(path), status, started, pushed, p.n, running,
+                  after.spkStarts - before.spkStarts,
+                  static_cast<unsigned>(
+                      static_cast<uint16_t>(after.spkSyncs - before.spkSyncs)));
+    puts5(out);
+}
+
+/** vp: the voice prompts the head sent. */
+void vpCmd()
+{
+    struct voiceMainDiag d;
+    voiceMain_diag(&d);
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "vp state %u queued %u prompts %u frames %u drops %u "
+                  "gaps %u\r\n",
+                  d.state, d.queued, d.prompts, d.frames, d.drops, d.gaps);
+    puts5(out);
+}
+#endif
 
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
@@ -1277,6 +1568,33 @@ void run(char *cmd)
         toneCmd(cmd[4] == ' ' ? cmd + 5 : cmd + 4);
         return;
     }
+
+    if (isCmd(cmd, "voice")) {
+        voiceCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
+        return;
+    }
+
+    if (std::strcmp(cmd, "clock") == 0) {
+        clockCmd();
+        return;
+    }
+
+#ifdef CONFIG_ID5100_VOICE
+    if (isCmd(cmd, "c2bench")) {
+        c2benchCmd(cmd[7] == ' ' ? cmd + 8 : cmd + 7);
+        return;
+    }
+
+    if (std::strcmp(cmd, "vp") == 0) {
+        vpCmd();
+        return;
+    }
+
+    if (isCmd(cmd, "c2play")) {
+        c2playCmd(cmd[6] == ' ' ? cmd + 7 : cmd + 6);
+        return;
+    }
+#endif
 
     if (isCmd(cmd, "eeinit")) {
         eeinitCmd(cmd + 6);
