@@ -140,7 +140,9 @@ class SubModel:
         self.erases = 0
         self.reset_loader()
         self.stop = False
+        self.last = time.time()
         threading.Thread(target=self.run, daemon=True).start()
+        threading.Thread(target=self.watch, daemon=True).start()
         self.send_app()
 
     def signed(self):
@@ -158,6 +160,16 @@ class SubModel:
         self.state = 0
         self.ram = bytearray()
         self.cmd = bytearray()
+
+    def watch(self):
+        """0x1244: about two seconds without a handshake byte, then ERROR and a hang."""
+        while not self.stop:
+            time.sleep(0.1)
+            with self.lock:
+                if self.mode == "loader" and self.synced and time.time() - self.last > 2.0:
+                    self.events.append("loader timeout: ERROR")
+                    self.say(b"ERROR")
+                    self.mode = "hung"
 
     def run(self):
         buf = b""
@@ -188,6 +200,7 @@ class SubModel:
         elif kind == "D":
             self.violations.append(f"byte {b:02X} sent while the SUB asked to send: dropped")
         elif kind == "B":
+            self.last = time.time()
             self.from_main.append(b)
             if self.mode == "loader":
                 self.loader_byte(b)
@@ -479,14 +492,24 @@ def main():
 
         con.send("subfw check")
         a = con.answer(["SUBFW CHECK", "SUBFW ERR"], 10)
-        check("subfw check reads the application's hello", a == "SUBFW CHECK APP 301E00/100E00", a)
+        check("subfw check reads the application's hello", a == "SUBFW CHECK APP 3.01-E00/1.00-E00", a)
 
         # 0: the probe: the loader's handshake up to the length, then a reset; nothing erased
         erases = sub.erases
-        con.send("subfw probe")
-        a = con.answer(["SUBFW PROBE", "SUBFW ERR"], 15)
+        con.send("subfw probe trace gap 300")
+        lines = []
+        while True:
+            a = con.line(15)
+            if a is None or a.startswith("SUBFW PROBE ") or a == "?":
+                break
+            lines.append(a)
         check("subfw probe: the loader's handshake, no erase, the application back",
-              a == "SUBFW PROBE OK APP 301E00/100E00" and sub.erases == erases and sub.signed(), a)
+              a == "SUBFW PROBE OK APP 3.01-E00/1.00-E00" and sub.erases == erases and sub.signed(), a)
+        trace = "\n".join(lines)
+        open(os.path.join(OUT, "probe_trace.txt"), "w").write(trace + "\n" + str(a) + "\n")
+        check("subfw probe trace: FB 02 FE acked, the 9 sync bytes, 55 back, the length echoed",
+              "frame [3] x02 acked" in trace and trace.count("> 49") >= 1 and "< 55" in trace
+              and "< 04" in trace and "< B6" in trace and "gap 300 us" in trace, trace[-400:])
 
         # 1: a whole write, line by line
         before = len(sub.pages)
@@ -495,7 +518,7 @@ def main():
               ready)
         want = f"SUBFW DONE {zlib.crc32(img):08X} "
         check("subfw: DONE with the image's CRC, and the new application answers",
-              done is not None and done.startswith(want) and done.endswith("301E00/100E00"), done)
+              done is not None and done.startswith(want) and done.endswith("3.01-E00/1.00-E00"), done)
         session_ok(sub, img, before, "subfw")
 
         # 2: cut short: no signature, the SUB waits in its loader, the next write recovers
@@ -539,6 +562,24 @@ def main():
             check("flash-sub --write through the CLI", r.returncode == 0, r.stdout[-300:] + r.stderr[-300:])
             session_ok(sub, img, before, "flash-sub")
             con = Console(CONSOLE_PORT)  # the CLI closed its connection; QEMU takes a new one
+
+        # 4a: the PC-side relay probe script: the handshake at 38400, no program;
+        # the loader's ERROR ends the relay, the main resets, the application is back
+        con.close()
+        time.sleep(0.5)
+        erases = sub.erases
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "id5100_sub_relay_probe.py"),
+                            f"tcp://127.0.0.1:{CONSOLE_PORT}"], capture_output=True, text=True, timeout=60)
+        open(os.path.join(OUT, "relay_probe.txt"), "w").write(r.stdout + r.stderr)
+        check("relay probe script: the handshake through 34 84 01, ERROR, the main restarts, nothing erased",
+              r.returncode == 0 and "ERROR came back" in r.stdout and "the main restarted" in r.stdout
+              and sub.erases == erases, r.stdout[-400:])
+        time.sleep(3)
+        con = Console(CONSOLE_PORT)
+        con.drain(2)
+        con.send("subfw check")
+        a = con.answer(["SUBFW CHECK", "SUBFW ERR"], 10)
+        check("relay probe: the application answers afterwards", a == "SUBFW CHECK APP 3.01-E00/1.00-E00", a)
 
         # 4: the 34 84 01 relay: the PC runs the loader itself
         con.drain()
