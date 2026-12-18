@@ -216,9 +216,19 @@ public:
      * amateur bands (txAllowed()).
      *
      * @param hz: TX frequency in Hz, 0 to unkey.
+     * @param dv: key the DV path, the DSP's TX DAC into the modulator
+     * (MAIN_DASEL, the DV deviation; Low power only), not the FM mic chain.
      * @return true if transmitting as requested.
      */
-    bool transmit(uint32_t hz);
+    bool transmit(uint32_t hz, bool dv = false);
+
+    /**
+     * @return true while transmitting on the DV path.
+     */
+    bool transmittingDv() const
+    {
+        return (txFreq != 0) && txDv;
+    }
 
     /**
      * @return true while transmitting.
