@@ -25,7 +25,9 @@ namespace ortxui
  * Last Heard: the stations the radio heard, newest first, each with its
  * mode, whom it called last and how long ago. ENTER calls the station back:
  * a DMR private call, the M17 destination or the D-STAR UR set to it, or
- * the P25 talkgroup it spoke on; the tuner screen shows again.
+ * the P25 talkgroup it spoke on; the tuner screen shows again. # keeps the
+ * station in the contacts, on a radio whose codeplug can be written
+ * (CONFIG_CPS_WRITE).
  */
 class HeardView : public View, public ListModel
 {
@@ -42,7 +44,10 @@ public:
     /** Follow the stations heard while the screen shows. */
     void syncFromState(const state_t &s) override;
 
-    /** Call the selected station back on ENTER, go back on ESC. */
+    /**
+     * Call the selected station back on ENTER, keep it in the contacts on
+     * #, go back on ESC.
+     */
     NavIntent onEvent(const Event &e) override;
 
     /** The view's widget-tree root. */
