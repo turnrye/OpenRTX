@@ -315,7 +315,10 @@ static volatile uint8_t sltSize, sltLen;
 static volatile bool sltWant;
 
 /* The id5100-dsp firmware's replies, from the RXI3 interrupt */
-static uint8_t ortxStatus[ST_LEN]; /* the latest OP_STATUS payload */
+/* The latest OP_STATUS payload, with room for a later firmware's grown
+ * sections (its fields past ours are skipped) */
+#define ORTX_STATUS_ROOM (ST_LEN + 32)
+static uint8_t ortxStatus[ORTX_STATUS_ROOM];
 static volatile uint8_t ortxStatusLen;
 static volatile uint16_t ortxStatusCount;
 static volatile uint16_t naks; /* OP_NAK of any opcode */
@@ -623,10 +626,10 @@ static void rxParse(uint8_t b)
     } else if (ortx && (rxBuf[0] == OP_STATUS)) {
         /* A later protocol's longer status: the fields we know lead it
          * (0.5's main dropped 0.6's whole status, and with it dspfw's check
-         * of the flash CRC) */
-        uint8_t n = (uint8_t)(rxLen - 2);
-        if (n > sizeof(ortxStatus))
-            n = sizeof(ortxStatus);
+         * of the flash CRC). Kept up to its last whole section that fits,
+         * so a grown section does not make the rest unreadable */
+        const uint8_t n = (uint8_t)dspM17_fitStatus(
+            &rxBuf[1], (size_t)(rxLen - 2), sizeof(ortxStatus));
         memcpy(ortxStatus, &rxBuf[1], n);
         ortxStatusLen = n;
         ortxStatusCount++;
@@ -1905,7 +1908,7 @@ int dspHost_requestStatus(void)
 
 int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count)
 {
-    uint8_t buf[ST_LEN];
+    uint8_t buf[ORTX_STATUS_ROOM];
     uint8_t len;
 
     /* One copy, not torn by the RXI3 interrupt */

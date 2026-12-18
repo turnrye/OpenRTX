@@ -252,6 +252,24 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
     return parseSections(payload, len, st);
 }
 
+size_t dspM17_fitStatus(const uint8_t *payload, size_t len, size_t room)
+{
+    if (len <= room)
+        return len;
+
+    // The fixed fields, then the sections while each fits whole
+    size_t at = ST_SECTIONS;
+    if (room < at)
+        return room;
+    while ((at + ST_SEC_HDR) <= len) {
+        const size_t next = at + ST_SEC_HDR + payload[at + ST_SEC_LEN];
+        if (next > room)
+            break;
+        at = next;
+    }
+    return at;
+}
+
 int dspM17_parseNak(const uint8_t *payload, size_t len, uint8_t *op,
                     uint8_t *reason)
 {

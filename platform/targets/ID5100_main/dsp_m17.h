@@ -182,6 +182,19 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len,
                        struct dspStatus *st);
 
 /**
+ * How much of an OP_STATUS payload to keep in a buffer of room bytes: all
+ * of it if it fits, else up to the end of the last whole section that fits
+ * (a later firmware's longer status, its sections grown or added), so
+ * dspM17_parseStatus() reads the kept part whole.
+ *
+ * @param payload: the payload, after the opcode.
+ * @param len: its length.
+ * @param room: the buffer's size.
+ * @return the length to keep.
+ */
+size_t dspM17_fitStatus(const uint8_t *payload, size_t len, size_t room);
+
+/**
  * Read an OP_NAK payload.
  *
  * @param payload: the payload, after the opcode.

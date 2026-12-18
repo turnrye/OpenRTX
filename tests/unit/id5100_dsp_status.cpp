@@ -215,6 +215,37 @@ TEST_CASE("ID-5100 DSP status: the speaker meter (0.9)", "[id5100][dsp]")
     CHECK(st.spk.ms == 0);
 }
 
+TEST_CASE("ID-5100 DSP status: a longer status kept by whole sections",
+          "[id5100][dsp]")
+{
+    // A later firmware's meter grown to 26 bytes: a 208-byte status
+    std::vector<uint8_t> p = status07();
+    p[1] = 9;
+    p.resize(208, 0);
+    p[130] = 9;
+    p[131] = 48;
+    p[180] = STS_SPK;
+    p[181] = 26;
+    put32(p, 182, 1311);
+    put32(p, 200, 99);
+
+    CHECK(dspM17_fitStatus(p.data(), p.size(), 240) == 208);
+    CHECK(dspM17_fitStatus(p.data(), p.size(), 208) == 208);
+    // In 200 bytes the meter does not fit: the sections before it do
+    const size_t kept = dspM17_fitStatus(p.data(), p.size(), 200);
+    CHECK(kept == 180);
+    struct dspStatus st;
+    REQUIRE(dspM17_parseStatus(p.data(), kept, &st) == 0);
+    CHECK(st.hasFsk);
+    CHECK(!st.hasSpk);
+    // In more room the grown meter reads, its known fields in place
+    REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
+    REQUIRE(st.hasSpk);
+    CHECK(st.spk.ms == 1311);
+    // Shorter than the fixed fields: cut there
+    CHECK(dspM17_fitStatus(p.data(), p.size(), 40) == 40);
+}
+
 TEST_CASE("ID-5100 DSP status: sections found by id and length",
           "[id5100][dsp]")
 {
