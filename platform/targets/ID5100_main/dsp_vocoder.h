@@ -13,6 +13,7 @@
 #define ID5100_DSP_VOCODER_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "core/vocoder.h"
 
@@ -126,7 +127,7 @@ struct dspVocDiag {
     uint8_t lastLen;     ///< and its payload's length
     uint16_t routes;     ///< routes started (routeStart() taken)
     uint16_t routeFails; ///< routes refused: none before 0.7, or failed
-    int8_t routeErr;     ///< the last refusal's error
+    int16_t routeErr;    ///< the last refusal's error
     uint8_t routeFlags;  ///< VOC_CF_* of the route in force, 0 none
     uint32_t played;     ///< frames sent to play on the DSP's speaker
     uint32_t playFails;  ///< of those, the link did not take
@@ -150,6 +151,30 @@ int dspVoc_micFrame(uint8_t *frame, uint8_t *len);
  * @param out: filled in.
  */
 void dspVoc_diag(struct dspVocDiag *out);
+
+/** A vocoder frame on the link, for dspVoc_trace(). */
+struct dspVocTrace {
+    uint32_t ms; ///< getTick() when it went or came
+    uint8_t dir; ///< DSPVOC_TRACE_*
+    uint8_t op;  ///< opcode
+    uint8_t len; ///< payload bytes
+    uint8_t b0;  ///< its first two bytes (OP_VOC_CFG: codec, flags)
+    uint8_t b1;
+};
+
+#define DSPVOC_TRACE_TX 0      ///< sent to the DSP
+#define DSPVOC_TRACE_TX_FAIL 1 ///< the link did not take it
+#define DSPVOC_TRACE_RX 2      ///< a reply, or a frame the DSP sent itself
+#define DSPVOC_TRACE_NAK 3     ///< a NAK of a vocoder command (b0: reason)
+
+/**
+ * Get the last vocoder frames on the link, oldest first.
+ *
+ * @param out: room for max entries.
+ * @param max: entries wanted.
+ * @return entries filled, at most 32.
+ */
+size_t dspVoc_trace(struct dspVocTrace *out, size_t max);
 
 /**
  * @return the band whose speaker a route plays the decoded speech on (0 A,

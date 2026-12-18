@@ -43,6 +43,9 @@
  *                           thread's counters
  *     dv txtest [mode] <ms>  key the selected tuner's digital mode (M17, P25,
  *                           D-STAR) up to 3 s, as its PTT would, then txd
+ *     dsp voc trace [n]     the last n (32) vocoder frames on the link: sent
+ *                           (op, length, first bytes: CFG codec and flags),
+ *                           refused, replies, NAKs, with their times
  *     dsp voc spk 0|1       tests: the speaker switched as for the speech
  *                           the vocoder plays on the DSP
  *     dsp voc on [raw] | imbe | off  set its AMBE codec up (raw: 6-byte
@@ -1697,6 +1700,26 @@ static void dspVocCmd(const char *args)
         dspVocStatus(ret, vst);
         dspVocNow();
         dspVocLocal();
+    } else if (std::strncmp(args, "trace", 5) == 0) {
+        // The last vocoder frames on the link: sent, refused, replies, NAKs
+        static const char *const dirs[] = { "tx", "TXFAIL", "rx", "NAK" };
+        struct dspVocTrace t[32];
+        unsigned long want = std::strtoul(args + 5, nullptr, 0);
+        if ((want == 0) || (want > 32))
+            want = 32;
+        const size_t n = dspVoc_trace(t, want);
+        char out[64];
+        for (size_t i = 0; i < n; i++) {
+            std::snprintf(out, sizeof(out),
+                          "dsp voc trace %lu %s %02X len %u %02X %02X\r\n",
+                          static_cast<unsigned long>(t[i].ms),
+                          dirs[t[i].dir & 3], t[i].op, t[i].len, t[i].b0,
+                          t[i].b1);
+            puts5(out);
+        }
+        std::snprintf(out, sizeof(out), "dsp voc trace %u\r\n",
+                      static_cast<unsigned>(n));
+        puts5(out);
     } else if (std::strncmp(args, "spk ", 4) == 0) {
         // Tests: the speaker switched as for the vocoder's routed speech
         dspHost_vocSpeaker(args[4] == '1', dspHost_rxBand());

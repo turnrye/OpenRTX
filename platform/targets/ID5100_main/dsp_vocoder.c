@@ -45,6 +45,34 @@ static volatile uint8_t micHead, micTail; /* ISR writes head, thread tail */
 /* Counters for the console (dspVoc_diag) */
 static struct dspVocDiag diag;
 
+/* The last vocoder frames on the link, both ways (dspVoc_trace()) */
+#define TRACE_LEN 32
+static struct dspVocTrace trace[TRACE_LEN];
+static volatile uint16_t traceNext;
+
+static void traceAdd(uint8_t dir, uint8_t op, uint8_t n, const uint8_t *p)
+{
+    const uint16_t i = (uint16_t)(traceNext % TRACE_LEN);
+    trace[i].ms = (uint32_t)getTick();
+    trace[i].dir = dir;
+    trace[i].op = op;
+    trace[i].len = n;
+    trace[i].b0 = ((p != NULL) && (n > 0)) ? p[0] : 0;
+    trace[i].b1 = ((p != NULL) && (n > 1)) ? p[1] : 0;
+    traceNext = (uint16_t)(traceNext + 1u);
+}
+
+size_t dspVoc_trace(struct dspVocTrace *out, size_t max)
+{
+    const uint16_t end = traceNext;
+    size_t n = (end < TRACE_LEN) ? end : TRACE_LEN;
+    if (n > max)
+        n = max;
+    for (size_t k = 0; k < n; k++)
+        out[k] = trace[(uint16_t)(end - n + k) % TRACE_LEN];
+    return n;
+}
+
 static void putLe16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)(v & 0xFF);
@@ -53,6 +81,7 @@ static void putLe16(uint8_t *p, uint16_t v)
 
 void dspVoc_rxIsr(uint8_t op, const uint8_t *p, uint8_t n)
 {
+    traceAdd(DSPVOC_TRACE_RX, op, n, p);
     diag.replies++;
     diag.lastOp = op;
     diag.lastLen = n;
@@ -107,6 +136,7 @@ int dspVoc_micFrame(uint8_t *frame, uint8_t *len)
 
 void dspVoc_nakIsr(uint8_t op, uint8_t reason)
 {
+    traceAdd(DSPVOC_TRACE_NAK, op, 1, &reason);
     diag.naks++;
     nakOp = op;
     nakReason = reason;
@@ -200,6 +230,7 @@ static int exchange(uint8_t cmd, const uint8_t *p, uint8_t n, uint8_t replyOp,
     dspHost_vocLock();
     expect(replyOp, count, buf, size, pcm);
     int ret = dspHost_vocSend(f, frameBuild(f, cmd, p, n)) ? 0 : -EIO;
+    traceAdd((ret == 0) ? DSPVOC_TRACE_TX : DSPVOC_TRACE_TX_FAIL, cmd, n, p);
     if (ret != 0)
         diag.sendFails++;
     else
@@ -360,7 +391,7 @@ static int routeStart(uint8_t codec, uint8_t bytes, bool encode)
         ret = -ENOTSUP;
     if (ret < 0) {
         diag.routeFails++;
-        diag.routeErr = (int8_t)ret;
+        diag.routeErr = (int16_t)ret;
         (void)dspVoc_config(codec, 0, NULL);
         return (ret == -ENOTSUP) ? ret : -EIO;
     }

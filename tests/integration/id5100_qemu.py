@@ -955,6 +955,8 @@ def dsp_update_checks(console):
     check("dsp voc without a DSP: -ENODEV", "dsp voc -19" in reply)
     check("dsp voc without a DSP still prints the main's own counters",
           "dsp voc route flags" in reply and "dsp voc link replies" in reply)
+    check("dsp voc trace without a DSP: no vocoder frame went",
+          "dsp voc trace 0" in console.cmd("dsp voc trace", 2.0))
     reply = console.cmd("dsp voc selftest", 4.0)
     note("main dsp voc selftest: " + reply)
     check("dsp voc selftest without a DSP: -ENODEV", "dsp voc selftest -19" in reply)
