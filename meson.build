@@ -724,6 +724,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/mic_keys.c',
                    'platform/targets/ID5100_main/dsp_host.c',
                    'platform/targets/ID5100_main/dsp_m17.c',
+                   'platform/targets/ID5100_main/dsp_update.c',
                    'platform/targets/ID5100_main/store.c',
                    'platform/targets/ID5100_main/power.cpp',
                    'platform/drivers/NVM/M24M02.c',
@@ -2050,6 +2051,12 @@ id5100_tuner_store_test = executable('id5100_tuner_store_test',
                                                 'openrtx/src/core/crc.c'],
                                      kwargs  : unit_test_opts)
 
+# The DSP boot-flash update relay against a model of Icom's Image A
+id5100_dsp_update_test = executable('id5100_dsp_update_test',
+                                    sources : ['tests/unit/id5100_dsp_update.cpp',
+                                               'platform/targets/ID5100_main/dsp_update.c'],
+                                    kwargs  : unit_test_opts)
+
 # OpMode_M17 on a remote modem: the test stands in for the modem and speaks
 # the ID-5100 DSP's messages
 m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
@@ -2079,6 +2086,7 @@ test('VFO Test', vfo_test)
 test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
 test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
+test('ID-5100 DSP Update Test', id5100_dsp_update_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)

@@ -119,13 +119,12 @@ int dspUpd_entered(struct dspUpd *u)
     return 0;
 }
 
-int dspUpd_write(struct dspUpd *u, uint32_t addr, const uint8_t *data,
-                 size_t n, const struct dspUpdIo *io)
+int dspUpd_write(struct dspUpd *u, uint32_t addr, const uint8_t *data, size_t n,
+                 const struct dspUpdIo *io)
 {
     if (u->state != DSPUPD_WRITING)
         return -EPERM;
-    if ((addr != u->next) || (n == 0)
-        || (n > DSPUPD_BASE + u->len - u->next))
+    if ((addr != u->next) || (n == 0) || (n > DSPUPD_BASE + u->len - u->next))
         return -EINVAL;
 
     u->crcImage = dspUpd_crc32(u->crcImage, data, n);
