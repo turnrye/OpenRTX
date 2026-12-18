@@ -206,3 +206,20 @@ size_t dspPhy_buildTx(uint8_t *out, uint8_t mode, uint8_t seq,
 
     return payload + 3u;
 }
+
+size_t dspPhy_buildCarrier(uint8_t *out, uint8_t mode, uint8_t seq,
+                           size_t count)
+{
+    if ((count == 0) || (count > DSPPHY_TX_CHUNK))
+        return 0;
+
+    out[0] = (uint8_t)(PHT_BITS + 2u); /* LEN: OP, payload, terminator */
+    out[1] = OP_PHY_TX;
+    out[2 + PHT_MODE] = mode;
+    out[2 + PHT_SEQ] = seq;
+    out[2 + PHT_FLAGS] = PHT_CARRIER;
+    out[2 + PHT_COUNT] = (uint8_t)count;
+    out[2 + PHT_BITS] = 0xFF;
+
+    return PHT_BITS + 3u;
+}

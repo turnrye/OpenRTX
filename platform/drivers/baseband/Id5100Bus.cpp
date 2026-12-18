@@ -310,6 +310,11 @@ void sc1445Run(bool run)
 
 void r2a20169Write(uint8_t ch, uint8_t val)
 {
+    // Interrupts masked for the word (a few us): TX_MUTE is written by a
+    // TDMA mode's PA gating (Radio::setPa()) beside the radio thread's
+    // BPF and fan writes, and the words must not interleave
+    const uint32_t psw = irqSave();
+
     // 4-bit channel LSB first, then the value MSB first, then a load pulse
     for (int i = 0; i < 12; i++) {
         bool bit = (i < 4) ? ((ch >> i) & 1) : ((val >> (11 - i)) & 1);
@@ -323,6 +328,7 @@ void r2a20169Write(uint8_t ch, uint8_t val)
     setBits(6, P6_DA_STB, true);
     halfBit();
     setBits(6, P6_DA_STB, false);
+    irqRestore(psw);
 }
 
 void m61545Write(uint8_t a, uint8_t b)

@@ -7,6 +7,7 @@
  * sequences follow the stock MAIN firmware.
  */
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include "Id5100Radio.hpp"
@@ -617,6 +618,35 @@ void Radio::dvRegs(uint32_t hz, uint8_t &reg6, uint8_t &reg7)
     reg7 = cal.dvModulation(7, hz, temp);
 }
 
+void Radio::setPaRamp(uint8_t steps, uint16_t us)
+{
+    paSteps = (steps == 0) ? 1 : ((steps > 16) ? 16 : steps);
+    paRampUs = us;
+}
+
+void Radio::setPa(bool on)
+{
+    if ((txFreq == 0) || (on == paOn))
+        return;
+
+    // A raised cosine from one end to the other, the last write the end
+    // value itself: v = 255 (1 - cos(pi i / n)) / 2, i = 1..n
+    const unsigned n = paSteps;
+    const unsigned gap = (n > 1) ? (paRampUs / (n - 1)) : 0;
+    for (unsigned i = 1; i <= n; i++) {
+        const float c =
+            cosf(3.14159265f * static_cast<float>(i) / static_cast<float>(n));
+        unsigned v = static_cast<unsigned>((255.0f * (1.0f - c) * 0.5f) + 0.5f);
+        if (!on)
+            v = 255u - v;
+        r2a20169Write(11, static_cast<uint8_t>(v));
+        if ((i < n) && (gap != 0))
+            delayUs(gap);
+    }
+    paOn = on;
+    paEdgeCount++;
+}
+
 bool Radio::transmit(uint32_t hz, bool dv)
 {
     return key(hz, dv, false, -1);
@@ -733,6 +763,7 @@ bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
             dtmf_setLevel(cal.dtmfLevel(hz, narrow));
             subTxKey(true);
             r2a20169Write(11, 0xFF);
+            paOn = true;
             apcStep = 0;
             apcOut = -1;
             apcOn = true;

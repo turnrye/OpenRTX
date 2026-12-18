@@ -170,6 +170,14 @@ void radio_enableTx()
     }
 }
 
+#ifdef CONFIG_RADIO_PA_KEYING
+void radio_setPa(bool enable)
+{
+    // TX_MUTE, ramped (Radio::setPa()): DMR's bursts on the DV path
+    Radio::instance().setPa(enable);
+}
+#endif
+
 void radio_disableRtx()
 {
     if (status == TX)

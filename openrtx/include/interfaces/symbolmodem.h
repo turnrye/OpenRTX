@@ -161,6 +161,18 @@ struct symbol_sink_ops {
      * @param priv: transport private data.
      */
     void (*stop)(void *priv);
+
+    /**
+     * Queue symbols of unmodulated carrier, in line with the symbols: the
+     * slots of a TDMA mode that are not its own. Optional: NULL when the
+     * transport cannot send carrier, which a TDMA mode then cannot send on.
+     *
+     * @param priv: transport private data.
+     * @param count: symbols, at most format->chunk.
+     * @param waitMs: longest wait for room, in ms.
+     * @return as write().
+     */
+    int (*carrier)(void *priv, size_t count, uint32_t waitMs);
 };
 
 /**

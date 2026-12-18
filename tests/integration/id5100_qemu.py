@@ -1536,6 +1536,18 @@ def digital_checks(console, gdb):
               f"phy want {phy} on 0 " in p and " avail 0 " in p)
         check(f"{name}: the head shows the mode the main set",
               head_mode(gdb, mode) == mode)
+        if name == "dmr":
+            # DMR transmits in direct mode on the DSP's sink; without a DSP
+            # the PTT finds no sink to start and nothing keys
+            r = console.cmd("dv txtest 300", 6.0)
+            note(f"main dv txtest (dmr): {r}")
+            check("dmr: dv txtest takes the mode", "dv txtest mode" in r)
+            # The PA gating diagnostic answers, keyed or refused (only the
+            # builds with id5100_digital_tx have it)
+            r = console.cmd("pa gate 120", 4.0)
+            note(f"main pa gate: {r}")
+            check("pa gate answers in digital TX builds",
+                  r.startswith("pa gate") or r == "?")
 
     # dmr dump: nothing kept before on; no DMR call heard here (no DSP), so
     # an empty dump; on and off; bad arguments refused

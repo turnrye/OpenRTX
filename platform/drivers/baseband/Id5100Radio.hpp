@@ -316,6 +316,34 @@ public:
     bool transmitData(uint32_t hz, int deviation, bool dv = false);
 
     /**
+     * Gate the PA while keyed, for a TDMA mode's bursts (radio_setPa()):
+     * TX_MUTE, the R2A20169's channel 11, ramped between its receive value
+     * (0x00) and its TX value (0xFF) in a raised cosine of setPaRamp()'s
+     * steps. The synthesiser, the modulator and the APC stay as keyed.
+     * Any thread, no lock: each write masks interrupts for its few us, and
+     * the ramp sleeps in delayUs() between them. Nothing while not keyed.
+     *
+     * @param on: true for the PA on.
+     */
+    void setPa(bool on);
+
+    /**
+     * The ramp of setPa().
+     *
+     * @param steps: writes per edge, 1 (a hard switch) to 16.
+     * @param us: the edge's length, from the first write to the last.
+     */
+    void setPaRamp(uint8_t steps, uint16_t us);
+
+    /**
+     * @return setPa()'s edges since the boot.
+     */
+    uint32_t paEdges() const
+    {
+        return paEdgeCount;
+    }
+
+    /**
      * @return true while transmitting.
      */
     bool transmitting() const
@@ -591,6 +619,10 @@ private:
     bool dspVoice = false;  ///< And it plays voice: the other band muted
     bool dspOpen = false;   ///< Its speaker open: AFMUTE off, the volume
     bool txDv = false;      ///< The key-up took the DV path
+    volatile uint8_t paSteps = 4;      ///< setPa()'s writes per edge
+    volatile uint16_t paRampUs = 600;  ///< setPa()'s edge length, us
+    volatile uint32_t paEdgeCount = 0; ///< setPa()'s edges
+    volatile bool paOn = true;         ///< setPa()'s last state
     uint16_t dvScaleQ8 = DV_SCALE_M17_Q8; ///< DV deviation scale, Q8
     Band active = Band::A;                ///< The receiver the rtx drives
     Fan fan;                              ///< The cooling fan's rule

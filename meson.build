@@ -1075,7 +1075,8 @@ if get_option('id5100_digital_tx')
   if not (id5100_digital and get_option('id5100_tx') and id5100_voice)
     error('id5100_digital_tx needs id5100_digital, id5100_tx and id5100_voice')
   endif
-  id5100_main_def += {'CONFIG_ID5100_DIGITAL_TX': ''}
+  # DMR's bursts key the PA per burst: TX_MUTE ramped (radio_setPa())
+  id5100_main_def += {'CONFIG_ID5100_DIGITAL_TX': '', 'CONFIG_RADIO_PA_KEYING': ''}
 endif
 
 id5100_main_src += rx610_src
@@ -2528,6 +2529,8 @@ dmr_symbols_test = executable('dmr_symbols_test',
                               sources : dmr_soft_src +
                                         ['tests/unit/DMR_symbols.cpp',
                                          'platform/drivers/baseband/dmr_symbols.cpp',
+                                         'openrtx/src/protocols/DMR/VoiceFrame.c',
+                                         'openrtx/src/protocols/DMR/VoiceSequence.c',
                                          'platform/mcu/x86_64/drivers/delays.c',
                                          'openrtx/src/core/crc.c',
                                          'openrtx/src/core/golay.c',
