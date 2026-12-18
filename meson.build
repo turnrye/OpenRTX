@@ -1815,6 +1815,25 @@ heard_test = executable('heard_test',
                         sources : unit_test_src + ['tests/unit/heard.cpp'],
                         kwargs  : unit_test_opts)
 
+# The digital mode screens as the ID-5100 head draws them: 320x128
+# monochrome, two tuners, every digital mode, the display stubbed
+ui_head_screens_def = ['-UCONFIG_GFX_BAND_ROWS', '-UCONFIG_PIX_FMT_RGB565', '-DCONFIG_PIX_FMT_BW',
+                                       '-UCONFIG_SCREEN_WIDTH', '-DCONFIG_SCREEN_WIDTH=320',
+                                       '-UCONFIG_SCREEN_HEIGHT', '-DCONFIG_SCREEN_HEIGHT=128',
+                                       '-DCONFIG_UI_TUNERS=2', '-DCONFIG_DMR',
+                                       '-DCONFIG_P25', '-DCONFIG_DSTAR']
+ui_head_screens_src = ['tests/unit/ui_head_screens.cpp']
+foreach f : unit_test_src
+  if f != 'platform/drivers/display/display_libSDL.c'
+    ui_head_screens_src += f
+  endif
+endforeach
+ui_head_screens_test = executable('ui_head_screens_test',
+                                  sources : ui_head_screens_src,
+                                  kwargs  : unit_test_opts + {
+                                    'c_args'   : linux_c_args + ui_head_screens_def,
+                                    'cpp_args' : linux_cpp_args + ui_head_screens_def})
+
 ui_screen_test = executable('ui_screen_test',
                             sources : unit_test_src + ['tests/unit/ui_screen.cpp'],
                             kwargs  : unit_test_opts)
@@ -2069,6 +2088,7 @@ test('UI Strings Test', ui_strings_test)
 test('UI View Slot Test', ui_view_slot_test)
 test('D-STAR Route Test', dstar_route_test)
 test('Heard Test', heard_test)
+test('UI Head Screens Test', ui_head_screens_test)
 test('UI Screen Test', ui_screen_test)
 test('UI Key Repeat Test', ui_key_repeat_test)
 test('UI List Test', ui_list_test)
