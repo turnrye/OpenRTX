@@ -2883,3 +2883,38 @@ TEST_CASE("DMR opmode sends the data response owed ahead of a service request",
     REQUIRE(sentCsbk == OUR_CHECK);
     REQUIRE(sentData.size() == 1);
 }
+
+TEST_CASE("DMR opmode keys up 360 ms after a PTT during a repeater's call",
+          "[dmr][opmode][repeater]")
+{
+    for (int repeater = 0; repeater < 2; repeater++) {
+        resetFakes();
+        OpMode_DMR mode;
+        mode.enable();
+        rtxStatus_t s = repeater ? channel(443700000, 448700000) :
+                                   channel(443700000, 443700000);
+        run(mode, s);
+        readiness = DMR_TX_READY;
+
+        REQUIRE(callIn() == DMR_RX_FOLLOW);
+        run(mode, s);
+        calls.clear();
+        ptt = true;
+        const long long pressed = clockMs;
+        run(mode, s, 1);
+        if (repeater == 0) {
+            // Direct mode: the call is dropped and the radio keys up
+            REQUIRE(s.opStatus != RX);
+            continue;
+        }
+
+        // Through a repeater: the call goes quiet, the key-up waits
+        REQUIRE(s.opStatus == RX);
+        REQUIRE(std::find(calls.begin(), calls.end(), "playOff")
+                != calls.end());
+        while ((s.opStatus == RX) && (clockMs - pressed < 1000))
+            run(mode, s, 1);
+        REQUIRE(clockMs - pressed >= 360);
+        REQUIRE(clockMs - pressed < 400);
+    }
+}

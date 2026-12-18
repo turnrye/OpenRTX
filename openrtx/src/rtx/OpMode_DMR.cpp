@@ -737,6 +737,27 @@ static const freq_t REPEATER_MIN_SPLIT = 10000;
  * @param status: rtx status the channel and radio settings come from.
  * @param config: destination configuration.
  */
+/*
+ * A PTT during a call heard through a repeater keys up this much later, ms:
+ * the stock CS7000 Plus's T5.
+ */
+static const long long PTT_CALL_HOLD_MS = 360;
+
+/**
+ * Whether the channel goes through a repeater: its frequencies apart.
+ *
+ * @param status: rtx status.
+ * @return true for a repeater channel.
+ */
+static bool repeaterChannel(const rtxStatus_t *status)
+{
+    freq_t split = (status->txFrequency > status->rxFrequency) ?
+                       (status->txFrequency - status->rxFrequency) :
+                       (status->rxFrequency - status->txFrequency);
+
+    return split > REPEATER_MIN_SPLIT;
+}
+
 static void buildConfig(const rtxStatus_t *status, struct dmrConfig *config)
 {
     freq_t split = (status->txFrequency > status->rxFrequency) ?
@@ -893,7 +914,23 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
      * during the call, which ends playback until the speaker is free again.
      * Stopping also releases what a playback that ended on its own left.
      */
-    bool play = rx.active && (rx.call.encrypted == false);
+    /*
+     * Through a repeater, a PTT during a call being received keys up 360 ms
+     * later, the call no longer played meanwhile: the stock CS7000 Plus's
+     * T5 (OpenRTX-dmr-repeater-plan.md), which lets the repeater's hang time
+     * and the other station's terminator pass the radio by.
+     */
+    if (rtx_pttActive() == false)
+        pttHoldUntil = 0;
+    if (rx.active && (pttHoldUntil == 0) && pttAsksTx(status)
+        && repeaterChannel(status)) {
+        pttHoldUntil = getTick() + PTT_CALL_HOLD_MS;
+        dmrDebug_log(DMR_DBG_INFO, "tx: PTT during a call, keying in %u ms",
+                     (unsigned)PTT_CALL_HOLD_MS);
+    }
+
+    bool play = rx.active && (rx.call.encrypted == false)
+             && (pttHoldUntil == 0);
     if (play && (dmrAudio_running() == false)) {
         if (dmrAudio_startRx())
             dmrDebug_log(DMR_DBG_INFO, "audio: voice playback started");
@@ -906,7 +943,9 @@ void OpMode_DMR::rxState(rtxStatus_t *const status)
      * so the transition into transmission goes through a single place. The
      * call being received is no longer played.
      */
-    if (pttAsksTx(status)) {
+    if (pttAsksTx(status)
+        && ((pttHoldUntil == 0) || (getTick() >= pttHoldUntil))) {
+        pttHoldUntil = 0;
         dropFns("keyed up");
         dmrAudio_stopRx();
         status->opStatus = OFF;
