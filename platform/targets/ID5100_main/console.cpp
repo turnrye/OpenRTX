@@ -980,9 +980,11 @@ static void dspM17Status()
     uint16_t before, count;
     char out[112];
 
+    // Up to half a second: in auto the DSP streams both bands' symbols and
+    // its status waits behind them (100 ms missed every time on the bench)
     dspHost_ortxStatus(&st, &before);
     int ret = dspHost_requestStatus();
-    for (int i = 0; (ret == 0) && (i < 20); i++) {
+    for (int i = 0; (ret == 0) && (i < 100); i++) {
         sleepFor(0, 5);
         dspHost_ortxStatus(&st, &count);
         if (count != before)
