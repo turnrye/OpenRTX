@@ -1046,14 +1046,11 @@ def voice_checks(console):
               in bits)
         check("m17bits: the same back from soft bits as the DSP sends them",
               "m17bits soft lsf 1 streams 6/6" in bits)
-        # The injected call needs the CPU of a build without the digital
-        # modes: with them QEMU's slower CPU, saturated by the decoder,
-        # starves the console (a700c860a as well). The speaker's steps are
-        # checked on c2play there.
-        if main_modes(console) & (1 << OPMODE_P25) == 0:
-            m17_call_checks(console)
-        else:
-            note("digital modes build: the injected M17 call is not run in QEMU")
+        # The injected call on every voice main, the digital modes' too:
+        # what reset the main there (a700c860a) was the heap Codec 2's
+        # decoder could not get, the SUB traces' static RAM; the call's heap
+        # check now names it
+        m17_call_checks(console)
 
 
 def af_state(dsp):
