@@ -2607,6 +2607,22 @@ dmr_audio_test = executable('dmr_audio_test',
                             dependencies: [threads_dep, catch2_dep],
                             link_args: linux_l_args)
 
+# The same with a provider that plays and records by itself (the ID-5100's
+# DSP): dmr_audio.c on its routes
+dmr_audio_route_test = executable('dmr_audio_route_test',
+                                  sources : ['tests/unit/dmr_audio.cpp',
+                                             'openrtx/src/core/dmr_audio.c',
+                                             'openrtx/src/core/mic_frame.c',
+                                             'openrtx/src/core/dsp.cpp',
+                                             'openrtx/src/protocols/DMR/VoiceFrame.c',
+                                             'platform/mcu/x86_64/drivers/delays.c'],
+                                  c_args  : linux_c_args + ['-DCONFIG_VOCODER_AMBE2=fake_ambe2'],
+                                  cpp_args: linux_cpp_args + ['-DCONFIG_VOCODER_AMBE2=fake_ambe2'],
+                                  include_directories: ['tests/harness/dmr_audio',
+                                                        'openrtx/include'],
+                                  dependencies: [threads_dep, catch2_dep],
+                                  link_args: linux_l_args)
+
 dmr_audio_level_test = executable('dmr_audio_level_test',
                                   sources : ['tests/unit/dmr_audio_level.cpp',
                                              'openrtx/src/core/dmr_audio.c',
@@ -2834,6 +2850,24 @@ id5100_dsp_phy_test = executable('id5100_dsp_phy_test',
                                             'platform/targets/ID5100_main/dsp_phy.c'],
                                  kwargs  : unit_test_opts)
 
+# A direct-mode DMR call's voice through the ID-5100 DSP's messages, the
+# MAIN's receive queue, the symbol-modem baseband and the receiver
+id5100_dmr_voice_test = executable('id5100_dmr_voice_test',
+                                   sources : dmr_soft_src +
+                                             ['tests/unit/id5100_dmr_voice.cpp',
+                                              'platform/targets/ID5100_main/dsp_phy.c',
+                                              'platform/drivers/baseband/dmr_symbols.cpp',
+                                              'platform/mcu/x86_64/drivers/delays.c',
+                                              'openrtx/src/protocols/DMR/Receiver.c',
+                                              'openrtx/src/protocols/DMR/CallControl.c',
+                                              'openrtx/src/protocols/DMR/LinkControl.c',
+                                              'openrtx/src/core/crc.c',
+                                              'openrtx/src/core/golay.c',
+                                              'openrtx/src/core/hamming.c'],
+                                   kwargs  : unit_test_lean_opts +
+                                             {'cpp_args' : linux_cpp_args +
+                                              ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"']})
+
 # OpMode_M17 on a remote modem: the test stands in for the modem and speaks
 # the ID-5100 DSP's messages
 m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
@@ -2878,6 +2912,7 @@ test('ID-5100 M17 Bits Test', id5100_m17_bits_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 test('ID-5100 FSK Test', id5100_fsk_test)
 test('ID-5100 DSP PHY Test', id5100_dsp_phy_test)
+test('ID-5100 DMR Voice Through the DSP Test', id5100_dmr_voice_test)
 test('ID-5100 DSP Status Test', id5100_dsp_status_test)
 test('ID-5100 DSP FSK Test', id5100_dsp_fsk_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
@@ -2939,6 +2974,7 @@ test('DMR Symbol Modem Test', dmr_symbols_test)
 test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
 test('DMR Voice Pipeline Test', dmr_audio_test)
+test('DMR Voice Pipeline Test, routed', dmr_audio_route_test)
 test('DMR Encode Level Test', dmr_audio_level_test)
 test('DMR Debug Tap Test', dmr_debug_test)
 test('DMR Text Message Source Test', dmr_text_test)
