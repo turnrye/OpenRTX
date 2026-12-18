@@ -115,6 +115,7 @@ target_sources(app
     openrtx/src/core/voicePromptData.S
     openrtx/src/core/rtttl.c
     openrtx/src/core/tones.c
+    openrtx/src/core/call_session.c
     openrtx/src/core/nvmem_access.c
     openrtx/src/core/messages.c
     openrtx/src/core/data_slicer.c

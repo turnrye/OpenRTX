@@ -8,6 +8,7 @@
 #define RTX_H
 
 #include "core/datatypes.h"
+#include "core/call_session.h"
 #include <stdint.h>
 #include "core/cps.h"
 #include <pthread.h>
@@ -36,6 +37,16 @@ struct rxPath {
     uint16_t ifBandwidth; /**< IF bandwidth to receive with, in Hz       */
     uint16_t deviation;   /**< Peak deviation of the sampled baseband, in
                            *   Hz; 0 when the mode does not sample it   */
+};
+
+/**
+ * A directed call to us, a private call to our ID, as the operating mode
+ * heard it. A new configuration does not overwrite it.
+ */
+struct callRx {
+    char peer[CALL_PEER_LEN]; /**< Its caller, in the format of the mode */
+    uint16_t seq;             /**< Bumped on each new call                */
+    uint8_t active;           /**< The call is being received             */
 };
 
 typedef struct {
@@ -82,6 +93,11 @@ typedef struct {
     char reflModule;              /**< M17 reflector module       */
     char reflHost[40];            /**< M17 reflector, empty: none */
 #endif
+
+    char callPeer[CALL_PEER_LEN]; /**< Peer of the private call session */
+    uint8_t callActive : 1;       /**< A private call session is up     */
+    uint8_t            : 7;       /**< Padding to 8 bits                */
+    struct callRx callRx;         /**< Last directed call to us heard   */
 } rtxStatus_t;
 
 /**

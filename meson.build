@@ -53,6 +53,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/voicePromptData.S',
                'openrtx/src/core/rtttl.c',
                'openrtx/src/core/tones.c',
+               'openrtx/src/core/call_session.c',
                'openrtx/src/core/nvmem_access.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/data_slicer.c',
@@ -2020,6 +2021,11 @@ m17_replay_test = executable('m17_replay_test',
                              sources : unit_test_src + m17_replay_src + m17_signal_src + ['tests/unit/M17_replay.cpp'],
                              kwargs  : m17_replay_test_opts)
 
+call_session_test = executable('call_session_test',
+                               sources : ['tests/unit/call_session.cpp',
+                                          'openrtx/src/core/call_session.c'],
+                               kwargs  : unit_test_opts)
+
 tx_timeout_test = executable('tx_timeout_test',
                              sources : unit_test_src + ['tests/unit/TxTimeout.cpp'],
                              kwargs  : unit_test_opts)
@@ -2234,6 +2240,7 @@ test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Ring Buffer Test', ringbuf_test)
 test('TX Timeout Test', tx_timeout_test)
+test('Call Session Test', call_session_test)
 test('Golay Unit Test', golay_test)
 test('Hamming Unit Test', hamming_test)
 test('CRC Test', crc_test)
