@@ -17,6 +17,9 @@ Checked, in OUT/report.txt:
     (L_SQL, P3 bit 1) shows on the head;
   - the main's TIME shows on the head;
   - a GPS time sync on the head sends SET_TIME to the main (debug console);
+  - the DSP update relay (dspfw): with no DSP it answers NONE and NODSP and
+    refuses an empty image, one past the marker and a malformed request,
+    and leaves no session open;
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -874,6 +877,19 @@ def radio_checks(sys_, console, gdb):
     check("GPS view open", "Gps" in gdb.value("nav.stack"))
 
 
+def dsp_update_checks(console):
+    """The DSP boot-flash relay (dspfw): QEMU has no C5517, so only what the
+    main refuses or answers on its own shows; nothing reaches a DSP."""
+    check("dspfw check: no DSP answers", "DSPFW CHECK NONE" in console.cmd("dspfw check", 4.0))
+    check("dspfw refuses an empty image", "DSPFW ERR LEN" in console.cmd("dspfw 00000 00000000"))
+    check("dspfw refuses an image past the marker (0x2FFFD bytes)",
+          "DSPFW ERR LEN" in console.cmd("dspfw 2FFFD 00000000"))
+    check("dspfw refuses a malformed request", console.cmd("dspfw 1000 0") == "?")
+    check("dspfw without a DSP: no session", "DSPFW ERR NODSP" in console.cmd("dspfw 0E330 12345678", 4.0))
+    # No session is left open: a data line is no command
+    check("dspfw: data lines refused outside a session", console.cmd("W 10000 FF 0000") == "?")
+
+
 def storage_checks(sys_, console, gdb, stock):
     """Stock EEPROM, backup, eeinit, codeplug and settings over the link."""
     note("main eest: " + console.cmd("eest"))
@@ -1101,6 +1117,7 @@ def main():
         gdb.screenshot("01_boot")
         radio_checks(run, console, gdb)
         dual_checks(console, gdb)
+        dsp_update_checks(console)
         eeprom = storage_checks(run, console, gdb, stock)
     except Exception as e:
         check(f"phase 1 ran to the end ({e})", False)
