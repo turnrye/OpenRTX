@@ -189,6 +189,56 @@ class BenchFixes(unittest.TestCase):
             hrf.time, hrf.dm.utc_next_start, hrf.dm.HackrfStream, hrf.analyze_wsjt = saved
         self.assertEqual(np.diff(tags).tolist(), [15, 15, 15])
 
+    def test_console_takes_a_bare_cr(self):
+        """next-v2's main ends fsk dsp's reply with a bare CR: every tx
+        waited for a line that never came."""
+        class Port:
+            def __init__(self):
+                self.out = b""
+
+            def write(self, data):
+                if data.startswith(b"fsk dsp"):
+                    self.out += b"fsk dsp idle f 2 rate 0 loaded 0 crc FFFF cap 16384\r"
+                elif data.startswith(b"fsk id"):
+                    self.out += b"fsk id 82F06804 cal factory\r\r\n"
+
+            def read(self, n):
+                d, self.out = self.out[:n], self.out[n:]
+                return d
+
+            @property
+            def in_waiting(self):
+                return len(self.out)
+        radio = Id5100("x", ser=Port())
+        self.assertEqual(radio.dsp_feature(), 2)
+        self.assertEqual(radio.unit_id(), "id5100-82f06804")
+
+    def test_rx_arms_on_the_carrier(self):
+        """A burst 4 s after rx starts (an upload's worth): the window is the
+        burst, not a fixed one from the start."""
+        import time as real_time
+        now = [5000.0]
+        saved = hrf.time
+        hrf.time = types.SimpleNamespace(
+            time=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s),
+            gmtime=real_time.gmtime, strftime=real_time.strftime)
+        fs = dm.STAGE1_RATE
+        on, off = 5004.0, 5004.9
+        rng = np.random.default_rng(1)
+
+        class Stream:
+            def window(self, a, b):
+                t = np.arange(a, b, 1 / fs)
+                x = 0.01 * (rng.standard_normal(len(t)) + 1j * rng.standard_normal(len(t)))
+                return (x + ((t >= on) & (t < off)) * 0.5).astype(np.complex64)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                t0, t1 = hrf.wait_burst(Stream(), 30.0)
+        finally:
+            hrf.time = saved
+        self.assertAlmostEqual(t0, on - 0.3, delta=0.03)
+        self.assertAlmostEqual(t1, off + 0.3, delta=0.03)
+
     def test_psk31_loads_with_the_ramp_inside_a_symbol(self):
         """The main refuses ramp > period (fsk ERR inval, bench step 3)."""
         clock = SimClock()
