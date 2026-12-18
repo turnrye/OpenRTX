@@ -895,6 +895,31 @@ def dsp_update_checks(console):
     check("dsp m17 selftest without a DSP: -ENODEV", "dsp selftest -19 flags 1" in reply)
 
 
+def voice_checks(console):
+    """Voice through the DSP's PCM link: QEMU has no C5517, so the paths run
+    to their no-DSP ends; a voice build (-Did5100_voice) also runs Codec 2
+    on the main, which checks its heap and stack."""
+    clock = console.cmd("clock")
+    note("main clock: " + clock)
+    # Only ICLK may change (x8 in voice builds): PCLK times every baud rate
+    check("clock: PCLK stays 49.152 MHz", "pclk 49152000" in clock)
+    check("clock: ICLK 49.152 or 98.304 MHz",
+          "iclk 49152000" in clock or "iclk 98304000" in clock)
+    check("voice without a DSP: the samples go at their pace, dropped",
+          "voice ok" in console.cmd("voice 1000 200", 4.0))
+    dsp = console.cmd("dsp", 2.0)
+    check("dsp: the mic is off without a DSP", "mic on=0" in dsp)
+    bench = console.cmd("c2bench 2", 20.0)
+    note("main c2bench: " + bench)
+    if bench == "?":
+        note("not a voice build: no Codec 2 on the main")
+        return
+    check("voice build: ICLK 98.304 MHz", "iclk 98304000" in clock)
+    check("c2bench: Codec 2 runs on the main (heap, 16 KB stack)",
+          "c2bench n 2 iclk 98304000 enc" in bench)
+    check("vp: no prompt queued", "vp state 0 queued 0" in console.cmd("vp"))
+
+
 def storage_checks(sys_, console, gdb, stock):
     """Stock EEPROM, backup, eeinit, codeplug and settings over the link."""
     note("main eest: " + console.cmd("eest"))
@@ -1123,6 +1148,7 @@ def main():
         radio_checks(run, console, gdb)
         dual_checks(console, gdb)
         dsp_update_checks(console)
+        voice_checks(console)
         eeprom = storage_checks(run, console, gdb, stock)
     except Exception as e:
         check(f"phase 1 ran to the end ({e})", False)
