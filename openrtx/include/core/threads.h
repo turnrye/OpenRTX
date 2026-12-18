@@ -18,6 +18,9 @@
 #define RTX_THREAD_STKSIZE    1024
 #endif
 #define CODEC2_THREAD_STKSIZE 16384
+#ifndef VOCODER_THREAD_STKSIZE // A codec running elsewhere needs less
+#define VOCODER_THREAD_STKSIZE 16384
+#endif
 #define AUDIO_THREAD_STKSIZE  512
 
 /**

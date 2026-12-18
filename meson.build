@@ -97,6 +97,11 @@ modem_src = ['openrtx/src/core/dsp_kernels.c',
              'openrtx/src/protocols/modem/Synchronizer.cpp',
              'openrtx/src/protocols/modem/SymbolSink.cpp']
 
+# The vocoder interface (core/vocoder.h): one codec thread for the digital
+# voice modes, whatever codec the mode and the target provide
+vocoder_src = ['openrtx/src/core/vocoder.c',
+               'openrtx/src/core/mic_frame.c']
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
@@ -521,7 +526,7 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
-linux_src  += openrtx_src + modem_src
+linux_src  += openrtx_src + modem_src + vocoder_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
