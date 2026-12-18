@@ -920,6 +920,12 @@ def voice_checks(console):
     check("c2bench: Codec 2 runs on the main (heap, 16 KB stack)",
           "c2bench n 2 iclk 98304000 enc" in bench)
     check("vp: no prompt queued", "vp state 0 queued 0" in console.cmd("vp"))
+    # M17 voice is frames another radio encoded: Codec 2 on this big-endian
+    # CPU must decode a little-endian host's frames to the same speech
+    ref = console.cmd("c2ref", 15.0)
+    note("main c2ref: " + ref)
+    check("c2ref: the host's hts1a frames decode to the host's levels",
+          "c2ref match 50/50" in ref)
     # The chain M17 receive voice takes, Codec 2 to the speaker stream: the
     # decoder thread must open the DSP speaker stream and write to it
     play = console.cmd("c2play 400", 8.0)
@@ -948,6 +954,23 @@ def voice_checks(console):
         m17_call_checks(console)
 
 
+def af_state(dsp):
+    """The dsp line "af A dasel=.. rmute=.. afmute=.. vol=..  B ...", as
+    {"A": {...}, "B": {...}}; empty when it is missing."""
+    out = {}
+    for line in dsp.splitlines():
+        if line.startswith("af "):
+            band = None
+            for w in line.split()[1:]:
+                if w in ("A", "B"):
+                    band = w
+                    out[band] = {}
+                elif band and "=" in w:
+                    k, _, v = w.partition("=")
+                    out[band][k] = int(v) if v.isdigit() else -1
+    return out
+
+
 def setup_counters(dsp):
     """The dsp line "setup hellos=.. reapplied=.. flags=.. m17 enters=..";
     -1 when it is missing."""
@@ -972,6 +995,14 @@ def m17_call_checks(console):
     check("dsp m17 fake: the M17 mode on a link with no DSP",
           "fake on" in console.cmd("dsp m17 fake"))
     check("mode m17", "mode set" in console.cmd("mode m17", 2.0))
+    # The other tuner's receiver playing, as its squelch would open on a
+    # strong carrier: its analog audio passes before the call
+    console.cmd("audio b on")
+    af = af_state(console.cmd("dsp", 2.0))
+    note(f"main af before the call: {af}")
+    check("before the call: receiver B's analog audio passes, no DSP on A",
+          af.get("B", {}).get("rmute") == 1 and af["B"].get("afmute") == 0
+          and af.get("A", {}).get("dasel") == 0)
     for line in call:
         console.cmd(line, 0.4)
     go = console.cmd("J go", 6.0)
@@ -984,6 +1015,17 @@ def m17_call_checks(console):
           "call frames=26 lsfs=1 streams=24 lich=24 ok=24 fn=23 " in m17)
     check("M17 call: the voice reaches the Codec 2 decoder",
           " audio=4 " in m17 and " voice=0 " not in m17)
+    # M17 receive voice on A: the DSP's DAC on A's speaker, A's analog
+    # muted, and B's analog held muted while the voice plays (it would play
+    # the carrier as FM noise over it)
+    af = af_state(console.cmd("dsp", 2.0))
+    note(f"main af during the call's voice: {af}")
+    a, b = af.get("A", {}), af.get("B", {})
+    check("M17 voice: the DSP's DAC on A's speaker, A's analog muted",
+          a.get("dasel") == 1 and a.get("rmute") == 0 and a.get("afmute") == 0)
+    check("M17 voice: B's analog muted while it plays",
+          b.get("dasel") == 0 and b.get("rmute") == 0 and b.get("afmute") == 1
+          and b.get("vol") == 127)
     # The DSP restarts on its own mid-session (a hello reply out of the
     # blue): the main must send its setup again, the player's flags for the
     # stream under way and the M17 mode
@@ -1004,6 +1046,11 @@ def m17_call_checks(console):
     dsp = console.cmd("dsp", 2.0)
     note("main dsp: " + dsp)
     check("M17 call over: the decoder stopped", " codec=0 " in dsp)
+    af = af_state(dsp)
+    note(f"main af after the call: {af}")
+    check("after the call: B's analog passes again, no DSP on A",
+          af.get("B", {}).get("rmute") == 1 and af.get("A", {}).get("dasel") == 0)
+    console.cmd("audio b off")
 
 
 def storage_checks(sys_, console, gdb, stock):
