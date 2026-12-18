@@ -1007,6 +1007,15 @@ if get_option('id5100_m17')
   endif
 endif
 
+# M17's Codec 2 on the DSP (id5100-dsp codec 4): its voice sessions run on
+# the vocoder thread with dsp_vocoder_codec2 whenever the DSP has the codec's
+# overlay, and on the main's Codec 2 otherwise (audio_codec.c)
+id5100_c2_dsp = get_option('id5100_c2_dsp') and get_option('id5100_m17') \
+                and id5100_voice
+if id5100_c2_dsp
+  id5100_main_def += {'CONFIG_VOCODER_CODEC2': 'dsp_vocoder_codec2'}
+endif
+
 # DMR, P25 and D-STAR on the id5100-dsp firmware's physical layers: the DSP is
 # the modes' symbol modem (dsp_phy.c), the frame layers run on the main.
 # Their voice needs a vocoder (id5100_vocoders); without one they run mute.
@@ -1051,6 +1060,12 @@ if id5100_digital
   if not ('imbe-main' in id5100_vocoders)
     id5100_main_def += {'VOCODER_THREAD_STKSIZE': '4096'}
   endif
+endif
+# Codec 2 on the DSP without the digital modes: the vocoder thread, which
+# only hands frames on
+if id5100_c2_dsp and not id5100_digital
+  id5100_main_src += vocoder_src
+  id5100_main_def += {'VOCODER_THREAD_STKSIZE': '4096'}
 endif
 if get_option('id5100_digital_tx')
   if not (id5100_digital and get_option('id5100_tx') and id5100_voice)

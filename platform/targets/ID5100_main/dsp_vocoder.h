@@ -44,6 +44,35 @@ extern const struct vocoder_ops dsp_vocoder_imbe;
 extern const struct vocoder_ops dsp_vocoder_ambe2;
 
 /**
+ * M17's Codec 2 3200 on the DSP (codec 4): codec2-fixed-point, the overlay
+ * the firmware loads from its boot flash at 0x50000 (id5100-dsp
+ * docs/vocoder.md, "Codec 2"), 8-byte frames, both directions, the routes
+ * as IMBE's. init() fails with -ENODEV without the id5100-dsp firmware,
+ * -ENOTSUP before codec 4, and -ENOENT when the overlay is missing or stale
+ * (the main's own Codec 2 then runs: audio_codec.c).
+ */
+extern const struct vocoder_ops dsp_vocoder_codec2;
+
+/** The DSP's Codec 2 overlay, as dspVoc_codec2() reads it. */
+enum dspVocC2 {
+    DSPVOC_C2_NOFW = 0,  ///< no id5100-dsp firmware, or no reply
+    DSPVOC_C2_NOCODEC,   ///< a firmware without codec 4
+    DSPVOC_C2_OK,        ///< loaded or loadable (VOC_C2_READY, _IDLE)
+    DSPVOC_C2_MISSING,   ///< nothing at flash 0x50000 (VOC_C2_NONE)
+    DSPVOC_C2_STALE,     ///< another ABI, a bad header, a bad CRC
+    DSPVOC_C2_WAIT,      ///< the DSP has not read it yet: ask again
+};
+
+/**
+ * What the DSP says of its Codec 2 overlay (OP_VOC_STATUS, VST_C2).
+ *
+ * @param state: set to the VOC_C2_* byte (0 without one).
+ * @param crc: set to the blob's body CRC-32 (VST_C2_CRC, 0 without one).
+ * @return DSPVOC_C2_*.
+ */
+enum dspVocC2 dspVoc_codec2(uint8_t *state, uint32_t *crc);
+
+/**
  * Ask for the vocoder's status (OP_VOC_STATUS).
  *
  * @param vst: VST_LEN bytes, filled in.
