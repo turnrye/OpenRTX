@@ -63,8 +63,9 @@
  *     phy auto [bits|off]  the DSP's auto mode on both bands, for the bench:
  *                           it listens for M17 (1), DMR (2), P25 (4),
  *                           D-STAR (8), default all; dsp m17 st shows what
- *                           each band heard (protocol 0.7). off gives the
- *                           DSP back to the operating mode
+ *                           each band heard (protocol 0.7); the symbols
+ *                           stream from the selected tuner's band. off
+ *                           gives the DSP back to the operating mode
  *     call                 the last call the operating mode heard, as the
  *                           head is told it
  *     ids                  the digital modes' identities in the settings
@@ -2694,6 +2695,11 @@ void phyAutoCmd(const char *args)
         ret = dspHost_ortxParam(PARAM_PHY_POL_AUTO, 0x03);
     if (ret == 0)
         ret = dspHost_ortxParam(PARAM_M17_BANDS, 0x03);
+    // Both bands detect; the symbols stream from the band the rtx follows
+    // only (two bands' symbols overran the link)
+    if (ret == 0)
+        ret = dspHost_ortxParam(PARAM_PHY_AUTO_STREAM,
+                                dspHost_rxBand() ? AUTOS_B : AUTOS_A);
     if (ret != 0) {
         if (!phyAutoOn)
             dspHost_giveBack();
