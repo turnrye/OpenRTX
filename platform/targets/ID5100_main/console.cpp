@@ -1969,6 +1969,27 @@ void voiceCmd(char *args)
  * to the M17 receiver a frame every 40 ms, as the DSP does, then empties it.
  * Queued first: the console's serial line is slower than the frames.
  */
+/** The call's speaker in the middle of "J go": what the head cannot ask
+ *  then, the console being busy with the frames. */
+static void injectSnapshot(const char *tag)
+{
+    uint8_t r[3], v[2];
+    Radio::instance().afState(r, v);
+    struct dspDiag d;
+    dspHost_diag(&d);
+    struct audioId5100Diag a;
+    audioId5100_diag(&a);
+    char out[160];
+    std::snprintf(out, sizeof(out),
+                  "J %s A dasel=%u rmute=%u afmute=%u vol=%u B rmute=%u "
+                  "afmute=%u vol=%u codec=%u spk=%u flags=%u reapplied=%u\r\n",
+                  tag, (r[1] >> 2) & 1, (r[1] >> 3) & 1, (r[2] >> 3) & 1, v[0],
+                  (r[1] >> 4) & 1, (r[2] >> 4) & 1, v[1],
+                  codec_running() ? 1 : 0, a.spkStarts, d.flagFrames,
+                  d.reapplies);
+    puts5(out);
+}
+
 static void injectCmd(const char *arg)
 {
     // One call: an LSF, 24 stream frames and the EOT fit. 80 frames took
@@ -1981,7 +2002,11 @@ static void injectCmd(const char *arg)
     static size_t queued;
     char out[48];
 
-    if (std::strcmp(arg, "go") == 0) {
+    // "J go": the frames, and the speaker halfway through; "J go hello"
+    // also a hello reply there, as a DSP restarting mid-call sends it
+    if (std::strncmp(arg, "go", 2) == 0) {
+        const bool hello = std::strcmp(arg + 2, " hello") == 0;
+        const size_t mid = queued / 2;
         size_t errors = 0;
         long long due = getTick();
         for (size_t i = 0; i < queued; i++) {
@@ -1990,6 +2015,13 @@ static void injectCmd(const char *arg)
             due += 40;
             if (dspHost_injectRx(&queue[i * MSG_LEN], lens[i]) != 0)
                 errors++;
+            if (i == mid) {
+                injectSnapshot("mid");
+                if (hello)
+                    dspHost_injectHello();
+            }
+            if (hello && (i == mid + 8))
+                injectSnapshot("hello");
         }
         std::snprintf(out, sizeof(out), "J played %u errors %u\r\n",
                       static_cast<unsigned>(queued),
