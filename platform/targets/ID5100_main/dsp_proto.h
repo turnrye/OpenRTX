@@ -5,6 +5,8 @@
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
  * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at ffd77e8),
+ * with the vocoder opcodes of the same file at 58d846a (branch vocoder),
+ * until the firmware stacking both (protocol 0.7) brings them as one;
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -226,5 +228,113 @@
 #define TXS_COUNT 1        /**< symbols, 1..255 */
 #define TXS_DIBITS 2       /**< ceil(count / 4) bytes, first in bits 7-6 */
 #define TX_M17_SYMBOLS 192 /**< one M17 frame, 48 bytes */
+
+/*
+ * Vocoder (docs/vocoder.md): opcodes 0x80-0x8F, in any mode, beside it. A
+ * firmware without them answers OP_VOC_STATUS_REQ with NAK_UNKNOWN_OP.
+ * MAIN to DSP:
+ */
+#define OP_VOC_CFG \
+    0x80                       /**< [codec][flags]: VOC_CODEC_*, VOC_CF_*;
+                                    resets the codec; reply OP_VOC_STATUS */
+#define OP_VOC_ENC \
+    0x81                       /**< [seq][half][80 x s16 le]: 10 ms of 8 kHz
+                                    speech; after half 1, OP_VOC_BITS */
+#define OP_VOC_DEC \
+    0x82                       /**< [seq][frame]: 9 bytes, 6 with
+                                    VOC_CF_RAW; reply OP_VOC_PCM x 2 */
+#define OP_VOC_STATUS_REQ 0x83 /**< []; reply OP_VOC_STATUS */
+#define OP_VOC_SELFTEST \
+    0x84                       /**< [frames] or none (25); reply
+                                    OP_VOC_SELFTEST_REPLY, VSLT_* below */
+#define OP_VOC_LOAD \
+    0x85                       /**< []: read the overlay from flash again;
+                                    OP_VOC_STATUS once loaded */
+#define OP_VOC_FLASH \
+    0x86                       /**< [cmd][addr le24][bytes]: the overlay's
+                                    half of the boot flash only, VFL_* below */
+/* DSP to MAIN: */
+#define OP_VOC_STATUS 0x88         /**< VST_* below */
+#define OP_VOC_BITS 0x89           /**< [seq][n][n bytes][info] */
+#define OP_VOC_PCM 0x8A            /**< [seq][half][info][80 x s16 le] */
+#define OP_VOC_SELFTEST_REPLY 0x8B /**< VSLT_* below */
+#define OP_VOC_FLASH_REPLY 0x8C /**< [cmd][addr le24][result][SR][crc le32] */
+
+#define VOC_CODEC_OFF 0
+#define VOC_CODEC_AMBE 1  /**< D-STAR AMBE 3600x2400: the Icom overlay */
+#define VOC_CODEC_IMBE 2  /**< P25 IMBE 4400 (not in this build: NAK 3) */
+#define VOC_CODEC_AMBE2 3 /**< DMR AMBE+2 3600x2450: not in Icom's library */
+#define VOC_CF_RAW 0x01   /**< 48-bit frames, 6 bytes, without the FEC */
+
+#define VOC_OVL_WAIT 0    /**< not read yet (the boot flash CRC runs first) */
+#define VOC_OVL_LOADING 1 /**< being copied to RAM */
+#define VOC_OVL_READY 2   /**< loaded, checked, callable */
+#define VOC_OVL_NONE 3    /**< flash 0x40000 is erased: no overlay */
+#define VOC_OVL_BAD 4     /**< not an overlay, or its header CRC fails */
+#define VOC_OVL_LIBRARY 5 /**< another library, or other addresses */
+#define VOC_OVL_CRC 6     /**< the body's CRC fails */
+#define VOC_OVL_FLASH 7   /**< the flash could not be read */
+#define VOC_OVL_PATCH 8   /**< a patch site is not a CALL */
+
+#define VST_IFACE 0       /**< interface version, 1 */
+#define VST_OVERLAY 1     /**< VOC_OVL_* */
+#define VST_CODEC 2       /**< VOC_CODEC_* in force */
+#define VST_FLAGS 3       /**< VOC_CF_* in force */
+#define VST_SRC 4         /**< le16 Icom version of the overlay, 0x0111 */
+#define VST_LIB 6         /**< le32 its library ID (VOC_LIB_ID) */
+#define VST_ENCODED 10    /**< le32 frames encoded since the CFG */
+#define VST_DECODED 14    /**< le32 frames decoded since the CFG */
+#define VST_ENC_CYCLES 18 /**< le32 CPU cycles of the last frame's encode */
+#define VST_DEC_CYCLES 22 /**< le32 and decode (0: no timer) */
+#define VST_ENC_MAX 26    /**< le32 the most since the CFG */
+#define VST_DEC_MAX 30    /**< le32 */
+#define VST_ORDER 34      /**< le16 OP_VOC_ENC halves out of order */
+#define VST_LEN 36
+
+/* OP_VOC_BITS / OP_VOC_PCM info: the library's return value, low byte. */
+
+/* OP_VOC_FLASH commands: the address must lie in 0x40000-0x7FFFF (the
+ * overlay's half); anything else is NAK 3 and touches nothing. */
+#define VFL_ERASE 1   /**< erase the 64 KB block at addr (blocks ~1 s) */
+#define VFL_WRITE 2   /**< program 1..128 bytes at addr, inside a page */
+#define VFL_CRC 3     /**< CRC-32 of [addr le24 .. + le24 bytes] */
+#define VFL_OK 0
+#define VFL_PROTECT 1 /**< status register's block protection is on */
+#define VFL_TIMEOUT 2 /**< busy for too long */
+#define VFL_SPI 3     /**< controller timeout */
+
+/*
+ * OP_VOC_SELFTEST: decodes the D-STAR null frame and mbelib-fx's 500 Hz
+ * frames (link/voc.h), and encodes a 500 Hz tone made on the DSP then
+ * decodes it again, all with the overlay; the AMBE codec in force is reset
+ * after. Holds the main loop for the run.
+ */
+#define VSLT_FLAGS 0       /**< le16 VSLTF_* */
+#define VSLT_FRAMES 2      /**< le16 frames per test */
+#define VSLT_NULL_ENERGY 4 /**< le32 decoded null frames, sum (x/16)^2 */
+#define VSLT_NULL_PEAK 8   /**< le16 their largest |x| */
+#define VSLT_NULL_ST 10    /**< le16 x 9: the library's FEC status words */
+#define VSLT_VEC_TONE 28   /**< le16 permille of 500 Hz, vectors decoded */
+#define VSLT_VEC_ENERGY 30 /**< le32 their energy, (x/16)^2, frames 4 on */
+#define VSLT_LOOP_TONE 34  /**< le16 permille of 500 Hz, encoded+decoded */
+#define VSLT_LOOP_IN 36    /**< le32 input energy, frames 4 on */
+#define VSLT_LOOP_OUT 40   /**< le32 output energy, frames 4 on */
+#define VSLT_LOOP_FEC 44   /**< le16 encoded frames our FEC model matches */
+#define VSLT_LOOP_HASH 46  /**< le32 FNV-1a of the encoded frames */
+#define VSLT_ENC_CYCLES 50 /**< le32 mean cycles per 20 ms frame */
+#define VSLT_DEC_CYCLES 54 /**< le32 */
+#define VSLT_ENC_MAX 58    /**< le32 */
+#define VSLT_DEC_MAX 62    /**< le32 */
+#define VSLT_TICKS 66      /**< le32 PCM3008 frames the run took */
+#define VSLT_TIMER 70      /**< le32 timer cycles the run took */
+#define VSLT_ST0 74        /**< le16 x 4 ST0_55..ST3_55 after the run */
+#define VSLT_FIRST 82      /**< 4 x 9 bytes: the first encoded frames */
+#define VSLT_LEN 118
+#define VSLTF_READY 0x01   /**< the overlay was loaded: the tests ran */
+#define VSLTF_NULL_OK 0x02 /**< null frames decoded to near silence */
+#define VSLTF_VEC_OK 0x04  /**< vectors decoded to the tone (> 50 %) */
+#define VSLTF_LOOP_OK 0x08 /**< the loop kept the tone (> 50 %) */
+#define VSLTF_FEC_OK 0x10  /**< every encoded frame matched our model */
+#define VSLTF_TIMER 0x20   /**< cycles from timer 0 (else PCM3008 frames) */
 
 #endif
