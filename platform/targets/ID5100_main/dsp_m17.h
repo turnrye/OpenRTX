@@ -63,13 +63,23 @@ struct dspStatusFsk {
     uint8_t reason;     ///< FSK_END_* of the last play
 };
 
+/** STS_SPK (protocol 0.9): the speaker player's output and its sources. */
+struct dspStatusSpk {
+    uint32_t ms;      ///< Mean of (x >> 6)^2 over the last ~1 s
+    uint32_t voc;     ///< Player frames from the DSP's vocoder route
+    uint32_t main;    ///< Player frames from the main (0x17)
+    uint16_t peak;    ///< Largest |x| in that window
+    uint16_t windows; ///< Windows closed, one a second
+    uint16_t starts;  ///< Times the player started
+};
+
 /**
  * An OP_STATUS payload. The fields after capDrops came with protocol 0.3;
  * they read zero from an older DSP (extended false). flashCrc came with
  * 0.4 (flash false before), the PCM fields with 0.6 (pcm). From 0.7 the
  * sections after them are found by their id and read within their length:
  * a section the DSP did not send, or a field past a section's end, reads
- * zero, and hasPhy, hasVoc, hasFsk tell which sections came.
+ * zero, and hasPhy, hasVoc, hasFsk, hasSpk tell which sections came.
  */
 struct dspStatus {
     uint32_t mcbspFrames;  ///< PCM3008 frames since boot
@@ -106,9 +116,11 @@ struct dspStatus {
     bool hasPhy;           ///< An STS_PHY section came
     bool hasVoc;           ///< An STS_VOC section came
     bool hasFsk;           ///< An STS_FSK section came
+    bool hasSpk;           ///< An STS_SPK section came
     struct dspStatusPhy phy;
     struct dspStatusVoc voc;
     struct dspStatusFsk fsk;
+    struct dspStatusSpk spk;
 };
 
 /** Samples in an 0x17 / 0x18 frame: 10 ms at 8 kHz. */

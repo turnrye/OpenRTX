@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 4fc4a83,
- * branch dmr-tx on codec2-dsp 9906be0, protocol 0.9: DMR's TX slots), the
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 473ec1e
+ * on codec2-dsp, protocol 0.9: DMR's TX slots, the speaker meter), the
  * other end of the link: update it from there, never by hand.
  */
 /**
@@ -197,6 +197,7 @@
 #define STS_LOOP 5      /**< the main loop's longest passes, read and cleared */
 #define STS_AFSK 6      /**< (0.8) AFSK1200 packet, mode 14 and MODE_AUTO */
 #define STS_DIAG 7      /**< (0.8) which output underran, the MAIN's reading */
+#define STS_SPK 8       /**< (0.9) the speaker player: level and sources */
 
 #define ST_PHY_SEC 66   /**< STS_PHY, ST_PHY_LEN */
 #define ST_PHY_LEN 20
@@ -274,7 +275,20 @@
 #define ST_DIAG_LINK_WAIT \
     178 /**< le16 longest the MAIN left queued frames untaken, PCM3008
            frames; this and LINK_HIGH are read and cleared */
-#define ST_LEN 180
+#define ST_LEN_0_8 180 /**< status length of protocol 0.8 */
+
+#define ST_SPK_SEC 180 /**< STS_SPK, ST_SPK_LEN (0.9) */
+#define ST_SPK_LEN 18
+#define ST_SPK_MS \
+    182 /**< le32 the speaker player's 8 kHz output over the last ~1 s
+           (8192 samples, fades and silence too): mean of (x >> 6)^2;
+           full-scale sine 131072, -20 dBFS 1311, silence 0 */
+#define ST_SPK_PEAK 186    /**< le16 its largest |x| */
+#define ST_SPK_WINDOWS 188 /**< le16 windows closed: +1 a second */
+#define ST_SPK_VOC 190     /**< le32 frames from the DSP's vocoder route */
+#define ST_SPK_MAIN 194    /**< le32 frames from the MAIN (0x17) */
+#define ST_SPK_STARTS 198  /**< le16 times the player started */
+#define ST_LEN 200
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
@@ -559,23 +573,31 @@
 #define AST_OVERRUNS 42    /**< le16 input overruns before the run */
 #define AST_LEN 44
 #define LTF_IMBE 0x10
-#define LTF_AMBE2 0x20     /**< AMBE+2's speech vectors in turn (0xAB) */
-#define LTF_C2 0x40        /**< Codec 2's speech vectors in turn (0xCB) */
-#define LT_FLAGS 0         /**< le16 flags run */
-#define LT_FRAMES 2        /**< le32 PCM3008 frames it ran */
-#define LT_OVERRUNS 6      /**< le16 input overruns during it */
-#define LT_UNDERRUNS 8     /**< le16 output underruns during it */
-#define LT_PCM_UNDER 10    /**< le16 the player's own underruns */
-#define LT_QUEUED 12       /**< le16 frames queued for the decoder */
-#define LT_REFUSED 14      /**< le16 frames its queue refused */
-#define LT_DECODED 16      /**< le16 frames decoded */
-#define LT_DEC_MAX 18      /**< le32 most cycles of one decode (both halves) */
-#define LT_PASS 22         /**< le16 longest main-loop pass, PCM3008 frames */
-#define LT_LINK 24         /**< le16 longest host-link commands part */
-#define LT_AUDIO 26        /**< le16 longest audio service */
-#define LT_VOC 28          /**< le16 longest vocoder step */
-#define LT_MODE 30         /**< le16 the mode running */
-#define LT_LEN 32
+#define LTF_AMBE2 0x20  /**< AMBE+2's speech vectors in turn (0xAB) */
+#define LTF_C2 0x40     /**< Codec 2's speech vectors in turn (0xCB) */
+#define LT_FLAGS 0      /**< le16 flags run */
+#define LT_FRAMES 2     /**< le32 PCM3008 frames it ran */
+#define LT_OVERRUNS 6   /**< le16 input overruns during it */
+#define LT_UNDERRUNS 8  /**< le16 output underruns during it */
+#define LT_PCM_UNDER 10 /**< le16 the player's own underruns */
+#define LT_QUEUED 12    /**< le16 frames queued for the decoder */
+#define LT_REFUSED 14   /**< le16 frames its queue refused */
+#define LT_DECODED 16   /**< le16 frames decoded */
+#define LT_DEC_MAX 18   /**< le32 most cycles of one decode (both halves) */
+#define LT_PASS 22      /**< le16 longest main-loop pass, PCM3008 frames */
+#define LT_LINK 24      /**< le16 longest host-link commands part */
+#define LT_AUDIO 26     /**< le16 longest audio service */
+#define LT_VOC 28       /**< le16 longest vocoder step */
+#define LT_MODE 30      /**< le16 the mode running */
+#define LT_LEN_0_8 32   /**< reply length of protocol 0.8 */
+#define LT_SPK_MS \
+    32 /**< (0.9) le32 what the speaker player put out over the run: mean
+          of (x >> 7)^2 at 8 kHz; LTF_C2's speech vectors decoded on the
+          host give 296 (-20.5 dBFS), silence 0 */
+#define LT_SPK_PEAK 36     /**< le16 its largest |x| */
+#define LT_SPK_VOC 38      /**< le16 player frames from the vocoder route */
+#define LT_SPK_MAIN 40     /**< le16 player frames from the MAIN (0x17) */
+#define LT_LEN 42
 #define PSR_FLAGS 0        /**< le16 flags run */
 #define PSR_N 2            /**< le16 samples run */
 #define PSR_IN_HASH 4      /**< le32 FNV-1a of the samples synthesised */

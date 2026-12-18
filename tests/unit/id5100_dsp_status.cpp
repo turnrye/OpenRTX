@@ -177,6 +177,44 @@ TEST_CASE("ID-5100 DSP status: a later firmware's section is skipped",
     CHECK(st.fsk.rxDrops == 4);
 }
 
+TEST_CASE("ID-5100 DSP status: the speaker meter (0.9)", "[id5100][dsp]")
+{
+    STATIC_REQUIRE((STS_SPK == 8) && (ST_SPK_SEC == 180) && (ST_SPK_LEN == 18));
+    STATIC_REQUIRE((ST_SPK_MS == 182) && (ST_SPK_STARTS == 198)
+                   && (ST_LEN == 200));
+
+    std::vector<uint8_t> p = status07();
+    p[1] = 9;
+    p.resize(200, 0);
+    p[130] = 9; // a section this parser skips, up to the meter's
+    p[131] = 48;
+    p[180] = STS_SPK;
+    p[181] = 18;
+    put32(p, 182, 1311); // -20 dBFS
+    put16(p, 186, 4100);
+    put16(p, 188, 12);
+    put32(p, 190, 600);
+    put32(p, 194, 7);
+    put16(p, 198, 2);
+    struct dspStatus st;
+    REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
+    REQUIRE(st.hasSpk);
+    CHECK(st.spk.ms == 1311);
+    CHECK(st.spk.peak == 4100);
+    CHECK(st.spk.windows == 12);
+    CHECK(st.spk.voc == 600);
+    CHECK(st.spk.main == 7);
+    CHECK(st.spk.starts == 2);
+    REQUIRE(st.hasFsk);
+    CHECK(st.fsk.rxDrops == 4);
+
+    // A 0.8 status has no meter
+    p.resize(130);
+    REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
+    CHECK(!st.hasSpk);
+    CHECK(st.spk.ms == 0);
+}
+
 TEST_CASE("ID-5100 DSP status: sections found by id and length",
           "[id5100][dsp]")
 {

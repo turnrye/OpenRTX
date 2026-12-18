@@ -1205,6 +1205,23 @@ static void m17RtxLine()
 }
 
 /**
+ * The speaker meter's mean square (STS_SPK's ST_SPK_MS, of x >> 6) in whole
+ * dB from a full-scale sine's (131072): -20 dBFS reads 1311. Rounded up
+ * to the next dB below, floored at -99 for silence.
+ */
+static int spkDbfs(uint32_t ms)
+{
+    // Up one dB (x 10^0.1) at a time until it reaches the full scale
+    uint64_t v = ms;
+    int db = 0;
+    while ((v < 131072u) && (db > -99)) {
+        v = (v * 1258925u + 999999u) / 1000000u;
+        db--;
+    }
+    return (ms == 0) ? -99 : db;
+}
+
+/**
  * dsp m17 st: ask the id5100-dsp firmware for its status and show it.
  */
 static void dspM17Status()
@@ -1320,6 +1337,18 @@ static void dspM17Status()
                       st.fsk.state, st.fsk.reason,
                       static_cast<unsigned long>(st.fsk.played), st.fsk.loaded,
                       st.fsk.underruns, st.fsk.rxDrops);
+        puts5(out);
+    }
+    if (st.hasSpk) {
+        // Protocol 0.9: what the speaker player put out over the last
+        // second, in dB from a full-scale sine (whole dB, -99 is silence),
+        // and the frames it played from each source
+        std::snprintf(out, sizeof(out),
+                      "dsp st spk ms %lu (%d dBFS) peak %u voc %lu main %lu "
+                      "starts %u\r\n",
+                      static_cast<unsigned long>(st.spk.ms), spkDbfs(st.spk.ms),
+                      st.spk.peak, static_cast<unsigned long>(st.spk.voc),
+                      static_cast<unsigned long>(st.spk.main), st.spk.starts);
         puts5(out);
     }
 }

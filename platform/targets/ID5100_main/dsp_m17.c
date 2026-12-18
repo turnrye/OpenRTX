@@ -148,6 +148,16 @@ static void parseFsk(const struct section *s, struct dspStatusFsk *fsk)
     fsk->rxDrops = s16(s, ST_FSK_RX_DROPS);
 }
 
+static void parseSpk(const struct section *s, struct dspStatusSpk *spk)
+{
+    spk->ms = s32(s, ST_SPK_MS);
+    spk->peak = s16(s, ST_SPK_PEAK);
+    spk->windows = s16(s, ST_SPK_WINDOWS);
+    spk->voc = s32(s, ST_SPK_VOC);
+    spk->main = s32(s, ST_SPK_MAIN);
+    spk->starts = s16(s, ST_SPK_STARTS);
+}
+
 /* The sections from ST_SECTIONS on, each by its id; unknown ids skipped */
 static int parseSections(const uint8_t *payload, size_t len,
                          struct dspStatus *st)
@@ -175,6 +185,11 @@ static int parseSections(const uint8_t *payload, size_t len,
                 s.base = ST_FSK_SEC;
                 parseFsk(&s, &st->fsk);
                 st->hasFsk = true;
+                break;
+            case STS_SPK:
+                s.base = ST_SPK_SEC;
+                parseSpk(&s, &st->spk);
+                st->hasSpk = true;
                 break;
             default:
                 break;
