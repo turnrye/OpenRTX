@@ -90,6 +90,17 @@ extern const struct Adc adc1;
 #define CONFIG_P25
 #define CONFIG_DSTAR
 
+/* The message inbox and the APRS station run here, on the main unit's APRS
+ * mode (core/peer's packet port): the stations heard, the messages, the
+ * beacon from this head's GPS. Small tables: this is an 80 KB part. */
+#define CONFIG_MESSAGES
+#define CONFIG_MESSAGES_MAX_ENTRIES 24
+#define CONFIG_MESSAGES_POOL_BYTES 2048
+#define CONFIG_MESSAGES_RX_SLOTS 2
+#define CONFIG_APRS
+#define CONFIG_STATIONS_MAX 32
+#define CONFIG_APRS_TRAFFIC_ENTRIES 12
+
 /* The codeplug, on the main unit, can be written from the head */
 #define CONFIG_CPS_WRITE
 

@@ -888,6 +888,9 @@ foreach f : openrtx_src
   endif
 endforeach
 id5100_head_src += ['platform/targets/ID5100_head/codec_link.c']
+# The APRS station runs here, on the main's packet mode (core/peer's packet
+# port): the inbox, the stations heard, the beacon from the head's GPS
+id5100_head_src += aprs_src + aprs_app_src + ['openrtx/src/core/peer/aprs_peer.c']
 
 id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/targets/ID5100_main',
