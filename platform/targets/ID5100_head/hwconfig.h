@@ -69,6 +69,11 @@ extern const struct Adc adc1;
 /* Resistive touch panel (touch_ID5100.c) */
 #define CONFIG_TOUCH
 
+/* The HM-207 microphone's DTMF keypad, through the main unit: digits, * and
+ * #, with UP and DOWN but no LEFT or RIGHT. The text editors type by
+ * multi-tap, and UP, DOWN and the knob move through a picker's list. */
+#define CONFIG_KBD_HAS_NUMERIC
+
 /* Touch calibration page written by the stock firmware */
 #define TOUCH_CAL_ADDR 0x080BF800u
 #define TOUCH_CAL_SIGNATURE "DX3484 V0.10-000"
