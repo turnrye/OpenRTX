@@ -318,6 +318,10 @@ static long long playStart;  /* when the DSP was first told to start */
 static uint16_t pcmFrames, pcmUnderruns;
 static uint8_t pcmBand;      /* the stream's speaker: 0 A, 1 B */
 
+/* The vocoder plays on the player by itself (dspHost_vocSpeaker()) */
+static volatile bool vocSpeaker;
+static volatile uint8_t vocBand; /* on this band's speaker */
+
 /* Voice into the player: the producer (an audio stream's thread) writes
  * at head, the housekeeping poll reads at tail */
 static int16_t voiceBuf[VOICE_FIFO];
@@ -979,7 +983,8 @@ static void pcmStep(void)
         curHz = 0;
         tonePhase = 0;
         pcmSeq = 0;
-        sendPlay(false);
+        if (!vocSpeaker) /* else the vocoder switched the player on */
+            sendPlay(false);
         armedAt = now;
         pcmState = PCM_ARMED;
         return;
@@ -1047,7 +1052,8 @@ static void pcmStep(void)
     }
 
     if ((pcmState == PCM_DRAIN) && (now >= pcmEndAt)) {
-        sendFlags(0x00, 0x00);
+        if (!vocSpeaker) /* the vocoder's speech plays on */
+            sendFlags(0x00, 0x00);
         const uint32_t psw = lockEvents();
         if (evTail == evHead)
             anchorValid = false; /* the next event starts a new stream */
@@ -1179,12 +1185,23 @@ void dspHost_tonePlay(uint16_t hz, uint16_t ms)
 bool dspHost_speakerWanted(void)
 {
     /* From the stream's first frame, not its first event */
-    return pcmState != PCM_IDLE;
+    return (pcmState != PCM_IDLE) || vocSpeaker;
 }
 
 uint8_t dspHost_speakerBand(void)
 {
-    return pcmBand;
+    return vocSpeaker ? vocBand : pcmBand;
+}
+
+void dspHost_vocSpeaker(bool on, uint8_t band)
+{
+    vocBand = band & 1u;
+    vocSpeaker = on;
+}
+
+uint8_t dspHost_rxBand(void)
+{
+    return m17WantBand;
 }
 
 /** The DSP's protocol, major and minor. */
@@ -1196,6 +1213,11 @@ static uint8_t protoMajor(void)
 static uint8_t protoMinor(void)
 {
     return (uint8_t)(ortxProto & 0xFFu);
+}
+
+uint8_t dspHost_ortxMinor(void)
+{
+    return protoMinor();
 }
 
 /**

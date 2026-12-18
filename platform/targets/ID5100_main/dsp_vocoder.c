@@ -330,6 +330,84 @@ int dspVoc_load(uint8_t *vst)
 
 /* ---- the vocoder_ops provider --------------------------------------- */
 
+/* Protocol 0.7 routes the codec's audio on the DSP: decoded speech to the
+ * speaker player (VOC_CF_SPEAKER), the mic into the encoder (VOC_CF_MIC) */
+#define ROUTE_PROTO_MINOR 7u
+
+static uint8_t routeCodec; /* VOC_CODEC_* routed, VOC_CODEC_OFF none */
+static uint8_t routeFlags;
+static uint8_t routeBytes;
+static uint8_t routeSeq;
+
+static int routeStart(uint8_t codec, uint8_t bytes, bool encode)
+{
+    uint8_t vst[VST_LEN];
+
+    if (dspHost_ortxMinor() < ROUTE_PROTO_MINOR)
+        return -ENOTSUP; /* the MAIN carries the samples, as before */
+
+    const uint8_t band = dspHost_rxBand();
+    uint8_t flags = VOC_CF_MIC;
+    if (!encode)
+        flags = (uint8_t)(VOC_CF_SPEAKER | (band ? VOC_CF_CHAN_B : 0u));
+
+    micTail = micHead; /* no frame of an earlier take */
+    int ret = dspVoc_config(codec, flags, vst);
+    if ((ret == 0) && ((vst[VST_FLAGS] & flags) != flags))
+        ret = -ENOTSUP;
+    if (ret < 0) {
+        (void)dspVoc_config(codec, 0, NULL);
+        return (ret == -ENOTSUP) ? ret : -EIO;
+    }
+
+    routeCodec = codec;
+    routeFlags = flags;
+    routeBytes = bytes;
+    routeSeq = 0;
+    if (!encode)
+        dspHost_vocSpeaker(true, band);
+    return 0;
+}
+
+static int routePlay(const uint8_t *frame, uint8_t gainPercent)
+{
+    uint8_t p[1 + IMBE_BYTES];
+
+    /* The DSP has no gain: a faded frame still keeps its decoder in step */
+    (void)gainPercent;
+    if ((routeFlags & VOC_CF_SPEAKER) == 0)
+        return -EPERM;
+    p[0] = routeSeq++;
+    memcpy(&p[1], frame, routeBytes);
+    return exchange(OP_VOC_DEC, p, (uint8_t)(1 + routeBytes), 0, 0, NULL, 0,
+                    NULL, 0);
+}
+
+static int routeRecord(uint8_t *frame)
+{
+    uint8_t buf[IMBE_BYTES];
+    uint8_t len;
+
+    if ((routeFlags & VOC_CF_MIC) == 0)
+        return -EPERM;
+    int ret = dspVoc_micFrame(buf, &len);
+    while ((ret == 0) && (len != routeBytes)) {
+        diag.badReplies++;
+        ret = dspVoc_micFrame(buf, &len);
+    }
+    if (ret == 0)
+        memcpy(frame, buf, routeBytes);
+    return ret;
+}
+
+static void routeStop(void)
+{
+    if (routeFlags & VOC_CF_SPEAKER)
+        dspHost_vocSpeaker(false, 0);
+    routeFlags = 0;
+    (void)dspVoc_config(routeCodec, 0, NULL);
+}
+
 static int ambeInit(void)
 {
     uint8_t vst[VST_LEN];
@@ -391,6 +469,18 @@ static void imbeReset(void)
     (void)dspVoc_config(VOC_CODEC_IMBE, 0, NULL);
 }
 
+static int imbeRouteStart(pathId path, bool encode)
+{
+    (void)path;
+    return routeStart(VOC_CODEC_IMBE, IMBE_BYTES, encode);
+}
+
+static int ambeRouteStart(pathId path, bool encode)
+{
+    (void)path;
+    return routeStart(VOC_CODEC_AMBE, AMBE_BYTES, encode);
+}
+
 const struct vocoder_ops dsp_vocoder_imbe = {
     .name = "IMBE (DSP)",
     .init = imbeInit,
@@ -400,6 +490,10 @@ const struct vocoder_ops dsp_vocoder_imbe = {
     .frameBytes = IMBE_BYTES,
     .pcmSamples = FRAME_SAMPLES,
     .reset = imbeReset,
+    .routeStart = imbeRouteStart,
+    .routePlay = routePlay,
+    .routeRecord = routeRecord,
+    .routeStop = routeStop,
 };
 
 const struct vocoder_ops dsp_vocoder_ambe = {
@@ -411,4 +505,8 @@ const struct vocoder_ops dsp_vocoder_ambe = {
     .frameBytes = AMBE_BYTES,
     .pcmSamples = FRAME_SAMPLES,
     .reset = ambeReset,
+    .routeStart = ambeRouteStart,
+    .routePlay = routePlay,
+    .routeRecord = routeRecord,
+    .routeStop = routeStop,
 };

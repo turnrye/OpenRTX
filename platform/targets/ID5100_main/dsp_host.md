@@ -198,6 +198,27 @@ main, as on the CS7000-PLUS line.
   M17's (`radioId5100_dvLevel()`, `dsp m17 devcal`); M17's `dsp m17 dev` scale stays M17's.
 - The console's `phy` shows the state, `call` the last call heard as the head gets it.
 
+## Voice of P25 and D-STAR: the DSP's vocoders
+
+`dsp_vocoder.c` makes the DSP's codecs `vocoder_ops` providers: IMBE for P25, AMBE (the owner's
+overlay) for D-STAR. The frame layers stay on the main: OpMode_P25 and OpMode_DSTAR take the
+voice frames out of the PHY's symbols and put them into the frames they send, as on any radio.
+How the speech moves depends on the DSP's protocol:
+
+- **0.7 (`dsp-next`): routed on the DSP** (`vocoder_ops.routeStart()`). Receiving, the main sends
+  each frame as `82` and the DSP decodes it into its own speaker player (`VOC_CF_SPEAKER`, on
+  the receiving band's speaker, `VOC_CF_CHAN_B` for B); `dspHost_vocSpeaker()` keeps the band's
+  speaker switched to the DSP and the beeps from switching the player off. Transmitting, the
+  DSP encodes the mic by itself (`VOC_CF_MIC`) and sends each frame as `89`; the main frames it
+  (P25 LDUs, D-STAR voice frames with slow data) and sends the symbols as `67`. The main moves
+  9 or 11 bytes per 20 ms, no samples.
+- **Before 0.7, or a DSP that leaves the flags off:** the main carries the samples: `82` out,
+  two `8A` halves back, into the speaker stream (the `17` player), and the mic's `18` frames
+  through `81` halves to `89`.
+
+The firmware's `VOC_CF_TX` (it frames D-STAR voice into its own TX queue) is not used: the
+main's OpMode_DSTAR builds every frame, slow data included, the same way on every radio.
+
 ## The DSP's boot flash
 
 `dspfw` writes a new id5100-dsp Image B through Icom's Image A, over this

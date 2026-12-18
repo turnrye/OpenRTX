@@ -144,12 +144,14 @@ void dspHost_toneStop(void);
 void dspHost_tonePlay(uint16_t hz, uint16_t ms);
 
 /**
- * @return true while the player needs band A's speaker on the DSP's DAC.
+ * @return true while the player, or the vocoder playing on it, needs a
+ * band's speaker on the DSP's DAC.
  */
 bool dspHost_speakerWanted(void);
 
 /**
- * @return the band whose speaker the player's stream is on: 0 A, 1 B.
+ * @return the band whose speaker the player's stream, or the vocoder, is
+ * on: 0 A, 1 B.
  */
 uint8_t dspHost_speakerBand(void);
 
@@ -497,6 +499,23 @@ bool dspHost_vocSend(const uint8_t *f, uint8_t n);
 
 /** Clock in a frame the DSP has waiting (DSP_REQ), if any. */
 void dspHost_vocPump(void);
+
+/** @return the minor version of the id5100-dsp protocol it answered
+ *  with, 0 before it answered. */
+uint8_t dspHost_ortxMinor(void);
+
+/** @return the band of the rtx's receiver: 0 A, 1 B. */
+uint8_t dspHost_rxBand(void);
+
+/**
+ * Tell the speaker switches that the vocoder plays on the DSP's player by
+ * itself (VOC_CF_SPEAKER), on a band's speaker: dspHost_speakerWanted()
+ * holds while it does, and the beeps leave the player on.
+ *
+ * @param on: true while it plays.
+ * @param band: its band, 0 A, 1 B.
+ */
+void dspHost_vocSpeaker(bool on, uint8_t band);
 
 #ifdef __cplusplus
 }
