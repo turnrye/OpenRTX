@@ -74,13 +74,14 @@ void rtcI2c_init();
  * main sends the measured ones as PARAM_M17_POL's RX bits (the polarity a
  * mode starts from) at setup, after every hello and when a receiver moves
  * between VHF and UHF (dsp_host.c). Measured on the bench, 2026-12-18 (DMR
- * call vectors; dsp m17 st "phy pol ... found"): A on 446.000 inverted, A
- * on 145.500 normal. B not measured yet.
+ * call vectors, 504 of 504 frames each; dsp m17 st "phy pol ... found"):
+ * A on 446.000 inverted, A on 145.500 normal, B on 446.000 normal, B on
+ * 145.500 inverted. The two receivers use opposite injection sides.
  */
 #define DSP_RX_DISC_A_VHF 0
 #define DSP_RX_DISC_A_UHF 1
-#define DSP_RX_DISC_B_VHF (-1)
-#define DSP_RX_DISC_B_UHF (-1)
+#define DSP_RX_DISC_B_VHF 1
+#define DSP_RX_DISC_B_UHF 0
 /** From this frequency up a receiver is on UHF */
 #define DSP_RX_DISC_UHF_HZ 300000000UL
 
