@@ -16,6 +16,7 @@
 #include "core/iir.hpp"
 #include "protocols/DMR/BurstDecoder.hpp"
 #include "protocols/DMR/Constants.hpp"
+#include "interfaces/symbolmodem.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -140,6 +141,21 @@ public:
      * @param count: number of samples.
      */
     void process(const int16_t *samples, const size_t count);
+
+    /**
+     * Take received symbols in place of samples, from a physical layer
+     * outside the MCU (interfaces/symbolmodem.h) that filters and times
+     * them: each symbol is held for a symbol's samples, with no receive
+     * filter or DC estimate. A break in the stream ends a lock, and an empty
+     * symbol stands for no time. Once fed symbols, the demodulator takes
+     * nothing else until reset().
+     *
+     * @param symbols: received symbols, the outer level about format.outer.
+     * @param count: number of symbols.
+     * @param outer: soft value of an outer symbol.
+     */
+    void symbols(const struct softSymbol *symbols, const size_t count,
+                 const int16_t outer);
 
     /**
      * Take the oldest pending event.
@@ -274,6 +290,7 @@ private:
     uint8_t eventHead;    ///< Oldest event.
     uint8_t eventCount;   ///< Events queued.
     bool inverted;        ///< Input turned over.
+    bool fromSymbols;     ///< Fed symbols, not samples.
     bool isLocked;        ///< Locked to a transmission.
     bool haveEnd;         ///< endPtr is valid.
 };

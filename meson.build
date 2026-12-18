@@ -138,6 +138,11 @@ dmr_src = ['openrtx/src/core/dmr_debug.c',
            'openrtx/src/protocols/DMR/DataControl.c',
            'openrtx/src/protocols/DMR/MessageSource.c']
 
+# The DMR baseband on a radio's symbol modem (interfaces/symbolmodem.h), its
+# voice on the vocoder interface's AMBE+2 provider
+dmr_symbols_src = ['platform/drivers/baseband/dmr_symbols.cpp',
+                   'openrtx/src/core/dmr_codec_vocoder.c']
+
 # The DMR layer 1 in software: the 4FSK modem, burst coding and FEC, under
 # the TDMA timing of a software baseband (interfaces/dmr.h)
 dmr_soft_src = ['openrtx/src/protocols/DMR/Bits.cpp',
@@ -2423,6 +2428,18 @@ dmr_soft_coding_test = executable('dmr_soft_coding_test',
                                                             'openrtx/src/core/hamming.c'],
                                   kwargs  : dmr_soft_test_opts)
 
+# DMR on a symbol modem: the demodulator fed symbols, and the baseband of
+# dmr_symbols.cpp on the test's modem
+dmr_symbols_test = executable('dmr_symbols_test',
+                              sources : dmr_soft_src +
+                                        ['tests/unit/DMR_symbols.cpp',
+                                         'platform/drivers/baseband/dmr_symbols.cpp',
+                                         'platform/mcu/x86_64/drivers/delays.c',
+                                         'openrtx/src/core/crc.c',
+                                         'openrtx/src/core/golay.c',
+                                         'openrtx/src/core/hamming.c'],
+                              kwargs  : unit_test_lean_opts)
+
 dmr_soft_modem_test = executable('dmr_soft_modem_test',
                                  sources : unit_test_src + dmr_soft_src + ['tests/unit/DMR_softModem.cpp'],
                                  kwargs  : unit_test_opts)
@@ -2800,6 +2817,7 @@ test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
 test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
+test('DMR Symbol Modem Test', dmr_symbols_test)
 test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
 test('DMR Operating Mode Test', opmode_dmr_test)
 test('DMR Voice Pipeline Test', dmr_audio_test)

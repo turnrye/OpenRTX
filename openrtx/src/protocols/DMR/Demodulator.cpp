@@ -75,7 +75,7 @@ const std::array<float, 2> Demodulator::DC_DEN = {
 
 Demodulator::Demodulator() :
     rxFilter(RX_FILTER), dcFilter(DC_NUM, DC_DEN), link(Link::DIRECT),
-    inverted(false)
+    inverted(false), fromSymbols(false)
 {
     setLink(Link::DIRECT);
     reset();
@@ -105,6 +105,7 @@ void Demodulator::reset()
     levelPtr = 0;
     eventHead = 0;
     eventCount = 0;
+    fromSymbols = false;
 }
 
 void Demodulator::unlock()
@@ -175,6 +176,28 @@ void Demodulator::process(const int16_t *samples, const size_t count)
     }
 }
 
+void Demodulator::symbols(const struct softSymbol *symbols, const size_t count,
+                          const int16_t outer)
+{
+    // The outer level at a third of full scale, as the filter leaves it
+    static constexpr int32_t OUTER_LEVEL = 10922;
+
+    fromSymbols = true;
+    for (size_t i = 0; i < count; i++) {
+        const struct softSymbol &s = symbols[i];
+        if (((s.flags & SYMBOL_BREAK) != 0) && isLocked)
+            unlock();
+        if ((s.flags & SYMBOL_EMPTY) != 0)
+            continue;
+
+        int32_t v = (outer != 0) ? (s.value * OUTER_LEVEL) / outer : s.value;
+        v = std::max<int32_t>(INT16_MIN, std::min<int32_t>(INT16_MAX, v));
+        std::array<int16_t, SAMPLES_PER_SYMBOL> held;
+        held.fill(static_cast<int16_t>(v));
+        process(held.data(), held.size());
+    }
+}
+
 bool Demodulator::popEvent(Event &ev)
 {
     if (eventCount == 0)
@@ -189,6 +212,10 @@ bool Demodulator::popEvent(Event &ev)
 
 int16_t Demodulator::filter(const int16_t raw)
 {
+    // Symbols come filtered: only the polarity applies
+    if (fromSymbols)
+        return (inverted && (raw != INT16_MIN)) ? -raw : raw;
+
     float in = static_cast<float>(raw);
     if (inverted)
         in = -in;
