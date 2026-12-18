@@ -1441,6 +1441,15 @@ def digital_checks(console, gdb):
     check("the vocoder's speech on the DSP switches its band's speaker on",
           any(on.get(b, {}).get("dasel") == 1 and on[b].get("afmute") == 0
               for b in ("A", "B")))
+    # The route plays at once (DMR's AMBE+2, P25, D-STAR): the speaker's
+    # gate (voice-start-fix) opens on it without the player's start
+    spk = console.cmd("dsp voc spk 1")
+    time.sleep(0.3)
+    dsp_on = console.cmd("dsp", 2.0)
+    console.cmd("dsp voc spk 0")
+    time.sleep(0.3)
+    check("a vocoder route counts as playing for the speaker's gate",
+          "playing=1" in dsp_on)
     check("and off again when it ends",
           all(off.get(b, {}).get("dasel") == 0 for b in ("A", "B")))
     auto = [console.cmd(c) for c in ("phy auto", "phy auto 0x10", "phy auto off")]
