@@ -1631,9 +1631,14 @@ def fsk_stream_check(console, label):
 
 def fsk_checks(console):
     """The direct-carrier FSK engine on the console, observed in the SUB frames.
-    Returns whether the main transmits."""
+    Returns whether the main transmits, None if it has no FSK modes."""
     console.cmd(f"fsk par a k {FSK_K}", wait=0.5)
     par = console.cmd("fsk par a", wait=0.5)
+    if "fsk ERR off" in par:
+        # Built without -Did5100_digimodes: every fsk command says so
+        check("fsk: a main without the FSK modes answers fsk ERR off",
+              "fsk ERR off" in console.cmd("fsk cal 146520000", wait=0.5))
+        return None
     centre = int(re.search(r" c (\d+)", par).group(1))
     fsk_load(console, FSK_TONES)
     probe = console.cmd("fsk cal 146520000", wait=0.5)
@@ -1732,6 +1737,8 @@ def fsk_checks(console):
 def fsk_dsp_checks(console, tx):
     """The DSP path of the FSK engine (fsk d...) with no DSP: every command
     that needs one refuses, nothing keys; the unit id and the DSP gain."""
+    if tx is None:  # no FSK modes on this main
+        return
     uid = console.cmd("fsk id", wait=0.5)
     check("fsk: fsk id gives the unit id (the factory calibration's CRC-32)",
           re.search(r"fsk id [0-9A-F]{8} cal (factory|default)", uid) is not None)
