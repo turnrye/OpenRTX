@@ -144,6 +144,7 @@ QEMU does not model software standby: there the CPU waits in WAIT for the same i
 | `eerestore` | write a backup back, see below |
 | `eeinit [force]` | write an empty OpenRTX area; refused until a whole `eedump` has run since power-up, unless `force` |
 | `memdump rom\|dflash [off len]` | stream on-chip flash out, read only, see below |
+| `fsk ...` | direct-carrier FSK and the discriminator stream, see below (`fsk help`) |
 
 ## Settings and codeplug (EEPROM)
 
@@ -265,9 +266,44 @@ OpenRTX area of a backup.
 | RSSI from AN13 / AN2 through the S-meter points | done; dBm scale is an estimate |
 | CTCSS/DCS decode, temperature compensation | not yet |
 | TX keying (stock sequence) | behind `id5100_tx`; stock's wide table, 137–174 / 400–470 MHz |
+| Direct-carrier FSK: REFC (SUB reg 0x1C / 0x1D) and DA0 keyed from a table | behind `id5100_tx`; 144–148 / 420–450 MHz, Low only; Hz per count from the bench |
 
 Receiver A serves the rtx stage. Receiver B is reachable through the driver API and the
 debug console.
+
+## Direct-carrier FSK (`fsk.h`)
+
+FT8, Q65, JT65, RTTY and QRSS / DFCW go out as a single carrier moved in frequency,
+not as audio on FM: the PLL sits on a 5 kHz grid point and the TCXO trim (REFC, SUB
+reg 0x1C for band A / VHF, 0x1D for band B / UHF, written with no retune) carries the
+tones; DA0 can carry what one REFC count cannot. A host (`scripts/id5100_digi.py`)
+uploads the symbol table, then the engine's own thread plays it on the 1 ms tick.
+
+| Command | Action |
+|---|---|
+| `fsk` | state, and both bands' values |
+| `fsk par [a\|b [k\|c\|d\|t\|g <v>]]` | k: REFC mHz per count (signed, 0 = uncalibrated, refuses to key); c: REFC centre (-1 = stock's REF trim); d: DA0 mHz per count (0 = DA0 unused); t: DA0 time constant, ms (0 = no pre-compensation); g: SC-1445 reg 6 while keyed (-1 = stock's FM-wide) |
+| `fsk max <1-120>` | the key-up ceiling, s (30 at power-up) |
+| `fsk cal <hz>` | key a steady carrier at Low, REFC at the centre; `fsk trim <0-255>`, `fsk da <-511..511>` move it |
+| `fsk load <mode> <unit us> <spacing mHz> <n> [ramp ms]` | start a table of n symbols |
+| `fsk sym <TTUU...>` | append symbols, 4 hex digits each: tone, then duration in units |
+| `fsk sum` | symbols loaded and their CRC-16/CCITT-FALSE |
+| `fsk go <hz> <offset Hz> [delay ms]` | key at Low, hold tone 0 for the delay, play; `FSK END <why> ...` when it ends |
+| `fsk stop` | unkey |
+| `fsk rx a\|b` | stream the band's discriminator: `R <line> <25 x 4 hex>` at 250 samples/s, each the sum of 16 A/D readings; any byte stops it |
+
+Enforced whatever the host sends: TX builds only; carrier and tones inside
+144–148 or 420–450 MHz; Low power (`Radio::transmitData()`), the mic off the
+modulator, no CTCSS; the ceiling; a table stops on any console byte but LF (that
+byte and the rest of its line are dropped), on the mic's PTT, on `fsk stop` or if
+something else unkeys; refused while the radio transmits or PTT is held. At unkey
+REFC goes back to the calibration's value, DA0 to mid-scale, the mic back on.
+
+The discriminator stream reads L_DTCSIN (AN12) / R_DTCSIN (AN1): the FM detector
+through IC119 and the CTCSS low-pass (R506 / R499 / R492 68k, C718 / C700 / C704,
+Q126, then R488 / C694 and R470 / C688; service manual p51). No series capacitor
+shows on that path, so it should follow the carrier's offset down to DC; its gain
+and DC coupling are bench items (`id5100_digi.py disc-cal`).
 
 ## RTC
 

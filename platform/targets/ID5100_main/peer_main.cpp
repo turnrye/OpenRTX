@@ -199,7 +199,10 @@ static void poll(long long now)
     applySqlKnob();
     runMonitorSquelch();
 
-    const bool transmitting = Radio::instance().transmitting();
+    // A data carrier (the FSK modes) sends no DTMF: its modulator input is
+    // the FSK engine's, so the pad stays the UI's
+    const bool transmitting = Radio::instance().transmitting()
+                           && !Radio::instance().dataKeyed();
     if (micKeys_held(MIC_F2))
         micF2At = now;
     peer_setKeys(0, micKeys(transmitting));
