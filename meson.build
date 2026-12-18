@@ -261,6 +261,7 @@ ui_src = ['openrtx/src/ui/app/ui_shim.cpp',
           'openrtx/src/ui/widgets/Tuner.cpp',
           'openrtx/src/ui/widgets/Compass.cpp',
           'openrtx/src/ui/widgets/TextInput.cpp',
+          'openrtx/src/ui/widgets/Suggestions.cpp',
           'openrtx/src/ui/widgets/TextBlock.cpp',
           'openrtx/src/ui/app/ViewSlot.cpp',
           'openrtx/src/ui/views/TunerView.cpp',
@@ -2100,6 +2101,10 @@ dstar_route_test = executable('dstar_route_test',
                               sources : unit_test_src + ['tests/unit/dstar_route.cpp'],
                               kwargs  : unit_test_opts)
 
+ui_suggestions_test = executable('ui_suggestions_test',
+                                 sources : unit_test_src + ['tests/unit/ui_suggestions.cpp'],
+                                 kwargs  : unit_test_opts)
+
 heard_test = executable('heard_test',
                         sources : unit_test_src + ['tests/unit/heard.cpp'],
                         kwargs  : unit_test_opts)
@@ -2867,6 +2872,7 @@ test('UI Strings Test', ui_strings_test)
 test('UI View Slot Test', ui_view_slot_test)
 test('D-STAR Route Test', dstar_route_test)
 test('Heard Test', heard_test)
+test('UI Suggestions Test', ui_suggestions_test)
 test('UI Head Screens Test', ui_head_screens_test)
 test('UI Screen Test', ui_screen_test)
 test('UI Key Repeat Test', ui_key_repeat_test)
