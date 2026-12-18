@@ -201,6 +201,11 @@ static volatile uint8_t m17Quality;           /* the latest with symbols */
  * housekeeping poll and the console all do, each a few frames in a row. */
 static pthread_mutex_t m17Mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/* dspHost_capture(): OP_CAPTURE samples go to capBuf while capWant > capGot */
+static int16_t *volatile capBuf;
+static volatile uint16_t capWant;
+static volatile uint16_t capGot;
+
 /* The id5100-dsp firmware's replies, from the RXI3 interrupt */
 static uint8_t ortxStatus[ST_LEN]; /* the latest OP_STATUS payload */
 static volatile uint8_t ortxStatusLen;
@@ -445,6 +450,13 @@ static void rxParse(uint8_t b)
         memcpy(ortxStatus, &rxBuf[1], (uint8_t)(rxLen - 2));
         ortxStatusLen = (uint8_t)(rxLen - 2);
         ortxStatusCount++;
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_CAPTURE) && (rxLen >= 7)) {
+        /* [seq le16][src][nch][samples le16...] */
+        const uint8_t *s = &rxBuf[5];
+        uint8_t n = (uint8_t)((rxLen - 6) / 2);
+        for (uint8_t i = 0; (i < n) && (capGot < capWant); i++)
+            capBuf[capGot++] = (int16_t)(s[2 * i] | (s[2 * i + 1] << 8));
         rxFrames++;
     } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)) {
         naks++;
@@ -909,6 +921,45 @@ static int m17Enter(void)
         m17On = true;
 
     return ret;
+}
+
+int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n)
+{
+    static const uint8_t capture[] = { 0x03, OP_SET_MODE, MODE_CAPTURE, 0xFF };
+    static const uint8_t m17[] = { 0x03, OP_SET_MODE, MODE_M17, 0xFF };
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
+    if (!ortx)
+        return -ENODEV;
+
+    pthread_mutex_lock(&m17Mutex);
+    capWant = 0;
+    capGot = 0;
+    capBuf = buf;
+    int ret = setParam(PARAM_CAP_SRC, src);
+    if (ret == 0)
+        ret = setParam(PARAM_CAP_RATE, CAP_RATE_24K);
+    if (ret == 0)
+        ret = setParam(PARAM_CAP_DEST, 0);
+    capWant = n;
+    if ((ret == 0) && !sendWait(capture, sizeof(capture)))
+        ret = -EIO;
+
+    /* The frames need the MAIN's clocks: pump the requests meanwhile */
+    long long end = getTick() + 2000;
+    while ((ret == 0) && (capGot < n) && (getTick() < end)) {
+        pumpReq();
+        sleepFor(0, 1);
+    }
+    capWant = 0;
+
+    /* Back to what ran before: M17 keeps its bands and polarity */
+    if (!sendWait(m17On ? m17 : idle, m17On ? sizeof(m17) : sizeof(idle))
+        && (ret == 0))
+        ret = -EIO;
+    pthread_mutex_unlock(&m17Mutex);
+
+    return (ret == 0) ? capGot : ret;
 }
 
 void dspHost_poll(void)
