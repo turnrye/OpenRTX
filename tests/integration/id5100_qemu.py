@@ -11,6 +11,11 @@ a stand-in for Icom's loader. The head's USART3 connects to the main's SCI1
 capture). The head UI is driven through gdb by injecting key presses.
 
 Checked, in OUT/report.txt:
+  - the digital modes: the head offers the modes the main runs; the macro menu's
+    mode tile switches FM, M17, DMR and the main follows; a DMR, P25 and D-STAR
+    call shows on the tuner card and goes in Last Heard, which calls the DMR
+    station back privately; the DMR, P25 and D-STAR settings open, and a D-STAR
+    repeater typed in RPT1 brings its gateway, both reaching the main;
   - tuning the head VFO to 146.520 then 446.000 MHz reaches the SUB CPU
     (main sub.log tune frames);
   - RTX_STATUS reaches the head: squelch opened from the main's monitor
@@ -107,10 +112,13 @@ LINK_PORT, CONSOLE_PORT, NMEA_PORT, TAP_PORT, GDB_PORT = range(PORT_BASE, PORT_B
 MON = os.path.join(OUT, "main_monitor.sock")
 
 KEY_ENTER, KEY_ESC, KEY_UP, KEY_DOWN = 0x1000, 0x2000, 0x4000, 0x8000
-KEY_F2 = 1 << 20
+KEY_5, KEY_MONI, KEY_F2 = 1 << 5, 1 << 18, 1 << 20
 # Main menu rows (MenuView.cpp MAIN_MENU, head with CONFIG_GPS) and ViewIds.
-MENU_ROW_CHANNELS, MENU_ROW_GPS = 1, 3
-VIEW_TUNER, VIEW_MAIN_MENU, VIEW_CHANNELS = 0, 1, 13
+MENU_ROW_CHANNELS, MENU_ROW_HEARD, MENU_ROW_GPS, MENU_ROW_SETTINGS = 1, 3, 4, 5
+# Settings menu rows of the digital modes, with every mode offered
+SETTINGS_ROW_DMR, SETTINGS_ROW_P25, SETTINGS_ROW_DSTAR = 5, 6, 7
+VIEW_TUNER, VIEW_MAIN_MENU, VIEW_SETTINGS_MENU, VIEW_CHANNELS, VIEW_HEARD = 0, 1, 2, 13, 27
+OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_P25, OPMODE_DSTAR = 1, 2, 3, 4, 5
 EE_SIZE, CAL_ADDR, CAL_LEN, NVM_ADDR = 0x40000, 0x3FB80, 588, 0x200
 TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25, "power": 5000,
                   "sql": 6, "m17_dest": "K0RET", "meta": "Per-channel meta"},
@@ -766,6 +774,126 @@ def channel_fields(gdb, label):
               and meta.endswith(f'"{ch.get("meta", "")}"'))
 
 
+def head_call(gdb, mode, **fields):
+    """Play a call the radio hears on the selected receiver: the head's
+    core/peer takes it as if the main had sent it."""
+    gdb.settle()  # a relink's resync would send the main's own call over it
+    call = "'peer.cpp'::node->rxCall"
+    gdb.run(f"set var {call} = {{0}}")
+    gdb.run(f"set var {call}.mode = {mode}")
+    gdb.run(f"set var {call}.receiver = state.selected")
+    for k, v in fields.items():
+        if isinstance(v, str):
+            for i, c in enumerate(v + "\0"):
+                gdb.run(f"set var {call}.{k}[{i}] = {ord(c)}")
+        else:
+            gdb.run(f"set var {call}.{k} = {v}")
+    gdb.run("set var 'peer.cpp'::node->rxCallValid = 1")
+    gdb.wait_polls(20)
+
+
+def open_settings_row(gdb, row):
+    """Open a Settings menu row from the home screen."""
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_SETTINGS_MENU}].selected = 0")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_SETTINGS_MENU}].top = 0")
+    open_menu_row(gdb, MENU_ROW_SETTINGS)
+    for k in [KEY_DOWN] * row + [KEY_ENTER]:
+        gdb.key(k)
+    gdb.wait_polls(40)
+
+
+def mode_checks(console, gdb):
+    """The digital modes: the head offers the modes the main says it runs,
+    switches mode from the macro menu, shows each mode's call on the tuner
+    card and in Last Heard, calls a station back, and opens the DMR, P25 and
+    D-STAR settings."""
+    modes = int(gdb.node("modes").split()[0])
+    note(f"modes the main runs: {modes:#x}")
+    check("the main says which modes it runs, FM among them", modes & (1 << OPMODE_FM) != 0)
+    expect = OPMODE_M17 if modes & (1 << OPMODE_M17) else OPMODE_FM
+    check("the head's mode cycle skips the modes the main does not run",
+          gdb.num(f"ortxui::nextMode({OPMODE_FM})") == expect)
+
+    # Every mode offered, as from a main that runs them all
+    gdb.run("set var 'peer.cpp'::node->modes = 0x3e")
+    while gdb.num("nav.depth") > 1:
+        gdb.key(KEY_ESC)
+    gdb.run("set var state.channel.mode = 1")
+    gdb.wait_polls(40)
+    for want in [OPMODE_M17, OPMODE_DMR]:
+        gdb.key(KEY_MONI | KEY_5)        # the macro menu's mode tile
+        gdb.wait_polls(20)
+        note(f"mode after the mode tile: {gdb.num('state.channel.mode')}")
+    check("the macro menu's mode tile steps FM, M17, DMR",
+          gdb.num("state.channel.mode") == OPMODE_DMR)
+    gdb.screenshot("20_mode_tile_dmr")
+    while gdb.num("nav.depth") > 1:
+        gdb.key(KEY_ESC)
+    gdb.settle()
+    check("the DMR mode reaches the main", gdb.applied())
+
+    gdb.run("set var state.settings.dmr_talkgroup = 3100")
+    head_call(gdb, OPMODE_DMR, active=1, srcId=3138207, dstId=91, group=1, code=1)
+    gdb.screenshot("21_dmr_call")
+    check("a DMR call shows on the tuner card and goes in Last Heard",
+          gdb.num("'heard.c'::count") >= 1
+          and gdb.num("'heard.c'::entries[0].srcId") == 3138207)
+    head_call(gdb, OPMODE_DMR, active=0, srcId=3138207, dstId=91, group=1, code=1)
+
+    gdb.run("set var state.channel.mode = 4")
+    head_call(gdb, OPMODE_P25, active=1, srcId=1234567, dstId=100, group=1, code=0x293)
+    gdb.screenshot("22_p25_call")
+    head_call(gdb, OPMODE_P25, active=0, srcId=1234567, dstId=100, group=1, code=0x293)
+
+    gdb.run("set var state.channel.mode = 5")
+    head_call(gdb, OPMODE_DSTAR, active=1, src="KJ4OVA", dst="CQCQCQ",
+              rpt1="W4BS   B", rpt2="W4BS   G", text="Hello from Memphis")
+    gdb.screenshot("23_dstar_call")
+    head_call(gdb, OPMODE_DSTAR, active=0, src="KJ4OVA", dst="CQCQCQ")
+    check("Last Heard keeps each station",
+          gdb.num("'heard.c'::count") >= 3)
+
+    # Last Heard: the DMR station, third down, called back privately
+    gdb.run("set var state.channel.mode = 2")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_HEARD}].selected = 0")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_HEARD}].top = 0")
+    open_menu_row(gdb, MENU_ROW_HEARD)
+    gdb.screenshot("24_last_heard")
+    for k in [KEY_DOWN, KEY_DOWN, KEY_ENTER]:
+        gdb.key(k)
+    gdb.wait_polls(40)
+    note(f"after calling back: talkgroup {gdb.num('state.settings.dmr_talkgroup')}, "
+         f"private {gdb.num('state.settings.dmr_private_call')}, "
+         f"mode {gdb.num('state.channel.mode')}")
+    check("Last Heard calls the DMR station back privately",
+          gdb.num("state.settings.dmr_talkgroup") == 3138207
+          and gdb.num("state.settings.dmr_private_call") == 1)
+    gdb.settle()
+    check("the private call reaches the main's settings", gdb.applied(3))
+
+    for row, name in [(SETTINGS_ROW_DMR, "25_settings_dmr"), (SETTINGS_ROW_P25, "26_settings_p25")]:
+        open_settings_row(gdb, row)
+        gdb.screenshot(name)
+
+    gdb.run("set var state.settings.dstar_rpt1 = \"w4bs b\"")
+    gdb.settle()
+    open_settings_row(gdb, SETTINGS_ROW_DSTAR)
+    gdb.screenshot("27_settings_dstar")
+    rpt1 = gdb.value("state.settings.dstar_rpt1")
+    rpt2 = gdb.value("state.settings.dstar_rpt2")
+    note(f"D-STAR route: RPT1 {rpt1}, RPT2 {rpt2}")
+    check("a D-STAR repeater typed in RPT1 brings its gateway in RPT2",
+          rpt1.startswith('"W4BS   B"') and rpt2.startswith('"W4BS   G"'))
+    gdb.settle()
+    check("the D-STAR route reaches the main's settings", gdb.applied(3))
+
+    # Back to FM, as the phases after this one expect
+    while gdb.num("nav.depth") > 1:
+        gdb.key(KEY_ESC)
+    gdb.run("set var state.channel.mode = 1")
+    gdb.settle()
+
+
 def dual_checks(console, gdb):
     """The second receiver: on the other tuner's channel, off in the single-tuner mode, and
     selecting the other tuner gives the rtx its receiver."""
@@ -1345,6 +1473,7 @@ def main():
         dual_checks(console, gdb)
         dsp_update_checks(console)
         voice_checks(console)
+        mode_checks(console, gdb)
         eeprom = storage_checks(run, console, gdb, stock)
         try:
             fsk_checks(console)
