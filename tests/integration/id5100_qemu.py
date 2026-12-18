@@ -1050,7 +1050,7 @@ def setup_counters(dsp):
 
 def snapshot(go, tag):
     """The "J <tag> A dasel=.. ... reapplied=.." line of J go, as a dict:
-    A's fields plain, B's prefixed "B"."""
+    A's audio fields plain, B's prefixed "B", the rest plain."""
     for line in go.splitlines():
         if line.startswith(f"J {tag} "):
             out, prefix = {}, ""
@@ -1059,7 +1059,9 @@ def snapshot(go, tag):
                     prefix = "" if w == "A" else "B"
                 elif "=" in w:
                     k, _, v = w.partition("=")
-                    out[prefix + k] = int(v) if v.lstrip("-").isdigit() else -1
+                    if k in ("dasel", "rmute", "afmute", "vol"):
+                        k = prefix + k
+                    out[k] = int(v) if v.lstrip("-").isdigit() else -1
             return out
     return {}
 
