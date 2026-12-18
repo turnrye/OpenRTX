@@ -90,6 +90,16 @@ adds the polarity parameter and the longer status:
   `dsp` also shows the flow line's state when frames were due, voice FIFO
   waits, the audio streams' starts and the free heap; `dsp m17` the rtx's
   CAN check and callsign.
+- **A DSP reset, any cause**: every hello reply (a bring-up's, the restart
+  after a `dspfw` update, or the DSP's own) runs `reapply()`, which sends
+  again all this main had set: stock's parameter blocks, a PCM stream from
+  its arming (the 0x01 flags), the mic, the M17 mode with its polarity,
+  level and band. The main sends no 0x14 gain or `PARAM_PCM_START`: the
+  DSP's defaults hold. `dsp` shows `setup hellos= reapplied= flags= m17
+  enters=`; `dsp m17 hello` (tests) feeds a hello reply through the
+  receive parser, as a DSP restarting mid-session sends it. Before this
+  (2026-12-18), a hello outside a bring-up left the main believing the DSP
+  was still in its M17 mode, and a stream's player unarmed.
 - **A received call** (`dsp m17`, the `m17 rtx call` line, kept from a lock
   until the next): `frames` decoded, valid `lsfs`, `streams`, of those the
   `lich` decoded and the payload accepted (`ok`), the last accepted `fn`,

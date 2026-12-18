@@ -185,8 +185,11 @@ static volatile uint8_t rxState, rxLen, rxIdx;
 static volatile bool rxSync; /* false: drop until the next 0xFF filler */
 static volatile uint16_t txFrames, rxFrames, rxOther, resyncs, statusFrames;
 static volatile uint16_t
-    resets;            /* completed bring-ups, the console waits on it */
+    resets; /* completed bring-ups, the console waits on it */
 static volatile bool resetReq;
+static volatile bool helloSeen; /* a hello reply came: reapply() is due */
+static uint16_t hellos, reapplies, flagFrames, m17Enters;
+static void reapply(void);
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
 static int setParam(uint8_t param, uint16_t value);
@@ -502,6 +505,8 @@ static void rxParse(uint8_t b)
         for (unsigned i = 0; i < sizeof(helloText); i++)
             helloText[i] = rxBuf[1 + i];
         ready = true;
+        helloSeen = true;
+        hellos++;
         rxFrames++;
     } else if ((rxLen == UPD_REPLY_LEN)
                && ((rxBuf[0] == DSPUPD_ACK_ENTER)
@@ -720,6 +725,10 @@ bool dspHost_start(void)
     if (!waitFor(&ready, HELLO_REPLY_MS))
         return false;
 
+    /* The hello's setup here rather than at the next poll: stock sends its
+     * parameter blocks right after the reply */
+    helloSeen = false;
+    reapply();
     sendInits();
     return true;
 }
@@ -755,7 +764,8 @@ static void sendInits(void)
 static void sendFlags(uint8_t c9, uint8_t ca)
 {
     const uint8_t f[] = { 0x07, 0x01, 0x00, c9, ca, 0x00, 0x00, 0xFF };
-    sendWait(f, sizeof(f));
+    if (sendWait(f, sizeof(f)))
+        flagFrames++;
 }
 
 /** Mask interrupts around the tone queue: the console, the peer thread
@@ -1206,8 +1216,10 @@ static int m17Enter(void)
     int ret = m17Configure();
     if ((ret == 0) && !sendWait(mode, sizeof(mode)))
         ret = -EIO;
-    if (ret == 0)
+    if (ret == 0) {
         m17On = true;
+        m17Enters++;
+    }
 
     return ret;
 }
@@ -1298,6 +1310,12 @@ void dspHost_poll(void)
     if (updating)
         return;
 
+    /* The DSP came out of a reset, ours or its own: all of ours again */
+    if (helloSeen) {
+        helloSeen = false;
+        reapply();
+    }
+
     if (ready && !initsSent && !linkActive)
         sendInits();
     /* The player speaks Icom's PCM frames, which ours takes from 0.6 */
@@ -1316,6 +1334,62 @@ void dspHost_poll(void)
             m17Configure();
         pthread_mutex_unlock(&m17Mutex);
     }
+}
+
+/**
+ * The DSP answered a hello: it came out of a reset (a bring-up's, a boot
+ * flash update's restart of Image B, or its own) and holds nothing this
+ * main had set. Everything goes again, from this one place:
+ * - stock's parameter blocks (Icom's firmware; sendInits() at the poll);
+ * - a PCM stream under way, from its arming: the player's flags (C9.3 and
+ *   C9.0, then CA.4 with the frames), so the 0x01 frame is sent again;
+ * - the mic (PARAM_MIC) while it runs;
+ * - the M17 mode with its polarity, level and band (m17Enter() at the
+ *   poll, while the rtx runs M17).
+ * The player's gain (0x14) and PARAM_PCM_START are not sent by this main:
+ * the DSP's defaults hold. Poll context; not while an update owns the link.
+ */
+static void reapply(void)
+{
+    reapplies++;
+    initsSent = false;
+
+    if (pcmState != PCM_IDLE) {
+        pcmState = PCM_IDLE; /* the next poll arms the stream again */
+        anchorValid = false;
+    }
+
+    if (micOn) {
+        micSeqValid = false;
+        if (!ortx || (protoMinor() < PCM_PROTO_MINOR)
+            || (setParam(PARAM_MIC, MIC_ON) != 0))
+            micOn = false;
+    }
+
+    pthread_mutex_lock(&m17Mutex);
+    m17On = false; /* the poll enters it again while it is wanted */
+    pthread_mutex_unlock(&m17Mutex);
+}
+
+void dspHost_injectHello(void)
+{
+    uint8_t f[1 + HELLO_REPLY_LEN];
+    f[0] = HELLO_REPLY_LEN;
+    f[1] = OP_HELLO;
+    memcpy(&f[2], HELLO_MAGIC, 8);
+    memcpy(&f[10], "inject  ", 8);
+    f[18] = PROTO_MAJOR;
+    f[19] = PROTO_MINOR;
+    f[20] = 0;
+    f[21] = 0;
+    f[22] = 0xFF;
+
+    __asm volatile("clrpsw i" ::: "memory");
+    rxSync = true;
+    rxState = 0;
+    for (unsigned i = 0; i < sizeof(f); i++)
+        rxParse(f[i]);
+    __asm volatile("setpsw i" ::: "memory");
 }
 
 void dspHost_fakeOrtx(bool on)
@@ -1621,6 +1695,10 @@ void dspHost_diag(struct dspDiag *out)
     out->voiceOn = voiceWanted;
     out->micOn = micOn;
     out->resets = resets;
+    out->hellos = hellos;
+    out->reapplies = reapplies;
+    out->flagFrames = flagFrames;
+    out->m17Enters = m17Enters;
     out->reqEdges = reqEdges;
     out->rxBytes = rxBytes;
     out->bootMs = bootMs;
