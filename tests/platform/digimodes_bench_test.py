@@ -290,6 +290,15 @@ class FastChain(unittest.TestCase):
         rep = self.chain("g3ruh", "K1ABC>APRS:ID-5100 DSP TX", deviation_hz=1800)
         self.assertTrue(any("ID-5100 DSP TX" in p for p in rep["decodes"]), rep)
 
+    def test_aprs_afsk1200(self):
+        """APRS on 1200 bd AFSK, the deviation sampled at 12 kS/s on 128
+        levels (8-bit symbols), at the DAC's reach (1.4 kHz at -48 mHz/count),
+        through the DSP's interpolation and the DV path's coupling."""
+        rep = self.chain("aprs", "!4237.14N/07120.83W>ID-5100 OpenRTX", source="K1ABC",
+                         deviation_hz=1400)
+        self.assertIn("K1ABC>APRS,WIDE1-1:!4237.14N/07120.83W>ID-5100 OpenRTX",
+                      rep["decodes"], rep)
+
     def test_psk31(self):
         rep = self.chain("psk31", "CQ CQ DE K1ABC K1ABC K")
         self.assertIn("K1ABC", rep["text"])

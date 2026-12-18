@@ -417,3 +417,42 @@ class TablesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AprsTest(unittest.TestCase):
+    """APRS / AX.25 on 1200 bd Bell 202 AFSK, as the DSP plays it."""
+
+    def test_messages(self):
+        t = modes.make_table("aprs", "", source="k1abc", lat=42.6190, lon=-71.3472,
+                             comment="ID-5100")
+        self.assertEqual(t.message, "K1ABC>APRS,WIDE1-1:!4237.14N/07120.83W>ID-5100")
+        self.assertEqual(modes.make_table("aprs", "x", source="K1ABC", status="on air").message,
+                         "K1ABC>APRS,WIDE1-1:>on air")
+        self.assertEqual(modes.make_table("aprs", "N0CALL>APRS:raw").message, "N0CALL>APRS:raw")
+        self.assertEqual(modes.make_table("aprs", "hi", source="K1ABC", path="").message,
+                         "K1ABC>APRS:hi")
+        with self.assertRaises(ValueError):
+            modes.make_table("aprs", "no source")
+
+    def test_table_fits_the_dsp(self):
+        t = modes.make_table("aprs", "!4237.14N/07120.83W>ID-5100 OpenRTX", source="K1ABC")
+        self.assertLessEqual(max(t.tones), 127)          # 8-bit symbols, 128 levels
+        self.assertEqual(len(t.levels_mhz), 128)
+        self.assertLess(len(t.tones), 16384)             # the DSP's table
+        self.assertEqual(t.unit_ns, 83333)               # 12 kS/s: 4 / 48000 s
+        # 300 ms of flags lead
+        self.assertGreater(t.duration_s(), 0.3 + 40 * 8 / 1200)
+
+    def test_decodes_direwolf_and_multimon(self):
+        for dev, snr in ((3000, 20), (1400, 25)):
+            t = modes.make_table("aprs", "!4237.14N/07120.83W>ID-5100", source="K1ABC",
+                                 deviation_hz=dev)
+            tr = t.freq_trace(48000) + t.levels_mhz[0] / 1000.0
+            tr = dec.ac_coupled(tr, 48000, 1 / (2 * np.pi * 0.32))
+            disc = dec.disc_audio_from_trace(tr, 48000, 48000, 2 * dev, snr_db=snr)
+            want = "K1ABC>APRS,WIDE1-1:!4237.14N/07120.83W>ID-5100"
+            if shutil.which("atest") or os.path.exists("/opt/homebrew/bin/atest"):
+                self.assertIn(want, dec.ax25_decode(disc, 48000, baud=1200), (dev, snr))
+            if shutil.which("multimon-ng") or os.path.exists("/usr/local/bin/multimon-ng"):
+                got = dec.afsk1200_multimon(disc, 48000)
+                self.assertTrue(any(want.split(":", 1)[1] in g for g in got), (dev, snr, got))
