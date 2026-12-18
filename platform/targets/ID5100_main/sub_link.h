@@ -82,6 +82,29 @@ void subLink_reset(unsigned ms);
 size_t subLink_hello(uint8_t *buf, size_t max);
 
 /**
+ * Timing knobs for the bench: the wait after a grant before the first
+ * clock (0: the default, 100 us) and a gap before each byte to the SUB
+ * (0: none; the stock relay's bytes come ~260 us apart, at 38400 baud).
+ */
+void subLink_setTiming(unsigned grantUs, unsigned gapUs);
+
+/**
+ * Record each byte to and from the SUB, each frame and reset, with the
+ * port H levels after them and, for a byte sent, how long SCACK took to
+ * read high and then low (160 events; on starts a new trace).
+ */
+void subLink_trace(bool on);
+
+/** A mark in the trace (a handshake step starting). */
+void subLink_mark(uint8_t what);
+
+/** Events in the trace. */
+size_t subLink_traceCount();
+
+/** One event as a console line. */
+void subLink_traceLine(size_t i, char *out, size_t n);
+
+/**
  * The link for sub_update.c: put waits up to 10 ms, the clock is getTick().
  */
 extern const struct subUpdIo subLinkIo;

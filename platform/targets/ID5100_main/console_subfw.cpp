@@ -7,6 +7,7 @@
  */
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include "console.h"
 #include "console_subfw.h"
@@ -90,46 +91,63 @@ bool hello(char *ver, size_t n)
     const size_t len = subLink_hello(r, sizeof(r));
     if ((len < 15) || (r[0] != 0xFC) || (r[1] != 0x00) || (r[len - 1] != 0xFE))
         return false;
-    // Two version strings, "3.01-E00" and "1.00-E00" on the bench (16
-    // characters, then 00s): shown with a / between their halves
+    // Two versions of six characters, "301E00" and "100E00" on the bench:
+    // shown as sub hello does, 3.01-E00/1.00-E00
     size_t chars = 0;
     while ((2 + chars < len - 1) && (r[2 + chars] >= 0x21) && (r[2 + chars] < 0x7F))
         chars++;
     size_t o = 0;
-    for (size_t i = 0; (i < chars) && (o + 2 < n); i++) {
-        ver[o++] = static_cast<char>(r[2 + i]);
-        if ((i + 1 == chars / 2) && (chars > 1))
+    const size_t half = chars / 2;
+    for (size_t i = 0; (i < chars) && (o + 4 < n); i++) {
+        const size_t k = (i < half) ? i : i - half;
+        if ((i == half) && (half > 0))
             ver[o++] = '/';
+        if ((half == 6) && (k == 1))
+            ver[o++] = '.';
+        if ((half == 6) && (k == 3))
+            ver[o++] = '-';
+        ver[o++] = static_cast<char>(r[2 + i]);
     }
     ver[o] = '\0';
     return true;
 }
 
+/** How the SUB went to the loader. */
+enum class Entry : uint8_t {
+    App,     // the application took FB 02 FE
+    Loader,  // no application: the loader after a reset
+    Stayed,  // the application still answers its hello after FB 02 FE
+};
+
 /**
- * Hand the SUB to Icom's loader, fresh: the application jumps there on
- * FB 02 FE. One that does not answer is reset first: an application comes
- * up in its gate loop (only the ping lets it out), a SUB without one comes
- * up in the loader, at the start of its handshake.
- *
- * @return true if the application answered (and was sent FB 02 FE).
+ * Hand the SUB to Icom's loader, fresh, as the stock relay does: FB 02 FE
+ * (FUN_fff5d2b4), which the application's main loop takes (0x47D8) and
+ * jumps to the loader (0x160A). A frame the SUB does not acknowledge
+ * means an application in its gate loop (only the ping lets it out) or a
+ * stuck one: reset, ping, FB 02 FE again; a SUB without an application
+ * comes up in the loader by itself. Then the application's hello must go
+ * unanswered (the loader takes the frame as one byte of its sync window).
  */
-bool toLoader()
+Entry toLoader()
 {
     static const uint8_t enter[] = SUBUPD_ENTER_FRAME;
     static const uint8_t ping[] = { 0xFB, 0x01, 0xFE };
     char ver[24];
 
-    if (!hello(ver, sizeof(ver))) {
+    bool took = subLink_frame(enter, sizeof(enter));
+    if (!took) {
         subLink_reset(SCRES_MS);
         delayMs(SUB_BOOT_MS);
         subLink_frame(ping, sizeof(ping));
         delayMs(SUB_INIT_MS);
-        if (!hello(ver, sizeof(ver)))
-            return false;
+        took = subLink_frame(enter, sizeof(enter));
     }
-    subLink_frame(enter, sizeof(enter));
     delayMs(20);
-    return true;
+    if (hello(ver, sizeof(ver))) {
+        outs("SUBFW the application still answers after FB 02 FE: %s\r\n", ver);
+        return Entry::Stayed;
+    }
+    return took ? Entry::App : Entry::Loader;
 }
 
 /**
@@ -174,12 +192,42 @@ void check()
     subLink_give(false);
 }
 
-/**
- * subfw probe: FB 02 FE, the loader's handshake up to the length's echo,
- * no program; then a reset brings the application back. Erases nothing.
- */
-void probe()
+/** Print the byte trace (subfw trace, subfw probe trace). */
+void printTrace()
 {
+    char line[112];
+    const size_t n = subLink_traceCount();
+    for (size_t i = 0; i < n; i++) {
+        subLink_traceLine(i, line, sizeof(line));
+        puts5(line);
+    }
+    outf("SUBFW TRACE %lu events (steps: 1 SYNC 2 ZERO 3 KEY 4 CODE 5 VERSION 6 LENGTH)\r\n",
+         static_cast<unsigned long>(n));
+}
+
+/**
+ * subfw probe [trace] [grant <us>] [gap <us>]: FB 02 FE, the loader's
+ * handshake up to the length's echo, no program; then a reset brings the
+ * application back. Erases nothing. trace prints every byte both ways;
+ * grant and gap set subLink_setTiming() (they stay for later sessions).
+ */
+void probe(char *args)
+{
+    bool show = false;
+    unsigned grant = 0;
+    unsigned gap = 0;
+    for (char *w = std::strtok(args, " "); w; w = std::strtok(nullptr, " ")) {
+        if (std::strcmp(w, "trace") == 0)
+            show = true;
+        else if ((std::strcmp(w, "grant") == 0) || (std::strcmp(w, "gap") == 0)) {
+            char *v = std::strtok(nullptr, " ");
+            const unsigned us = v ? static_cast<unsigned>(std::strtoul(v, nullptr, 0)) : 0;
+            if (w[1] == 'r')
+                grant = (us > 5000) ? 5000 : us;
+            else
+                gap = (us > 5000) ? 5000 : us;
+        }
+    }
     if (subFw != SubFw::Idle) {
         puts5("SUBFW ERR BUSY\r\n");
         return;
@@ -189,13 +237,21 @@ void probe()
         return;
     }
 
-    const bool app = toLoader();
+    subLink_setTiming(grant, gap);
+    subLink_trace(true);
+    const Entry entry = toLoader();
+    int ret = -EIO;
+    uint8_t step = 0;
     subUpd_open(&subFwUpd, 0);
-    const int ret = subUpd_probe(&subFwUpd, &subLinkIo);
-    const uint8_t step = subFwUpd.step;
+    if (entry != Entry::Stayed) {
+        ret = subUpd_probe(&subFwUpd, &subLinkIo);
+        step = subFwUpd.step;
+    }
+    const int lastRx = subFwUpd.lastRx;
     subUpd_abort(&subFwUpd);
     subLink_reset(SCRES_MS);
     delayMs(SUB_BOOT_MS);
+    subLink_trace(false);
     subLink_give(true);
 
     char ver[24];
@@ -204,13 +260,22 @@ void probe()
         up = hello(ver, sizeof(ver));
         subLink_give(false);
     }
-    char out[80];
+    if (show)
+        printTrace();
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "SUBFW TIMING grant %u us, gap %u us; last byte from the loader %02X%s\r\n",
+                  grant ? grant : 100u, gap, (lastRx >= 0) ? lastRx : 0,
+                  (lastRx >= 0) ? "" : " (none)");
+    puts5(out);
     if (ret != 0)
         std::snprintf(out, sizeof(out), "SUBFW PROBE ERR %s %s\r\n",
-                      stepName[step], up ? ver : "NOREPLY");
+                      (entry == Entry::Stayed) ? "ENTER" : stepName[step],
+                      up ? ver : "NOREPLY");
     else
         std::snprintf(out, sizeof(out), "SUBFW PROBE OK %s %s\r\n",
-                      app ? "APP" : "LOADER", up ? ver : "NOREPLY");
+                      (entry == Entry::Loader) ? "LOADER" : "APP",
+                      up ? ver : "NOREPLY");
     puts5(out);
 }
 
@@ -230,7 +295,13 @@ void begin(char *args)
         return;
     }
 
-    const bool app = toLoader();
+    const Entry entry = toLoader();
+    if (entry == Entry::Stayed) {
+        puts5("SUBFW ERR LOADER ENTER\r\n");
+        subLink_give(false);
+        return;
+    }
+    const bool app = (entry == Entry::App);
     subUpd_open(&subFwUpd, crc);
     if (subUpd_upload(&subFwUpd, &subLinkIo, subFlasherBlob, SUB_FLASHER_LEN)
         != 0) {
@@ -386,8 +457,11 @@ void subFw_cmd(char *args)
         check();
     else if (std::strcmp(args, "relay") == 0)
         subRelay_report(puts5);
-    else if (std::strcmp(args, "probe") == 0)
-        probe();
+    else if ((std::strncmp(args, "probe", 5) == 0)
+             && ((args[5] == '\0') || (args[5] == ' ')))
+        probe(args + 5);
+    else if (std::strcmp(args, "trace") == 0)
+        printTrace();
     else
         begin(args);
 }

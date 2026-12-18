@@ -111,8 +111,11 @@ the boot-mode pads remain (study §6.5 path 5).
 
 ```
 subfw check                     SUBFW CHECK APP <ver>/<ver> | SUBFW CHECK NOREPLY | SUBFW ERR TX|BUSY
-subfw probe                     SUBFW PROBE OK APP|LOADER <ver>/<ver>|NOREPLY
-                                | SUBFW PROBE ERR <step> <ver>/<ver>|NOREPLY | SUBFW ERR TX|BUSY
+subfw probe [trace] [grant <us>] [gap <us>]
+                                [the trace,] SUBFW TIMING grant <us>, gap <us>; last byte from the loader <xx>
+                                SUBFW PROBE OK APP|LOADER <ver>/<ver>|NOREPLY
+                                | SUBFW PROBE ERR <step>|ENTER <ver>/<ver>|NOREPLY | SUBFW ERR TX|BUSY
+subfw trace                     the last probe's trace
 subfw CCCCCCCC                  SUBFW READY 04000 <proto>
                                 | SUBFW ERR TX|BUSY|LOADER <step>|<step>|ERASE TIMEOUT
 W AAAAA <hex 1-64 bytes> CCCC   OK AAAAA | ERR AAAAA FORMAT|CRC|ADDR | ERR AAAAA SUB, SUBFW ERR SUB <status>
@@ -123,7 +126,8 @@ ABORT                           SUBFW ABORTED
 subfw relay                     what the last 34 84 01 relay did
 ```
 
-`subfw probe` sends FB 02 FE and runs the loader's handshake up to the
+`subfw probe` sends FB 02 FE, checks that the application no longer answers
+its hello (ENTER if it does), and runs the loader's handshake up to the
 length's echo, sends no program and resets the SUB: the loader erases only
 after the program's last byte, so nothing is erased and the application
 comes back (its version is the second word). It checks the link, the byte
@@ -136,6 +140,77 @@ that stay 0xFF. `<step>`: SYNC, ZERO, KEY, CODE, VERSION, LENGTH, UPLOAD
 failure from the erase on, the console says the SUB waits in the loader.
 While a session is open the radio sends the SUB nothing and refuses to key.
 The flasher CLI's `id5100 flash-sub` speaks this.
+
+## Debugging the loader's handshake on the bench
+
+`subfw probe trace [grant <us>] [gap <us>]` prints every event of the probe:
+
+```
+    0 ms  frame [3] x02 acked  SCACK=1 SCRXD=1          FB 02 FE taken (SCACK fell)
+  220 ms  hello FC 1E 02 FE acked, reply 0 bytes ...    (logged after its 200 ms wait) the application is gone: good
+  220 ms  -- step 1                                      SYNC
+  220 ms  > 49  ok    SCACK hi after 2 us, lo after 6 us   one byte to the SUB
+  ...       (43 4F 4D 33 34 38 34 53)
+  221 ms  < 55  SCACK=1 SCRXD=1                          one byte from the SUB
+  -- step 2: > 00 < 00; step 3: > 5A < A5; step 4: > 63 < AA;
+  -- step 5: > 30 2E 30 30 2D 30 30 30 < AA; step 6: > 04 B6 < 04 < B6
+  SCRES 210 ms
+SUBFW TIMING grant 100 us, gap 0 us; last byte from the loader B6
+SUBFW PROBE OK APP 3.01-E00/1.00-E00
+```
+
+Reading a failure:
+
+| Trace | Means | Next |
+|---|---|---|
+| `frame … NOT ACKED`, twice | the application never dropped SCACK for FB 02 FE | `sub trace`, `sub pins` |
+| `hello … reply 31 bytes` (ERR ENTER) | FB 02 FE did not send the application to the loader | capture the frame (below) |
+| `> 49 BUSY` / `NOACK` | SCACK never read high / never fell for a byte | the loader is not polling SCTRG: capture SCACK |
+| all nine `> … ok`, no `< 55` | the loader did not match `ICOM3484S`, or did not ask | capture: is there an SCRXD fall? |
+| `< xx` not 55 | the reply is clocked in wrong | try `grant 300`; capture the reply's bits |
+
+`grant` is the wait after SCTXD falls before the first clock (default 100 us;
+stock waits 153 counts of a 3.072 MHz timer, 50 us); `gap` a pause before
+every byte to the SUB (the stock relay forwards the PC's bytes ~260 us
+apart). Both stay set for later sessions until the next probe.
+
+`scripts/id5100_sub_relay_probe.py PORT` runs the same handshake from the PC
+through the `34 84 01` relay, paced like Icom's updater (a byte every
+~0.3 ms), and stops before the program: about two seconds later the loader
+gives up with `ERROR` (0x1244, 0x165C), the relay ends, the main and the SUB
+restart. Nothing is erased either way.
+
+**What a logic-analyser capture of `subfw probe` should show** (M0 set B:
+SCTRG, SCSCK, SCTXD, SCRXD; trigger on SCTRG falling; ≥ 4 MHz, 2 s):
+
+1. **FB 02 FE:** SCTRG falls; within about 1 ms (the application's main loop)
+   the clocks start: 24 clocks on SCSCK, SCTXD sampled at each rising edge,
+   LSB first: `FB` = 1 1 0 1 1 1 1 1, `02` = 0 1 0 0 0 0 0 0, `FE` = 0 1 1 1 1 1
+   1 1. SCTRG rises after the last clock.
+2. **20 ms later, the hello** FC 1E 02 FE: 32 clocks in one SCTRG-low frame.
+   **SCRXD must stay high for the next 200 ms.** An SCRXD fall within about
+   1 ms is the application answering: it did not go to the loader.
+3. **About 220 ms: nine short SCTRG-low pulses**, each with exactly 8 clocks:
+   `I C O M 3 4 8 4 S` = 49 43 4F 4D 33 34 38 34 53, LSB first (49 = 1 0 0 1
+   0 0 1 0). Between SCTRG falling and the first clock: the SUB arming its
+   receiver (SCACK low, not in set B), a few microseconds.
+4. **The 55:** after the ninth SCTRG rise, SCRXD falls (the loader asks;
+   tens of microseconds). SCTXD falls (the grant); 100 us later 8 clocks;
+   SCRXD changes after each falling SCSCK edge: 55 = 1 0 1 0 1 0 1 0; SCTXD
+   rises; SCRXD rises a few microseconds later.
+5. The same per step: `00`→`00`, `5A`→`A5`, `63`→`AA`, eight version bytes
+   then `AA`, `04` `B6` then `04` and `B6` (two asks).
+6. Then nothing on these lines for 210 ms (SCRES, not in set B), and the
+   application's ping and register frames.
+
+If step 3 shows no SCRXD fall: swap SCTXD for **SCACK** (set A' = SCTRG,
+SCSCK, SCACK, SCRXD) and capture again: each of the nine pulses must show
+SCACK falling after SCTRG falls and rising after SCTRG rises. No SCACK
+pulses means nothing on the SUB polls SCTRG: the loader is not running.
+
+A reference from the stock path: `scripts/id5100_sub_relay_probe.py`
+through OpenRTX's relay (non-destructive). Icom's updater through the stock
+main also gives one, but it goes on to rewrite the SUB with Icom's flasher.
 
 ## The 34 84 01 relay
 

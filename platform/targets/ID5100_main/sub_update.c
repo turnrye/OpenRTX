@@ -89,6 +89,25 @@ static int fail(struct subUpd *u, int err)
 }
 
 /** Wait for one byte up to ms. */
+static int getWait(const struct subUpdIo *io, uint8_t *b, uint32_t ms);
+
+/** A handshake step starts. */
+static void step(struct subUpd *u, const struct subUpdIo *io, uint8_t s)
+{
+    u->step = s;
+    if (io->mark)
+        io->mark(io->ctx, s);
+}
+
+/** A handshake reply: kept for the report. */
+static int reply(struct subUpd *u, const struct subUpdIo *io, uint8_t *b)
+{
+    const int ret = getWait(io, b, SUBUPD_REPLY_MS);
+    if (ret == 0)
+        u->lastRx = *b;
+    return ret;
+}
+
 static int getWait(const struct subUpdIo *io, uint8_t *b, uint32_t ms)
 {
     const uint32_t start = io->ms(io->ctx);
@@ -110,12 +129,13 @@ static int putAll(const struct subUpdIo *io, const uint8_t *p, size_t n)
 }
 
 /** One handshake byte and the reply the loader owes it. */
-static int exchange(const struct subUpdIo *io, uint8_t out, uint8_t want)
+static int exchange(struct subUpd *u, const struct subUpdIo *io, uint8_t out,
+                    uint8_t want)
 {
     uint8_t b;
     if (io->put(io->ctx, out) != 0)
         return -EIO;
-    if (getWait(io, &b, SUBUPD_REPLY_MS) != 0)
+    if (reply(u, io, &b) != 0)
         return -EIO;
     return (b == want) ? 0 : -EIO;
 }
@@ -125,35 +145,36 @@ static int exchange(const struct subUpdIo *io, uint8_t out, uint8_t want)
 static int handshake(struct subUpd *u, const struct subUpdIo *io, size_t len)
 {
     uint8_t b;
+    u->lastRx = -1;
     /* The loader matches a sliding window of 9 bytes (0x127C) */
-    u->step = SUBUPD_STEP_SYNC;
+    step(u, io, SUBUPD_STEP_SYNC);
     if ((putAll(io, (const uint8_t *)sync, sizeof(sync)) != 0)
-        || (getWait(io, &b, SUBUPD_REPLY_MS) != 0) || (b != LOADER_SYNC_ACK))
+        || (reply(u, io, &b) != 0) || (b != LOADER_SYNC_ACK))
         return fail(u, -EIO);
 
     /* 0x13EA: 00 echoed, the key complemented, then AA for the code */
-    u->step = SUBUPD_STEP_ZERO;
-    if (exchange(io, 0x00, 0x00) != 0)
+    step(u, io, SUBUPD_STEP_ZERO);
+    if (exchange(u, io, 0x00, 0x00) != 0)
         return fail(u, -EIO);
-    u->step = SUBUPD_STEP_KEY;
-    if (exchange(io, LOADER_KEY, (uint8_t)~LOADER_KEY) != 0)
+    step(u, io, SUBUPD_STEP_KEY);
+    if (exchange(u, io, LOADER_KEY, (uint8_t)~LOADER_KEY) != 0)
         return fail(u, -EIO);
-    u->step = SUBUPD_STEP_CODE;
-    if (exchange(io, LOADER_CODE, LOADER_OK) != 0)
+    step(u, io, SUBUPD_STEP_CODE);
+    if (exchange(u, io, LOADER_CODE, LOADER_OK) != 0)
         return fail(u, -EIO);
 
     /* The version: no reply until the eighth byte */
-    u->step = SUBUPD_STEP_VERSION;
+    step(u, io, SUBUPD_STEP_VERSION);
     if ((putAll(io, (const uint8_t *)version, sizeof(version) - 1) != 0)
-        || (exchange(io, (uint8_t)version[7], LOADER_OK) != 0))
+        || (exchange(u, io, (uint8_t)version[7], LOADER_OK) != 0))
         return fail(u, -EIO);
 
     /* The length: high (no reply), low; then both come back */
-    u->step = SUBUPD_STEP_LENGTH;
+    step(u, io, SUBUPD_STEP_LENGTH);
     const uint8_t hi = (uint8_t)(len >> 8);
     const uint8_t lo = (uint8_t)len;
-    if ((io->put(io->ctx, hi) != 0) || (exchange(io, lo, hi) != 0)
-        || (getWait(io, &b, SUBUPD_REPLY_MS) != 0) || (b != lo))
+    if ((io->put(io->ctx, hi) != 0) || (exchange(u, io, lo, hi) != 0)
+        || (reply(u, io, &b) != 0) || (b != lo))
         return fail(u, -EIO);
     return 0;
 }
@@ -205,6 +226,7 @@ int subUpd_upload(struct subUpd *u, const struct subUpdIo *io,
 void subUpd_open(struct subUpd *u, uint32_t crc)
 {
     memset(u, 0, sizeof(*u));
+    u->lastRx = -1;
     u->crcWant = crc;
     u->next = SUBUPD_APP_START;
     u->written = SUBUPD_APP_START;

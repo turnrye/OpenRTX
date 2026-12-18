@@ -92,6 +92,8 @@ struct subUpdIo {
     /** @return a millisecond clock. */
     uint32_t (*ms)(void *ctx);
     void *ctx; ///< Passed to each
+    /** A handshake step starts (enum subUpdStep), for a trace; may be NULL. */
+    void (*mark)(void *ctx, uint8_t step);
 };
 
 /**
@@ -114,6 +116,7 @@ struct subUpd {
     uint8_t step;    ///< enum subUpdStep, after a handshake failure
     uint8_t status;  ///< The flasher's last status (SUBF_*)
     uint8_t hello[6];///< The flasher's HELLO data
+    int16_t lastRx;  ///< The last handshake byte from the loader, -1 none
 };
 
 /** Timeouts, ms. */
