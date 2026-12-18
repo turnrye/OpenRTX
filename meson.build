@@ -151,6 +151,33 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/Modulator.cpp',
 # IMBE vocoder provider, on the imbe_vocoder subproject
 p25_imbe_src = ['openrtx/src/protocols/P25/modem/Vocoder.cpp']
 
+##
+## D-STAR protocol sources, layers 1 to 3
+##
+dstar_src = ['openrtx/src/protocols/DSTAR/Header.cpp',
+             'openrtx/src/protocols/DSTAR/SlowDataEncoder.cpp',
+             'openrtx/src/protocols/DSTAR/SlowDataDecoder.cpp',
+             'openrtx/src/protocols/DSTAR/HeaderFec.cpp',
+             'openrtx/src/protocols/DSTAR/FrameEncoder.cpp',
+             'openrtx/src/protocols/DSTAR/FrameDecoder.cpp',
+             'openrtx/src/protocols/DSTAR/VoiceFrame.cpp',
+             'openrtx/src/protocols/DSTAR/VoiceGate.cpp']
+
+# GMSK modem, on the shared modem engine
+dstar_modem_src = ['openrtx/src/protocols/DSTAR/Modulator.cpp',
+                   'openrtx/src/protocols/DSTAR/Demodulator.cpp']
+
+# Operating mode, on the targets with D-STAR
+dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp']
+
+# Voice receive, on the targets with D-STAR and the processor for the AMBE
+# decoder of the mbelib_fx subproject
+dstar_voice_src = ['openrtx/src/core/vocoder_dstar.c']
+dstar_voice_def = {'CONFIG_DSTAR_VOICE': ''}
+
+# Voice transmit, on top of voice receive: the AMBE encoder
+dstar_voice_tx_def = {'CONFIG_DSTAR_VOICE_TX': ''}
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
@@ -267,6 +294,19 @@ endif
 # IMBE vocoder for P25, fetched and built as a subproject like codec2
 imbe_vocoder_proj = subproject('imbe_vocoder')
 imbe_vocoder_dep  = imbe_vocoder_proj.get_variable('imbe_vocoder_dep')
+
+# mbelib-fx, the AMBE 3600x2400 vocoder of D-STAR voice, a subproject like
+# codec2, built by the overlay in subprojects/packagefiles/mbelib_fx. Meson
+# applies the overlay only when it fetches the subproject: a directory
+# fetched with an older overlay must be fetched again.
+mbelib_fx_proj = subproject('mbelib_fx')
+mbelib_fx_dep  = mbelib_fx_proj.get_variable('mbelib_fx_dep')
+if mbelib_fx_proj.get_variable('mbelib_fx_overlay', 1) < 2
+    error('subprojects/mbelib_fx was fetched with an older overlay and '
+          + 'does not build the AMBE encoder. Run '
+          + '"meson subprojects update --reset mbelib_fx" (or delete '
+          + 'subprojects/mbelib_fx), then reconfigure.')
+endif
 
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
@@ -581,8 +621,10 @@ sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
 linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
+linux_src  += dstar_src + dstar_modem_src + dstar_rtx_src + dstar_voice_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''}
+linux_def  += dstar_voice_def + dstar_voice_tx_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
 #
@@ -1239,7 +1281,7 @@ endforeach
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
-  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
   'c_args'             : linux_c_args,
   'cpp_args'           : linux_cpp_args,
   'link_args'          : linux_l_args
@@ -1248,7 +1290,7 @@ linux_opts = {
 linux_small_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
     'c_args'             : linux_small_c_args,
     'cpp_args'           : linux_small_cpp_args,
     'link_args'          : linux_l_args
@@ -1257,7 +1299,7 @@ linux_small_opts = {
 linux_uv3x0_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
     'c_args'             : linux_uv3x0_c_args,
     'cpp_args'           : linux_uv3x0_cpp_args,
     'link_args'          : linux_l_args
@@ -1266,7 +1308,7 @@ linux_uv3x0_opts = {
 linux_mod17_opts = {
     'sources'            : linux_mod17_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
     'link_args'          : linux_l_args
@@ -1275,7 +1317,7 @@ linux_mod17_opts = {
 linux_rt950pro_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
     'c_args'             : linux_rt950pro_c_args,
     'cpp_args'           : linux_rt950pro_cpp_args,
     'link_args'          : linux_l_args
@@ -1284,7 +1326,7 @@ linux_rt950pro_opts = {
 linux_touch_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
     'c_args'             : linux_touch_c_args,
     'cpp_args'           : linux_touch_cpp_args,
     'link_args'          : linux_l_args
@@ -1832,7 +1874,7 @@ endif
 unit_test_opts = {'c_args'             : linux_c_args,
                   'cpp_args'           : linux_cpp_args,
                   'include_directories': linux_inc,
-                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, catch2_dep],
+                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep, catch2_dep],
                   'link_args'          : linux_l_args}
 
 unit_test_src = linux_src + ui_src
@@ -2057,7 +2099,7 @@ m17_replay_tool = executable('m17_replay_tool',
                              c_args              : linux_c_args,
                              cpp_args            : linux_cpp_args,
                              include_directories : m17_replay_inc,
-                             dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
+                             dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
                              link_args           : linux_l_args)
 
 m17_replay_test_opts = unit_test_opts + {'include_directories' : m17_replay_inc,
@@ -2162,6 +2204,52 @@ p25_pdu_loopback_test = executable('p25_pdu_loopback_test',
 p25_sms_packet_test = executable('p25_sms_packet_test',
                                  sources : unit_test_src + ['tests/unit/P25_sms_packet.cpp'],
                                  kwargs  : unit_test_opts)
+
+# D-STAR
+viterbi_test = executable('viterbi_test',
+                          sources : ['tests/unit/viterbi.cpp'],
+                          kwargs  : unit_test_opts)
+
+gmsk_test = executable('gmsk_test',
+                       sources : ['tests/unit/gmsk.cpp'],
+                       kwargs  : unit_test_opts)
+
+dstar_header_test = executable('dstar_header_test',
+                               sources : ['openrtx/src/core/crc.c',
+                                          'openrtx/src/core/golay.c',
+                                          'tests/unit/DSTAR_header.cpp']
+                                         + dstar_src,
+                               kwargs  : unit_test_opts)
+
+dstar_slowdata_test = executable('dstar_slowdata_test',
+                                 sources : ['openrtx/src/core/crc.c',
+                                            'openrtx/src/core/golay.c',
+                                            'tests/unit/DSTAR_slowdata.cpp']
+                                           + dstar_src,
+                                 kwargs  : unit_test_opts)
+
+dstar_frame_test = executable('dstar_frame_test',
+                              sources : ['openrtx/src/core/crc.c',
+                                         'openrtx/src/core/golay.c',
+                                         'tests/unit/DSTAR_frame.cpp']
+                                        + dstar_src,
+                              kwargs  : unit_test_opts)
+
+dstar_voice_test = executable('dstar_voice_test',
+                              sources : ['openrtx/src/core/crc.c',
+                                         'openrtx/src/core/golay.c',
+                                         'tests/unit/DSTAR_voice.cpp']
+                                        + dstar_src,
+                              kwargs  : unit_test_opts)
+
+dstar_modem_test = executable('dstar_modem_test',
+                              sources : unit_test_src
+                                        + ['tests/unit/DSTAR_modem.cpp'],
+                              kwargs  : unit_test_opts)
+
+vocoder_test = executable('vocoder_test',
+                          sources : unit_test_src + ['tests/unit/vocoder.cpp'],
+                          kwargs  : unit_test_opts)
 
 call_session_test = executable('call_session_test',
                                sources : ['tests/unit/call_session.cpp',
@@ -2383,6 +2471,14 @@ test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI w
 test('Ring Buffer Test', ringbuf_test)
 test('TX Timeout Test', tx_timeout_test)
 test('Call Session Test', call_session_test)
+test('Viterbi Unit Test', viterbi_test)
+test('GMSK Unit Test', gmsk_test)
+test('D-STAR Header Unit Test', dstar_header_test)
+test('D-STAR Slow Data Unit Test', dstar_slowdata_test)
+test('D-STAR Frame Unit Test', dstar_frame_test)
+test('D-STAR Voice Frame Unit Test', dstar_voice_test)
+test('D-STAR Modem Loopback Test', dstar_modem_test)
+test('Vocoder Test', vocoder_test)
 test('P25 Audio Queue Test', p25_audio_queue_test)
 test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
 test('P25 CQPSK Receive Test', p25_cqpsk_test)

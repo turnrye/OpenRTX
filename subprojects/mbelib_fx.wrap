@@ -1,0 +1,9 @@
+[wrap-git]
+url = https://github.com/AI5US/mbelib-fx.git
+revision = 1fcf34e53b947b185d504f8777eaa2973046889c
+depth = 1
+patch_directory = mbelib_fx
+diff_files = mbelib_fx/decoder_only.patch, mbelib_fx/golay_core.patch
+
+[provide]
+dependency_names = mbelib_fx

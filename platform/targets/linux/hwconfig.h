@@ -45,6 +45,12 @@ enum Mod17Flags {
  * radio: see README.md */
 #define CONFIG_M17_REFLECTOR
 
+/* Device supports D-STAR mode, on the modem engine */
+#define CONFIG_DSTAR
+
+/* D-STAR acquires on bit patterns: the modem engine builds that path */
+#define CONFIG_MODEM_PATTERN
+
 /* The modem engine takes symbols from, and sends them to, a remote modem */
 #define CONFIG_MODEM_SYMBOLS
 

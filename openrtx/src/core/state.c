@@ -421,6 +421,17 @@ void state_rtxConfig(rtxStatus_t *cfg)
     cfg->p25Trunking = state.settings.p25_trunk;
     cfg->p25Mod = state.settings.p25_mod;
 
+#ifdef CONFIG_DSTAR
+    // D-STAR routing and message
+    strncpy(cfg->dstarSuffix, state.settings.dstar_suffix,
+            sizeof(cfg->dstarSuffix));
+    strncpy(cfg->dstarUr, state.settings.dstar_ur, sizeof(cfg->dstarUr));
+    strncpy(cfg->dstarRpt1, state.settings.dstar_rpt1, sizeof(cfg->dstarRpt1));
+    strncpy(cfg->dstarRpt2, state.settings.dstar_rpt2, sizeof(cfg->dstarRpt2));
+    strncpy(cfg->dstarMessage, state.settings.dstar_message,
+            sizeof(cfg->dstarMessage));
+#endif
+
 #ifdef CONFIG_M17_REFLECTOR
     // The M17 reflector to link to, if any
     cfg->reflModule = state.settings.m17_refl_module;

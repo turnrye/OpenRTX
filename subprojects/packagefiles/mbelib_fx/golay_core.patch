@@ -1,0 +1,35 @@
+SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Let a build decode the Golay (23,12) words with the decoder of the
+firmware it is part of: OpenRTX's golay23_decode() (core/golay.h), the
+same code, in place of the 4 KB syndrome table. With MBEFX_GOLAY_CORE 1
+the table is not referenced and the linker drops it. The default keeps
+the library as it is upstream.
+
+--- a/src/ecc.c
++++ b/src/ecc.c
+@@ -9,6 +9,9 @@
+ #include <string.h>
+ #include "ecc.h"
+ #include "tables.h"
++#if MBEFX_GOLAY_CORE
++#include "core/golay.h"
++#endif
+ 
+ /* Syndrome to error mask of the (15,11) Hamming code */
+ static const uint16_t hammingCorrection[16] = {
+@@ -49,9 +52,13 @@
+     for (int i = 22; i >= 0; i--)
+         block = (block << 1) | (in[i] & 1);
+ 
++#if MBEFX_GOLAY_CORE
++    uint32_t data = golay23_decode(block);
++#else
+     uint32_t data = block >> 11;
+     uint32_t syndrome = golayParity(data) ^ (block & 0x7FF);
+     data ^= mbefx_golayMatrix[syndrome];
++#endif
+ 
+     int errors = 0;
+     for (int i = 22; i >= 11; i--) {

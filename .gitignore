@@ -72,6 +72,7 @@ subprojects/XPowersLib
 subprojects/catch2
 subprojects/nanopb
 subprojects/imbe_vocoder
+subprojects/mbelib_fx
 
 # ignore log files
 *.log
