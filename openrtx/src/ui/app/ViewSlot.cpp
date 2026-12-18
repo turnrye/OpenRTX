@@ -86,6 +86,21 @@ static constexpr Builder BUILDERS[] = {
 #else
     { ViewId::EnterBootloader, nullptr },
 #endif
+#ifdef CONFIG_DMR
+    { ViewId::Dmr, make<DmrView> },
+#else
+    { ViewId::Dmr, nullptr },
+#endif
+#ifdef CONFIG_P25
+    { ViewId::P25, make<P25View> },
+#else
+    { ViewId::P25, nullptr },
+#endif
+#ifdef CONFIG_DSTAR
+    { ViewId::Dstar, make<DstarView> },
+#else
+    { ViewId::Dstar, nullptr },
+#endif
 };
 
 /**

@@ -11,6 +11,7 @@
 #error This header is C++ only!
 #endif
 
+#include "core/dstar_route.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -176,6 +177,7 @@ struct UiMemory {
     uint32_t inboxPinned;  ///< Sequence pinned in the inbox
     uint32_t messageSeq;   ///< Sequence of the message shown in detail
     int16_t messageScroll; ///< Scroll offset of the message body
+    char dstarRepeater[DSTAR_CALL_SIZE]; ///< D-STAR RPT1 kept in direct mode
     uint8_t macroTile;     ///< Macro tile the knob picked
     uint8_t selectedTuner; ///< Tuner the keys act on, from 0
     bool draftReply;       ///< Draft answers a received message
