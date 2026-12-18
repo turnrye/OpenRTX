@@ -39,6 +39,24 @@ struct TxTarget {
  */
 bool setTxTarget(const TxTarget &t);
 
+/**
+ * Tell whether the selected tuner works directly, transmitting on its
+ * receive frequency, rather than through a repeater.
+ *
+ * @return true on a simplex channel.
+ */
+bool txDirect();
+
+/**
+ * Work directly (talkaround), transmitting on the receive frequency, or
+ * through the repeater again, on the input it had. The caller asks the rtx
+ * to follow.
+ *
+ * @param direct: true for direct.
+ * @return false if there is no repeater input to go back to.
+ */
+bool setTxDirect(bool direct);
+
 } // namespace ortxui
 
 #endif /* ORTX_UI_TXTARGET_HPP */

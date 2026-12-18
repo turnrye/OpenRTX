@@ -7,6 +7,7 @@
 #include "views/TxTarget.hpp"
 #include "base/UiFormat.hpp"
 #include "core/state.h"
+#include "views/UiMemory.hpp"
 
 #include <cctype>
 #include <cstring>
@@ -66,6 +67,34 @@ bool setTxTarget(const TxTarget &t)
     }
 
     state.channel.mode = t.mode;
+    return true;
+}
+
+bool txDirect()
+{
+    return state.channel.tx_frequency == state.channel.rx_frequency;
+}
+
+bool setTxDirect(bool direct)
+{
+    channel_t &ch = state.channel;
+    const int32_t shift = static_cast<int32_t>(ch.tx_frequency)
+                        - static_cast<int32_t>(ch.rx_frequency);
+
+    if (direct) {
+        if (shift != 0)
+            uiMemory.repeaterShift = shift;
+        ch.tx_frequency = ch.rx_frequency;
+        return true;
+    }
+
+    if (shift != 0)
+        return true;
+    if (uiMemory.repeaterShift == 0)
+        return false;
+
+    ch.tx_frequency = static_cast<freq_t>(static_cast<int32_t>(ch.rx_frequency)
+                                          + uiMemory.repeaterShift);
     return true;
 }
 

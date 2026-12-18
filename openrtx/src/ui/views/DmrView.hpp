@@ -64,6 +64,7 @@ private:
         RowTalkgroup, ///< Destination talkgroup or ID
         RowColorCode, ///< Colour code
         RowTimeslot,  ///< Timeslot
+        RowAccess,    ///< Direct or through a repeater
         RowCallType,  ///< Group or private call
         RowAllCalls,  ///< Play calls to every talkgroup
         RowAlias,     ///< Send the callsign as talker alias

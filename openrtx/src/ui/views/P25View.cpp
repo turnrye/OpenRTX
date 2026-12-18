@@ -5,6 +5,9 @@
  */
 
 #include "views/P25View.hpp"
+#include "views/TxTarget.hpp"
+#include "core/beeps.h"
+#include "core/voicePrompts.h"
 #include "base/UiFormat.hpp"
 #include "views/UiMemory.hpp"
 #include "core/state.h"
@@ -34,6 +37,7 @@ void P25View::build()
     items[RowId].label = STR(radioId);
     items[RowTalkgroup].label = STR(talkgroup);
     items[RowNac].label = STR(NAC);
+    items[RowAccess].label = STR(route);
     items[RowDstCheck].label = STR(tgRxCheck);
     items[RowDstCheck].checkbox = true;
     items[RowDstCheck].checked = state.settings.p25_dst_check;
@@ -60,6 +64,7 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
         case RowNetTime:
 #endif
             return RowKind::Checkbox;
+        case RowAccess:
         case RowTrunking:
         case RowModulation:
             return RowKind::Stepper;
@@ -71,7 +76,10 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 void P25View::formatValue(uint8_t row, char *out, size_t cap)
 {
     const struct settings &st = state.settings;
-    if (row == RowTrunking)
+    if (row == RowAccess)
+        sniprintf(out, cap, "%s",
+                  (txDirect() ? STR(direct) : STR(repeater)).str());
+    else if (row == RowTrunking)
         sniprintf(out, cap, "%s", TRUNK_LABELS[st.p25_trunk].str());
     else
         sniprintf(
@@ -82,7 +90,12 @@ void P25View::formatValue(uint8_t row, char *out, size_t cap)
 void P25View::onAdjust(uint8_t row, int8_t dir)
 {
     struct settings &st = state.settings;
-    if (row == RowModulation) {
+    if (row == RowAccess) {
+        if (!setTxDirect(!txDirect())) {
+            vp_beep(BEEP_REFUSED, LONG_BEEP);
+            return;
+        }
+    } else if (row == RowModulation) {
         // Two values: any step toggles it
         st.p25_mod = (st.p25_mod == P25_MOD_CQPSK) ? P25_MOD_C4FM :
                                                      P25_MOD_CQPSK;
