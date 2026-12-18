@@ -1334,6 +1334,8 @@ def digital_checks(console, gdb):
     check("main runs FM", modes & (1 << OPMODE_FM) != 0)
     check("CAT ZM reads FM", console.cmd("ZM;") in ("ZM00;", "ZM01;"))
     check("CAT ZM refuses TETRA, which no main runs", console.cmd("ZM06;") == "?;")
+    check("dv txtest keys only a digital mode (FM refused)",
+          "dv txtest ERR mode" in console.cmd("dv txtest p25 500"))
     # The vocoder's speech that plays on the DSP by itself (P25, D-STAR)
     # takes the selected band's speaker as M17's does: DASEL on, AF unmuted
     console.cmd("dsp voc spk 1")

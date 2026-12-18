@@ -41,6 +41,8 @@
  *                           cycles (id5100-dsp docs/vocoder.md), its 0.7
  *                           status section now, the routes and the codec
  *                           thread's counters
+ *     dv txtest [mode] <ms>  key the selected tuner's digital mode (M17, P25,
+ *                           D-STAR) up to 3 s, as its PTT would, then txd
  *     dsp voc spk 0|1       tests: the speaker switched as for the speech
  *                           the vocoder plays on the DSP
  *     dsp voc on [raw] | imbe | off  set its AMBE codec up (raw: 6-byte
@@ -268,6 +270,47 @@ void txDiag()
                  k.wantHz, (k.devHz + 10 < k.wantHz) ? " SHORT" : "");
         puts5(out);
     }
+}
+
+/**
+ * dv txtest <ms>: key the selected tuner in its digital mode (M17, P25,
+ * D-STAR) for at most 3 s, as the HM-207's PTT would, through the PTT a
+ * controller holds (rtx_holdPtt()): the mode's own key-up, its band and
+ * power rules (amateur bands, Low), its header, voice from the mic route
+ * (the mic's input as it is: no test tone) and its terminator. Then txd.
+ */
+void dvTxtest(const char *arg)
+{
+    const uint8_t mode = rtx_getStatus()->opMode;
+    if ((mode != OPMODE_M17) && (mode != OPMODE_P25)
+        && (mode != OPMODE_DSTAR)) {
+        puts5("dv txtest ERR mode (m17, p25 or dstar)\r\n");
+        return;
+    }
+    unsigned long ms = arg ? std::strtoul(arg, nullptr, 0) : 0;
+    if ((ms == 0) || (ms > 3000))
+        ms = 1000;
+
+    const long long start = getTick();
+    if (rtx_holdPtt(start + static_cast<long long>(ms)) != 0) {
+        puts5("dv txtest ERR refused\r\n");
+        return;
+    }
+    bool keyed = false;
+    while (getTick() < (start + static_cast<long long>(ms))) {
+        keyed = keyed || (rtx_getStatus()->opStatus == TX);
+        sleepFor(0, 10);
+    }
+    rtx_releasePtt();
+    // The terminator and the unkey follow the release
+    for (int i = 0; (i < 100) && (rtx_getStatus()->opStatus == TX); i++)
+        sleepFor(0, 10);
+
+    char out[64];
+    std::snprintf(out, sizeof(out), "dv txtest mode %u %lu ms keyed %u\r\n",
+                  mode, ms, keyed ? 1u : 0u);
+    puts5(out);
+    txDiag();
 }
 
 void status()
@@ -3232,6 +3275,11 @@ void run(char *cmd)
         status();
     else if (std::strcmp(w0, "txd") == 0)
         txDiag();
+    else if ((std::strcmp(w0, "dv") == 0) && w1
+             && (std::strcmp(w1, "txtest") == 0))
+        // dv txtest [mode] <ms>: a mode word is skipped, the selected
+        // tuner's mode keys
+        dvTxtest((w2 && (w2[0] >= '0') && (w2[0] <= '9')) ? w2 : w3);
     else if (std::strcmp(w0, "dtmf") == 0 && w1) {
         // Run the tone generator by hand: "dtmf R C" or "dtmf off"; then
         // the sampler's count, the D/A control and channel 1, port G
