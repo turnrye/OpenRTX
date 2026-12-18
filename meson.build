@@ -786,7 +786,8 @@ if id5100_voice
   id5100_main_src += ['openrtx/src/core/audio_codec.c',
                       'openrtx/src/core/audio_stream.c',
                       'openrtx/src/core/dsp.cpp',
-                      'platform/targets/ID5100_main/voice_main.c']
+                      'platform/targets/ID5100_main/voice_main.c',
+                      'platform/targets/ID5100_main/fastmath_rx.c']
   id5100_main_dep += [codec2_dep]
 endif
 if get_option('id5100_m17_tx')
