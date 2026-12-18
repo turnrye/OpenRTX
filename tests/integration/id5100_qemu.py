@@ -1029,6 +1029,11 @@ def digital_checks(console, gdb):
     check("main runs FM", modes & (1 << OPMODE_FM) != 0)
     check("CAT ZM reads FM", console.cmd("ZM;") in ("ZM00;", "ZM01;"))
     check("CAT ZM refuses TETRA, which no main runs", console.cmd("ZM06;") == "?;")
+    auto = [console.cmd(c) for c in ("phy auto", "phy auto 0x10", "phy auto off")]
+    note(f"main phy auto without a DSP: {auto}")
+    check("phy auto refuses without a DSP, bad bits, and off when not on",
+          "phy auto ERR nodsp" in auto[0] and "phy auto ERR bits" in auto[1]
+          and "phy auto ERR off" in auto[2])
     if modes & DIGITAL_MODES != DIGITAL_MODES:
         check("a main without the digital modes refuses them",
               console.cmd("mode p25") == "?" and console.cmd("ZM04;") == "?;"

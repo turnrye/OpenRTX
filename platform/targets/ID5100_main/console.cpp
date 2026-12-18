@@ -60,6 +60,11 @@
  *                           -Did5100_digital=true only)
  *     phy                  the DSP's physical layer of DMR, P25 and D-STAR:
  *                           the mode asked and taken, messages, locks
+ *     phy auto [bits|off]  the DSP's auto mode on both bands, for the bench:
+ *                           it listens for M17 (1), DMR (2), P25 (4),
+ *                           D-STAR (8), default all; dsp m17 st shows what
+ *                           each band heard (protocol 0.7). off gives the
+ *                           DSP back to the operating mode
  *     call                 the last call the operating mode heard, as the
  *                           head is told it
  *     ids                  the digital modes' identities in the settings
@@ -2328,6 +2333,9 @@ void fskCmd(char *args)
  * phy: the DSP's physical layer of DMR, P25 and D-STAR, as the modes of the
  * modem engine use it.
  */
+/** phy auto holds the DSP (phyAutoCmd()) */
+bool phyAutoOn;
+
 void phyCmd()
 {
     struct dspPhyDiag d;
@@ -2340,6 +2348,65 @@ void phyCmd()
                   d.wanted, d.on, d.refused, d.available, d.band ? 'B' : 'A',
                   d.messages, d.locks, d.gaps, d.drops, d.kind, d.quality,
                   d.txFrames, d.txNaks);
+    puts5(out);
+}
+
+/**
+ * phy auto [bits|off]: the DSP's auto mode (MODE_AUTO) on both bands,
+ * borrowed from the operating mode, which hears nothing meanwhile; what
+ * each band heard is in the status's PHY section (dsp m17 st).
+ */
+void phyAutoCmd(const char *args)
+{
+    if (std::strcmp(args, "off") == 0) {
+        if (!phyAutoOn) {
+            puts5("phy auto ERR off\r\n");
+            return;
+        }
+        phyAutoOn = false;
+        dspHost_giveBack();
+        puts5("phy auto off\r\n");
+        return;
+    }
+
+    unsigned long bits = AUTO_M17 | AUTO_DMR | AUTO_P25 | AUTO_DSTAR;
+    if (*args != '\0')
+        bits = std::strtoul(args, nullptr, 0);
+    if ((bits == 0) || (bits > 0x0F)) {
+        puts5("phy auto ERR bits\r\n");
+        return;
+    }
+    if (!dspHost_ortxReady()) {
+        puts5("phy auto ERR nodsp\r\n");
+        return;
+    }
+    if (dspHost_ortxMinor() < 7) {
+        puts5("phy auto ERR proto\r\n");
+        return;
+    }
+    if (dspHost_borrowed() && !phyAutoOn) {
+        puts5("phy auto ERR busy\r\n");
+        return;
+    }
+
+    int ret = phyAutoOn ? 0 : dspHost_borrow(MODE_AUTO);
+    if (ret == 0)
+        ret = dspHost_ortxParam(PARAM_PHY_AUTO_MODES, bits);
+    if (ret == 0)
+        ret = dspHost_ortxParam(PARAM_PHY_POL_AUTO, 0x03);
+    if (ret == 0)
+        ret = dspHost_ortxParam(PARAM_M17_BANDS, 0x03);
+    if (ret != 0) {
+        if (!phyAutoOn)
+            dspHost_giveBack();
+        char out[32];
+        std::snprintf(out, sizeof(out), "phy auto ERR %d\r\n", ret);
+        puts5(out);
+        return;
+    }
+    phyAutoOn = true;
+    char out[32];
+    std::snprintf(out, sizeof(out), "phy auto on %lX\r\n", bits);
     puts5(out);
 }
 
@@ -2470,6 +2537,11 @@ void run(char *cmd)
 
     if (std::strcmp(cmd, "phy") == 0) {
         phyCmd();
+        return;
+    }
+
+    if (isCmd(cmd, "phy auto")) {
+        phyAutoCmd(cmd[8] == ' ' ? cmd + 9 : cmd + 8);
         return;
     }
 
