@@ -17,8 +17,10 @@
  * timeslot of a direct-mode call: the queue must put that slot's symbols
  * back for the voice bursts without a sync to be found.
  *
- * Assets: id5100_dmr_call.phr (each message a byte of its length, then the
- * payload) and dmr_call.ambe72 (the call's 504 frames, 9 bytes each).
+ * Assets: id5100_dmr_call.phr and id5100_dmr_call_bs.phr (each message a
+ * byte of its length, then the payload; the second the same call from a
+ * repeater, dmr_call_bs.iq, on TS1 with idle bursts on TS2) and
+ * dmr_call.ambe72 (the call's 504 frames, 9 bytes each).
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -127,7 +129,9 @@ static const struct dmr_rx_ops RX_OPS = { onBurst, onVoice, onEnded,
 /**
  * The call's messages from the first'th on through the receive path.
  */
-static void run(const std::vector<uint8_t> &phr, size_t first)
+static void run(const std::vector<uint8_t> &phr, size_t first,
+                const enum dmrAccess access = DMR_ACCESS_DIRECT,
+                const uint8_t timeslot = 2)
 {
     messages.clear();
     size_t k = 0;
@@ -144,6 +148,7 @@ static void run(const std::vector<uint8_t> &phr, size_t first)
     next = 0;
     frames.clear();
     calls = ends = 0;
+    std::memset(&queue, 0, sizeof(queue)); // its counters too
 
     struct dmrRxFilter filter = {};
     filter.talkgroup = 9;
@@ -151,9 +156,9 @@ static void run(const std::vector<uint8_t> &phr, size_t first)
     dmrRx_reset(&receiver, &filter);
 
     struct dmrConfig cfg = {};
-    cfg.access = DMR_ACCESS_DIRECT;
+    cfg.access = access;
     cfg.colorCode = 1;
-    cfg.timeslot = 2;
+    cfg.timeslot = timeslot;
     cfg.ownId = 3100001;
     dmr_init(&cfg, &RX_OPS);
     REQUIRE(running);
@@ -206,4 +211,39 @@ TEST_CASE("A DMR call joined late through the DSP plays from its embedded "
                         sent.data() + sent.size() - frames.size(),
                         frames.size())
             == 0);
+}
+
+TEST_CASE("A repeater's DMR call through the DSP gives every voice frame",
+          "[id5100][dsp][dmr][voice]")
+{
+    const std::vector<uint8_t> phr = readAsset("id5100_dmr_call_bs.phr");
+    const std::vector<uint8_t> sent = readAsset("dmr_call.ambe72");
+
+    // A repeater channel (a split), the call's timeslot: both slots carry
+    // bursts, none is put back
+    run(phr, 0, DMR_ACCESS_REPEATER, 1);
+    REQUIRE(queue.slotsFilled == 0);
+    REQUIRE(queue.gaps == 0);
+    REQUIRE(calls == 1);
+    REQUIRE(receiver.call.call.srcId == 1234567);
+    REQUIRE(receiver.call.call.dstId == 9);
+    REQUIRE(frames.size() == sent.size());
+    REQUIRE(std::memcmp(frames.data(), sent.data(), sent.size()) == 0);
+
+    // The other timeslot is someone else's: nothing of the call
+    run(phr, 0, DMR_ACCESS_REPEATER, 2);
+    REQUIRE(calls == 0);
+    REQUIRE(frames.empty());
+}
+
+TEST_CASE("A simplex channel does not take a repeater's DMR call",
+          "[id5100][dsp][dmr][voice]")
+{
+    // Direct mode looks for the mobile stations' syncwords only (DMR's
+    // Demodulator): a repeater's downlink heard on a simplex channel is
+    // not a call, as the bench found with dmr_call_bs.iq on 446.000
+    const std::vector<uint8_t> phr = readAsset("id5100_dmr_call_bs.phr");
+    run(phr, 0, DMR_ACCESS_DIRECT, 1);
+    REQUIRE(calls == 0);
+    REQUIRE(frames.empty());
 }
