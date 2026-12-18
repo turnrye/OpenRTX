@@ -24,6 +24,8 @@
  *  link (about 4 ms); this leaves room for its main loop. */
 #define REPLY_MS 60
 #define SELFTEST_MS 5000
+/** A 64 KB erase takes the EN25Q40 up to 2 s; the DSP waits up to 3 */
+#define FLASH_MS 4000
 
 /* The exchange in progress, filled by the receive interrupt */
 static volatile uint8_t wantOp;   /* reply opcode, 0 none */
@@ -219,6 +221,47 @@ int dspVoc_selftest(uint8_t frames, uint8_t *buf, uint8_t size)
     int ret = exchange(OP_VOC_SELFTEST, &frames, frames ? 1 : 0,
                        OP_VOC_SELFTEST_REPLY, 1, buf, size, NULL, SELFTEST_MS);
     return (ret == 0) ? outLen : ret;
+}
+
+int dspVoc_flash(uint8_t cmd, uint32_t addr, const uint8_t *data, uint8_t n,
+                 uint32_t len, uint8_t *result, uint8_t *sr, uint32_t *crc)
+{
+    uint8_t p[4 + 128];
+    uint8_t r[10];
+    uint8_t k = 4;
+
+    if (n > 128)
+        return -EINVAL;
+    p[0] = cmd;
+    p[1] = (uint8_t)(addr & 0xFF);
+    p[2] = (uint8_t)((addr >> 8) & 0xFF);
+    p[3] = (uint8_t)((addr >> 16) & 0xFF);
+    if (cmd == VFL_WRITE) {
+        memcpy(&p[4], data, n);
+        k = (uint8_t)(4 + n);
+    } else if (cmd == VFL_CRC) {
+        p[4] = (uint8_t)(len & 0xFF);
+        p[5] = (uint8_t)((len >> 8) & 0xFF);
+        p[6] = (uint8_t)((len >> 16) & 0xFF);
+        k = 7;
+    }
+    int ret = exchange(OP_VOC_FLASH, p, k, OP_VOC_FLASH_REPLY, 1, r, sizeof(r),
+                       NULL, FLASH_MS);
+    if ((ret == 0) && (outLen < sizeof(r)))
+        ret = -EIO;
+    if (ret == 0) {
+        *result = r[4];
+        *sr = r[5];
+        *crc = (uint32_t)r[6] | ((uint32_t)r[7] << 8) | ((uint32_t)r[8] << 16)
+             | ((uint32_t)r[9] << 24);
+    }
+    return ret;
+}
+
+int dspVoc_load(uint8_t *vst)
+{
+    return exchange(OP_VOC_LOAD, NULL, 0, OP_VOC_STATUS, 1, vst, VST_LEN, NULL,
+                    FLASH_MS);
 }
 
 /* ---- the vocoder_ops provider --------------------------------------- */

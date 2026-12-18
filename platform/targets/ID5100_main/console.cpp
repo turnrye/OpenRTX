@@ -41,6 +41,11 @@
  *                           cycles (id5100-dsp docs/vocoder.md)
  *     dsp voc on [raw] | imbe | off  set its AMBE codec up (raw: 6-byte
  *                           frames), or IMBE
+ *     dsp voc fl e|w|c ...  its overlay half of the boot flash (0x40000 up):
+ *                           e AAAAA erase the 64 KB block, w AAAAA <hex,
+ *                           1-64 bytes> program, c AAAAA LLLLL CRC-32;
+ *                           id5100-dsp's tools/vocflash.py drives it
+ *     dsp voc load          read the overlay from flash again
  *     dsp voc selftest [n]  its self-test, the report in hex for
  *                           id5100-dsp's tools/vocselftest.py
  *     dsp voc loop [imbe] [n]  n frames of a 500 Hz tone through encode
@@ -1346,6 +1351,57 @@ static void dspVocLoop(const char *args)
 }
 
 /**
+ * dsp voc fl e AAAAA | w AAAAA <hex> | c AAAAA LLLLL: one OP_VOC_FLASH on
+ * the overlay's half of the DSP's boot flash; the DSP refuses any address
+ * below 0x40000. Answers "dsp voc fl <cmd> <addr> <ret> <result> <sr>
+ * <crc>" (hex), which id5100-dsp's tools/vocflash.py reads.
+ */
+static void dspVocFlash(const char *args)
+{
+    uint8_t data[LINE_DATA];
+    uint8_t n = 0, result = 0xFF, sr = 0xFF, cmd;
+    uint32_t len = 0, crc = 0;
+    char *end;
+    char out[96];
+
+    switch (args[0]) {
+        case 'e':
+            cmd = VFL_ERASE;
+            break;
+        case 'w':
+            cmd = VFL_WRITE;
+            break;
+        case 'c':
+            cmd = VFL_CRC;
+            break;
+        default:
+            puts5("?\r\n");
+            return;
+    }
+    const uint32_t addr = std::strtoul(args + 1, &end, 16);
+    while (*end == ' ')
+        end++;
+    if (cmd == VFL_WRITE) {
+        while ((end[0] != '\0') && (end[1] != '\0') && (n < sizeof(data))) {
+            const char hex[3] = { end[0], end[1], '\0' };
+            data[n++] = static_cast<uint8_t>(std::strtoul(hex, nullptr, 16));
+            end += 2;
+        }
+        if ((n == 0) || (*end != '\0')) {
+            puts5("dsp voc fl ? format\r\n");
+            return;
+        }
+    } else if (cmd == VFL_CRC) {
+        len = std::strtoul(end, nullptr, 16);
+    }
+    const int ret = dspVoc_flash(cmd, addr, data, n, len, &result, &sr, &crc);
+    std::snprintf(out, sizeof(out), "dsp voc fl %c %05lX %d %u %02X %08lX\r\n",
+                  args[0], static_cast<unsigned long>(addr), ret, result, sr,
+                  static_cast<unsigned long>(crc));
+    puts5(out);
+}
+
+/**
  * dsp voc [st|on [raw]|off|selftest [n]|loop [n]]: the DSP's vocoder.
  */
 static void dspVocCmd(const char *args)
@@ -1366,6 +1422,11 @@ static void dspVocCmd(const char *args)
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strcmp(args, "off") == 0) {
         ret = dspVoc_config(VOC_CODEC_OFF, 0, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strncmp(args, "fl ", 3) == 0) {
+        dspVocFlash(args + 3);
+    } else if (std::strcmp(args, "load") == 0) {
+        ret = dspVoc_load(vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strncmp(args, "selftest", 8) == 0) {
         dspVocSelftest(args[8] == ' ' ? args + 9 : args + 8);
