@@ -90,6 +90,8 @@
  *                           Icom's loader and OpenRTX's RAM flasher: hex
  *                           lines, then END (sub_update.md)
  *     subfw relay          what the last 34 84 01 relay did
+ *     reboot               reset the main as its watchdog does, the DSP with
+ *                           it: both boot as at power-on
  *     sel a|b              select the main tuner's receiver, as the head or
  *                           the mic's MAIN/DUAL would (st counts it)
  *     mode fm|m17|dmr|p25|dstar
@@ -174,6 +176,26 @@ extern "C" {
  * update loader instead of booting the app (see _PowerON_Reset).
  */
 extern "C" uint32_t recovery_request; /* the ELF symbol: _recovery_request */
+
+/**
+ * reboot: reset the main as its watchdog does, the DSP held in reset first,
+ * so both boot as at power-on (the boot brings the DSP up again). Nothing
+ * is saved on the way: the tuners as the last save left them.
+ */
+extern "C" void dspHost_holdReset(bool hold);
+extern "C" void sleepFor(unsigned int seconds, unsigned int mseconds);
+
+void rebootMain()
+{
+    puts5("reboot\r\n");
+    sleepFor(0, 50);      /* the line out before the reset */
+    dspHost_holdReset(true);
+    recovery_request = 0; /* the application again, not the loader */
+    *(volatile uint16_t *)0x00008802Au = 0x5A40u; /* RSTE = 1 */
+    *(volatile uint16_t *)0x000088028u = 0xA5F8u; /* TMS|TME|CKS=0 */
+    for (;;) {
+    }
+}
 
 void enterBootloader()
 {
@@ -4123,6 +4145,8 @@ void run(char *cmd)
         Radio::instance().setBandBKeptOn(std::strcmp(w1, "on") == 0);
     else if (std::strcmp(w0, "bootloader") == 0)
         enterBootloader();
+    else if (std::strcmp(w0, "reboot") == 0)
+        rebootMain();
     else if (std::strcmp(w0, "st") == 0)
         status();
     else if (std::strcmp(w0, "txd") == 0)
