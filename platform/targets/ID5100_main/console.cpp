@@ -1129,12 +1129,13 @@ static void dspVocSelftest(const char *args)
     puts5(out);
     std::snprintf(out, sizeof(out),
                   "dsp voc selftest imbe %u tone %u (%u/1000) hash %08lX "
-                  "%08lX cycles enc %lu dec %lu\r\n",
+                  "%08lX cycles enc %lu dec %lu fallback %u\r\n",
                   (f & VSLTF_IMBE_RAN) != 0, (f & VSLTF_IMBE_TONE_OK) != 0,
                   vle16(&rep[VSLT_IMBE_TONE]), vle32(&rep[VSLT_IMBE_ENC_HASH]),
                   vle32(&rep[VSLT_IMBE_DEC_HASH]),
                   vle32(&rep[VSLT_IMBE_ENC_CYCLES]),
-                  vle32(&rep[VSLT_IMBE_DEC_CYCLES]));
+                  vle32(&rep[VSLT_IMBE_DEC_CYCLES]),
+                  (f & VSLTF_IMBE_FALLBACK) != 0);
     puts5(out);
     std::snprintf(out, sizeof(out),
                   "dsp voc selftest imbe ref C hash %08lX %08lX cycles enc %lu "
