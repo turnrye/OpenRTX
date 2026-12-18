@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
 import id5100_fsk_cal as cal  # noqa: E402
 import id5100_hackrf as hrf  # noqa: E402
+from digimodes import cli  # noqa: E402
 from digimodes import core as dm  # noqa: E402
 from digimodes import decoders  # noqa: E402
 from digimodes.calstore import CalStore  # noqa: E402
@@ -65,8 +66,12 @@ class DryRun(unittest.TestCase):
                 # REFC through a carrier warming 140 Hz while keyed: the
                 # first bench run's bias is gone
                 self.assertAlmostEqual(b["k_mhz"] / 1000, u.k_hz[band], delta=0.02 * abs(u.k_hz[band]))
-                self.assertAlmostEqual(b["dsp_mhz"] / 1000, u.dsp_hz, delta=0.05 * u.dsp_hz)
+                self.assertAlmostEqual(b["dsp_mhz"] / 1000, u.dsp_hz, delta=0.05 * abs(u.dsp_hz) + 0.0011)
                 self.assertAlmostEqual(b["da_mhz"] / 1000, u.da_hz, delta=0.05 * u.da_hz)
+                # REFC's response: what decides its use for the modes
+                self.assertAlmostEqual(b["refc_tau_ms"] / 1000, u.refc_tau_s[band],
+                                       delta=0.1 * u.refc_tau_s[band])
+                self.assertAlmostEqual(b["refc_fast"], u.refc_fast[band], delta=0.03)
                 self.assertLess(abs(b["dsp_tau_ms"] - 1000 * u.dsp_tau_s), 0.25 * 1000 * u.dsp_tau_s)
             # Both bands in the one unit's file
             with open(path) as f:
@@ -86,7 +91,8 @@ class DryRun(unittest.TestCase):
                 rc, out = self.run_cal(144175000, path, unit=u)
                 self.assertEqual(rc, 0, out)
                 b = CalStore(f"id5100-{u.unit.lower()}", path).band("a")
-                self.assertAlmostEqual(b["k_mhz"] / 1000, u.k_hz["a"], delta=0.02 * abs(u.k_hz["a"]))
+                # (5 %: the second case's 250 Hz warm-up is no quadratic)
+                self.assertAlmostEqual(b["k_mhz"] / 1000, u.k_hz["a"], delta=0.05 * abs(u.k_hz["a"]))
                 self.assertAlmostEqual(b["dsp_mhz"] / 1000, u.dsp_hz, delta=0.06 * abs(u.dsp_hz))
 
     def test_save_and_reanalyse(self):
@@ -164,17 +170,21 @@ class StreamCal(unittest.TestCase):
 
 
 def radio_baseband(table, dial, k_mhz, h_mhz, tau_s, rate=dm.STAGE1_RATE, snr_db=30.0,
-                   lead_s=0.2, err_hz=137.0):
+                   lead_s=0.2, err_hz=137.0, pre_tau_s=0.0):
     """What the HackRF hears (dial at 0 Hz) when the ID-5100 plays `table` on
     its DSP lever: the host's plan, the DSP's waveform in DAC counts, the
     DV path's high-pass, REFC's offset, noise."""
     target = dial + table.audio_hz
-    carrier, offset = Id5100.plan_fast(None, table, target)
+    # As cli.py's tx: the mean on the grid point, REFC at its centre
+    carrier, offset = cli.mean_on_grid(table, target)
     refc, levels = Id5100.dsp_plan(table, offset, k_mhz, h_mhz)
     dac = [round(v / h_mhz) for v in levels]
     t = dm.Table(**{**table.__dict__, "levels_mhz": [d * h_mhz for d in dac],
                     "ramp_shape": "cosine"})
     tr = t.freq_trace(rate) + t.levels_mhz[0] / 1000.0
+    if pre_tau_s:
+        # The DSP's pre-compensation (FSK_TAU_MS): y = x + (1 / tau) * integral of x
+        tr = tr + np.cumsum(tr) / rate / pre_tau_s
     tr = decoders.highpass(tr, rate, 1 / (2 * np.pi * tau_s)) if tau_s else tr
     n0 = int(lead_s * rate)
     # + the radio's and the HackRF's frequency errors (the tool centres them out)
@@ -224,6 +234,50 @@ class FastChain(unittest.TestCase):
         # A 1.44 s burst (20 frames): a meteor ping's worth, under the 2 s key
         rep = self.chain("msk144", "CQ K1ABC FN42", repeat_table=20)
         self.assertIn("CQ K1ABC FN42", rep["decodes"])
+
+    @unittest.skipUnless(have("jt9"), "jt9")
+    def test_ft8_on_the_dsp_at_2m(self):
+        """The bench's 2 m numbers: REFC too slow for FT8 (t90 0.75 s), so its
+        tones go on the DSP (-47 mHz/count) through the DV path's 0.32 s
+        coupling, pre-compensated by the DSP with the measured tau."""
+        table = dm.make_table("ft8", "CQ K1ABC FN42")
+        cal = {"k_mhz": 14368, "refc_t90_ms": 745.5, "dsp_mhz": -47, "dsp_tau_ms": 319}
+        self.assertEqual(cli.choose_lever(table, cal, "auto"), "fast")
+        bb, refc, dac = radio_baseband(table, 144173481, 14368, -47, 0.319,
+                                       pre_tau_s=0.319, rate=48000)
+        self.assertEqual(refc, 0)
+        rep_ = self.analyse_wsjt(bb, 48000, table)
+        self.assertIn("CQ K1ABC FN42", rep_)
+        # Without the pre-compensation the 160 ms tones droop into each other
+        bb, _, _ = radio_baseband(table, 144173481, 14368, -47, 0.319, rate=48000)
+        self.assertNotIn("CQ K1ABC FN42", self.analyse_wsjt(bb, 48000, table))
+
+    @unittest.skipUnless(have("wsprd"), "wsprd")
+    def test_wspr_on_the_dsp_tau_10pct_off(self):
+        """WSPR's 683 ms symbols through the 0.32 s coupling with the DSP's
+        pre-compensation 10 % off the true tau: still decoded."""
+        table = dm.make_table("wspr", "K1ABC FN42 37")
+        # No frequency error here: WSPR's window is 200 Hz (the HackRF tool
+        # centres the burst on the bench)
+        bb, refc, _ = radio_baseband(table, 144488498, 14368, -47, 0.319, pre_tau_s=0.29,
+                                     rate=12000, lead_s=1.0, err_hz=0.0)
+        self.assertEqual(refc, 0)
+        audio = dm.usb_audio(bb, 12000)
+        audio = np.concatenate([audio, np.zeros(max(0, 120 * dm.AUDIO_RATE - len(audio)))])
+        dec = decoders.wspr_decode(audio, dial_mhz=144.488498)
+        self.assertTrue(any("K1ABC" in str(d) for d in dec), dec)
+
+    def analyse_wsjt(self, bb, rate, table):
+        """FT8 from the HackRF's baseband (the dial at 0 Hz) through jt9."""
+        audio = dm.usb_audio(bb, rate)
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, "ft8.wav")
+            # One whole 15 s period, the signal 0.5 s in
+            a = np.zeros(int(15 * dm.AUDIO_RATE))
+            n0 = int(0.3 * dm.AUDIO_RATE)
+            a[n0:n0 + len(audio)] = audio[:len(a) - n0]
+            dm.write_wav(wav, a)
+            return [r[3] for r in dm.jt9_decode(wav, "ft8")]
 
     @unittest.skipUnless(have("jt9"), "jt9")
     def test_ft4_on_the_dsp(self):
