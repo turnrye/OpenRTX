@@ -642,12 +642,35 @@ TEST_CASE("M17 remote modem: the DSP's status, NAK and guess messages",
     p[ST_FLASH_CRC + 1] = 0xCE;
     p[ST_FLASH_CRC + 2] = 0xB3;
     p[ST_FLASH_CRC + 3] = 0x30;
-    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN, &st) == 0);
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN_0_5, &st) == 0);
     CHECK(st.extended);
     CHECK(st.flash);
+    CHECK(!st.pcm);
     CHECK(st.flashCrc == 0x30B3CE4Au);
     CHECK((st.flags & STF_FLASH_CRC) != 0);
     CHECK(st.pol == (POL_RX_B | POL_TX));
+
+    // Protocol 0.6: the speaker player and the mic
+    p[ST_PROTO + 1] = 6;
+    p[ST_PCM_STATE] = PCMS_ON | PCMS_PLAYING | PCMS_ROOM;
+    p[ST_PCM_FILL] = 12;
+    p[ST_PCM_FRAMES + 1] = 2; // 512
+    p[ST_PCM_DROPS] = 3;
+    p[ST_PCM_UNDERRUNS] = 4;
+    p[ST_PCM_GAPS] = 5;
+    p[ST_MIC_FRAMES + 3] = 1; // 1 << 24
+    p[ST_MIC_DROPS + 1] = 1;  // 256
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN, &st) == 0);
+    CHECK(st.pcm);
+    CHECK(st.flashCrc == 0x30B3CE4Au);
+    CHECK(st.pcmState == (PCMS_ON | PCMS_PLAYING | PCMS_ROOM));
+    CHECK(st.pcmFill == 12);
+    CHECK(st.pcmFrames == 512);
+    CHECK(st.pcmDrops == 3);
+    CHECK(st.pcmUnderruns == 4);
+    CHECK(st.pcmGaps == 5);
+    CHECK(st.micFrames == (1u << 24));
+    CHECK(st.micDrops == 256);
 
     const uint8_t nak[2] = { OP_TX_SYMBOLS, NAK_NOT_READY };
     uint8_t op, reason;
