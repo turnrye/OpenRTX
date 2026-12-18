@@ -638,6 +638,17 @@ void TunerView::describeReflector(const state_t &s, const rtxStatus_t &rtx,
 }
 #endif
 
+bool TunerView::callHeard(const rtxStatus_t &rtx, uint8_t tuner)
+{
+#ifdef TUNERS_DUAL_RX
+    return rtx.rxReceiver == receiverOf(tuner);
+#else
+    (void)rtx;
+    (void)tuner;
+    return true;
+#endif
+}
+
 void TunerView::describe(uint8_t tuner, const state_t &s,
                          const rtxStatus_t &rtx, bool squelchOpen,
                          TunerState &t)
@@ -745,8 +756,9 @@ void TunerView::describe(uint8_t tuner, const state_t &s,
         describeReflector(s, rtx, t);
 #endif
 
-    /* While a station is heard, who calls whom takes the name's place. */
-    if (isSel && !txing)
+    /* While a station is heard, who calls whom takes the name's place, on
+     * the card of the receiver that heard it. */
+    if (callHeard(rtx, tuner) && !txing)
         callName(s, rtx, ch.mode, t);
 }
 

@@ -207,6 +207,16 @@ private:
     static uint8_t receiverOf(uint8_t tuner);
 
     /**
+     * Check whether the call in the rtx status was heard by a tuner's
+     * receiver: every call is the tuner's on a radio with one receiver.
+     *
+     * @param rtx: rtx status.
+     * @param tuner: tuner on the screen.
+     * @return true if its card shows the call.
+     */
+    static bool callHeard(const rtxStatus_t &rtx, uint8_t tuner);
+
+    /**
      * Get the tuner the keys act on.
      *
      * @return the selected tuner.
