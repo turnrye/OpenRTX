@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at dd73684,
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 111bdaf,
  * branch dsp-next, protocol 0.7), the other end of the link: update it from
  * there, never by hand.
  */
@@ -95,16 +95,23 @@
 #define PARAM_PHY_LEVEL_P25 22   /**< the same, 0 = M17_LEVEL * 1800 / 2400 */
 #define PARAM_PHY_LEVEL_DSTAR 23 /**< the same, 0 = M17_LEVEL * 1200 / 2400 */
 #define PARAM_PHY_AUTO_MODES 24  /**< MODE_AUTO looks for: AUTO_* bits */
+#define PARAM_PHY_AUTO_STREAM \
+    25                           /**< (0.7) MODE_AUTO streams symbols of:
+                                    AUTOS_* bits; heard messages always */
 #define PARAM_FIRST_PHY 20
-#define PARAM_COUNT 25
+#define PARAM_COUNT 26
 
 #define AUTO_M17 0x01 /**< PARAM_PHY_AUTO_MODES bits */
 #define AUTO_DMR 0x02
 #define AUTO_P25 0x04
 #define AUTO_DSTAR 0x08
 
-#define MIC_ON 0x01          /**< send the SC-1445 TX ADC as 0x18 frames */
-#define MIC_RIGHT 0x02       /**< its right slot, not the left */
+#define AUTOS_A 0x01      /**< PARAM_PHY_AUTO_STREAM: band A always */
+#define AUTOS_B 0x02      /**< band B always */
+#define AUTOS_FOLLOW 0x04 /**< the band heard first, until it listens again */
+
+#define MIC_ON 0x01       /**< send the SC-1445 TX ADC as 0x18 frames */
+#define MIC_RIGHT 0x02    /**< its right slot, not the left */
 
 #define LOOP_DISC_A_TO_SPK 0 /**< band A discriminator to the speaker DAC */
 #define LOOP_MIC_TO_TX 1     /**< SC-1445 TX ADC to its TX DAC */
@@ -234,6 +241,8 @@
 #define OP_FSK_GO 0x93     /**< [flags][count le16][repeat le16] */
 #define OP_FSK_STATE 0x94  /**< DSP to MAIN: FS_* layout below */
 #define OP_FSK_RX 0x95     /**< DSP to MAIN: [band][seq le16][n][int16 x n] */
+#define OP_FSK_LEVELS_AT 0x96 /**< [first][n][int16 le x n] (feature 2) */
+#define OP_FSK_LOAD8 0x97 /**< [offset le16][count le16][8-bit symbols] (2) */
 
 /* Parameters (OP_SET_PARAM), apart from the PARAM_COUNT block. */
 #define PARAM_FSK_FIRST 60
@@ -245,18 +254,25 @@
 #define PARAM_FSK_RX_BAND 65     /**< mode 13: 0 band A, 1 band B */
 #define PARAM_FSK_RX_DECIM 66    /**< mode 13: decimation from 24 kHz */
 #define PARAM_FSK_RX_INVERT 67   /**< mode 13: 1 negates the samples */
-#define PARAM_FSK_MAX_MS 68      /**< longest play, ms, 100..65535 */
-#define PARAM_FSK_COUNT 10       /**< 60..69; 69 is reserved (NAK 3) */
+#define PARAM_FSK_MAX_MS 68      /**< longest play, ms, low 16 bits */
+#define PARAM_FSK_MAX_MS_HI 69   /**< its high 16 bits (feature 2) */
+#define PARAM_FSK_COUNT 10       /**< 60..69 */
 
-#define FSK_FEATURE 1
+#define FSK_FEATURE 2
 #define FSK_MAX_SYMBOLS 16384U /**< symbol table, 4 bits each: 8 KB */
-#define FSK_MAX_LEVELS 16
+#define FSK_MAX_LEVELS 16      /**< OP_FSK_LEVELS */
+#define FSK_MAX_LEVELS2 128    /**< OP_FSK_LEVELS_AT, OP_FSK_LOAD8 (2) */
 
-#define FSL_N 0         /**< OP_FSK_LEVELS: level count */
-#define FSL_LEVELS 1    /**< int16 le each, -32767..32767 */
-#define FSD_OFFSET 0    /**< OP_FSK_LOAD: le16 first symbol index */
+#define FSL_N 0                /**< OP_FSK_LEVELS: level count */
+#define FSL_LEVELS 1           /**< int16 le each, -32767..32767 */
+#define FSD_OFFSET 0           /**< OP_FSK_LOAD: le16 first symbol index */
 #define FSD_COUNT 2     /**< le16 symbols; offset 0 count 0 clears the table */
 #define FSD_DATA 4      /**< ceil(count / 2) bytes, first symbol in bits 7-4 */
+#define FSD8_MAX 240    /**< OP_FSK_LOAD8: most symbols, one per byte */
+#define FSA_FIRST 0     /**< OP_FSK_LEVELS_AT: first level written */
+#define FSA_N 1         /**< levels, 1..FSA_MAX, first + n <= 128 */
+#define FSA_LEVELS 2    /**< int16 le each, -32767..32767 */
+#define FSA_MAX 120
 #define FSG_FLAGS 0     /**< OP_FSK_GO: FSG_STOP */
 #define FSG_COUNT 1     /**< le16 symbols 0..count-1 of the table */
 #define FSG_REPEAT 3    /**< le16 times in a row, 0 taken as 1 */
