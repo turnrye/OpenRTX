@@ -1887,8 +1887,11 @@ void voiceCmd(char *args)
  */
 static void injectCmd(const char *arg)
 {
+    // One call: an LSF, 24 stream frames and the EOT fit. 80 frames took
+    // 15 KB of heap, which Codec 2's decoder then missed on a main with
+    // the digital modes and their vocoders
     static constexpr size_t MSG_LEN = 188;
-    static constexpr size_t MAX_MSGS = 80;
+    static constexpr size_t MAX_MSGS = 32;
     static uint8_t *queue;
     static uint8_t lens[MAX_MSGS];
     static size_t queued;
