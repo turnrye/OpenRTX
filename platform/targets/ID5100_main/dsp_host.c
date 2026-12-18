@@ -508,10 +508,15 @@ static void rxParse(uint8_t b)
     } else if (ortx && (rxBuf[0] == OP_RX_SYMBOLS)) {
         m17RxIn(&rxBuf[1], (uint8_t)(rxLen - 2));
         rxFrames++;
-    } else if (ortx && (rxBuf[0] == OP_STATUS)
-               && ((uint8_t)(rxLen - 2) <= sizeof(ortxStatus))) {
-        memcpy(ortxStatus, &rxBuf[1], (uint8_t)(rxLen - 2));
-        ortxStatusLen = (uint8_t)(rxLen - 2);
+    } else if (ortx && (rxBuf[0] == OP_STATUS)) {
+        /* A later protocol's longer status: the fields we know lead it
+         * (0.5's main dropped 0.6's whole status, and with it dspfw's check
+         * of the flash CRC) */
+        uint8_t n = (uint8_t)(rxLen - 2);
+        if (n > sizeof(ortxStatus))
+            n = sizeof(ortxStatus);
+        memcpy(ortxStatus, &rxBuf[1], n);
+        ortxStatusLen = n;
         ortxStatusCount++;
         rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_CAPTURE) && (rxLen >= 7)) {
