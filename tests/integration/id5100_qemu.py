@@ -975,6 +975,23 @@ def dsp_update_checks(console):
     note("main bench: " + reply)
     check("bench: the main's idle and busy shares", "bench ms" in reply and "idle" in reply
           and "busy" in reply)
+    # The discriminators' polarity (hwconfig.h DSP_RX_DISC_*): PARAM_M17_POL
+    # goes to the DSP once it is up and again after each hello, with the
+    # measured bit of each receiver's band (A on UHF inverted, on VHF
+    # normal), and not again while nothing changed
+    def polsends():
+        m = re.search(r"pol=(\d+) polsends=(\d+)", console.cmd("dsp m17", 2.0))
+        return (int(m.group(1)), int(m.group(2))) if m else (None, None)
+    _, before = polsends()
+    console.cmd("dsp m17 fake", 1.0)
+    pol_up, up = polsends()
+    _, again = polsends()
+    console.cmd("dsp m17 hello", 1.0)
+    _, hello = polsends()
+    console.cmd("dsp m17 fake off", 1.0)
+    note(f"main polarity: sends {before} -> {up} (pol {pol_up}), {again}, {hello} after a hello")
+    check("polarity: sent at the DSP's setup, not again unchanged, again after a hello",
+          before is not None and up == before + 1 and again == up and hello == up + 1)
 
 
 def voice_checks(console):

@@ -1941,10 +1941,12 @@ static void dspM17Cmd(const char *args)
     struct dspDiag d;
     dspHost_diag(&d);
     char out[128];
-    int k = std::snprintf(out, sizeof(out),
-                          "m17 avail=%u on=%u band=%c want=%c pol=%u locks=%u",
-                          m17modem_available(), d.m17On, d.m17Band ? 'B' : 'A',
-                          d.m17WantBand ? 'B' : 'A', d.m17Pol, d.m17Locks);
+    int k = std::snprintf(
+        out, sizeof(out),
+        "m17 avail=%u on=%u band=%c want=%c pol=%u polsends=%u "
+        "locks=%u",
+        m17modem_available(), d.m17On, d.m17Band ? 'B' : 'A',
+        d.m17WantBand ? 'B' : 'A', d.m17Pol, d.polSends, d.m17Locks);
     for (size_t i = 0; i < (sizeof(names) - 1); i++)
         k += std::snprintf(out + k, sizeof(out) - k, " %c=%u", names[i],
                            d.m17Kinds[i]);

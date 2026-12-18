@@ -58,4 +58,22 @@ void rtcI2c_init();
  * both driven from dsp_host.c. */
 #define DSP_SCI 3
 
+/*
+ * The FM discriminators' polarity as the DSP's demodulators see it, per
+ * receiver and band: the first LO's injection side sets it, so it differs
+ * between VHF and UHF. 1 inverted, 0 normal, -1 not measured: the DSP finds
+ * it from the syncwords (PARAM_PHY_POL_AUTO, on for both receivers). The
+ * main sends the measured ones as PARAM_M17_POL's RX bits (the polarity a
+ * mode starts from) at setup, after every hello and when a receiver moves
+ * between VHF and UHF (dsp_host.c). Measured on the bench, 2026-12-18 (DMR
+ * call vectors; dsp m17 st "phy pol ... found"): A on 446.000 inverted, A
+ * on 145.500 normal. B not measured yet.
+ */
+#define DSP_RX_DISC_A_VHF 0
+#define DSP_RX_DISC_A_UHF 1
+#define DSP_RX_DISC_B_VHF (-1)
+#define DSP_RX_DISC_B_UHF (-1)
+/** From this frequency up a receiver is on UHF */
+#define DSP_RX_DISC_UHF_HZ 300000000UL
+
 #endif /* HWCONFIG_H */
