@@ -36,6 +36,9 @@ static int16_t *volatile pcmOut;  /* OP_VOC_PCM halves */
 static volatile uint8_t nakOp, nakReason;
 static volatile bool naked;
 
+/* Counters for the console (dspVoc_diag) */
+static struct dspVocDiag diag;
+
 static void putLe16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)(v & 0xFF);
@@ -44,14 +47,21 @@ static void putLe16(uint8_t *p, uint16_t v)
 
 void dspVoc_rxIsr(uint8_t op, const uint8_t *p, uint8_t n)
 {
-    if ((op != wantOp) || (wantLeft == 0))
+    diag.replies++;
+    diag.lastOp = op;
+    diag.lastLen = n;
+    if ((op != wantOp) || (wantLeft == 0)) {
+        diag.unexpected++;
         return;
+    }
 
     if (op == OP_VOC_PCM) {
         /* [seq][half][info][80 x s16 le] */
         int16_t *pcm = pcmOut;
-        if ((n != 3 + 2 * HALF) || (pcm == NULL) || (p[1] > 1))
+        if ((n != 3 + 2 * HALF) || (pcm == NULL) || (p[1] > 1)) {
+            diag.badReplies++;
             return;
+        }
         for (unsigned i = 0; i < HALF; i++)
             pcm[p[1] * HALF + i] = (int16_t)(p[3 + 2 * i]
                                              | (p[4 + 2 * i] << 8));
@@ -66,6 +76,7 @@ void dspVoc_rxIsr(uint8_t op, const uint8_t *p, uint8_t n)
 
 void dspVoc_nakIsr(uint8_t op, uint8_t reason)
 {
+    diag.naks++;
     nakOp = op;
     nakReason = reason;
     naked = true;
@@ -86,10 +97,25 @@ static uint8_t frameBuild(uint8_t *f, uint8_t op, const uint8_t *p, uint8_t n)
     return (uint8_t)(n + 3);
 }
 
+/* The exchange is set up with the receive interrupt off (the RX610's I
+ * flag); the host test has no interrupt. */
+#ifdef __RX__
+#define IRQ_OFF() __asm volatile("clrpsw i" ::: "memory")
+#define IRQ_ON() __asm volatile("setpsw i" ::: "memory")
+#else
+#define IRQ_OFF()
+#define IRQ_ON()
+#endif
+
+void dspVoc_diag(struct dspVocDiag *out)
+{
+    *out = diag;
+}
+
 static void expect(uint8_t op, uint8_t count, uint8_t *buf, uint8_t size,
                    int16_t *pcm)
 {
-    __asm volatile("clrpsw i" ::: "memory");
+    IRQ_OFF();
     wantOp = op;
     wantLeft = count;
     outBuf = buf;
@@ -97,7 +123,7 @@ static void expect(uint8_t op, uint8_t count, uint8_t *buf, uint8_t size,
     outLen = 0;
     pcmOut = pcm;
     naked = false;
-    __asm volatile("setpsw i" ::: "memory");
+    IRQ_ON();
 }
 
 /**
@@ -118,6 +144,7 @@ static int await(uint8_t cmd, uint16_t ms)
             break;
         }
         if (getTick() >= end) {
+            diag.timeouts++;
             ret = -ETIMEDOUT;
             break;
         }
@@ -142,7 +169,9 @@ static int exchange(uint8_t cmd, const uint8_t *p, uint8_t n, uint8_t replyOp,
     dspHost_vocLock();
     expect(replyOp, count, buf, size, pcm);
     int ret = dspHost_vocSend(f, frameBuild(f, cmd, p, n)) ? 0 : -EIO;
-    if (ret == 0)
+    if (ret != 0)
+        diag.sendFails++;
+    else
         ret = await(cmd, ms);
     wantOp = 0;
     dspHost_vocUnlock();
@@ -183,8 +212,10 @@ int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len)
         p[1] = half;
         for (unsigned i = 0; i < HALF; i++)
             putLe16(&p[2 + 2 * i], (uint16_t)pcm[half * HALF + i]);
-        if (!dspHost_vocSend(f, frameBuild(f, OP_VOC_ENC, p, sizeof(p))))
+        if (!dspHost_vocSend(f, frameBuild(f, OP_VOC_ENC, p, sizeof(p)))) {
+            diag.sendFails++;
             ret = -EIO;
+        }
     }
     if (ret == 0)
         ret = await(OP_VOC_ENC, REPLY_MS);
@@ -194,8 +225,10 @@ int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len)
 
     /* [seq][n][n bytes][r] */
     if ((ret == 0)
-        && ((outLen < 2) || (bits[1] > AMBE_BYTES) || (outLen < 2 + bits[1])))
+        && ((outLen < 2) || (bits[1] > IMBE_BYTES) || (outLen < 2 + bits[1]))) {
+        diag.badReplies++;
         ret = -EIO;
+    }
     if (ret == 0) {
         memcpy(frame, &bits[2], bits[1]);
         *len = bits[1];

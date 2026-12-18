@@ -113,6 +113,25 @@ int dspVoc_flash(uint8_t cmd, uint32_t addr, const uint8_t *data, uint8_t n,
  */
 int dspVoc_load(uint8_t *vst);
 
+/** Counters of the exchanges since boot, for the console. */
+struct dspVocDiag {
+    uint32_t replies;    ///< vocoder replies received
+    uint16_t unexpected; ///< of those, none was waiting for
+    uint16_t badReplies; ///< replies of the wrong shape
+    uint16_t naks;       ///< NAKs of vocoder commands
+    uint16_t timeouts;   ///< exchanges that got no reply in time
+    uint16_t sendFails;  ///< frames the link did not take
+    uint8_t lastOp;      ///< the latest reply's opcode
+    uint8_t lastLen;     ///< and its payload's length
+};
+
+/**
+ * Read the counters.
+ *
+ * @param out: filled in.
+ */
+void dspVoc_diag(struct dspVocDiag *out);
+
 /**
  * A vocoder reply (OP_VOC_STATUS..0x8F) from the link's receive interrupt.
  *
