@@ -116,12 +116,30 @@ void radio_disableRtx()
     status = OFF;
 }
 
+/**
+ * The IF filter the configuration needs: the narrow one (x_WN_SEL = 1) for a
+ * narrow channel, as stock's FM-N, and for a mode whose receive path is at
+ * most 12.5 kHz wide, as stock's DV (rx610-radio-control.md, "x_WN_SEL: 1 =
+ * narrow IF filter (FM-N, DV, AM-N)"; audio-paths.md: DV uses the narrow
+ * 2nd IF filters FI102/FI100).
+ */
+static bool narrowIf()
+{
+    static constexpr uint16_t NARROW_IF_HZ = 12500;
+
+    if (config->bandwidth == BW_12_5)
+        return true;
+
+    return (config->rxPath.ifBandwidth != 0)
+        && (config->rxPath.ifBandwidth <= NARROW_IF_HZ);
+}
+
 void radio_updateConfiguration()
 {
     if (config->opMode == OPMODE_NONE)
         return;
 
-    rxA().setBandwidth(config->bandwidth == BW_12_5);
+    rxA().setBandwidth(narrowIf());
     rxA().tune(config->rxFrequency);
 
     /* The tone squelch: the receiver's tone line sampled at 2 kHz and
