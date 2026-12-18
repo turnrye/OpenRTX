@@ -5,6 +5,9 @@
  */
 
 #include "views/DmrView.hpp"
+#include "views/TxTarget.hpp"
+#include "core/beeps.h"
+#include "core/voicePrompts.h"
 #include "base/UiFormat.hpp"
 #include "views/UiMemory.hpp"
 #include "core/state.h"
@@ -23,6 +26,7 @@ void DmrView::build()
     items[RowTalkgroup].label = STR(talkgroup);
     items[RowColorCode].label = STR(colorCode);
     items[RowTimeslot].label = STR(timeslot);
+    items[RowAccess].label = STR(route);
     items[RowCallType].label = STR(callType);
     items[RowAllCalls].label = STR(allCalls);
     items[RowAllCalls].checkbox = true;
@@ -68,6 +72,10 @@ void DmrView::formatValue(uint8_t row, char *out, size_t cap)
             sniprintf(out, cap, "%s%u", STR(timeslotShort).str(),
                       static_cast<unsigned>(st.dmr_timeslot + 1u));
             break;
+        case RowAccess:
+            sniprintf(out, cap, "%s",
+                      (txDirect() ? STR(direct) : STR(repeater)).str());
+            break;
         default: /* RowCallType */
             sniprintf(
                 out, cap, "%s",
@@ -88,6 +96,12 @@ void DmrView::onAdjust(uint8_t row, int8_t dir)
             break;
         case RowTimeslot:
             st.dmr_timeslot = static_cast<uint8_t>(st.dmr_timeslot ^ 1u);
+            break;
+        case RowAccess:
+            if (!setTxDirect(!txDirect())) {
+                vp_beep(BEEP_REFUSED, LONG_BEEP);
+                return;
+            }
             break;
         default: /* RowCallType */
             st.dmr_private_call = static_cast<uint8_t>(st.dmr_private_call
