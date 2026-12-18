@@ -235,6 +235,14 @@ static void *decodeFunc(void *arg)
  */
 #define ROUTE_POLL_MS 5u
 
+/*
+ * Frames played ahead of real time, at most: the codec's own queue holds a
+ * few (the ID-5100's DSP four), so a burst of frames from the mode goes
+ * out at the speech's pace, never faster than the codec plays it.
+ */
+#define FRAME_MS ((VOCODER_FRAME_SAMPLES * 1000) / SAMPLE_RATE)
+#define ROUTE_LEAD_FRAMES 3
+
 static void *routeFunc(void *arg, const bool encode)
 {
     pathId path = *((pathId *)arg);
@@ -252,6 +260,8 @@ static void *routeFunc(void *arg, const bool encode)
     if (encode == false)
         stats.starts += 1;
 
+    long long playedTo = 0; // when the frames sent will have played
+
     while (reqStop == false) {
         if (audioPath_getStatus(path) != PATH_OPEN) {
             if (encode == false)
@@ -268,10 +278,17 @@ static void *routeFunc(void *arg, const bool encode)
                 putFrame(&frame);
                 busy = true;
             }
-        } else if (takeFrame(&frame)) {
-            stats.played += 1;
-            codec->routePlay(frame.bytes, frame.gainPercent);
-            busy = true;
+        } else {
+            const long long now = getTick();
+            if (playedTo < now)
+                playedTo = now;
+            const bool room = (playedTo - now) < (ROUTE_LEAD_FRAMES * FRAME_MS);
+            if (room && takeFrame(&frame)) {
+                stats.played += 1;
+                codec->routePlay(frame.bytes, frame.gainPercent);
+                playedTo += FRAME_MS;
+                busy = true;
+            }
         }
 
         if (busy == false)
