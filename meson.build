@@ -2100,6 +2100,15 @@ id5100_dsp_update_test = executable('id5100_dsp_update_test',
                                                'platform/targets/ID5100_main/dsp_update.c'],
                                     kwargs  : unit_test_opts)
 
+# The id5100-dsp FSK feature's messages (dsp_fsk.c), on a stand-in link
+id5100_dsp_fsk_test = executable('id5100_dsp_fsk_test',
+                                 sources : ['tests/unit/id5100_dsp_fsk.cpp',
+                                            'platform/targets/ID5100_main/dsp_fsk.c'],
+                                 kwargs  : unit_test_opts +
+                                           {'include_directories' :
+                                            ['platform/targets/ID5100_main',
+                                             'openrtx/include']})
+
 # The voice prompts' link messages and the DSP's PCM frames
 id5100_voice_test = executable('id5100_voice_test',
                                sources : ['tests/unit/id5100_voice.cpp',
@@ -2139,6 +2148,7 @@ test('ID-5100 DSP Update Test', id5100_dsp_update_test)
 test('ID-5100 Voice Test', id5100_voice_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 test('ID-5100 FSK Test', id5100_fsk_test)
+test('ID-5100 DSP FSK Test', id5100_dsp_fsk_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
