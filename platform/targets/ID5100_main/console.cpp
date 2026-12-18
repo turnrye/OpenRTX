@@ -2035,6 +2035,19 @@ void run(char *cmd)
         } else {
             ok = false;
         }
+    } else if (std::strcmp(w0, "freq") == 0 && w1) {
+        // The selected tuner's frequency, RX and TX, as the head would set
+        // it: the state, which the peer publishes and gives the rtx
+        const uint32_t hz = std::strtoul(w1, nullptr, 10);
+        if ((hz >= 100000000) && (hz <= 600000000)) {
+            pthread_mutex_lock(&state_mutex);
+            state.channel.rx_frequency = hz;
+            state.channel.tx_frequency = hz;
+            pthread_mutex_unlock(&state_mutex);
+            puts5("freq set\r\n");
+        } else {
+            ok = false;
+        }
     } else if (std::strcmp(w0, "txpwr") == 0 && w1) {
         // The power the next CAT key-up uses, mW: High, Mid or Low from it
         Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));
