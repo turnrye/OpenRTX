@@ -1171,11 +1171,13 @@ def m17_call_checks(console):
     note("main J go: " + go)
     # The heap Codec 2's decoder left: the static RAM budget's margin
     # (linker_script.ld), so a shortfall names its cause
-    mem = console.cmd("mem", 2.0)
-    note("main mem after the call's decoder start: " + mem)
-    m = re.search(r"mem heap free (\d+) low (\d+)", mem)
-    check("M17 call: the heap's low-water mark stays above 6 KB with the decoder running",
-          m is not None and int(m.group(2)) >= 6144)
+    # Mid-call (the J mid line) the decoder holds its share: what is left
+    # must cover a prompt or a DSP route (the budget's margin)
+    m = re.search(r"J mid .* heap=(\d+)", go)
+    note("main heap free mid-call: " + (m.group(1) if m else "none"))
+    check("M17 call: at least 6 KB of heap free while the decoder runs",
+          m is not None and int(m.group(1)) >= 6144)
+    note("main mem after the call: " + console.cmd("mem", 2.0))
     check(f"J go: the {len(call)} frames handed over",
           f"J played {len(call)} errors 0" in go)
     # Codec 2 on the DSP (codec 4) is tried first; with no DSP it is

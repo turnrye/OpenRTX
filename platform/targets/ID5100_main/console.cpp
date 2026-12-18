@@ -2343,11 +2343,12 @@ static void injectSnapshot(const char *tag)
     char out[160];
     std::snprintf(out, sizeof(out),
                   "J %s A dasel=%u rmute=%u afmute=%u vol=%u B rmute=%u "
-                  "afmute=%u vol=%u codec=%u spk=%u flags=%u reapplied=%u\r\n",
+                  "afmute=%u vol=%u codec=%u spk=%u flags=%u reapplied=%u "
+                  "heap=%u\r\n",
                   tag, (r[1] >> 2) & 1, (r[1] >> 3) & 1, (r[2] >> 3) & 1, v[0],
                   (r[1] >> 4) & 1, (r[2] >> 4) & 1, v[1],
                   codec_running() ? 1 : 0, a.spkStarts, d.flagFrames,
-                  d.reapplies);
+                  d.reapplies, miosix::MemoryProfiling::getCurrentFreeHeap());
     puts5(out);
 }
 
