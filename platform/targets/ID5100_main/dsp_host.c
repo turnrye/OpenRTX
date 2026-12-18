@@ -1561,6 +1561,7 @@ static void reapply(void)
 
     pthread_mutex_lock(&m17Mutex);
     m17On = false; /* the poll enters it again while it is wanted */
+    phyOn = false; /* and the digital modes' PHY */
     pthread_mutex_unlock(&m17Mutex);
 }
 
