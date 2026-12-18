@@ -129,6 +129,7 @@
 #define M17_TX_PATH 0   /* see m17modem_send() */
 #endif
 #define M17_DRAIN_MS 15 /* the DAC lead and the shaper's tail, rounded up */
+#define M17_LEVEL_DEFAULT 8192u /* the firmware's PARAM_M17_LEVEL default */
 
 /*
  * The byte bit-reversal for SCI3, transcribed byte for byte from the stock
@@ -209,6 +210,7 @@ static volatile bool m17Wanted; /* M17 is started: restore it after a reset */
 static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
 static uint8_t m17Band;              /* the band the DSP was set to */
 static volatile uint8_t m17Pol;      /* PARAM_M17_POL wanted */
+static volatile uint16_t m17Level = M17_LEVEL_DEFAULT; /* PARAM_M17_LEVEL */
 static uint8_t m17TxSeq, m17RxSeq;
 static bool m17RxSeqValid;
 static long long m17TxEndAt; /* when the symbols sent are all on air, ms */
@@ -1141,6 +1143,8 @@ static int m17Configure(void)
 
     if (protoMinor() >= POL_PROTO_MINOR)
         ret = setParam(PARAM_M17_POL, m17Pol);
+    if ((ret == 0) && (m17Level != M17_LEVEL_DEFAULT))
+        ret = setParam(PARAM_M17_LEVEL, m17Level);
     if (ret == 0)
         ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
     if (ret != 0)
@@ -1297,6 +1301,21 @@ int dspHost_setM17Polarity(uint8_t pol)
     m17Pol = pol & (POL_RX_A | POL_RX_B | POL_TX);
     if (m17On)
         ret = setParam(PARAM_M17_POL, m17Pol);
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+int dspHost_setM17Level(uint16_t level)
+{
+    if (!m17modem_available())
+        return -ENODEV;
+
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
+    m17Level = (level > 32767u) ? 32767u : level;
+    if (m17On)
+        ret = setParam(PARAM_M17_LEVEL, m17Level);
     pthread_mutex_unlock(&m17Mutex);
 
     return ret;
@@ -1534,6 +1553,7 @@ void dspHost_diag(struct dspDiag *out)
     out->m17Band = m17Band;
     out->m17WantBand = m17WantBand;
     out->m17Pol = m17Pol;
+    out->m17Level = m17Level;
     out->naks = naks;
     out->nakOp = nakOp;
     out->nakReason = nakReason;
