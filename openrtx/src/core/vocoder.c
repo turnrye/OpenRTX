@@ -289,6 +289,39 @@ static int startThread(const pathId path, void *(*func)(void *))
     return isRunning ? 0 : -EAGAIN;
 }
 
+/*
+ * The providers the target names, if any (vocoder_provider()).
+ */
+#ifdef CONFIG_VOCODER_IMBE
+extern const struct vocoder_ops CONFIG_VOCODER_IMBE;
+#endif
+#ifdef CONFIG_VOCODER_AMBE_DSTAR
+extern const struct vocoder_ops CONFIG_VOCODER_AMBE_DSTAR;
+#endif
+#ifdef CONFIG_VOCODER_AMBE2
+extern const struct vocoder_ops CONFIG_VOCODER_AMBE2;
+#endif
+
+const struct vocoder_ops *vocoder_provider(const enum vocoderCodec codec)
+{
+    switch (codec) {
+#ifdef CONFIG_VOCODER_IMBE
+        case VOCODER_IMBE:
+            return &CONFIG_VOCODER_IMBE;
+#endif
+#ifdef CONFIG_VOCODER_AMBE_DSTAR
+        case VOCODER_AMBE_DSTAR:
+            return &CONFIG_VOCODER_AMBE_DSTAR;
+#endif
+#ifdef CONFIG_VOCODER_AMBE2
+        case VOCODER_AMBE2:
+            return &CONFIG_VOCODER_AMBE2;
+#endif
+        default:
+            return NULL;
+    }
+}
+
 int vocoder_init(const struct vocoder_ops *ops)
 {
     isRunning = false;
@@ -296,6 +329,9 @@ int vocoder_init(const struct vocoder_ops *ops)
     writePos = 0;
     numElements = 0;
     codec = ops;
+
+    if (codec == NULL)
+        return -ENOTSUP;
 
     return codec->init();
 }
@@ -305,12 +341,13 @@ void vocoder_terminate(void)
     if (isRunning)
         stopThread();
 
-    codec->terminate();
+    if (codec != NULL)
+        codec->terminate();
 }
 
 int vocoder_startEncode(const pathId path)
 {
-    if (codec->encode == NULL)
+    if ((codec == NULL) || (codec->encode == NULL))
         return -ENOTSUP;
 
     return startThread(path, encodeFunc);
@@ -318,6 +355,9 @@ int vocoder_startEncode(const pathId path)
 
 int vocoder_startDecode(const pathId path)
 {
+    if (codec == NULL)
+        return -ENOTSUP;
+
     return startThread(path, decodeFunc);
 }
 

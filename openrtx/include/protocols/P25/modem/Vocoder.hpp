@@ -86,8 +86,13 @@ private:
  * The IMBE vocoder as a provider of the codec thread (core/vocoder.h), on
  * one Vocoder of its own.
  */
-extern const struct vocoder_ops imbe_ops;
+extern const struct vocoder_ops &imbe_ops;
 
 } /* P25 */
+
+/**
+ * The same provider with C linkage, as a target names it for VOCODER_IMBE.
+ */
+extern "C" const struct vocoder_ops p25_vocoder_imbe;
 
 #endif /* P25_MODEM_VOCODER_H */

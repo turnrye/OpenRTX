@@ -187,8 +187,9 @@ p25_modem_src = ['openrtx/src/protocols/P25/modem/Modulator.cpp',
                  'openrtx/src/protocols/P25/modem/Trellis.cpp',
                  'openrtx/src/protocols/P25/modem/DataUnit.cpp']
 
-# IMBE vocoder provider, on the imbe_vocoder subproject
+# IMBE vocoder provider, on the imbe_vocoder subproject: VOCODER_IMBE
 p25_imbe_src = ['openrtx/src/protocols/P25/modem/Vocoder.cpp']
+p25_imbe_def = {'CONFIG_VOCODER_IMBE': 'p25_vocoder_imbe'}
 
 ##
 ## D-STAR protocol sources, layers 1 to 3
@@ -212,7 +213,8 @@ dstar_rtx_src = ['openrtx/src/rtx/OpMode_DSTAR.cpp']
 # Voice receive, on the targets with D-STAR and the processor for the AMBE
 # decoder of the mbelib_fx subproject
 dstar_voice_src = ['openrtx/src/core/vocoder_dstar.c']
-dstar_voice_def = {'CONFIG_DSTAR_VOICE': ''}
+dstar_voice_def = {'CONFIG_DSTAR_VOICE': '',
+                   'CONFIG_VOCODER_AMBE_DSTAR': 'dstar_vocoder_ambe'}
 
 # Voice transmit, on top of voice receive: the AMBE encoder
 dstar_voice_tx_def = {'CONFIG_DSTAR_VOICE_TX': ''}
@@ -663,7 +665,7 @@ linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
 linux_src  += dstar_src + dstar_modem_src + dstar_rtx_src + dstar_voice_src
 linux_src  += dmr_src + ['platform/drivers/baseband/dmr_linux.c']
 linux_inc  += openrtx_inc
-linux_def  += openrtx_def + {'CONFIG_P25': ''}
+linux_def  += openrtx_def + {'CONFIG_P25': ''} + p25_imbe_def
 linux_def  += dstar_voice_def + dstar_voice_tx_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 

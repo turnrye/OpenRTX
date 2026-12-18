@@ -20,7 +20,6 @@
 #include "rtx/rtx.h"
 #include "core/settings.h"
 #include "core/tones.h"
-#include "protocols/P25/modem/Vocoder.hpp"
 #include "core/vocoder.h"
 #include "protocols/P25/modem/Nid.hpp"
 #include "protocols/P25/modem/DataUnit.hpp"
@@ -71,8 +70,9 @@ namespace
 
 static_assert(ImbeConcealment::CODEWORDS == CAMBEFEC::IMBE_CODEWORDS,
               "IMBE codeword count mismatch");
-static_assert(ImbeConcealment::FRAME_BYTES == Vocoder::FRAME_BYTES,
-              "IMBE frame size mismatch");
+// The IMBE frames of the vocoder interface (VOCODER_IMBE)
+static constexpr size_t IMBE_BYTES = ImbeConcealment::FRAME_BYTES;
+static_assert(IMBE_BYTES <= VOCODER_MAX_FRAME_BYTES, "IMBE frame too long");
 
 OpMode_P25::RxAudioStats rxStats;
 OpMode_P25::RxUnitStats rxUnits;
@@ -98,7 +98,7 @@ static void countVoiceErrors(const uint8_t (*errors)[CAMBEFEC::IMBE_CODEWORDS])
 #endif
 
 /// A low-level IMBE frame, sent or played when there is no voice.
-constexpr uint8_t QUIET_FRAME[Vocoder::FRAME_BYTES] = {
+constexpr uint8_t QUIET_FRAME[IMBE_BYTES] = {
     0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45,
 };
 
@@ -177,7 +177,8 @@ struct rxPath OpMode_P25::rxPath()
 
 void OpMode_P25::enable()
 {
-    vocoder_init(&imbe_ops);
+    // Without an IMBE codec the mode runs mute: calls, IDs and data only
+    vocoder_init(vocoder_provider(VOCODER_IMBE));
     modulator.init();
     demodulator.init();
 
@@ -863,7 +864,7 @@ void OpMode_P25::stopRxAudio()
 
 void OpMode_P25::playVoiceFrame(const size_t n, const uint8_t *errors)
 {
-    uint8_t imbe[Vocoder::FRAME_BYTES];
+    uint8_t imbe[IMBE_BYTES];
     audio.decode(txUnit, imbe, n);
 
     switch (concealment.update(imbe, errors)) {
@@ -900,7 +901,7 @@ void OpMode_P25::sendVoiceUnit(const bool ldu2)
 
     // Nine 20 ms IMBE frames; quiet if the codec has nothing (path lost)
     for (unsigned n = 0; n < CP25Audio::IMBE_FRAMES; n++) {
-        uint8_t imbe[Vocoder::FRAME_BYTES];
+        uint8_t imbe[IMBE_BYTES];
         if (vocoder_popFrame(imbe, true) != 0)
             memcpy(imbe, QUIET_FRAME, sizeof(imbe));
         audio.encode(txUnit, imbe, n);

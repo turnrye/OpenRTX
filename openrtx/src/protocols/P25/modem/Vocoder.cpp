@@ -5,6 +5,7 @@
  */
 
 #include "protocols/P25/modem/Vocoder.hpp"
+#include "protocols/P25/ImbeConcealment.hpp"
 #include "hwconfig.h"
 
 #ifdef CONFIG_P25
@@ -67,17 +68,22 @@ static int imbeDecode(const uint8_t *frame, int16_t *pcm)
     return 0;
 }
 
-const struct vocoder_ops imbe_ops = {
-    "IMBE",                // name
-    imbeInit,              // init
-    imbeTerminate,         // terminate
-    imbeEncode,            // encode
-    imbeDecode,            // decode
-    Vocoder::FRAME_BYTES,  // frameBytes
-    VOCODER_FRAME_SAMPLES, // pcmSamples
-    nullptr,               // reset
-};
+static_assert(P25::ImbeConcealment::FRAME_BYTES == P25::Vocoder::FRAME_BYTES,
+              "IMBE frame size mismatch");
 
 } /* P25 */
+
+const struct vocoder_ops p25_vocoder_imbe = {
+    "IMBE",                    // name
+    P25::imbeInit,             // init
+    P25::imbeTerminate,        // terminate
+    P25::imbeEncode,           // encode
+    P25::imbeDecode,           // decode
+    P25::Vocoder::FRAME_BYTES, // frameBytes
+    VOCODER_FRAME_SAMPLES,     // pcmSamples
+    nullptr,                   // reset
+};
+
+const struct vocoder_ops &P25::imbe_ops = p25_vocoder_imbe;
 
 #endif /* CONFIG_P25 */

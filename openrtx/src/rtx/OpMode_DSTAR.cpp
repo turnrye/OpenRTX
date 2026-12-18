@@ -105,7 +105,7 @@ void OpMode_DSTAR::enable()
 {
 #ifdef CONFIG_DSTAR_VOICE
     // Without its decoder the mode still receives, mute
-    voice = (vocoder_init(&dstar_vocoder_ambe) == 0);
+    voice = (vocoder_init(vocoder_provider(VOCODER_AMBE_DSTAR)) == 0);
 #endif
     modulator.init();
     demodulator.init();

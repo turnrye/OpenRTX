@@ -98,6 +98,28 @@ struct vocoder_ops {
 extern const struct vocoder_ops dstar_vocoder_ambe;
 
 /**
+ * Codecs of the digital voice modes, as vocoder_provider() takes them.
+ */
+enum vocoderCodec {
+    VOCODER_IMBE = 0,       ///< IMBE 7200x4400, P25 Phase 1: 11-byte frames
+    VOCODER_AMBE_DSTAR = 1, ///< AMBE 3600x2400, D-STAR: 9-byte frames
+    VOCODER_AMBE2 = 2,      ///< AMBE+2 3600x2450, DMR: 9-byte frames
+};
+
+/**
+ * Get the provider of a codec on this radio. A target names the vocoder_ops
+ * of each codec it has, wherever it runs (on the MCU, on a coprocessor), in
+ * CONFIG_VOCODER_IMBE, CONFIG_VOCODER_AMBE_DSTAR and CONFIG_VOCODER_AMBE2;
+ * a codec it does not name has none, and the modes using it then run
+ * without voice: they still receive and send their calls' identities,
+ * headers and data.
+ *
+ * @param codec: the codec.
+ * @return its provider, or NULL if the radio has none.
+ */
+const struct vocoder_ops *vocoder_provider(const enum vocoderCodec codec);
+
+/**
  * Counters of the codec thread since boot, for bench diagnostics.
  */
 struct vocoderStats {
@@ -119,8 +141,9 @@ struct vocoderStats {
  * up at a time: the operating mode in use sets up its own.
  *
  * @param ops: the codec, its frames VOCODER_FRAME_SAMPLES long and at most
- * VOCODER_MAX_FRAME_BYTES.
- * @return 0 on success, or the error of the codec's init().
+ * VOCODER_MAX_FRAME_BYTES; NULL, a codec the radio does not have.
+ * @return 0 on success, -ENOTSUP without a codec, or the error of the
+ * codec's init(). After a failure only vocoder_terminate() may be called.
  */
 int vocoder_init(const struct vocoder_ops *ops);
 

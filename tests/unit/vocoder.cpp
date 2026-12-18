@@ -676,3 +676,23 @@ TEST_CASE("D-STAR vocoder output is stable", "[vocoder][dstar]")
     REQUIRE(hash == DSTAR_DIGEST);
 }
 #endif
+
+TEST_CASE("A codec the target does not name has no provider, and runs mute",
+          "[vocoder]")
+{
+    // The emulator names IMBE and D-STAR's AMBE, not DMR's AMBE+2
+    REQUIRE(vocoder_provider(VOCODER_IMBE) == &P25::imbe_ops);
+    REQUIRE(vocoder_provider(VOCODER_AMBE_DSTAR) == &dstar_vocoder_ambe);
+    REQUIRE(vocoder_provider(VOCODER_AMBE2) == nullptr);
+
+    REQUIRE(vocoder_init(vocoder_provider(VOCODER_AMBE2)) == -ENOTSUP);
+    REQUIRE(vocoder_startDecode(0) == -ENOTSUP);
+    REQUIRE(vocoder_startEncode(0) == -ENOTSUP);
+    REQUIRE(vocoder_running() == false);
+
+    const uint8_t frame[VOCODER_MAX_FRAME_BYTES] = {};
+    uint8_t out[VOCODER_MAX_FRAME_BYTES];
+    REQUIRE(vocoder_pushFrame(frame, false, 100) == -EPERM);
+    REQUIRE(vocoder_popFrame(out, false) == -EPERM);
+    vocoder_terminate();
+}
