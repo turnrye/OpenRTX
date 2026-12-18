@@ -148,6 +148,23 @@ static void parseFsk(const struct section *s, struct dspStatusFsk *fsk)
     fsk->rxDrops = s16(s, ST_FSK_RX_DROPS);
 }
 
+static void parseAfsk(const struct section *s, struct dspStatusAfsk *afsk)
+{
+    afsk->bands = u8(s, ST_AFSK_BANDS);
+    afsk->tx = u8(s, ST_AFSK_TX);
+    for (size_t b = 0; b < 2; b++) {
+        afsk->ok[b] = s16(s, ST_AFSK_OK + 2 * b);
+        afsk->bad[b] = s16(s, ST_AFSK_BAD + 2 * b);
+        afsk->level[b] = u8(s, ST_AFSK_LEVEL + b);
+        afsk->twist[b] = (int8_t)u8(s, ST_AFSK_TWIST + b);
+    }
+    afsk->dcd = u8(s, ST_AFSK_DCD);
+    afsk->txEnd = u8(s, ST_AFSK_TX_END);
+    afsk->sent = s16(s, ST_AFSK_SENT);
+    afsk->drops = s16(s, ST_AFSK_DROPS);
+    afsk->queued = u8(s, ST_AFSK_QUEUED);
+}
+
 /* The sections from ST_SECTIONS on, each by its id; unknown ids skipped */
 static int parseSections(const uint8_t *payload, size_t len,
                          struct dspStatus *st)
@@ -175,6 +192,11 @@ static int parseSections(const uint8_t *payload, size_t len,
                 s.base = ST_FSK_SEC;
                 parseFsk(&s, &st->fsk);
                 st->hasFsk = true;
+                break;
+            case STS_AFSK:
+                s.base = ST_AFSK_SEC;
+                parseAfsk(&s, &st->afsk);
+                st->hasAfsk = true;
                 break;
             default:
                 break;

@@ -916,6 +916,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/cat.cpp',
                    'platform/targets/ID5100_main/mic_keys.c',
                    'platform/targets/ID5100_main/dsp_host.c',
+                   'platform/targets/ID5100_main/dsp_afsk.c',
                    'platform/targets/ID5100_main/dsp_m17.c',
                    'platform/targets/ID5100_main/dsp_phy.c',
                    'platform/targets/ID5100_main/dsp_update.c',
@@ -1061,6 +1062,17 @@ if id5100_digital
   if not ('imbe-main' in id5100_vocoders)
     id5100_main_def += {'VOCODER_THREAD_STKSIZE': '4096'}
   endif
+endif
+# APRS on the id5100-dsp firmware's AFSK1200 packet modem: the DSP is the
+# mode's frame modem (dsp_host.c), the link layer runs on the main and the
+# APRS application on the head (core/peer's packet port). It transmits
+# only with id5100_tx, on the DV path as a data carrier.
+if get_option('id5100_aprs')
+  id5100_main_def += {'CONFIG_APRS': '', 'CONFIG_FRAME_MODEM': ''}
+  if get_option('id5100_tx')
+    id5100_main_def += {'CONFIG_ID5100_APRS_TX': ''}
+  endif
+  id5100_main_src += aprs_src + aprs_rtx_src
 endif
 if get_option('id5100_digital_tx')
   if not (id5100_digital and get_option('id5100_tx') and id5100_voice)
@@ -2882,6 +2894,13 @@ id5100_dsp_status_test = executable('id5100_dsp_status_test',
                                                'platform/targets/ID5100_main/dsp_m17.c'],
                                     kwargs  : unit_test_lean_opts)
 
+# The DSP's AFSK1200 packet modem: its frames both ways, and its status
+id5100_dsp_afsk_test = executable('id5100_dsp_afsk_test',
+                                  sources : ['tests/unit/id5100_dsp_afsk.cpp',
+                                             'platform/targets/ID5100_main/dsp_afsk.c',
+                                             'platform/targets/ID5100_main/dsp_m17.c'],
+                                  kwargs  : unit_test_lean_opts)
+
 # The DSP as the symbol modem of P25 and D-STAR: their frames through the
 # DSP's physical layer messages
 id5100_dsp_phy_test = executable('id5100_dsp_phy_test',
@@ -3060,3 +3079,4 @@ test('APRS Digipeater Test', aprs_digipeater_test)
 test('APRS OpMode Test', aprs_opmode_test)
 test('CSMA Test', csma_test)
 test('APRS Frame Modem Test', aprs_frame_modem_test)
+test('ID-5100 DSP AFSK Test', id5100_dsp_afsk_test)

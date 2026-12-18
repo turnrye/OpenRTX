@@ -265,6 +265,33 @@ and Image A's `02 C1` / `02 CE` replies are latched for it. The hello's two
 strings are kept: they tell ours (protocol 0.4 on can return to Image A),
 Icom's application and Image A itself (`0.01-000`, no marker) apart.
 
+## APRS: the AFSK1200 packet modem (protocol 0.8)
+
+With `-Did5100_aprs=true` the DSP's `MODE_AFSK` (14) is the target's frame modem
+(`interfaces/framemodem.h`, `CONFIG_FRAME_MODEM`): the DSP demodulates Bell 202, deframes HDLC
+and checks the FCS; OpMode_APRS on the main runs the AX.25 link layer (channel access, the
+digipeater's rules), and the head runs the APRS station (core/peer's packet port, port 0x15):
+the inbox, the acks and retries, the stations heard, the beacon from the head's GPS.
+
+- **Receive**: `72` messages, `[band][flags][level][len][AX.25 without FCS]`, the parts of a
+  long frame put back together per band (`dsp_afsk.c`), three frames held. The mode's band
+  follows the rtx's receiver (`PARAM_AFSK_BANDS`); the **data band** adds the other one: the
+  other tuner set to APRS is heard in the background while the rtx runs a mode that leaves
+  the DSP free (FM), its frames forwarded to the head (`peer_packetForward()`), its speaker
+  off for the packets. M17 and the PHY modes take the DSP back.
+- **Carrier**: the DCD bits of the `STS_AFSK` status section; the DSP's periodic status
+  (`PARAM_STATUS_MS`) runs at 100 ms while the mode does, a DCD older than 400 ms is no
+  carrier. The channel access waits on it (p 63/256 per 100 ms, at most 5 s).
+- **Transmit** (with `id5100_tx` only): the radio keys first (`radio_enableTx()`: the DV path
+  as a data carrier, the mic off, no CTCSS, Low, amateur bands only, reg 6 at its clamp,
+  `PARAM_AFSK_LEVEL` for 3 kHz peak of the stronger tone from the DV deviation calibration,
+  at most 29500), then the frame as `65` parts, flow on DSP_REMP; `78` (OP_TX_DONE) ends it
+  and the radio unkeys; a NAK or no end within the frame's airtime plus a second unkeys too.
+- **Console**: `aprs` (state, counters, the packet port's), `aprs tx` (the last frame handed
+  to the DSP, hex), `mode aprs`. Tests: `dsp m17 fake 8` (a protocol 0.8 DSP faked),
+  `K <hex>` (an `OP_RX_FRAME` payload), `K done [reason]` (an `OP_TX_DONE`).
+- The APRS settings live on this unit as an "APRS" record (store.h, `KIND_APRS`).
+
 ## What is open
 
 - The announcer **level rides no link message yet** — the head's beep

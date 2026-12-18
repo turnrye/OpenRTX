@@ -108,6 +108,68 @@ struct dspPhyDiag {
  */
 void dspHost_phyDiag(struct dspPhyDiag *out);
 
+/** The AFSK1200 packet modem (protocol 0.8), for the console. */
+struct dspAfskDiag {
+    uint8_t wanted;    /* FRAME_RX_* receivers started, 0 none */
+    uint8_t on;        /* the DSP was put in MODE_AFSK */
+    uint8_t refused;   /* the DSP NAKed it */
+    uint8_t available; /* the DSP speaks protocol 0.8 */
+    uint8_t bands;     /* the bands it demodulates, bit per band */
+    uint8_t dcd;       /* the DCD bits of its latest status */
+    uint16_t rxA;      /* frames received on band A */
+    uint16_t rxB;      /* and on band B */
+    uint16_t drops;    /* frames dropped, the queue full */
+    uint16_t broken;   /* frames whose parts came out of order */
+    uint16_t txFrames; /* frames handed to the DSP */
+    uint16_t txNaks;   /* OP_TX_FRAME refused */
+    uint16_t txDones;  /* OP_TX_DONE received */
+    uint8_t txEnd;     /* the last one's TXE_* */
+    uint16_t level;    /* PARAM_AFSK_LEVEL of the last key-up */
+};
+
+/**
+ * The AFSK packet modem's state.
+ *
+ * @param out: filled in.
+ */
+void dspHost_afskDiag(struct dspAfskDiag *out);
+
+/**
+ * The TX DAC level of the AFSK tones for a key-up (PARAM_AFSK_LEVEL: the
+ * peak of the stronger tone, Q15), sent while the AFSK mode runs.
+ *
+ * @param level: the level, to 32767.
+ * @return zero on success, -ENODEV outside the AFSK mode, -EIO.
+ */
+int dspHost_keyAfskLevel(uint16_t level);
+
+/**
+ * Tests: an OP_RX_FRAME payload, as the DSP sends it, through the AFSK
+ * receive queue.
+ *
+ * @param payload: the payload, RXF_* layout.
+ * @param len: its length.
+ * @return zero if it completed a frame that was kept, -ENODEV outside the
+ * AFSK mode, -EAGAIN otherwise.
+ */
+int dspHost_injectFrame(const uint8_t *payload, uint8_t len);
+
+/**
+ * Tests: an OP_TX_DONE, as the DSP sends it when the last tone has left.
+ *
+ * @param reason: TXE_*.
+ */
+void dspHost_injectTxDone(uint8_t reason);
+
+/**
+ * The last AX.25 frame handed to the DSP to send.
+ *
+ * @param buf: where it goes.
+ * @param size: room in buf.
+ * @return its length, 0 if none.
+ */
+size_t dspHost_afskLastTx(uint8_t *buf, size_t size);
+
 /**
  * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
  * reset assert, IRQ3 enable, reset release, 410 ms of C5517 self-boot,

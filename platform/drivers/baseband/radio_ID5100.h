@@ -47,6 +47,11 @@ uint16_t radioId5100_m17Level(uint32_t hz);
 #define RADIO_ID5100_LEVEL_MAX_DMR 16000u
 #define RADIO_ID5100_LEVEL_MAX_P25 12300u
 #define RADIO_ID5100_LEVEL_MAX_DSTAR 30500u
+/** AFSK: the stronger tone's peak is the level; about 0.9 dB below 32767 */
+#define RADIO_ID5100_LEVEL_MAX_AFSK 29500u
+
+/** APRS AFSK: peak deviation of the stronger tone (space, pre-emphasised) */
+#define RADIO_ID5100_AFSK_DEV_HZ 3000u
 
 /**
  * The DSP's TX level that gives an outer deviation at a frequency, as

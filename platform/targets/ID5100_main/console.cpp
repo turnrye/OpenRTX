@@ -1794,9 +1794,13 @@ static void dspM17Cmd(const char *args)
         // Tests: the M17 mode on a link with no DSP behind it, for "J";
         // "fake off" ends it
         // "fake old": protocol 0.5, a DSP without the PCM player
+        // "fake <minor>": that protocol, e.g. 8 for the AFSK packet modem
         const bool on = std::strcmp(args + 4, " off") != 0;
         const bool old = std::strcmp(args + 4, " old") == 0;
-        dspHost_fakeOrtx(on, old ? 5 : 6);
+        uint8_t minor = old ? 5 : 6;
+        if ((args[4] == ' ') && (args[5] >= '0') && (args[5] <= '9'))
+            minor = static_cast<uint8_t>(std::strtoul(args + 5, nullptr, 10));
+        dspHost_fakeOrtx(on, minor);
         puts5(on ? "dsp m17 fake on\r\n" : "dsp m17 fake off\r\n");
         return;
     }
@@ -2191,6 +2195,71 @@ static void injectCmd(const char *arg)
     puts5(out);
 }
 
+#endif
+
+#ifdef CONFIG_APRS
+/*
+ * APRS on the DSP's AFSK packet modem. "aprs" shows the modem's state,
+ * "aprs tx" the last frame handed to the DSP in hex. Tests: "K <hex>" an
+ * OP_RX_FRAME payload as the DSP sends it ([band][flags][level][len][AX.25
+ * without the FCS]), "K done [reason]" an OP_TX_DONE (TXE_DONE by default).
+ */
+static void aprsCmd(const char *args)
+{
+    char out[112];
+
+    if (std::strcmp(args, "tx") == 0) {
+        uint8_t f[AFSK_MAX_FRAME];
+        const size_t n = dspHost_afskLastTx(f, sizeof(f));
+        puts5("aprs tx ");
+        for (size_t i = 0; i < n; i++) {
+            std::snprintf(out, sizeof(out), "%02X", f[i]);
+            puts5(out);
+        }
+        puts5("\r\n");
+        return;
+    }
+
+    struct dspAfskDiag d;
+    dspHost_afskDiag(&d);
+    std::snprintf(out, sizeof(out),
+                  "aprs avail %u want %u on %u refused %u bands %u dcd %u "
+                  "rx %u/%u drops %u broken %u\r\n",
+                  d.available, d.wanted, d.on, d.refused, d.bands, d.dcd, d.rxA,
+                  d.rxB, d.drops, d.broken);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "aprs tx frames %u naks %u dones %u end %u level %u\r\n",
+                  d.txFrames, d.txNaks, d.txDones, d.txEnd, d.level);
+    puts5(out);
+}
+
+static void injectFrameCmd(const char *arg)
+{
+    if (std::strncmp(arg, "done", 4) == 0) {
+        const unsigned reason = (arg[4] == ' ') ?
+                                    std::strtoul(arg + 5, nullptr, 0) :
+                                    TXE_DONE;
+        dspHost_injectTxDone(static_cast<uint8_t>(reason));
+        puts5("K done\r\n");
+        return;
+    }
+
+    uint8_t msg[RXF_DATA + RXF_MAX];
+    size_t n = 0;
+    for (const char *p = arg; p[0] && p[1] && (n < sizeof(msg)); p += 2) {
+        const char hx[3] = { p[0], p[1], 0 };
+        msg[n++] = static_cast<uint8_t>(std::strtoul(hx, nullptr, 16));
+    }
+
+    const int ret = dspHost_injectFrame(msg, static_cast<uint8_t>(n));
+    char out[24];
+    std::snprintf(out, sizeof(out), "K %d\r\n", ret);
+    puts5(out);
+}
+#endif
+
+#ifdef CONFIG_M17
 /**
  * m17bits: encode a fixed M17 transmission and decode it back on this
  * big-endian CPU; the CRC must equal a little-endian host's (m17_bits.h).
@@ -3022,6 +3091,18 @@ void run(char *cmd)
     }
 #endif
 
+#ifdef CONFIG_APRS
+    if (isCmd(cmd, "aprs")) {
+        aprsCmd(cmd[4] == ' ' ? cmd + 5 : cmd + 4);
+        return;
+    }
+
+    if ((cmd[0] == 'K') && (cmd[1] == ' ')) {
+        injectFrameCmd(cmd + 2);
+        return;
+    }
+#endif
+
 #ifdef CONFIG_ID5100_VOICE
     if (std::strcmp(cmd, "c2ref") == 0) {
         c2refCmd();
@@ -3373,6 +3454,10 @@ void run(char *cmd)
 #ifdef CONFIG_DSTAR
         else if (std::strcmp(w1, "dstar") == 0)
             mode = OPMODE_DSTAR;
+#endif
+#ifdef CONFIG_APRS
+        else if (std::strcmp(w1, "aprs") == 0)
+            mode = OPMODE_APRS;
 #endif
         if (mode != OPMODE_NONE) {
             pthread_mutex_lock(&state_mutex);

@@ -105,7 +105,9 @@ void radio_enableRx()
 
 void radio_enableTx()
 {
-    if (config->txDisable || config->pttDisable)
+    // A packet mode has no PTT behind it: only the hard lockout holds it
+    const bool packet = (config->opMode == OPMODE_APRS);
+    if (config->txDisable || (config->pttDisable && !packet))
         return;
 
     // FM keys the mic through the FM processing. M17 keys the DV path: the
@@ -151,6 +153,28 @@ void radio_enableTx()
         dspHost_keyPhyLevel(level);
     }
 #endif
+    bool data = false;
+#ifdef CONFIG_ID5100_APRS_TX
+    // APRS: the DSP's AFSK tones on the same DV path, a data carrier (the
+    // mic off the modulator, no CTCSS, Low power), inside the amateur bands
+    // only, the whole channel in a band; 3 kHz peak for the stronger tone
+    if (config->opMode == OPMODE_APRS) {
+        const uint32_t half = (config->bandwidth == BW_25) ? 12500 : 6250;
+        const uint32_t f = config->txFrequency;
+        if (!fskBandAllowed(f - half, f + half))
+            return;
+        dv = true;
+        data = true;
+
+        Radio &radio = Radio::instance();
+        keptDvScale = radio.dvScale();
+        radio.setDvScale(DV_SCALE_FULL_Q8);
+        const uint16_t level = radioId5100_dvLevel(f, RADIO_ID5100_AFSK_DEV_HZ,
+                                                   RADIO_ID5100_LEVEL_MAX_AFSK);
+        noteKeyUp(f, RADIO_ID5100_AFSK_DEV_HZ, level);
+        dspHost_keyAfskLevel(level);
+    }
+#endif
     if ((config->opMode != OPMODE_FM) && !dv)
         return;
 
@@ -162,7 +186,10 @@ void radio_enableTx()
         dspHost_keyM17Level(level);
     }
 
-    if (Radio::instance().transmit(config->txFrequency, dv))
+    const bool keyed =
+        data ? Radio::instance().transmitData(config->txFrequency, -1, dv) :
+               Radio::instance().transmit(config->txFrequency, dv);
+    if (keyed)
         status = TX;
     else if (keptDvScale != 0) {
         Radio::instance().setDvScale(keptDvScale);

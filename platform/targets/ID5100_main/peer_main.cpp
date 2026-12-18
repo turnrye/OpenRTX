@@ -426,7 +426,8 @@ void peerMain_configure()
     bool txOk = false;
 #endif
     // TX only where the radio may transmit: the amateur bands, TX builds,
-    // FM, and M17 in the builds with its DV path (radio_enableTx())
+    // FM, and M17, the digital modes and APRS in the builds with their DV
+    // path (radio_enableTx())
     bool modeTx = (cfg.opMode == OPMODE_FM);
 #ifdef CONFIG_ID5100_M17_TX
     modeTx = modeTx || (cfg.opMode == OPMODE_M17);
@@ -436,6 +437,11 @@ void peerMain_configure()
     // radio_enableTx() checks
     modeTx = modeTx || (cfg.opMode == OPMODE_DMR) || (cfg.opMode == OPMODE_P25)
           || (cfg.opMode == OPMODE_DSTAR);
+#endif
+#ifdef CONFIG_ID5100_APRS_TX
+    // APRS frames on the DV path as a data carrier, in the amateur bands
+    // only, which radio_enableTx() checks
+    modeTx = modeTx || (cfg.opMode == OPMODE_APRS);
 #endif
     if (!modeTx)
         txOk = false;

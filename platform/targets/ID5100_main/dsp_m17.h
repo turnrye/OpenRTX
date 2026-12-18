@@ -63,6 +63,21 @@ struct dspStatusFsk {
     uint8_t reason;     ///< FSK_END_* of the last play
 };
 
+/** The AFSK1200 packet modem's section of an OP_STATUS (STS_AFSK, 0.8). */
+struct dspStatusAfsk {
+    uint16_t ok[2];   ///< Per band: good frames sent to this main
+    uint16_t bad[2];  ///< Per band: frames with a bad FCS
+    uint16_t sent;    ///< Frames transmitted since the mode started
+    uint16_t drops;   ///< OP_RX_FRAME not sent, link full
+    uint8_t bands;    ///< Bands demodulated, bit per band
+    uint8_t tx;       ///< AFT_* transmit state
+    uint8_t level[2]; ///< Per band: the last good frame's RXL
+    int8_t twist[2];  ///< Per band: its space minus mark, 0.5 dB
+    uint8_t dcd;      ///< Bit per band: flags or a frame in the last 100 ms
+    uint8_t txEnd;    ///< TXE_* of the last transmission
+    uint8_t queued;   ///< Frames queued to send, the one sending too
+};
+
 /**
  * An OP_STATUS payload. The fields after capDrops came with protocol 0.3;
  * they read zero from an older DSP (extended false). flashCrc came with
@@ -106,9 +121,11 @@ struct dspStatus {
     bool hasPhy;           ///< An STS_PHY section came
     bool hasVoc;           ///< An STS_VOC section came
     bool hasFsk;           ///< An STS_FSK section came
+    bool hasAfsk;          ///< An STS_AFSK section came (0.8)
     struct dspStatusPhy phy;
     struct dspStatusVoc voc;
     struct dspStatusFsk fsk;
+    struct dspStatusAfsk afsk;
 };
 
 /** Samples in an 0x17 / 0x18 frame: 10 ms at 8 kHz. */
