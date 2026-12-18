@@ -240,6 +240,26 @@ def pocsag_decode(disc_audio, rate=MULTIMON_RATE, baud=1200, polarity="normal", 
     return res
 
 
+def afsk1200_multimon(disc_audio, rate=MULTIMON_RATE, timeout=60):
+    """AX.25 on 1200 bd AFSK (multimon-ng -a AFSK1200) in FM discriminator
+    audio: list of "SRC>DST[,DIGI]:text" (multimon's APRS lines), [] when
+    multimon-ng is missing. A second opinion beside ax25_decode(baud=1200)."""
+    mm = _tool("multimon-ng", "/usr/local/bin", "/opt/homebrew/bin")
+    if not mm:
+        return []
+    if rate != MULTIMON_RATE:
+        disc_audio = resample(disc_audio, rate, MULTIMON_RATE)
+    out = subprocess.run([mm, "-q", "-t", "raw", "-a", "AFSK1200", "-A", "-"],
+                         input=_pcm16(disc_audio).tobytes(), capture_output=True,
+                         timeout=timeout).stdout.decode("latin-1")
+    res = []
+    for line in out.splitlines():
+        m = re.match(r"APRS: (\S+?)>(\S+?):(.*)$", line.strip())
+        if m:
+            res.append(f"{m.group(1)}>{m.group(2)}:{m.group(3)}")
+    return res
+
+
 # ---- direwolf (AX.25) --------------------------------------------------------
 
 def _atest():

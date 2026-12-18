@@ -665,9 +665,85 @@ def mean_offset_hz(table):
     return float(np.sum(lv * w) / w.sum() / 1000)
 
 
+# ---- APRS: AX.25 on 1200 bd AFSK (Bell 202) -------------------------------------
+
+AFSK_MARK_HZ = 1200.0      # a 1 after NRZI (Bell 202, as direwolf / APRS 1.0.1)
+AFSK_SPACE_HZ = 2200.0
+AFSK_LEVELS = 128          # the DSP's FSK feature 2
+
+
+def aprs_position(lat, lon, symbol="/>", comment=""):
+    """An APRS position report's information field without timestamp,
+    "!DDMM.mmN/DDDMM.mmW>comment" (APRS 1.0.1 ch. 8): `symbol` is the table
+    character and the symbol code."""
+    ns, ew = ("N" if lat >= 0 else "S"), ("E" if lon >= 0 else "W")
+    lat, lon = abs(lat), abs(lon)
+    la = f"{int(lat):02d}{(lat - int(lat)) * 60:05.2f}{ns}"
+    lo = f"{int(lon):03d}{(lon - int(lon)) * 60:05.2f}{ew}"
+    return f"!{la}{symbol[0]}{lo}{symbol[1]}{comment}"
+
+
+def aprs_frame_text(message="", source=None, dest="APRS", path="WIDE1-1", lat=None, lon=None,
+                    symbol="/>", comment="", status=None):
+    """The TNC2 form "SRC>DEST,PATH:info" of an APRS packet: `message` as it is
+    when it has the SRC>...: header, else the information field (text) from
+    `source`; or a position (lat / lon, comment) or a status (">text")."""
+    if message and ">" in message.split(":", 1)[0] and ":" in message:
+        return message
+    if source is None:
+        raise ValueError("APRS needs the source callsign (--source), or a whole "
+                         "\"SRC>APRS,PATH:info\" message")
+    if lat is not None and lon is not None:
+        info = aprs_position(lat, lon, symbol, comment or message or "")
+    elif status is not None:
+        info = ">" + status
+    else:
+        info = message or ""
+    hops = [p for p in (path or "").split(",") if p]
+    return f"{source.upper()}>{','.join([dest.upper()] + [h.upper() for h in hops])}:{info}"
+
+
+def afsk1200_table(message="", source=None, dest="APRS", path="WIDE1-1", lat=None, lon=None,
+                   symbol="/>", comment="", status=None, txdelay_ms=300.0, tail_flags=4,
+                   deviation_hz=3000.0, sample_rate=12000, emphasis_db=0.0):
+    """An APRS / AX.25 UI frame on 1200 bd Bell 202 AFSK as an FM carrier's
+    deviation, sampled for the DSP's FSK player: `txdelay_ms` of flags (300
+    ms), the HDLC frame (FCS, bit stuffing), `tail_flags` flags, NRZI, then a
+    phase-continuous tone (1200 Hz mark for a 1, 2200 Hz space) whose
+    deviation is sampled at `sample_rate` (12000: one DSP period of 4 / 48000
+    s) onto 128 evenly spaced levels across +-`deviation_hz`. The DSP's
+    raised-cosine transition, one period long, interpolates between samples.
+    `emphasis_db` lifts the space tone, for receivers that de-emphasise.
+    audio_hz is -deviation: the channel centre (the mean, AFSK being
+    balanced) sits on the dial."""
+    tnc2 = aprs_frame_text(message, source, dest, path, lat, lon, symbol, comment, status)
+    src, dst, digis, text = _ax25_args(tnc2, None, None, None)
+    frame = ax25_ui_frame(src, dst, text, digis)
+    n_pre = max(1, int(round(txdelay_ms / 1000 * 1200 / 8)))
+    bits = nrzi(hdlc_bits(frame, n_pre, tail_flags))
+    spb = sample_rate / 1200.0
+    n = int(np.ceil(len(bits) * spb))
+    k = np.minimum((np.arange(n) / spb).astype(int), len(bits) - 1)
+    lvl = np.array(bits)[k]
+    f = np.where(lvl == 1, AFSK_MARK_HZ, AFSK_SPACE_HZ)
+    amp = np.where(lvl == 1, 1.0, 10 ** (emphasis_db / 20))
+    amp = amp / amp.max()
+    ph = 2 * np.pi * np.cumsum(f) / sample_rate
+    x = amp * np.sin(ph)
+    idx = np.clip(np.round((x + 1) / 2 * (AFSK_LEVELS - 1)), 0, AFSK_LEVELS - 1).astype(int)
+    levels = [round((-1 + 2 * i / (AFSK_LEVELS - 1)) * deviation_hz * 1000)
+              for i in range(AFSK_LEVELS)]
+    levels = [v - levels[0] for v in levels]
+    unit_ns = round(1e9 / sample_rate)
+    return core.Table("aprs", idx.tolist(), [1] * n, round(unit_ns / 1000), 0, unit_ns / 1e6,
+                      0.0, 0.0, tnc2, -deviation_hz, levels_mhz=levels, unit_ns=unit_ns,
+                      path="fast", ramp_shape="cosine")
+
+
 # ---- by name -----------------------------------------------------------------
 
-MODES = ("ft4", "wspr", "msk144", "pocsag512", "pocsag1200", "pocsag2400", "pocsag",
+MODES = ("ft4", "wspr", "msk144", "aprs", "afsk1200", "pocsag512", "pocsag1200",
+         "pocsag2400", "pocsag",
          "psk31", "g3ruh", "rtty75", "rtty100", "rtty75-850", "rtty100-850", "rtty-850",
          "fsk441")
 
@@ -690,6 +766,8 @@ def make_table(mode, message, **kw):
         return psk31_table(message, **kw)
     if m in ("g3ruh", "ax25-9600", "9600"):
         return g3ruh_table(message, **kw)
+    if m in ("aprs", "afsk1200", "ax25-1200", "1200"):
+        return afsk1200_table(message, **kw)
     mm = re.fullmatch(r"rtty(\d+(?:\.\d+)?)?(?:-(\d+))?", m)
     if mm and (mm.group(1) or mm.group(2)):
         kw.setdefault("baud", float(mm.group(1) or 45.45))

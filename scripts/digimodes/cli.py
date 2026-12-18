@@ -59,6 +59,11 @@ def table_from(args, **kw):
         kw["preamble"] = args.preamble          # PSK31 reversals, POCSAG bits
     if getattr(args, "postamble", None) is not None:
         kw["postamble"] = args.postamble        # PSK31 carrier bits
+    if m in ("aprs", "afsk1200"):
+        for name in ("source", "dest", "path", "lat", "lon", "comment", "status", "symbol"):
+            v = getattr(args, name, None)
+            if v is not None:
+                kw[name] = v
     return dm.make_table(args.mode, args.message, **kw)
 
 
@@ -196,7 +201,7 @@ def cmd_cal_push(args):
     return 0
 
 
-DEVIATION_MODES = ("pocsag", "g3ruh")
+DEVIATION_MODES = ("pocsag", "g3ruh", "aprs", "afsk1200")
 
 
 def cmd_tx(args):
@@ -238,6 +243,8 @@ def cmd_tx(args):
         # measured at) bounds the deviation: POCSAG's 4.5 kHz may not fit
         reach = 0.9 * 32767 * abs(cal["dsp_mhz"]) / 1000.0
         want = args.deviation or (4500.0 if table.mode.startswith("pocsag") else 3000.0)
+        # APRS's 3 kHz may not fit either: v (the DV path's reg 6) raises
+        # the DAC's reach; recalibrate the DSP lever after changing it
         dev = min(want, reach)
         if dev < want:
             dm.log(f"{table.mode}: deviation {dev:.0f} Hz, the DAC's reach at "
@@ -299,7 +306,17 @@ def cmd_tx(args):
             if lever == "slow":
                 ms = radio.go(carrier, offset, delay_ms)
             else:
-                ms = radio.dsp_go(carrier, refc, levels, delay_ms, max(1, table.repeat))
+                try:
+                    ms = radio.dsp_go(carrier, refc, levels, delay_ms, max(1, table.repeat))
+                except RuntimeError as e:
+                    if "incomplete" not in str(e):
+                        raise
+                    # A mode change or a DSP restart since the load emptied
+                    # the DSP's table (next-v2: it shares RAM with the PHYs):
+                    # load it again, once
+                    dm.log(f"{e}: the DSP's table was emptied; loading it again")
+                    radio.dsp_upload(table, cal.get("dsp_tau_ms") or 0)
+                    ms = radio.dsp_go(carrier, refc, levels, delay_ms, max(1, table.repeat))
             dm.log(f"go at {time.strftime('%H:%M:%S', time.gmtime())} UTC + {delay_ms} ms, "
                    f"{ms} ms")
             # Twice the time: an emulated radio runs slower than the wall clock
@@ -602,6 +619,14 @@ def main(argv=None, default_radio="id5100"):
         p.add_argument("--shift", type=float, help="RTTY 170 / QRSS 5 Hz")
         p.add_argument("--baud", type=float, default=45.45)
         p.add_argument("--preamble", type=int, help="PSK31 reversals / POCSAG bits")
+        p.add_argument("--source", help="APRS: the source callsign (the message is the info field)")
+        p.add_argument("--dest", help="APRS: the destination (APRS)")
+        p.add_argument("--via", dest="path", help="APRS: the digipeater path (WIDE1-1; '' for none)")
+        p.add_argument("--lat", type=float, help="APRS: a position report's latitude, degrees")
+        p.add_argument("--lon", type=float, help="APRS: its longitude, degrees (west < 0)")
+        p.add_argument("--comment", help="APRS: the position's comment")
+        p.add_argument("--status", help="APRS: a status report (>text)")
+        p.add_argument("--symbol", help="APRS: table and symbol characters (/>: a car)")
         p.add_argument("--postamble", type=int, help="PSK31 carrier bits")
 
     p = sub.add_parser("modes")
