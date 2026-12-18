@@ -91,14 +91,18 @@ void radio_enableTx()
     if (config->txDisable || config->pttDisable)
         return;
 
-    // Radio::transmit() keys the FM path, the mic through the FM processing.
-    // A digital mode needs the DV path, MAIN_DASEL (SUB reg 0x18 bit 1) and
-    // the SC-1445's DV deviation, which are not decoded from the stock
-    // firmware yet (rx610-radio-control.md 3.4): no other mode keys.
-    if (config->opMode != OPMODE_FM)
+    // FM keys the mic through the FM processing. M17 keys the DV path: the
+    // DSP's TX DAC through MAIN_DASEL (SUB reg 0x18 bit 1), the DV deviation
+    // from the cal block, Low power (Radio::transmit()), in builds made for
+    // it only; no other mode keys.
+    bool dv = false;
+#ifdef CONFIG_ID5100_M17_TX
+    dv = (config->opMode == OPMODE_M17);
+#endif
+    if ((config->opMode != OPMODE_FM) && !dv)
         return;
 
-    if (Radio::instance().transmit(config->txFrequency))
+    if (Radio::instance().transmit(config->txFrequency, dv))
         status = TX;
 }
 
