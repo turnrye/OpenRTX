@@ -910,6 +910,8 @@ def voice_checks(console):
           "voice ok" in console.cmd("voice 1000 200", 4.0))
     dsp = console.cmd("dsp", 2.0)
     check("dsp: the mic is off without a DSP", "mic on=0" in dsp)
+    check("dsp m17 level without a DSP: -ENODEV, the default kept",
+          "m17 level=8192 -19" in console.cmd("dsp m17 level 9000"))
     bench = console.cmd("c2bench 2", 20.0)
     note("main c2bench: " + bench)
     if bench == "?":
@@ -919,6 +921,12 @@ def voice_checks(console):
     check("c2bench: Codec 2 runs on the main (heap, 16 KB stack)",
           "c2bench n 2 iclk 98304000 enc" in bench)
     check("vp: no prompt queued", "vp state 0 queued 0" in console.cmd("vp"))
+    tx = console.cmd("dsp m17 txtest 100", 3.0)
+    note("main dsp m17 txtest: " + tx)
+    if tx != "?":
+        # An M17 transmit build: never keyed without the DSP (or off-band)
+        check("dsp m17 txtest without a DSP: not keyed",
+              "refused" in tx or (" frames 0 " in tx and tx.endswith("-19")))
 
 
 def storage_checks(sys_, console, gdb, stock):
