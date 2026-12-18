@@ -1,0 +1,195 @@
+# SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The bench in simulation: the calibration's dry run recovers the made-up
+levers, the calibration store keeps each unit's values apart, and every
+fast mode goes the whole way the radio sends it -- the host's DSP plan
+(REFC holding the mean, levels in DAC counts), the DSP's raised-cosine
+player, the DV path's AC coupling, the HackRF's baseband, and the HackRF
+tool's own analysis -- to a decode.
+
+Run with:
+  uv run --with numpy python3 -m unittest tests/platform/digimodes_bench_test.py
+"""
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import types
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
+import id5100_fsk_cal as cal  # noqa: E402
+import id5100_hackrf as hrf  # noqa: E402
+from digimodes import core as dm  # noqa: E402
+from digimodes import decoders  # noqa: E402
+from digimodes.calstore import CalStore  # noqa: E402
+from digimodes.radios.id5100 import Id5100  # noqa: E402
+from digimodes.sim import SimClock, SimConsole, SimUnit  # noqa: E402
+
+
+def have(tool):
+    return shutil.which(tool) is not None or os.access(f"/usr/local/bin/{tool}", os.X_OK)
+
+
+class DryRun(unittest.TestCase):
+
+    def run_cal(self, freq, path):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            rc = cal.main(["--dry-run", "--freq", str(freq), "--cal", path])
+        return rc, out.getvalue()
+
+    def test_dry_run_recovers_the_levers(self):
+        u = SimUnit()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "unit.json")
+            for freq, band in ((144175000, "a"), (432175000, "b")):
+                rc, out = self.run_cal(freq, path)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("E2 GO", out)
+                b = CalStore(f"id5100-{u.unit.lower()}", path).band(band)
+                self.assertAlmostEqual(b["k_mhz"] / 1000, u.k_hz[band], delta=0.02 * abs(u.k_hz[band]))
+                self.assertAlmostEqual(b["dsp_mhz"] / 1000, u.dsp_hz, delta=0.05 * u.dsp_hz)
+                self.assertAlmostEqual(b["da_mhz"] / 1000, u.da_hz, delta=0.15 * u.da_hz)
+                self.assertLess(abs(b["dsp_tau_ms"] - 1000 * u.dsp_tau_s), 0.25 * 1000 * u.dsp_tau_s)
+            # Both bands in the one unit's file
+            with open(path) as f:
+                data = json.load(f)
+            self.assertEqual(set(data["bands"]), {"a", "b"})
+            self.assertEqual(data["unit"], f"id5100-{u.unit.lower()}")
+
+    def test_keyups_stay_short(self):
+        clock = SimClock()
+        con = SimConsole(clock)
+        radio = Id5100("sim", ser=con)
+        stream = types.SimpleNamespace(samples=lambda: (np.zeros(0), clock.now()),
+                                       clip_fraction=lambda: 0.0, close=lambda: None)
+        bench = cal.Bench(radio, stream, clock, 144175000, 2.0)
+        radio.check("fsk max 2")
+        cal.run_refc(bench, 117, [10, 20, 30, 40], 0.45)
+        cal.run_da(bench, 200, 0.6)
+        cal.run_dsp(bench, 4000)
+        spans, on = [], None
+        for t, what, _ in con.events:
+            if what == "key":
+                on = t
+            elif what == "unkey":
+                spans.append(t - on)
+        self.assertEqual(len(spans), 7)
+        self.assertLessEqual(max(spans), 2.0)
+        # The ceiling stays at 2 s while calibrating
+        self.assertIn("fsk max 2", con.commands)
+
+    def test_store_refuses_another_unit(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "u.json")
+            s = CalStore("id5100-11111111", path)
+            s.update("a", k_mhz=-5000)
+            s.save()
+            with self.assertRaises(ValueError):
+                CalStore("id5100-22222222", path)
+            self.assertEqual(CalStore("id5100-11111111", path).band("a")["k_mhz"], -5000)
+
+
+class StreamCal(unittest.TestCase):
+    """disc-cal on the DSP's stream: its jumps give the gain whether the
+    stream is DC-coupled or AC-coupled (the PCM3008's ~3 Hz high-pass), and
+    the decay gives the corner that rx then undoes."""
+
+    def test_edges_dc_and_ac(self):
+        from digimodes import cli
+        rate, steps = 500, [0, 1000, -1000, 2000, -2000, 0]
+        f = np.concatenate([np.zeros(600)] + [np.full(1500, v) for v in steps]
+                           + [np.zeros(300)])
+        noise = np.random.default_rng(1).normal(0, 3, len(f)) + 120
+        e = cli.disc_edges(0.37 * f + noise, rate, steps)
+        self.assertAlmostEqual(e["units_per_hz"], 0.37, delta=0.01)
+        self.assertIsNone(e["hp_tau_s"])
+        x = decoders.highpass(0.37 * f, rate, 3.0) + noise
+        e = cli.disc_edges(x, rate, steps)
+        self.assertAlmostEqual(e["units_per_hz"], 0.37, delta=0.03)
+        self.assertAlmostEqual(e["hp_tau_s"], 1 / (2 * np.pi * 3.0), delta=0.01)
+        y = cli.undo_highpass(x - np.median(x), rate, e["hp_tau_s"]) / e["units_per_hz"]
+        # A 3 s plateau of +2000 Hz held within 15 % from start to end
+        seg = y[600 + 3 * 1500 + 100:600 + 4 * 1500 - 100]
+        self.assertGreater(seg.min(), 1600)
+        self.assertLess(seg.max(), 2300)
+
+
+def radio_baseband(table, dial, k_mhz, h_mhz, tau_s, rate=dm.STAGE1_RATE, snr_db=30.0,
+                   lead_s=0.2, err_hz=137.0):
+    """What the HackRF hears (dial at 0 Hz) when the ID-5100 plays `table` on
+    its DSP lever: the host's plan, the DSP's waveform in DAC counts, the
+    DV path's high-pass, REFC's offset, noise."""
+    target = dial + table.audio_hz
+    carrier, offset = Id5100.plan_fast(None, table, target)
+    refc, levels = Id5100.dsp_plan(table, offset, k_mhz, h_mhz)
+    dac = [round(v / h_mhz) for v in levels]
+    t = dm.Table(**{**table.__dict__, "levels_mhz": [d * h_mhz for d in dac],
+                    "ramp_shape": "cosine"})
+    tr = t.freq_trace(rate) + t.levels_mhz[0] / 1000.0
+    tr = decoders.highpass(tr, rate, 1 / (2 * np.pi * tau_s)) if tau_s else tr
+    n0 = int(lead_s * rate)
+    # + the radio's and the HackRF's frequency errors (the tool centres them out)
+    f = (np.concatenate([np.zeros(n0), tr, np.zeros(n0)]) + (carrier - dial)
+         + refc * k_mhz / 1000 + err_hz)
+    amp = np.concatenate([np.zeros(n0), np.ones(len(tr)), np.zeros(n0)])
+    x = amp * np.exp(2j * np.pi * np.cumsum(f) / rate)
+    rng = np.random.default_rng(3)
+    sig = 10 ** (-snr_db / 20) * np.sqrt(rate / 2 / 3000) / np.sqrt(2)
+    return (x + sig * (rng.standard_normal(len(x)) + 1j * rng.standard_normal(len(x)))
+            ).astype(np.complex64), refc, dac
+
+
+class FastChain(unittest.TestCase):
+    """table -> DSP plan -> radio model -> id5100_hackrf.py's analyze_fast."""
+
+    K, H, TAU = -4870, 61, 0.9      # the dry run's unit: REFC, DSP, DV coupling
+    DIAL = 144174000
+
+    def chain(self, mode, message, **kw):
+        table = dm.make_table(mode, message, **{k: v for k, v in kw.items()
+                                                 if k != "repeat_table"})
+        if kw.get("repeat_table"):
+            table.repeat = kw["repeat_table"]
+        bb, refc, dac = radio_baseband(table, self.DIAL, self.K, self.H, self.TAU)
+        self.assertLessEqual(max(abs(d) for d in dac), 32767)
+        args = types.SimpleNamespace(mode=mode, dial=self.DIAL, audio=None, no_centre=False)
+        with tempfile.TemporaryDirectory() as d:
+            return hrf.analyze_fast(bb, dm.STAGE1_RATE, args, d, "t", table)
+
+    @unittest.skipUnless(have("multimon-ng"), "multimon-ng")
+    def test_pocsag1200(self):
+        # +-1.8 kHz: what the dry run's DAC gain reaches (32767 x 61 mHz = 2 kHz)
+        rep = self.chain("pocsag1200", "1234567:A:HELLO OPENRTX", deviation_hz=1800)
+        self.assertTrue(any("HELLO OPENRTX" in str(p) for p in rep["decodes"]), rep)
+
+    def test_g3ruh_9600(self):
+        rep = self.chain("g3ruh", "K1ABC>APRS:ID-5100 DSP TX", deviation_hz=1800)
+        self.assertTrue(any("ID-5100 DSP TX" in p for p in rep["decodes"]), rep)
+
+    def test_psk31(self):
+        rep = self.chain("psk31", "CQ CQ DE K1ABC K1ABC K")
+        self.assertIn("K1ABC", rep["text"])
+
+    @unittest.skipUnless(have("jt9"), "jt9")
+    def test_msk144_ping(self):
+        # A 1.44 s burst (20 frames): a meteor ping's worth, under the 2 s key
+        rep = self.chain("msk144", "CQ K1ABC FN42", repeat_table=20)
+        self.assertIn("CQ K1ABC FN42", rep["decodes"])
+
+    @unittest.skipUnless(have("jt9"), "jt9")
+    def test_ft4_on_the_dsp(self):
+        rep = self.chain("ft4", "CQ K1ABC FN42")
+        self.assertIn("CQ K1ABC FN42", rep["decodes"])
+
+
+if __name__ == "__main__":
+    unittest.main()
