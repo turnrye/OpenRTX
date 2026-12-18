@@ -6,6 +6,7 @@
 
 #include "views/MenuView.hpp"
 #include "base/Event.hpp"
+#include "base/UiFormat.hpp"
 #include "core/utils.h"
 #include "interfaces/keyboard.h"
 #include "hwconfig.h"
@@ -42,6 +43,15 @@ static constexpr MenuRow SETTINGS_MENU[] = {
 #ifdef CONFIG_M17
     { STR(m17), ViewId::M17 },
 #endif
+#ifdef CONFIG_DMR
+    { STR(dmr), ViewId::Dmr },
+#endif
+#ifdef CONFIG_P25
+    { STR(p25), ViewId::P25 },
+#endif
+#ifdef CONFIG_DSTAR
+    { STR(dstar), ViewId::Dstar },
+#endif
     { STR(fm), ViewId::Fm },
     { STR(accessibility), ViewId::Accessibility },
     { STR(defaultSettings), ViewId::Defaults },
@@ -50,11 +60,44 @@ static constexpr MenuRow SETTINGS_MENU[] = {
 #endif
 };
 
+static_assert(ARRAY_SIZE(MAIN_MENU) <= MenuView::ROWS_MAX, "main menu rows");
+static_assert(ARRAY_SIZE(SETTINGS_MENU) <= MenuView::ROWS_MAX,
+              "settings menu rows");
+
+/**
+ * Tell whether a menu row shows: the settings of an operating mode show
+ * only while the radio runs the mode.
+ *
+ * @param target: screen the row opens.
+ * @return true if it shows.
+ */
+static bool rowShown(ViewId target)
+{
+    switch (target) {
+        case ViewId::M17:
+            return modeAvailable(OPMODE_M17);
+        case ViewId::Dmr:
+            return modeAvailable(OPMODE_DMR);
+        case ViewId::P25:
+            return modeAvailable(OPMODE_P25);
+        case ViewId::Dstar:
+            return modeAvailable(OPMODE_DSTAR);
+        default:
+            return true;
+    }
+}
+
 void MenuView::build()
 {
     const bool settings = (id() == ViewId::SettingsMenu);
     rows = settings ? SETTINGS_MENU : MAIN_MENU;
-    count = settings ? ARRAY_SIZE(SETTINGS_MENU) : ARRAY_SIZE(MAIN_MENU);
+    const size_t n = settings ? ARRAY_SIZE(SETTINGS_MENU) :
+                                ARRAY_SIZE(MAIN_MENU);
+    count = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (rowShown(rows[i].target))
+            shown[count++] = static_cast<uint8_t>(i);
+    }
 
     root.setArea(screenArea());
     root.setAxis(Axis::Column);
@@ -76,7 +119,7 @@ void MenuView::build()
 
 void MenuView::rowAt(uint16_t index, ListItem &out) const
 {
-    out.label = rows[index].label;
+    out.label = rows[shown[index]].label;
 }
 
 NavIntent MenuView::onEvent(const Event &e)
@@ -86,7 +129,7 @@ NavIntent MenuView::onEvent(const Event &e)
             return NavIntent::pop();
 
         if ((e.keys & KEY_ENTER) != 0u)
-            return NavIntent::push(rows[listBox.selected()].target);
+            return NavIntent::push(rows[shown[listBox.selected()]].target);
     }
 
     /* Encoder / UP / DOWN reach the focused List and move the selection. */
