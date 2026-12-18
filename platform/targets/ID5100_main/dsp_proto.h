@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at bd289ba,
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 4fd6533,
  * branch dsp-next-6, protocol 0.8), the other end of the link: update it from
  * there, never by hand.
  */
@@ -490,29 +490,29 @@
 #define SELFTEST_LOAD 0x0B
 /*
  * SELFTEST_PHY with mode 14 (0.8): the AFSK self-test. The DSP sends
- * AST_FRAMES frames of its own through its modulator (pre-emphasis as
- * PARAM_AFSK_PREEMPH), at 24 kHz, a twist and noise as the flags say, then
- * through a receiver of its own (de-emphasis as PARAM_AFSK_DEEMPH); the
- * core (AST_CORE_LEN) is bit for bit the host's (tools/afsktest.py).
+ * AST_FRAMES frames of its own (16 to 128 bytes) through its modulator
+ * (flat, space at -12 dBFS), at 24 kHz, a twist and noise as the flags
+ * say, then through a receiver of its own (de-emphasis on); the
+ * core (AST_CORE_LEN) is bit for bit the host's (make afsk-selftest).
  * Holds the main loop; mode 14 and MODE_AUTO restart after it. NAK 4
  * during an FSK play.
  */
 #define SELFTEST_AFSK 0x0E
-#define ASTF_TWIST 0x10 /**< space 6 dB below mark (after any pre-emphasis) */
-#define ASTF_NOISE 0x20 /**< white noise, about 10 dB SNR in 3 kHz */
-#define ASTF_SLOW 0x40  /**< mark 6 dB below space instead */
+#define ASTF_TWIST 0x10    /**< space 6 dB below mark */
+#define ASTF_NOISE 0x20    /**< white noise, about 16 dB below the tones */
+#define ASTF_SLOW 0x40     /**< mark 6 dB below space instead */
 #define AST_FRAMES 8
-#define AST_FLAGS 0     /**< le16 flags run */
-#define AST_N 2         /**< le32 samples run (24 kHz) */
-#define AST_SENT 6      /**< le16 frames sent */
-#define AST_OK 8        /**< le16 frames decoded, FCS good */
-#define AST_MATCH 10    /**< le16 of those equal to one sent */
-#define AST_BAD 12      /**< le16 frames with a bad FCS */
-#define AST_HASH 14     /**< le32 FNV-1a of the decoded frames' bytes */
-#define AST_LEVEL 18    /**< u8 last frame's RXL, u8 its twist (s8) */
-#define AST_IN_HASH 20  /**< le32 FNV-1a of the samples synthesised */
+#define AST_FLAGS 0        /**< le16 flags run */
+#define AST_N 2            /**< le32 samples run (24 kHz) */
+#define AST_SENT 6         /**< le16 frames sent */
+#define AST_OK 8           /**< le16 frames decoded, FCS good */
+#define AST_MATCH 10       /**< le16 of those equal to one sent */
+#define AST_BAD 12         /**< le16 frames with a bad FCS */
+#define AST_HASH 14        /**< le32 FNV-1a of the decoded frames' bytes */
+#define AST_LEVEL 18       /**< u8 last frame's RXL, u8 its twist (s8) */
+#define AST_IN_HASH 20     /**< le32 FNV-1a of the samples synthesised */
 #define AST_CORE_LEN 24
-#define AST_ELAPSED 24  /**< le32 PCM3008 frames: synthesis and receive */
+#define AST_ELAPSED 24     /**< le32 PCM3008 frames: synthesis and receive */
 #define AST_ELAPSED_SYN 28 /**< le32 PCM3008 frames: synthesis alone */
 #define AST_ST0 32         /**< le16 x 4: ST0_55..ST3_55 */
 #define AST_MODE 40        /**< le16 the mode running */
