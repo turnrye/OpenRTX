@@ -6,6 +6,7 @@
  * RX610 SCI driver (HW manual section 20). Pin functions are set by the
  * board's port setup.
  */
+#include <errno.h>
 #include "sci_rx610.h"
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
@@ -124,6 +125,15 @@ void sci_putc(int ch, uint8_t c)
     for (uint32_t i = 0; i < 200000u && !(SCI_SSR(ch) & SSR_TDRE); i++)
         ;
     SCI_TDR(ch) = c;
+}
+
+int sci_tryPutc(int ch, uint8_t c)
+{
+    if (!(SCI_SSR(ch) & SSR_TDRE))
+        return -EAGAIN;
+
+    SCI_TDR(ch) = c;
+    return 0;
 }
 
 void sci_writeSync(int ch, uint8_t c)
