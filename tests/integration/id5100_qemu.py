@@ -977,8 +977,8 @@ def dsp_update_checks(console):
           and "busy" in reply)
     # The discriminators' polarity (hwconfig.h DSP_RX_DISC_*): PARAM_M17_POL
     # goes to the DSP once it is up and again after each hello, with the
-    # measured bit of each receiver's band (A on UHF inverted, on VHF
-    # normal), and not again while nothing changed
+    # measured bit of each receiver's band (A inverted on UHF and normal on
+    # VHF, B the other way round), and not again while nothing changed
     def polsends():
         m = re.search(r"pol=(\d+) polsends=(\d+)", console.cmd("dsp m17", 2.0))
         return (int(m.group(1)), int(m.group(2))) if m else (None, None)
