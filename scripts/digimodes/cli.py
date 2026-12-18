@@ -210,6 +210,8 @@ def cmd_tx(args):
     cal = load_cal(radio, args, band)
     if args.k is not None:
         cal["k_mhz"] = int(round(args.k * 1000))
+    if args.dsp_tau_ms is not None:
+        cal["dsp_tau_ms"] = int(args.dsp_tau_ms)
     lever = choose_lever(table, cal, args.lever)
     if lever == "slow" and not cal.get("k_mhz"):
         raise SystemExit("no REFC calibration for this unit: run id5100_fsk_cal.py, or --k")
@@ -237,6 +239,12 @@ def cmd_tx(args):
                          f"{args.max_key} s (shorter message, or --repeat-table)")
     radio.apply_cal(cal, band)
     delay_s = args.delay
+    if delay_s is None:
+        # Before a DSP play the carrier sits at the table's mean: between
+        # RTTY's mark and space, which a receiver reads as noise (bench
+        # 2026-12-18: "VRYRY"); keep that short where nothing waits on a
+        # period start
+        delay_s = 0.1 if (lever == "fast" and not table.period_s) else 0.5
     max_s = min(120, math.ceil(table.duration_s() + delay_s + 3))
     radio.check(f"fsk max {max_s}")
     if lever == "slow":
@@ -613,11 +621,15 @@ def main(argv=None, default_radio="id5100"):
     p.add_argument("--repeat-table", type=int,
                    help="plays of the table per key-up (MSK144 / FSK441 fill their period)")
     p.add_argument("--deviation", type=float, help="POCSAG / 9600 bd deviation, Hz")
+    p.add_argument("--dsp-tau-ms", type=float,
+                   help="the DV path's coupling for the DSP's pre-compensation, ms "
+                        "(overrides the store's dsp_tau_ms)")
     p.add_argument("--max-key", type=float,
                    help="refuse a key-up longer than this, s (the bench's limit)")
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--every", type=int, default=2, help="WSJT: transmit every Nth period")
-    p.add_argument("--delay", type=float, default=0.5, help="key-up lead, s")
+    p.add_argument("--delay", type=float,
+                   help="key-up lead, s (0.5; 0.1 for a DSP play off the UTC schedule)")
     p.add_argument("--gap", type=float, default=5.0, help="RTTY/QRSS: s between repeats")
     p.set_defaults(func=cmd_tx)
 

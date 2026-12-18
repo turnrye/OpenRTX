@@ -470,7 +470,7 @@ def psk31_bits(text, preamble=32, postamble=32):
     return bits + [1] * postamble
 
 
-def psk31_table(text, preamble=32, postamble=32, ramp_ms=8.0, audio_hz=1000.0):
+def psk31_table(text, preamble=32, postamble=32, ramp_ms=4.0, audio_hz=1000.0):
     """BPSK31 on an FM carrier: a 0 bit is a phase reversal, sent as a
     frequency pulse whose integral is half a cycle, centred on the bit
     boundary; a 1 bit leaves the carrier alone. 4 ms units, 8 a bit; a pulse

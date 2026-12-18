@@ -203,7 +203,9 @@ class Id5100(FskRadio, Console):
         if max(t.tones) > 15:
             raise ValueError(f"{t.mode}: the DSP takes 16 levels at most")
         period_ns = t.unit_ns or t.unit_us * 1000
-        ramp_ns = int(round(t.ramp_ms * 1e6))
+        # The DSP ramps within a symbol (a longer ramp is clamped to the
+        # period there); the main refuses ramp > period, so send the clamp
+        ramp_ns = min(int(round(t.ramp_ms * 1e6)), period_ns)
         self.check(f"fsk dload {t.mode[:7]} {period_ns} {ramp_ns} {len(t.tones)} {int(tau_ms)}")
         digits = "".join(f"{x:X}" for x in t.tones)
         for i in range(0, len(digits), per_line):
