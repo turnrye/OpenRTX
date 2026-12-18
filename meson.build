@@ -739,6 +739,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/drivers/baseband/Id5100Bus.cpp',
                    'platform/drivers/baseband/Id5100Cal.cpp',
                    'platform/drivers/baseband/Id5100Fan.cpp',
+                   'platform/drivers/baseband/Id5100Fsk.cpp',
                    'platform/drivers/baseband/Id5100Radio.cpp',
                    'platform/drivers/baseband/radio_ID5100.cpp',
                    'platform/drivers/audio/audio_ID5100.cpp',
@@ -2070,6 +2071,15 @@ id5100_store_test = executable('id5100_store_test',
                                           'platform/drivers/NVM/M24M02.c'],
                                kwargs  : unit_test_opts)
 
+id5100_fsk_test = executable('id5100_fsk_test',
+                             sources : ['tests/unit/id5100_fsk.cpp',
+                                        'platform/drivers/baseband/Id5100Fsk.cpp',
+                                        'openrtx/src/core/crc.c'],
+                             kwargs  : unit_test_opts +
+                                       {'include_directories' :
+                                        ['platform/drivers/baseband',
+                                         'openrtx/include']})
+
 id5100_tuner_store_test = executable('id5100_tuner_store_test',
                                      sources : ['tests/unit/id5100_tuner_store.cpp',
                                                 'platform/targets/ID5100_main/tuner_store.c',
@@ -2120,6 +2130,7 @@ test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
 test('ID-5100 DSP Update Test', id5100_dsp_update_test)
 test('ID-5100 Voice Test', id5100_voice_test)
 test('ID-5100 Fan Test', id5100_fan_test)
+test('ID-5100 FSK Test', id5100_fsk_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
