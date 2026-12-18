@@ -933,8 +933,10 @@ static bool pcmRoom(void)
  * One 0x17 frame of the stream: 80 samples of 8 kHz little-endian s16
  * (dsp-beep-playback.md 5.5), each the tone of the events due by its time,
  * a sine from the phase accumulator, plus the voice FIFO's next sample.
+ *
+ * @return false if the link stayed busy and the frame was lost.
  */
-static void sendPcm(void)
+static bool sendPcm(void)
 {
     uint8_t f[PCM_FRAME_LEN];
     int16_t pcm[PCM_SAMPLES];
@@ -973,10 +975,12 @@ static void sendPcm(void)
     }
     dspPcm_build(f, pcmSeq, pcm);
 
-    if (!sendWait(f, sizeof(f)))
+    const bool sent = sendWait(f, sizeof(f));
+    if (!sent)
         pcmUnderruns++; /* a frame lost: the link stayed busy */
     pcmSeq++;
     pcmFrames++;
+    return sent;
 }
 
 /** The player's flag frame: on, on the stream's band, and maybe start. */
@@ -1057,6 +1061,7 @@ static void pcmStep(void)
                 flowLow++;
         }
         unsigned burst = 0;
+        bool stalled = false;
         while (((long long)genSamples + PCM_SAMPLES <= target) && pcmRoom()
                && (burst < PCM_BURST)) {
             /* Voice: a frame waits for its samples, unless it is due soon
@@ -1067,11 +1072,17 @@ static void pcmStep(void)
                 voiceWaits++;
                 break;
             }
-            sendPcm();
+            if (!sendPcm()) {
+                stalled = true;
+                break;
+            }
             burst++;
         }
 
-        if (pcmSeq >= PCM_MIN_FRAMES) {
+        /* A link that stayed busy (a DSP resetting, none at all) holds
+         * this poll to one wait: the rest waits for the next poll, which
+         * sees a hello first */
+        if (!stalled && (pcmSeq >= PCM_MIN_FRAMES)) {
             if (playStart < armedAt)
                 playStart = now;
             sendPlay(true);
