@@ -757,6 +757,7 @@ bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
             // deviation and spectrum are measured
             apcLevel = (fan.overTemp() || dv || data) ? 2 :
                                                         powerLevel(txPowerMw);
+            a.level = static_cast<uint8_t>(apcLevel);
             // Stock never starts a CTCSS tone in DV (FUN_fff5efdc)
             if ((txToneDeci != 0) && !dv && !data)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));

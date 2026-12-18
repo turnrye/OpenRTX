@@ -360,6 +360,23 @@ public:
     }
 
     /**
+     * @return the TX power set (setTxPower()), mW; 0 is High.
+     */
+    uint32_t txPower() const
+    {
+        return txPowerMw;
+    }
+
+    /**
+     * @param mw: power, mW.
+     * @return the level a key-up at that power takes: 0 High, 1 Mid, 2 Low.
+     */
+    static unsigned txPowerLevel(uint32_t mw)
+    {
+        return powerLevel(mw);
+    }
+
+    /**
      * @return true while a transmitData() carrier is keyed.
      */
     bool dataKeyed() const
@@ -419,6 +436,7 @@ public:
         bool locked;      ///< The TX band's PLL locked
         uint8_t reg6;     ///< SC-1445 reg 6 written (deviation)
         uint8_t reg7;     ///< and reg 7 (balance)
+        uint8_t level;    ///< APC level keyed: 0 High, 1 Mid, 2 Low
     };
 
     /**
@@ -609,20 +627,20 @@ private:
     Receiver rxB;
     uint32_t txFreq = 0;
     TxAttempt txAttempt = {};
-    unsigned apcLevel = 2;  ///< TX power level: 0 High, 1 Mid, 2 Low
-    uint8_t apcStep = 0;    ///< PA current foldback, counts
-    int apcOut = -1;        ///< APC last written, -1 none
-    long long apcAt = 0;    ///< Last APC pass, ms
-    bool apcOn = false;     ///< Keyed: the APC is live
-    bool dspAudio = false;  ///< The DSP's DAC on a band's speaker
-    Band dspBand = Band::A; ///< That band
-    bool dspVoice = false;  ///< And it plays voice: the other band muted
-    bool dspOpen = false;   ///< Its speaker open: AFMUTE off, the volume
-    bool txDv = false;      ///< The key-up took the DV path
-    volatile uint8_t paSteps = 4;      ///< setPa()'s writes per edge
-    volatile uint16_t paRampUs = 600;  ///< setPa()'s edge length, us
-    volatile uint32_t paEdgeCount = 0; ///< setPa()'s edges
-    volatile bool paOn = true;         ///< setPa()'s last state
+    unsigned apcLevel = 2;        ///< TX power level: 0 High, 1 Mid, 2 Low
+    uint8_t apcStep = 0;          ///< PA current foldback, counts
+    int apcOut = -1;              ///< APC last written, -1 none
+    long long apcAt = 0;          ///< Last APC pass, ms
+    bool apcOn = false;           ///< Keyed: the APC is live
+    bool dspAudio = false;        ///< The DSP's DAC on a band's speaker
+    Band dspBand = Band::A;       ///< That band
+    bool dspVoice = false;        ///< And it plays voice: the other band muted
+    bool dspOpen = false;         ///< Its speaker open: AFMUTE off, the volume
+    bool txDv = false;            ///< The key-up took the DV path
+    volatile uint8_t paSteps = 4; ///< setPa()'s writes per edge
+    volatile uint16_t paRampUs = 600;     ///< setPa()'s edge length, us
+    volatile uint32_t paEdgeCount = 0;    ///< setPa()'s edges
+    volatile bool paOn = true;            ///< setPa()'s last state
     uint16_t dvScaleQ8 = DV_SCALE_M17_Q8; ///< DV deviation scale, Q8
     Band active = Band::A;                ///< The receiver the rtx drives
     Fan fan;                              ///< The cooling fan's rule

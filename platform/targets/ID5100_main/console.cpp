@@ -308,6 +308,10 @@ void txDiag()
     snprintf(out, sizeof(out), "tx reg6=%u reg7=%u%s\r\n", a.reg6, a.reg7,
              Radio::instance().transmittingDv() ? " dv" : "");
     puts5(out);
+    static const char *const levels[] = { "High", "Mid", "Low" };
+    snprintf(out, sizeof(out), "tx apc level %u (%s)\r\n", a.level,
+             levels[(a.level < 3) ? a.level : 2]);
+    puts5(out);
 
     // The last digital key-up: the mode's outer deviation, the DSP level
     // set (clamped to the mode's DAC headroom), what it gives with reg 6
@@ -509,6 +513,16 @@ void status()
     fsk_status(out, sizeof(out));
     puts5(out);
 #endif
+
+    // The TX power set, and the level it keys at (the digital modes and a
+    // data carrier key at Low whatever it is, Radio::key())
+    static const char *const levels[] = { "High", "Mid", "Low" };
+    const uint32_t mw = Radio::instance().txPower();
+    const unsigned level = Radio::txPowerLevel(mw);
+    std::snprintf(out, sizeof(out), "txpwr %lu %s\r\n",
+                  static_cast<unsigned long>(mw),
+                  levels[(level < 3) ? level : 2]);
+    puts5(out);
 }
 
 /** CRC-32 (ISO-HDLC, as zlib), reflected, one byte at a time. */
