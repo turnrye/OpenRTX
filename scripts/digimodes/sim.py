@@ -42,16 +42,23 @@ class SimClock:
 
 @dataclass
 class SimUnit:
-    """The made-up truth a dry run should recover."""
+    """The made-up truth a dry run should recover. The defaults follow the
+    first bench run (2026-12-18, unit 82F06804, 2 m): REFC about +7.6 Hz per
+    count (positive), the carrier rising 100-150 Hz over a key-up's first
+    second, DA0 about 2 Hz per count decaying in 0.1-0.3 s; the DSP's gain
+    and the DV path's coupling are guesses (the first run measured neither)."""
     unit: str = "5EED5EED"
-    k_hz: dict = field(default_factory=lambda: {"a": -4.87, "b": -13.2})  # per REFC count
-    centre: dict = field(default_factory=lambda: {"a": 117, "b": 127})    # stock trims
+    k_hz: dict = field(default_factory=lambda: {"a": 7.65, "b": -13.2})  # per REFC count
+    centre: dict = field(default_factory=lambda: {"a": 117, "b": 127})   # stock trims
     refc_settle_s: float = 0.002
-    da_hz: float = 0.031          # per DA0 count
-    da_tau_s: float = 0.40
-    dsp_hz: float = 0.0612        # per TX DAC count
-    dsp_tau_s: float = 0.90       # the DV path's coupling
+    da_hz: float = 2.2            # per DA0 count
+    da_tau_s: float = 0.20
+    dsp_hz: float = 0.148         # per TX DAC count
+    dsp_tau_s: float = 0.02       # the DV path's coupling (a 8 Hz corner)
     hackrf_err_hz: float = 183.0  # the HackRF's own offset at the carrier
+    warmup_hz: float = 140.0      # the carrier's rise over a key-up
+    warmup_tau_s: float = 0.35
+    key_latency_s: float = 0.08   # the reply to the carrier
     snr_db: float = 45.0
     dsp: bool = True              # the id5100-dsp firmware with its FSK feature
 
@@ -113,7 +120,8 @@ class SimConsole:
 
     def _key(self, hz, until):
         self.key_band = "a" if hz < 400000000 else "b"
-        self.events.append((self.clock.now(), "key", hz))
+        # The carrier comes up after the reply: the PLL's lock
+        self.events.append((self.clock.now() + self.u.key_latency_s, "key", hz))
         self.keyed_until = until
 
     def _centre(self, b):
@@ -262,22 +270,29 @@ class SimHackrf:
         t = self.t0 + np.arange(n) / fs
         b = "a" if self.signal_hz < 400000000 else "b"
         keyed = np.zeros(n, dtype=bool)
+        warm = np.zeros(n)
         on = None
+        spans = []
         for et, w, v in self.c.events:
             if w == "key":
                 on = et
             elif w == "unkey" and on is not None:
-                keyed[(t >= on) & (t < et)] = True
+                spans.append((on, et))
                 on = None
         if on is not None:
-            keyed[t >= on] = True
+            spans.append((on, t[-1] + 1))
+        for a, e in spans:
+            sel = (t >= a) & (t < e)
+            keyed[sel] = True
+            # The TCXO / PA warming up: the carrier rises while keyed
+            warm[sel] = u.warmup_hz * (1 - np.exp(-(t[sel] - a) / u.warmup_tau_s))
         refc = self._levels(t, "trim")
         refc[refc == 0] = u.centre[b]
         f = u.k_hz[b] * (refc - u.centre[b])
         f = self._filter(f, fs, u.refc_settle_s, high=False)
         f += self._filter(u.da_hz * self._levels(t, "da"), fs, u.da_tau_s, high=True)
         f += self._filter(u.dsp_hz * self._levels(t, "dsp"), fs, u.dsp_tau_s, high=True)
-        f += u.hackrf_err_hz
+        f += u.hackrf_err_hz + warm
         ph = 2 * np.pi * np.cumsum(f) / fs
         x = keyed * 0.5 * np.exp(1j * ph)
         sigma = 0.5 * 10 ** (-u.snr_db / 20) * np.sqrt(fs / 2 / 1000) / np.sqrt(2)
