@@ -130,7 +130,10 @@ static uint16_t dCrc;       // CRC of the whole bytes, as FS_CRC
 static uint8_t dMaxSym;     // highest symbol value loaded
 static uint32_t dPeriodNs;  // symbol period
 static uint32_t dRampNs;    // transition
-static int32_t dLevels[DSPFSK_MAX_LEVELS]; // mHz from the carrier
+static int32_t dLevels[DSPFSK_MAX_LEVELS2]; // mHz from the carrier
+static uint8_t dWidth = 4; // symbol bits: 4 (two a byte) or 8 (feature 2)
+static uint8_t dFeature;   // the DSP's FSK feature level at the load
+static uint32_t dDspMaxMs; // the ceiling the DSP was given
 static uint8_t dNLevels;
 static uint16_t dRepeat;
 static int32_t dRefc;      // REFC counts from the centre while keyed
@@ -952,11 +955,12 @@ int fsk_dspInfo(char *out, size_t n)
 }
 
 int fsk_dload(const char *mode, uint32_t periodNs, uint32_t rampNs,
-              uint32_t count, uint32_t tauMs)
+              uint32_t count, uint32_t tauMs, uint32_t bits)
 {
     if (state != State::IDLE)
         return -EBUSY;
-    if ((count == 0) || (tauMs > UINT16_MAX) || (rampNs > periodNs))
+    if ((count == 0) || (tauMs > UINT16_MAX) || (rampNs > periodNs)
+        || ((bits != 4) && (bits != 8)))
         return -EINVAL;
 
     struct dspFskState st;
@@ -967,13 +971,18 @@ int fsk_dload(const char *mode, uint32_t periodNs, uint32_t rampNs,
         return ret;
     if (count > st.capacity)
         return -ENOSPC;
+    // 8-bit symbols (65 tones and more) need the DSP's feature 2
+    if ((bits == 8) && (st.feature < DSPFSK_FEATURE_WIDE))
+        return -EPROTO;
 
-    // The DSP's ceiling, a little past the main's own
-    const uint32_t maxMs = maxKeyMs + 1000;
+    // The DSP's ceiling, a little past the main's own: past 65.5 s only
+    // with feature 2 (its high half)
+    uint32_t maxMs = maxKeyMs + 1000;
+    if ((maxMs > UINT16_MAX) && (st.feature < DSPFSK_FEATURE_WIDE))
+        maxMs = UINT16_MAX;
     dReady = false;
-    ret = dspFsk_txSetup(periodNs, rampNs, static_cast<uint16_t>(tauMs),
-                         (maxMs > UINT16_MAX) ? UINT16_MAX :
-                                                static_cast<uint16_t>(maxMs));
+    ret = dspFsk_txSetup(periodNs, rampNs, static_cast<uint16_t>(tauMs), maxMs,
+                         st.feature >= DSPFSK_FEATURE_WIDE);
     if (ret < 0) {
         dspFsk_release();
         return ret;
@@ -989,8 +998,42 @@ int fsk_dload(const char *mode, uint32_t periodNs, uint32_t rampNs,
     dMaxSym = 0;
     dPeriodNs = periodNs;
     dRampNs = rampNs;
+    dWidth = static_cast<uint8_t>(bits);
+    dFeature = st.feature;
+    dDspMaxMs = maxMs;
     dReady = true;
     return 0;
+}
+
+/** 8-bit symbols: two hex digits each (0-127), straight to the DSP. */
+static int dsym8(const char *hex, size_t len)
+{
+    if ((len % 2) != 0)
+        return -EINVAL;
+    const size_t n = len / 2;
+    if ((dLoaded + n) > dCount)
+        return -ENOSPC;
+
+    uint8_t syms[DSPFSK_LOAD8_MAX];
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        const int v = (hexDigit(hex[2 * i]) << 4) | hexDigit(hex[2 * i + 1]);
+        if (v >= DSPFSK_MAX_LEVELS2)
+            return -EINVAL;
+        syms[k++] = static_cast<uint8_t>(v);
+        if (v > dMaxSym)
+            dMaxSym = static_cast<uint8_t>(v);
+        dCrc = dspFsk_crcByte(dCrc, static_cast<uint8_t>(v));
+        if ((k == sizeof(syms)) || (i + 1 == n)) {
+            const int ret = dspFsk_load8(dLoaded, syms,
+                                         static_cast<uint16_t>(k));
+            if (ret < 0)
+                return ret;
+            dLoaded = static_cast<uint16_t>(dLoaded + k);
+            k = 0;
+        }
+    }
+    return dLoaded;
 }
 
 int fsk_dsym(const char *hex)
@@ -1007,6 +1050,8 @@ int fsk_dsym(const char *hex)
         if (hexDigit(hex[i]) < 0)
             return -EINVAL;
     }
+    if (dWidth == 8)
+        return dsym8(hex, len);
     if ((dLoaded + len) > dCount)
         return -ENOSPC;
 
@@ -1065,7 +1110,7 @@ int fsk_dsum(char *out, size_t n)
         return -ENODATA;
 
     uint16_t crc;
-    int ret = dFlush(&crc);
+    int ret = (dWidth == 8) ? (crc = dCrc, 0) : dFlush(&crc);
     struct dspFskState st;
     if (ret == 0)
         ret = dspFsk_info(&st, DSP_INFO_MS);
@@ -1077,20 +1122,23 @@ int fsk_dsum(char *out, size_t n)
     return ((st.loaded == dLoaded) && (st.crc == crc)) ? 0 : -EIO;
 }
 
-int fsk_dlev(const int32_t *mhz, size_t count)
+int fsk_dlev(const int32_t *mhz, size_t count, size_t first)
 {
     if (state != State::IDLE)
         return -EBUSY;
-    if ((count == 0) || (count > DSPFSK_MAX_LEVELS))
+    // From level 0 (the count starts again), or on from the last one: the
+    // table is filled a console line at a time
+    if ((count == 0) || ((first + count) > DSPFSK_MAX_LEVELS2)
+        || ((first != 0) && (first != dNLevels)))
         return -EINVAL;
 
     for (size_t i = 0; i < count; i++) {
         if ((mhz[i] < -MAX_OFFSET_HZ * 1000) || (mhz[i] > MAX_OFFSET_HZ * 1000))
             return -EINVAL;
-        dLevels[i] = mhz[i];
+        dLevels[first + i] = mhz[i];
     }
-    dNLevels = static_cast<uint8_t>(count);
-    return 0;
+    dNLevels = static_cast<uint8_t>(first + count);
+    return dNLevels;
 }
 
 int fsk_dgo(uint32_t hz, int32_t refc, uint32_t delayMs, uint32_t repeat)
@@ -1105,6 +1153,8 @@ int fsk_dgo(uint32_t hz, int32_t refc, uint32_t delayMs, uint32_t repeat)
     if ((dNLevels == 0) || (dMaxSym >= dNLevels) || (repeat == 0)
         || (repeat > UINT16_MAX))
         return -EINVAL;
+    if ((dNLevels > DSPFSK_MAX_LEVELS) && (dFeature < DSPFSK_FEATURE_WIDE))
+        return -EPROTO;
 
     const Band band = bandOf(hz);
     const BandParams &bp = params[static_cast<unsigned>(band)];
@@ -1116,7 +1166,7 @@ int fsk_dgo(uint32_t hz, int32_t refc, uint32_t delayMs, uint32_t repeat)
 
     // Each level as a DAC value; the whole excursion inside the band, a
     // REFC count and a DAC count of rounding either side
-    int16_t dac[DSPFSK_MAX_LEVELS];
+    int16_t dac[DSPFSK_MAX_LEVELS2];
     int64_t lo = INT64_MAX;
     int64_t hi = INT64_MIN;
     for (uint8_t i = 0; i < dNLevels; i++) {
@@ -1142,11 +1192,11 @@ int fsk_dgo(uint32_t hz, int32_t refc, uint32_t delayMs, uint32_t repeat)
                          + (2 * static_cast<uint64_t>(dRampNs)))
                       / 1000;
     const uint64_t ms = (us + 999) / 1000;
-    if ((delayMs + ms + SETTLE_MS) > maxKeyMs)
+    if (((delayMs + ms + SETTLE_MS) > maxKeyMs) || ((delayMs + ms) > dDspMaxMs))
         return -E2BIG;
 
     uint16_t crc;
-    ret = dFlush(&crc);
+    ret = (dWidth == 8) ? 0 : dFlush(&crc);
     if (ret == 0)
         ret = dspFsk_levels(dac, dNLevels);
     if (ret < 0)

@@ -2380,6 +2380,8 @@ const char *fskError(int err)
             return "nocal";
         case EIO:
             return "link";
+        case EPROTO:
+            return "dspold";
         default:
             return "inval";
     }
@@ -2412,10 +2414,10 @@ const char FSK_HELP[] =
     "fsk rx a|b                  stream the band's discriminator\r\n"
     "fsk id                      this unit's id (its factory cal's CRC)\r\n"
     "fsk dsp                     the DSP's FSK state\r\n"
-    "fsk dload <mode> <period ns> <ramp ns> <n> [tau ms]  a DSP table\r\n"
+    "fsk dload <mode> <period ns> <ramp ns> <n> [tau ms] [4|8 bits]\r\n"
     "fsk dsym <S...>             append symbols (one hex digit each)\r\n"
     "fsk dsum                    check the DSP's table\r\n"
-    "fsk dlev <mHz> ...          each symbol value's offset (<= 16)\r\n"
+    "fsk dlev [@first] <mHz> ... each symbol value's offset (<= 128)\r\n"
     "fsk dgo <hz> <refc> [delay ms] [repeat]  key at Low (DV path), play\r\n"
     "fsk drx a|b [decim]         the DSP's narrow discriminator stream\r\n"
     "fsk drel                    give the DSP back to M17 or idle\r\n"
@@ -2539,9 +2541,11 @@ void fskCmd(char *args)
     } else if ((std::strcmp(cmd, "dload") == 0) && w[1] && w[2] && w[3]
                && w[4]) {
         const uint32_t tau = w[5] ? std::strtoul(w[5], nullptr, 10) : 0;
-        fskReply("dload", fsk_dload(w[1], std::strtoul(w[2], nullptr, 10),
-                                    std::strtoul(w[3], nullptr, 10),
-                                    std::strtoul(w[4], nullptr, 10), tau));
+        const uint32_t bits = w[6] ? std::strtoul(w[6], nullptr, 10) : 4;
+        fskReply("dload",
+                 fsk_dload(w[1], std::strtoul(w[2], nullptr, 10),
+                           std::strtoul(w[3], nullptr, 10),
+                           std::strtoul(w[4], nullptr, 10), tau, bits));
     } else if ((std::strcmp(cmd, "dsym") == 0) && w[1]) {
         const int ret = fsk_dsym(w[1]);
         char detail[16];
@@ -2558,11 +2562,21 @@ void fskCmd(char *args)
             fskReply("dsum", ret, detail);
         }
     } else if ((std::strcmp(cmd, "dlev") == 0) && w[1]) {
-        // Up to 16 values: the rest of the line, not the 7 words above
-        int32_t mhz[DSPFSK_MAX_LEVELS];
+        // The values: the rest of the line, not the 7 words above. "@N"
+        // first continues the table from level N (the last line's end):
+        // 65 levels take several console lines
+        int32_t mhz[DSPFSK_MAX_LEVELS2];
         size_t n = 0;
+        size_t first = 0;
         bool bad = false;
-        for (int i = 1; (i < 7) && w[i]; i++) {
+        int i0 = 1;
+        if (w[1][0] == '@') {
+            char *end = nullptr;
+            first = std::strtoul(&w[1][1], &end, 10);
+            bad |= (end == &w[1][1]) || (*end != '\0');
+            i0 = 2;
+        }
+        for (int i = i0; (i < 7) && w[i]; i++) {
             char *end = nullptr;
             mhz[n++] = static_cast<int32_t>(std::strtol(w[i], &end, 10));
             bad |= (end == w[i]) || (*end != '\0');
@@ -2570,16 +2584,17 @@ void fskCmd(char *args)
         for (char *t = strtok_r(nullptr, " ", &save); t;
              t = strtok_r(nullptr, " ", &save)) {
             char *end = nullptr;
-            if (n == DSPFSK_MAX_LEVELS) {
+            if (n == DSPFSK_MAX_LEVELS2) {
                 bad = true;
                 break;
             }
             mhz[n++] = static_cast<int32_t>(std::strtol(t, &end, 10));
             bad |= (end == t) || (*end != '\0');
         }
+        const int ret = bad ? -EINVAL : fsk_dlev(mhz, n, first);
         char detail[16];
-        std::snprintf(detail, sizeof(detail), " %u", static_cast<unsigned>(n));
-        fskReply("dlev", bad ? -EINVAL : fsk_dlev(mhz, n), detail);
+        std::snprintf(detail, sizeof(detail), " %d", ret);
+        fskReply("dlev", ret, detail);
     } else if ((std::strcmp(cmd, "dgo") == 0) && w[1] && w[2]) {
         const uint32_t delay = w[3] ? std::strtoul(w[3], nullptr, 10) : 0;
         const uint32_t rep = w[4] ? std::strtoul(w[4], nullptr, 10) : 1;
