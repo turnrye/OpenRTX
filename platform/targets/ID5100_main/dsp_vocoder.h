@@ -29,6 +29,14 @@ extern "C" {
 extern const struct vocoder_ops dsp_vocoder_ambe;
 
 /**
+ * P25's vocoder on the DSP: IMBE 4400, imbe_embedded at the pin of the P25
+ * line's imbe_ops, with the same 11-byte frames (the 88-bit prioritised
+ * info stream), both directions, on any unit. init() fails with -ENODEV
+ * without the id5100-dsp firmware and -ENOTSUP before its vocoder.
+ */
+extern const struct vocoder_ops dsp_vocoder_imbe;
+
+/**
  * Ask for the vocoder's status (OP_VOC_STATUS).
  *
  * @param vst: VST_LEN bytes, filled in.
@@ -51,8 +59,9 @@ int dspVoc_config(uint8_t codec, uint8_t flags, uint8_t *vst);
  * Encode 20 ms: two OP_VOC_ENC halves, one OP_VOC_BITS back.
  *
  * @param pcm: 160 samples at 8 kHz.
- * @param frame: room for 9 bytes.
- * @param len: set to the frame's length (9, or 6 with VOC_CF_RAW).
+ * @param frame: room for 11 bytes.
+ * @param len: set to the frame's length (AMBE 9, or 6 with VOC_CF_RAW;
+ * IMBE 11).
  * @return 0, or as dspVoc_config().
  */
 int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len);
@@ -61,7 +70,7 @@ int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len);
  * Decode 20 ms: one OP_VOC_DEC, two OP_VOC_PCM halves back.
  *
  * @param frame: the frame.
- * @param len: its length, 9 (6 with VOC_CF_RAW).
+ * @param len: its length, AMBE 9 (6 with VOC_CF_RAW), IMBE 11.
  * @param pcm: 160 samples at 8 kHz, filled in.
  * @return 0, or as dspVoc_config().
  */
