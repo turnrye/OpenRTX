@@ -1357,6 +1357,13 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   vle32(&v[VST_DEC_CYCLES]), vle32(&v[VST_DEC_MAX]),
                   vle16(&v[VST_ORDER]));
     puts5(out);
+}
+
+/** The main's own counters of the DSP vocoder, its routes and the voice
+ * of the modes: they print whether or not the DSP answers. */
+static void dspVocLocal()
+{
+    char out[160];
     struct dspVocDiag d;
     dspVoc_diag(&d);
     std::snprintf(out, sizeof(out),
@@ -1644,6 +1651,7 @@ static void dspVocCmd(const char *args)
         ret = dspVoc_status(vst);
         dspVocStatus(ret, vst);
         dspVocNow();
+        dspVocLocal();
     } else if (std::strncmp(args, "spk ", 4) == 0) {
         // Tests: the speaker switched as for the vocoder's routed speech
         dspHost_vocSpeaker(args[4] == '1', dspHost_rxBand());
