@@ -714,6 +714,15 @@ linux_mod17_def = linux_def + {'CONFIG_SCREEN_WIDTH': '128', 'CONFIG_SCREEN_HEIG
                                'CONFIG_KBD_HAS_ARROWS': ''}
 
 #
+# ID-5100 head emulator: 320x128 monochrome, two tuners side by side, GPS,
+# RTC and the HM-207's keypad, 0-9 keys without LEFT/RIGHT, as the head draws
+# its screens.
+#
+linux_id5100_def = linux_def + {'CONFIG_SCREEN_WIDTH': '320', 'CONFIG_SCREEN_HEIGHT': '128', 'CONFIG_PIX_FMT_BW': '',
+                                'CONFIG_UI_TUNERS': '2',
+                                'CONFIG_GPS': '', 'CONFIG_RTC': '', 'CONFIG_KBD_HAS_NUMERIC': ''}
+
+#
 # RT-950 Pro emulator: 240x320 portrait colour, GPS, RTC, arrows, 0-9 keys and
 # three tuners. It draws in bands of 8 rows as the radio does: 3840 bytes of
 # RAM instead of the 150 KB of a framebuffer.
@@ -1226,6 +1235,8 @@ linux_mod17_c_args   = linux_c_args
 linux_mod17_cpp_args = linux_cpp_args
 linux_rt950pro_c_args   = linux_c_args
 linux_rt950pro_cpp_args = linux_cpp_args
+linux_id5100_c_args     = linux_c_args
+linux_id5100_cpp_args   = linux_cpp_args
 linux_touch_c_args   = linux_c_args
 linux_touch_cpp_args = linux_cpp_args
 
@@ -1266,6 +1277,16 @@ foreach k, v : linux_mod17_def
   else
     linux_mod17_c_args   += '-D@0@=@1@'.format(k, v)
     linux_mod17_cpp_args += '-D@0@=@1@'.format(k, v)
+  endif
+endforeach
+
+foreach k, v : linux_id5100_def
+  if v == ''
+    linux_id5100_c_args   += '-D@0@'.format(k)
+    linux_id5100_cpp_args += '-D@0@'.format(k)
+  else
+    linux_id5100_c_args   += '-D@0@=@1@'.format(k, v)
+    linux_id5100_cpp_args += '-D@0@=@1@'.format(k, v)
   endif
 endforeach
 
@@ -1430,6 +1451,15 @@ linux_mod17_opts = {
     'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
+    'link_args'          : linux_l_args
+}
+
+linux_id5100_opts = {
+    'sources'            : linux_default_src,
+    'include_directories': linux_inc,
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
+    'c_args'             : linux_id5100_c_args,
+    'cpp_args'           : linux_id5100_cpp_args,
     'link_args'          : linux_l_args
 }
 
@@ -1600,6 +1630,12 @@ targets = [
   {
     'name'     : 'linux_mod17',
     'opts'     : linux_mod17_opts,
+    'flashable': false,
+    'cpu'      : 'linux'
+  },
+  {
+    'name'     : 'linux_id5100',
+    'opts'     : linux_id5100_opts,
     'flashable': false,
     'cpu'      : 'linux'
   },
