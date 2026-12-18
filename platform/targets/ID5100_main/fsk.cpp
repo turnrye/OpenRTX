@@ -952,6 +952,11 @@ int fsk_dspInfo(char *out, size_t n)
                   static_cast<unsigned long>(st.played), st.nlevels, st.rxRate,
                   st.rxDrops, st.clamps, st.underruns,
                   dspHost_borrowed() ? " held" : "");
+    // A line cut short still ends as every console line does
+    if ((n >= 3) && (std::strlen(out) == (n - 1))) {
+        out[n - 3] = '\r';
+        out[n - 2] = '\n';
+    }
     return 0;
 }
 

@@ -2603,7 +2603,7 @@ void fskCmd(char *args)
     for (int i = 1; i < 7; i++)
         w[i] = strtok_r(nullptr, " ", &save);
 
-    char out[112];
+    char out[192];
     auto num = [](const char *t) { return std::strtol(t, nullptr, 0); };
     auto band = [](const char *t) -> int {
         if ((t == nullptr) || (t[1] != '\0'))
