@@ -1,0 +1,53 @@
+# Renesas H8S/20103 group (Icom ID-5100 SUB CPU, IC303): H8S/2000 core in
+# advanced mode, big endian, freestanding (GCC and libgcc, no C library).
+# GCC 14.2 and binutils 2.43.1 for h8300-elf; its bin directory must be in
+# PATH. Builds the SUB firmware only (openrtx_id5100_sub).
+
+[binaries]
+c       = 'h8300-elf-gcc'
+cpp     = 'h8300-elf-g++'
+ld      = 'h8300-elf-ld'
+ar      = 'h8300-elf-ar'
+as      = 'h8300-elf-as'
+size    = 'h8300-elf-size'
+objdump = 'h8300-elf-objdump'
+objcopy = 'h8300-elf-objcopy'
+readelf = 'h8300-elf-readelf'
+strip   = 'h8300-elf-strip'
+
+[built-in options]
+c_args      = [
+               '-ms',                       # H8S/2000, advanced mode
+               '-Os',
+               '-g',
+               '-ffreestanding',
+               '-fno-builtin',
+               '-ffunction-sections',
+               '-fdata-sections',
+               '-Wall',
+               '-Werror=return-type'
+              ]
+
+cpp_args    = [
+               '-ms',
+               '-Os',
+               '-ffreestanding',
+               '-fno-exceptions',
+               '-fno-rtti',
+               '-std=c++14'
+              ]
+
+c_link_args = [
+               '-ms',
+               '-nostdlib',
+               '-nostartfiles',
+               '-Wl,--gc-sections'
+              ]
+
+cpp_link_args = c_link_args
+
+[host_machine]
+system = 'none'
+cpu_family = 'h8300'
+cpu = 'h8s2010x'
+endian = 'big'

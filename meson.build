@@ -6,6 +6,79 @@ project('OpenRTX', ['c', 'cpp'],
   default_options : ['warning_level=3', 'b_staticpic=false'])
 
 ##
+## Icom ID-5100 SUB CPU (Renesas H8S/20103 group), cross_h8s.txt: a build of
+## its own. The SUB is core/peer's RF processor (ROLE_RF): plain C, no RTOS,
+## no C library, only the pruned schema of core/peer. Nothing else in this
+## file builds for this CPU.
+##
+if host_machine.cpu_family() == 'h8300'
+  h8s_git = get_option('test_version')
+  if h8s_git == ''
+    h8s_git = run_command('git', 'describe', '--tags', '--dirty', '--always',
+                          check : false).stdout().strip()
+  endif
+
+  h8s_nanopb = subproject('nanopb')
+  h8s_def = ['-DGIT_VERSION="' + h8s_git + '"']
+  foreach k, v : h8s_nanopb.get_variable('nanopb_def')
+    h8s_def += '-D@0@'.format(k)
+  endforeach
+
+  id5100_sub_src = ['platform/mcu/H8S2010x/startup.S',
+                    'platform/mcu/H8S2010x/vectors.c',
+                    'platform/mcu/H8S2010x/h8s_drivers.c',
+                    'platform/mcu/H8S2010x/libc_mini.c',
+                    'platform/targets/ID5100_sub/main.c',
+                    'platform/targets/ID5100_sub/board.c',
+                    'platform/targets/ID5100_sub/signature.c',
+                    'platform/targets/ID5100_sub/sub_rf.c',
+                    'platform/targets/ID5100_sub/sub_line.c',
+                    'platform/drivers/baseband/MB15A02.c',
+                    'openrtx/src/core/peer/rf_node.c',
+                    'openrtx/src/core/peer/sub_peer.pb.c',
+                    'openrtx/src/core/rtxlink/frame_codec.c',
+                    'openrtx/src/core/crc.c']
+  id5100_sub_src += h8s_nanopb.get_variable('nanopb_src')
+  id5100_sub_inc = include_directories('platform/mcu/H8S2010x/libc',
+                                       'platform/mcu/H8S2010x',
+                                       'platform/targets/ID5100_sub',
+                                       'platform/drivers/baseband',
+                                       'openrtx/include',
+                                       'openrtx/src/core/peer')
+  id5100_sub_ld = meson.current_source_dir() / 'platform/targets/ID5100_sub/linker_script.ld'
+
+  id5100_sub = executable('openrtx_id5100_sub',
+                          sources             : id5100_sub_src,
+                          include_directories : [id5100_sub_inc,
+                                                 h8s_nanopb.get_variable('nanopb_inc')],
+                          c_args              : h8s_def + ['-std=gnu99'],
+                          link_args           : ['-T' + id5100_sub_ld,
+                                                 '-Wl,-Map=openrtx_id5100_sub.map',
+                                                 '-lgcc'],
+                          link_depends        : id5100_sub_ld)
+
+  # The application area as it is flashed, 0x4000-0x17FFF
+  h8s_objcopy = find_program('h8300-elf-objcopy')
+  h8s_objdump = find_program('h8300-elf-objdump')
+  id5100_sub_image = find_program('scripts/id5100_sub_image.py')
+  id5100_sub_bin = custom_target('openrtx_id5100_sub_bin',
+                                 output           : 'openrtx_id5100_sub.bin',
+                                 input            : id5100_sub,
+                                 command          : [id5100_sub_image, 'make',
+                                                     '@INPUT@', '@OUTPUT@',
+                                                     h8s_objcopy],
+                                 build_by_default : true)
+
+  # Placement: vectors at 0x4000, the marker and vector address at the top,
+  # the DTC's RAM, nothing in the boot block
+  test('ID-5100 SUB image', id5100_sub_image,
+       args    : ['check', id5100_sub.full_path(), id5100_sub_bin.full_path(),
+                  h8s_objdump.full_path()],
+       depends : [id5100_sub, id5100_sub_bin])
+  subdir_done()
+endif
+
+##
 ## Optional defines, common to all souces (e.g. to enable debugging)
 ##
 
