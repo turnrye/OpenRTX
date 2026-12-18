@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at e6ce0c2,
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at a7b55fa,
  * branch dsp-next-6, protocol 0.8), the other end of the link: update it from
  * there, never by hand.
  */
@@ -138,14 +138,17 @@
 #define NAK_NOT_READY 4 /**< e.g. no SC-1445 clock */
 
 /* OP_STATUS payload offsets. */
-#define ST_PROTO 0         /**< major, minor */
-#define ST_MODE 2          /**< mode */
-#define ST_FLAGS 3         /**< STF_* */
-#define ST_I2S2_HZ 4       /**< le16 measured SC-1445 frame rate */
-#define ST_MCBSP_FRAMES 6  /**< le32 PCM3008 frames since boot */
-#define ST_I2S2_FRAMES 10  /**< le32 SC-1445 frames since boot */
-#define ST_RX_OVERRUNS 14  /**< le16 */
-#define ST_TX_UNDERRUNS 16 /**< le16 */
+#define ST_PROTO 0        /**< major, minor */
+#define ST_MODE 2         /**< mode */
+#define ST_FLAGS 3        /**< STF_* */
+#define ST_I2S2_HZ 4      /**< le16 measured SC-1445 frame rate */
+#define ST_MCBSP_FRAMES 6 /**< le32 PCM3008 frames since boot */
+#define ST_I2S2_FRAMES 10 /**< le32 SC-1445 frames since boot */
+#define ST_RX_OVERRUNS \
+    14 /**< le16 input overruns (0.8: since the mode was last set or
+          restarted, self-test runs left out, at most 65535; before 0.8
+          since boot, wrapping) */
+#define ST_TX_UNDERRUNS 16 /**< le16 output underruns, the same basis */
 #define ST_LINK_ERRORS 18  /**< le16 bad frames received */
 #define ST_CAP_DROPS 20    /**< le16 capture frames not sent */
 #define ST_LEN_0_2 22      /**< status length before protocol 0.3 */
@@ -258,10 +261,12 @@
 
 #define ST_DIAG_SEC 166    /**< STS_DIAG, ST_DIAG_LEN (0.8) */
 #define ST_DIAG_LEN 12
-#define ST_DIAG_SPK_UNDER 168 /**< le16 speaker (PCM3008) underruns, boot */
-#define ST_DIAG_TX_UNDER 170  /**< le16 TX DAC (SC-1445) underruns, boot */
-#define ST_DIAG_DISC_OVER 172 /**< le16 discriminator input overruns, boot */
-#define ST_DIAG_I2S_OVER 174  /**< le16 SC-1445 input overruns, boot */
+#define ST_DIAG_SPK_UNDER 168 /**< le16 speaker (PCM3008) underruns */
+#define ST_DIAG_TX_UNDER 170  /**< le16 TX DAC (SC-1445) underruns */
+#define ST_DIAG_DISC_OVER 172 /**< le16 discriminator input overruns */
+#define ST_DIAG_I2S_OVER \
+    174                       /**< le16 SC-1445 input overruns; these four
+                                   on ST_RX_OVERRUNS' basis, which sum them */
 #define ST_DIAG_LINK_HIGH 176 /**< le16 most bytes queued for the MAIN */
 #define ST_DIAG_LINK_WAIT \
     178 /**< le16 longest the MAIN left queued frames untaken, PCM3008
