@@ -1622,13 +1622,18 @@ void dspCmd(char *args)
         && ((args[4] == 'a') || (args[4] == 'b'))) {
         /* dsp cap a|b [n]: n raw discriminator samples at 24 kHz (default
          * 1200, at most 4096) from the id5100-dsp firmware, in hex, 16 per
-         * line; the DSP goes back to the mode it ran */
-        static int16_t buf[4096];
+         * line; the DSP goes back to the mode it ran. The samples take the
+         * heap while the command runs: 8 KB the RAM cannot spare otherwise */
         unsigned long n = 1200;
         if (args[5] == ' ')
             n = std::strtoul(args + 6, nullptr, 10);
         if ((n == 0) || (n > 4096))
             n = 1200;
+        int16_t *buf = static_cast<int16_t *>(std::malloc(n * sizeof(int16_t)));
+        if (buf == nullptr) {
+            puts5("dsp cap no memory\r\n");
+            return;
+        }
         const uint8_t src = (args[4] == 'a') ? CAP_SRC_DISC_A : CAP_SRC_DISC_B;
         const int got = dspHost_capture(src, buf, static_cast<uint16_t>(n));
         char out[96];
@@ -1642,6 +1647,7 @@ void dspCmd(char *args)
             std::snprintf(out + k, sizeof(out) - k, "\r\n");
             puts5(out);
         }
+        std::free(buf);
         return;
     }
 
