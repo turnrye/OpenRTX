@@ -1332,6 +1332,20 @@ def digital_checks(console, gdb):
     check("main runs FM", modes & (1 << OPMODE_FM) != 0)
     check("CAT ZM reads FM", console.cmd("ZM;") in ("ZM00;", "ZM01;"))
     check("CAT ZM refuses TETRA, which no main runs", console.cmd("ZM06;") == "?;")
+    # The vocoder's speech that plays on the DSP by itself (P25, D-STAR)
+    # takes the selected band's speaker as M17's does: DASEL on, AF unmuted
+    console.cmd("dsp voc spk 1")
+    time.sleep(0.3)
+    on = af_state(console.cmd("dsp", 2.0))
+    console.cmd("dsp voc spk 0")
+    time.sleep(0.3)
+    off = af_state(console.cmd("dsp", 2.0))
+    note(f"af with the vocoder's speech on: {on}, off: {off}")
+    check("the vocoder's speech on the DSP switches its band's speaker on",
+          any(on.get(b, {}).get("dasel") == 1 and on[b].get("afmute") == 0
+              for b in ("A", "B")))
+    check("and off again when it ends",
+          all(off.get(b, {}).get("dasel") == 0 for b in ("A", "B")))
     auto = [console.cmd(c) for c in ("phy auto", "phy auto 0x10", "phy auto off")]
     note(f"main phy auto without a DSP: {auto}")
     check("phy auto refuses without a DSP, bad bits, and off when not on",
