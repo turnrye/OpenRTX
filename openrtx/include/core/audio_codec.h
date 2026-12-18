@@ -61,6 +61,19 @@ bool codec_startDecode(const pathId path, const uint8_t gain);
 void codec_stop(const pathId path);
 
 /**
+ * Let a Codec 2 provider on a coprocessor (vocoder_provider(VOCODER_CODEC2),
+ * a target's CONFIG_VOCODER_CODEC2) run the next sessions instead of the
+ * MCU's Codec 2 thread: each start tries it first and falls back to the
+ * MCU when its init() fails (no coprocessor firmware, no codec there).
+ * The MCU's Codec 2 state and thread are then never created. A mode that
+ * owns its audio (M17) turns this on while it runs; off by default, and a
+ * no-op on a target without a provider.
+ *
+ * @param on: true to prefer the provider.
+ */
+void codec_preferProvider(const bool on);
+
+/**
  * What the codec thread did since boot, for diagnostics.
  */
 struct codecDiag {
@@ -72,6 +85,9 @@ struct codecDiag {
     uint16_t memFails;    ///< Threads ended: no memory for Codec 2
     uint16_t exits;       ///< Threads ended on their own (path or stream)
     uint16_t stops;       ///< Threads stopped by a caller
+    uint16_t provStarts;  ///< Sessions run by the provider (preferProvider)
+    uint16_t provFails;   ///< Provider starts that failed: the MCU ran them
+    int16_t provErr;      ///< The last such failure's error
 };
 
 /**

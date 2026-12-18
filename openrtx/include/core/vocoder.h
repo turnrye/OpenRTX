@@ -147,6 +147,7 @@ enum vocoderCodec {
     VOCODER_IMBE = 0,       ///< IMBE 7200x4400, P25 Phase 1: 11-byte frames
     VOCODER_AMBE_DSTAR = 1, ///< AMBE 3600x2400, D-STAR: 9-byte frames
     VOCODER_AMBE2 = 2,      ///< AMBE+2 3600x2450, DMR: 9-byte frames
+    VOCODER_CODEC2 = 3,     ///< Codec 2 3200, M17: 8-byte frames
 };
 
 /**
@@ -155,7 +156,9 @@ enum vocoderCodec {
  * CONFIG_VOCODER_IMBE, CONFIG_VOCODER_AMBE_DSTAR and CONFIG_VOCODER_AMBE2;
  * a codec it does not name has none, and the modes using it then run
  * without voice: they still receive and send their calls' identities,
- * headers and data.
+ * headers and data. CONFIG_VOCODER_CODEC2 differs: M17's Codec 2 runs on
+ * the MCU by default (audio_codec.h), and a provider named there, on a
+ * coprocessor, takes over from it whenever its init() succeeds.
  *
  * @param codec: the codec.
  * @return its provider, or NULL if the radio has none.

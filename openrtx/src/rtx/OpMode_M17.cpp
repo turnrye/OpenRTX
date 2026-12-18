@@ -84,6 +84,9 @@ OpMode_M17::~OpMode_M17()
 void OpMode_M17::enable()
 {
     codec_init();
+    // Codec 2 on a coprocessor, where the target has one (the ID-5100's
+    // DSP): the MCU's own codec runs only when it cannot
+    codec_preferProvider(true);
     modulator.init();
     demodulator.init();
     locked = false;
@@ -115,6 +118,7 @@ void OpMode_M17::disable()
     platform_ledOff(RED);
     audioPath_release(rxAudioPath);
     audioPath_release(txAudioPath);
+    codec_preferProvider(false);
     codec_terminate();
     radio_disableRtx();
     modulator.terminate();
