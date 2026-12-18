@@ -392,6 +392,19 @@ bool rtx_monitorActive()
     return monitor;
 }
 
+void rtx_voiceDiag(struct rtxVoiceDiag *diag)
+{
+    memset(diag, 0, sizeof(*diag));
+#if defined(CONFIG_DSTAR) && defined(CONFIG_DSTAR_VOICE)
+    OpMode_DSTAR::VoiceStats v;
+    dstarMode.getVoiceStats(v);
+    diag->frames = v.frames;
+    diag->refused = v.refused;
+    memcpy(diag->corrected, v.corrected, sizeof(diag->corrected));
+    memcpy(diag->gated, v.gated, sizeof(diag->gated));
+#endif
+}
+
 #ifdef CONFIG_DUAL_RX
 // The rtx drives one receiver; the other one's own driver reports it
 rssi_t rtx_getRssiAlt()

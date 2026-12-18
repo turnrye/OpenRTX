@@ -452,6 +452,24 @@ void rtx_setMonitor(const bool on);
  */
 bool rtx_monitorActive();
 
+/**
+ * Counters of the voice a digital mode received, since boot, for bench
+ * diagnostics: what its decoder was given and how its voice gate took it.
+ */
+struct rtxVoiceDiag {
+    uint32_t frames;       ///< Voice frames received
+    uint32_t refused;      ///< Frames the full codec queue refused
+    uint32_t corrected[4]; ///< Frames by bits corrected: 0, 1, 2, 3 or more
+    uint32_t gated[3];     ///< Played, concealed, stopped
+};
+
+/**
+ * Get the voice counters of D-STAR, the one mode that keeps them.
+ *
+ * @param diag: filled in; zero without D-STAR voice.
+ */
+void rtx_voiceDiag(struct rtxVoiceDiag *diag);
+
 #ifdef __cplusplus
 }
 #endif

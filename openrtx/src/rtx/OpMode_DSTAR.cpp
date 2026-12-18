@@ -387,17 +387,22 @@ void OpMode_DSTAR::playVoice(const uint8_t *voiceField)
     const uint8_t *field = voiceField;
     uint8_t gain = voiceFrame.muted() ? 0 : 100;
 
-    switch (voiceGate.update(voiceFrame.bitErrors())) {
+    const uint8_t corrected = voiceFrame.bitErrors();
+    voiceStats.corrected[(corrected < 3) ? corrected : 3] += 1;
+    switch (voiceGate.update(corrected)) {
         case VoiceGate::Action::PLAY:
+            voiceStats.gated[0] += 1;
             break;
 
         case VoiceGate::Action::CONCEAL:
+            voiceStats.gated[1] += 1;
             VoiceFrame::packLost(lost.data());
             field = lost.data();
             gain = 100;
             break;
 
         case VoiceGate::Action::STOP:
+            voiceStats.gated[2] += 1;
             stopVoice();
             return;
     }

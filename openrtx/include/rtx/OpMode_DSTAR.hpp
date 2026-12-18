@@ -64,12 +64,15 @@ public:
      * each voice frame counts as one kind, by its pitch field and FEC.
      */
     struct VoiceStats {
-        uint32_t frames;  ///< Voice frames received, fast data excluded.
-        uint32_t speech;  ///< Frames of speech, played.
-        uint32_t silence; ///< Silence frames, played muted.
-        uint32_t tones;   ///< Tone frames, played muted.
-        uint32_t bad;     ///< Frames past correction, concealed.
-        uint32_t refused; ///< Frames the full codec queue refused.
+        uint32_t frames;       ///< Voice frames received, fast data excluded.
+        uint32_t speech;       ///< Frames of speech, played.
+        uint32_t silence;      ///< Silence frames, played muted.
+        uint32_t tones;        ///< Tone frames, played muted.
+        uint32_t bad;          ///< Frames past correction, concealed.
+        uint32_t refused;      ///< Frames the full codec queue refused.
+        uint32_t corrected[4]; ///< Frames by bits the FEC corrected: 0, 1,
+                               ///< 2, 3 or more (the voice gate's input).
+        uint32_t gated[3];     ///< Gate actions: played, concealed, stopped.
     };
 
     /**
