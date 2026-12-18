@@ -42,23 +42,30 @@ class SimClock:
 
 @dataclass
 class SimUnit:
-    """The made-up truth a dry run should recover. The defaults follow the
-    first bench run (2026-12-18, unit 82F06804, 2 m): REFC about +7.6 Hz per
-    count (positive), the carrier rising 100-150 Hz over a key-up's first
-    second, DA0 about 2 Hz per count decaying in 0.1-0.3 s; the DSP's gain
-    and the DV path's coupling are guesses (the first run measured neither)."""
+    """The truth a dry run should recover, after the bench (2026-12-18, unit
+    82F06804; id5100_fsk_cal.py --reanalyse of its captures):
+
+    - band A (2 m) REFC: 14.4 Hz/count static, 7 % at once and the rest
+      through tau 0.33 s (the VCON node on C1002 || C1006 2 uF via R780 10k);
+    - band B (70 cm) REFC: about 43 Hz/count at once (12 pF on X201's VCON,
+      C1018), then a slower part (here 30 Hz/count, tau 2 s: the bench's
+      key-ups could not pin it down);
+    - the carrier warming while keyed; DA0 8.4 Hz/count, tau 0.28 s; the
+      DSP's TX DAC -47 mHz/count through the DV path's 0.32 s coupling."""
     unit: str = "5EED5EED"
-    k_hz: dict = field(default_factory=lambda: {"a": 7.65, "b": -13.2})  # per REFC count
+    k_hz: dict = field(default_factory=lambda: {"a": 14.4, "b": 73.0})   # static, per count
+    refc_fast: dict = field(default_factory=lambda: {"a": 0.07, "b": 0.59})  # at once
+    refc_tau_s: dict = field(default_factory=lambda: {"a": 0.334, "b": 2.0})
     centre: dict = field(default_factory=lambda: {"a": 117, "b": 127})   # stock trims
-    refc_settle_s: float = 0.002
-    da_hz: float = 2.2            # per DA0 count
-    da_tau_s: float = 0.20
-    dsp_hz: float = 0.148         # per TX DAC count
-    dsp_tau_s: float = 0.02       # the DV path's coupling (a 8 Hz corner)
+    da_hz: float = 8.4            # per DA0 count
+    da_tau_s: float = 0.28
+    dsp_hz: float = -0.047        # per TX DAC count
+    dsp_tau_s: float = 0.32       # the DV path's coupling
     hackrf_err_hz: float = 183.0  # the HackRF's own offset at the carrier
-    warmup_hz: float = 140.0      # the carrier's rise over a key-up
-    warmup_tau_s: float = 0.35
+    warmup_hz: float = 40.0       # the carrier's rise over a key-up
+    warmup_tau_s: float = 0.8
     key_latency_s: float = 0.08   # the reply to the carrier
+    write_latency_s: float = 0.006  # a console command to its SUB write
     snr_db: float = 45.0
     dsp: bool = True              # the id5100-dsp firmware with its FSK feature
 
@@ -102,6 +109,10 @@ class SimConsole:
             return b""
         d, self.out = self.out[:n], self.out[n:]
         return d
+
+    @property
+    def in_waiting(self):
+        return len(self.out)
 
     def close(self):
         pass
@@ -161,7 +172,7 @@ class SimConsole:
         if c in ("trim", "da"):
             if self.keyed_until is None:
                 return "fsk ERR notcal"
-            self.events.append((t, c, int(w[2])))
+            self.events.append((t + self.u.write_latency_s, c, int(w[2])))
             return f"fsk {c} ok"
         if c == "stop":
             if self.keyed_until is not None:
@@ -288,8 +299,9 @@ class SimHackrf:
             warm[sel] = u.warmup_hz * (1 - np.exp(-(t[sel] - a) / u.warmup_tau_s))
         refc = self._levels(t, "trim")
         refc[refc == 0] = u.centre[b]
-        f = u.k_hz[b] * (refc - u.centre[b])
-        f = self._filter(f, fs, u.refc_settle_s, high=False)
+        cnt = refc - u.centre[b]
+        f = u.k_hz[b] * (u.refc_fast[b] * cnt
+                         + (1 - u.refc_fast[b]) * self._filter(cnt, fs, u.refc_tau_s[b], False))
         f += self._filter(u.da_hz * self._levels(t, "da"), fs, u.da_tau_s, high=True)
         f += self._filter(u.dsp_hz * self._levels(t, "dsp"), fs, u.dsp_tau_s, high=True)
         f += u.hackrf_err_hz + warm

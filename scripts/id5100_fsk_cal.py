@@ -210,28 +210,35 @@ def wide_trace(x, fs, start, t0, t1, centre_hz, bw_hz, rate):
 
 
 def decay_fit(seg, rate, n_tau=48):
-    """seg(t) = rest + A exp(-t / tau): the best tau on a log grid (1 ms to
-    20 s), rest and A by least squares for each. None when the best tau is
-    over three times the segment (no decay to speak of: DC-coupled)."""
+    """seg(t) = rest + A exp(-t / tau) [+ b t, the carrier's warm-up drift,
+    when the segment is long enough to tell it from the decay]: the best tau
+    on a log grid (1 ms to 20 s), the rest by least squares for each. None
+    when the best tau is over three times the segment (no decay to speak
+    of: DC-coupled)."""
     seg = np.asarray(seg, dtype=float)
     if len(seg) < 12:
         return None
     t = np.arange(len(seg)) / rate
-    best = None
-    for tau in np.logspace(-3, math.log10(20.0), n_tau):
-        B = np.column_stack([np.ones(len(t)), np.exp(-t / tau)])
-        sol, *_ = np.linalg.lstsq(B, seg, rcond=None)
-        r = float(np.sum((seg - B @ sol) ** 2))
-        if best is None or r < best[0]:
-            best = (r, float(sol[0]), float(sol[1]), float(tau))
-    # Refine around the best grid point
-    lo, hi = best[3] / 1.3, best[3] * 1.3
-    for tau in np.linspace(lo, hi, 25):
-        B = np.column_stack([np.ones(len(t)), np.exp(-t / tau)])
-        sol, *_ = np.linalg.lstsq(B, seg, rcond=None)
-        r = float(np.sum((seg - B @ sol) ** 2))
-        if r < best[0]:
-            best = (r, float(sol[0]), float(sol[1]), float(tau))
+
+    def best_for(grid, drift):
+        best = None
+        for tau in grid:
+            cols = [np.ones(len(t)), np.exp(-t / tau)] + ([t] if drift else [])
+            B = np.column_stack(cols)
+            sol, *_ = np.linalg.lstsq(B, seg, rcond=None)
+            r = float(np.sum((seg - B @ sol) ** 2))
+            if best is None or r < best[0]:
+                best = (r, float(sol[0]), float(sol[1]), float(tau))
+        return best
+
+    grid = np.logspace(-3, math.log10(20.0), n_tau)
+    best = best_for(grid, False)
+    best = min(best, best_for(np.linspace(best[3] / 1.3, best[3] * 1.3, 25), False))
+    if best[3] < 0.5 * t[-1]:
+        # Room for the drift term: the decay is over well inside the segment
+        bd = best_for(grid[grid < 0.5 * t[-1]], True)
+        bd = min(bd, best_for(np.linspace(bd[3] / 1.3, bd[3] * 1.3, 25), True))
+        best = bd
     _, rest, a, tau = best
     if tau > 3 * t[-1]:
         return None
@@ -306,152 +313,284 @@ def step_edges(t, tr, rate, deltas, approx=None, w_s=0.004, g_s=0.001, search_s=
 REFC_SEQ = ("c", "p", "m", "m", "p", "m", "p", "p", "m", "c")
 
 
-def run_refc(bench, centre, steps, dwell):
-    """One short key-up per step size: REFC_SEQ, so a drift while keyed
-    (the TCXO warming, the PLL settling) cancels out of the slope."""
+def console_rtt(radio, band, n=3):
+    """The console's round trip for a short command, s (median of n)."""
+    ts = []
+    for _ in range(n):
+        t0 = time.time()
+        radio.check(f"fsk par {band}", "fsk par")
+        ts.append(time.time() - t0)
+    return float(np.median(ts))
+
+
+def cal_set_safe(r, coarse=None, fine=None):
+    """Move a lever; None, or why the key-up is gone (the radio's ceiling,
+    PTT, a byte): the caller ends the key-up cleanly and reports it."""
+    try:
+        r.cal_set(coarse=coarse, fine=fine)
+        return None
+    except RuntimeError as e:
+        return str(e)
+
+
+def cal_unkey_safe(r):
+    """End a calibration carrier whatever state it is in."""
+    try:
+        return str(r.cal_unkey())
+    except (RuntimeError, TimeoutError) as e:
+        return f"unkey: {e}"
+
+
+def run_refc(bench, centre, steps, dwell, step_d=None, step_hold=1.3):
+    """One short key-up per step size d: REFC_SEQ (the drift cancels out of
+    a plain slope), then one step-response key-up: the centre 0.3 s, then
+    centre + step_d held `step_hold` s (the time constant). Each move is
+    stamped when sent and when answered: (t_send, name, value, t_reply).
+    A key-up that ends under it (the ceiling) ends the run cleanly, with
+    its cause in the result."""
     r, ck = bench.radio, bench.clock
-    keys = []
-    for d in steps:
+    keys, aborted = [], None
+    plan = [(d, REFC_SEQ, dwell) for d in steps]
+    if step_d:
+        plan.append((step_d, ("c", "p"), None))
+    for d, seq, dw in plan:
         if centre + d > 255 or centre - d < 0:
             continue
         r.cal_key(bench.freq)
         t_key = ck.now()
         bench.mark("key", d)
         marks = []
-        for name in REFC_SEQ:
+        for i, name in enumerate(seq):
             v = {"c": centre, "p": centre + d, "m": centre - d}[name]
+            t_send = ck.now()
             if marks and v != marks[-1][2]:
-                r.cal_set(coarse=v)
-            marks.append((ck.now(), name, v))
-            ck.sleep(dwell)
-        end = r.cal_unkey()
-        bench.mark("unkey", str(end))
+                err = cal_set_safe(r, coarse=v)
+                if err:
+                    aborted = (f"key-up d={d} ended {ck.now() - t_key:.2f} s in, before "
+                               f"value {i + 1} of {len(seq)}: {err}")
+                    break
+            marks.append((t_send, name, v, ck.now()))
+            if dw is None:
+                ck.sleep(0.3 if name == "c" else step_hold)
+            else:
+                ck.sleep(dw)
+        end = cal_unkey_safe(r)
+        bench.mark("unkey", end)
         if bench.keyed(t_key) > bench.max_key + 0.3:
             dm.log(f"key-up lasted {bench.keyed(t_key):.2f} s (> {bench.max_key})")
-        keys.append((d, marks, ck.now()))
-        ck.sleep(0.5)
-    return keys
+        if len(marks) >= 2:
+            keys.append((d, marks, ck.now()))
+        if aborted:
+            dm.log("REFC: " + aborted)
+            break
+        ck.sleep(0.6)
+    return {"keys": keys, "aborted": aborted}
 
 
-def analyse_refc(x, start, keys, centre, settle_s, key_skip_s=0.15, sub_s=0.1):
-    """Each plateau's frequency in sub-windows (past `settle_s` after a move
-    and `key_skip_s` after the carrier came on), then one least-squares fit:
-    a drift line per key-up, and the slope above and below the centre for
-    all of them (either sign). Works on any order of marks (the first
-    version's centre, +d, -d too)."""
+def _mark(m):
+    """(write-time reference, name, value): the send time when stamped (v3
+    runs), else the reply time (v2 runs)."""
+    return (m[0], m[1], m[2])
+
+
+def lp_response(t, switches, tau):
+    """A first-order low-pass's output at times t for a piecewise-constant
+    input stepping by d at each (time, d) of `switches`, from rest."""
+    y = np.zeros(len(t))
+    for ts, dv in switches:
+        dt = t - ts
+        on = dt > 0
+        y[on] += dv * (1.0 - np.exp(-dt[on] / tau)) if tau > 0 else dv
+    return y
+
+
+def step_input(t, switches):
+    y = np.zeros(len(t))
+    for ts, dv in switches:
+        y[t > ts] += dv
+    return y
+
+
+def refc_samples(x, start, keys, centre, spans, rate=16000, avg_s=0.01):
+    """The carrier's frequency in 10 ms means across each key-up (wide:
+    band B's REFC moves 45 Hz a count), with each key-up's carrier-on time.
+    Returns t, f, key index arrays and the ons."""
     fs = dm.STAGE1_RATE
-    spans = carrier_spans(x, fs, start)
-    rows = []                      # (key, t from its carrier-on, counts, Hz)
-    ons = []
+    T, F, K, ons = [], [], [], []
     for ki, (d, marks, t_end) in enumerate(keys):
         sp = span_of(spans, marks[0][0] - 0.3, t_end + 0.3)
         if sp is None:
+            ons.append(None)
             continue
         on, off = sp
-        ons.append(on - marks[0][0])
-        times = [m[0] for m in marks] + [t_end]
-        for (t, name, v), tn in zip(marks, times[1:]):
-            a = max(t + (settle_s if name != marks[0][1] or t != marks[0][0] else 0.0),
-                    on + key_skip_s)
-            b = min(tn, off) - 0.02
-            if b - a < 0.05:
-                continue
-            n = max(1, int((b - a) / sub_s))
-            w = (b - a) / n
-            for j in range(n):
-                f, _ = seg_freq(x, fs, start, a + j * w, a + (j + 1) * w)
-                if not math.isnan(f):
-                    rows.append((ki, a + (j + 0.5) * w - on, v - centre, f))
-    kis = sorted({r[0] for r in rows})
-    if len(kis) < 2 or len(rows) < 3 * len(kis) + 2:
+        ons.append(on)
+        f0, _ = seg_freq(x, fs, start, on + 0.06, on + 0.16)
+        if math.isnan(f0):
+            continue
+        t, tr = wide_trace(x, fs, start, on + 0.05, off - 0.02, f0, 7000, rate)
+        k = max(1, int(avg_s * rate))
+        n = len(tr) // k
+        if n < 10:
+            continue
+        T.append(t[:n * k].reshape(-1, k).mean(axis=1))
+        F.append(tr[:n * k].reshape(-1, k).mean(axis=1))
+        K.append(np.full(n, ki))
+    if not T:
         return None
-    # The slope per key-up from its plateaus' means: (mean of +d - mean of
-    # -d) / 2d. With the Thue-Morse order the drift cancels out of it; with
-    # the first version's order it does not (the fit below is then the
-    # better guess)
-    per_key = []
+    return np.concatenate(T), np.concatenate(F), np.concatenate(K), ons
+
+
+def refc_design(t, kk, keys, centre, ons, delta, tau, per_d=False, tau2=None):
+    """Columns: the fast part (u) and the slow part (LP_tau(u)) of REFC's
+    input (one pair, or one per step size with per_d), then a quadratic
+    drift per key-up. u steps at each stamped move + delta."""
+    sw_by_d = {}
+    for d, marks, _ in keys:
+        prev = centre
+        for m in marks:
+            tm, _, v = _mark(m)
+            if v != prev:
+                sw_by_d.setdefault(d if per_d else 0, []).append((tm + delta, v - prev))
+                prev = v
+        if prev != centre:
+            # The unkey puts the stock trim (the centre) back
+            sw_by_d.setdefault(d if per_d else 0, []).append((keys_end(keys, d, marks) + delta,
+                                                              centre - prev))
+    cols, names = [], []
+    for key_d in sorted(sw_by_d):
+        sw = sw_by_d[key_d]
+        cols.append(step_input(t, sw))
+        cols.append(lp_response(t, sw, tau))
+        names += [("fast", key_d), ("slow", key_d)]
+        if tau2:
+            cols.append(lp_response(t, sw, tau2))
+            names.append(("tail", key_d))
+    kis = sorted(set(int(v) for v in kk))
     for ki in kis:
-        d = keys[ki][0]
-        plus = [f for k_, t, c, f in rows if k_ == ki and c > 0]
-        minus = [f for k_, t, c, f in rows if k_ == ki and c < 0]
-        if plus and minus:
-            per_key.append((d, (np.mean(plus) - np.mean(minus)) / (2 * d)))
-    tm = all(tuple(m[1] for m in keys[ki][1]) == REFC_SEQ for ki in kis)
-    ks = [v for _, v in per_key]
-    col = {k: i for i, k in enumerate(kis)}
-    nk = len(kis)
-    A = np.zeros((len(rows), 2 * nk + 2))
-    y = np.zeros(len(rows))
-    for i, (ki, t, c, f) in enumerate(rows):
-        A[i, col[ki]] = 1.0
-        A[i, nk + col[ki]] = t
-        A[i, 2 * nk] = max(c, 0)
-        A[i, 2 * nk + 1] = min(c, 0)
-        y[i] = f
-    sol, *_ = np.linalg.lstsq(A, y, rcond=None)
-    res = y - A @ sol
-    k_up, k_down = float(sol[2 * nk]), float(sol[2 * nk + 1])
-    k = (k_up + k_down) / 2
-    k_fit = k
-    if tm and per_key:
-        # The larger steps weigh more: their slope is the more precise
-        k = float(sum(d * v for d, v in per_key) / sum(d for d, _ in per_key))
-    # Each step's own effect with the drift taken out, for linearity
-    eff = {}
-    for (ki, t, c, f), r_ in zip(rows, res):
-        eff.setdefault(c, []).append(f - sol[col[ki]] - sol[nk + col[ki]] * t)
-    counts = sorted(eff)
-    effects = [float(np.median(eff[c])) for c in counts]
-    lin = [e - k * c for c, e in zip(counts, effects)]
-    steps_ok = np.diff(effects)
-    mono = bool(np.all(steps_ok * np.sign(k) > -1.0))   # 1 Hz of noise allowed
-    if ks:
-        # Every step size moved the carrier the same way
-        mono = mono and all(np.sign(v) == np.sign(k) for v in ks)
-    out = {"hz_per_count": k, "k_mhz": int(round(k * 1000)), "k_fit_hz": k_fit,
-           "k_per_step": [(d, float(v)) for d, v in per_key],
-           "k_spread": (float((max(ks) - min(ks)) / abs(k)) if ks and k else None),
-           "order": "thue-morse" if tm else "first",
-           "k_up_hz": k_up, "k_down_hz": k_down,
-           "asymmetry": abs(k_up - k_down) / abs(k) if k else None,
+        sel = (kk == ki).astype(float)
+        dt = t - (ons[ki] or 0.0)
+        cols += [sel, sel * dt, sel * dt * dt]
+        names += [("c0", ki), ("c1", ki), ("c2", ki)]
+    # Bins within 15 ms of a write: a fast REFC's jump lands in one bin,
+    # and a few ms of write jitter would then outweigh every plateau
+    keep = np.ones(len(t), dtype=bool)
+    for sw in sw_by_d.values():
+        for ts, _ in sw:
+            keep &= np.abs(t - ts) > 0.015
+    A = np.column_stack(cols)
+    return A * keep[:, None], names, keep
+
+
+def keys_end(keys, d, marks):
+    for d_, m_, t_end in keys:
+        if m_ is marks:
+            return t_end
+    return marks[-1][0]
+
+
+def analyse_refc(x, start, keys, centre, settle_s=0.0, **_):
+    """REFC's step response from every REFC key-up at once: the carrier =
+    k [alpha u + (1 - alpha) LP_tau(u)] + a quadratic drift per key-up, u
+    the REFC counts from the centre stepping at each move's write time
+    (its stamp + delta). tau and delta on a grid, the rest by least squares;
+    then k per step size with tau and delta fixed (linearity). Band A's
+    TCXO control node hangs on C1002 || C1006 (2 uF, through R780 10k to
+    REFMOD), so its REFC is slow; band B's has 12 pF (C1018) and is fast."""
+    if isinstance(keys, dict):
+        keys = keys["keys"]
+    fs = dm.STAGE1_RATE
+    spans = carrier_spans(x, fs, start)
+    smp = refc_samples(x, start, keys, centre, spans)
+    if smp is None:
+        return None
+    t, f, kk, ons = smp
+    v3 = len(keys[0][1][0]) == 4
+    deltas = np.arange(0.0, 0.151, 0.005) if v3 else np.arange(-0.25, 0.051, 0.005)
+    taus = np.logspace(math.log10(0.0005), math.log10(8.0), 44)
+    best = None
+    for tau in taus:
+        for dl in deltas:
+            A, names, kp = refc_design(t, kk, keys, centre, ons, dl, tau)
+            sol, *_ = np.linalg.lstsq(A, f * kp, rcond=None)
+            r = float(np.sum((f * kp - A @ sol) ** 2))
+            if best is None or r < best[0]:
+                best = (r, tau, dl, sol, names)
+    # Refine tau and delta around the best
+    r0, tau0, dl0, _, _ = best
+    for tau in tau0 * np.linspace(0.8, 1.25, 19):
+        for dl in dl0 + np.arange(-0.006, 0.0061, 0.001):
+            A, names, kp = refc_design(t, kk, keys, centre, ons, dl, tau)
+            sol, *_ = np.linalg.lstsq(A, f * kp, rcond=None)
+            r = float(np.sum((f * kp - A @ sol) ** 2))
+            if r < best[0]:
+                best = (r, tau, dl, sol, names)
+    r, tau, dl, sol, names = best
+    # A second, slower pole (band B's R859 560k path, say): kept when it
+    # takes a fifth of the residual away
+    tau2, best2 = None, None
+    for t2 in np.logspace(math.log10(max(3 * tau, 0.05)), math.log10(30.0), 24):
+        A, nm, kp = refc_design(t, kk, keys, centre, ons, dl, tau, tau2=t2)
+        sl, *_ = np.linalg.lstsq(A, f * kp, rcond=None)
+        r2 = float(np.sum((f * kp - A @ sl) ** 2))
+        if r2 < 0.8 * r and (best2 is None or r2 < best2[0]):
+            tau2, best2 = t2, (r2, sl, nm)
+    if tau2:
+        r, sol, names = best2
+    c = dict(zip(names, sol))
+    fast, slow = c[("fast", 0)], c[("slow", 0)]
+    tail = c.get(("tail", 0), 0.0)
+    k = fast + slow + tail
+    alpha = fast / k if k else 0.0
+    if tau < 0.002:   # the slow part is as fast as the fast one: one step
+        alpha = 1.0
+    A, _, kp = refc_design(t, kk, keys, centre, ons, dl, tau, tau2=tau2)
+    res = (f - A @ sol)[kp]
+    kk_res = kk[kp]
+    # k per step size, tau and delta held
+    A2, names2, kp2 = refc_design(t, kk, keys, centre, ons, dl, tau, per_d=True, tau2=tau2)
+    sol2, *_ = np.linalg.lstsq(A2, f * kp2, rcond=None)
+    c2 = dict(zip(names2, sol2))
+    per_d = sorted({nd[1] for nd in names2 if nd[0] == "fast"})
+    k_per = [(int(d), float(c2[("fast", d)] + c2[("slow", d)] + c2.get(("tail", d), 0.0)))
+             for d in per_d]
+    ks = [v for _, v in k_per]
+    spread = float((max(ks) - min(ks)) / abs(k)) if ks and k else None
+    mono = bool(ks) and all(np.sign(v) == np.sign(k) for v in ks)
+    # Settling: when the response r(t) = (fast + slow (1 - e^-t/tau) +
+    # tail (1 - e^-t/tau2)) / k reaches 90 %
+    tt = np.linspace(0, 10.0, 20001)
+    resp = (fast + slow * (1 - np.exp(-tt / tau))
+            + (tail * (1 - np.exp(-tt / tau2)) if tau2 else 0.0)) / k if k else tt * 0
+    hit = np.nonzero(resp >= 0.9)[0]
+    t90 = float(tt[hit[0]]) if len(hit) else float("inf")
+    r_sym = {ms: float(np.interp(ms / 1000, tt, resp)) for ms in (48, 160, 683)}
+    res_by_key = {int(ki): float(np.sqrt(np.mean(res[kk_res == ki] ** 2)))
+                  for ki in sorted(set(int(v) for v in kk))}
+    # The drift each key-up's quadratic makes over it, and between key-ups
+    drifts = []
+    for ki in sorted(set(int(v) for v in kk)):
+        sel = kk == ki
+        dt = t[sel] - (ons[ki] or 0.0)
+        dr = c[("c1", ki)] * dt + c[("c2", ki)] * dt * dt
+        drifts.append(float(dr[-1] - dr[0]))
+    c0s = [c[("c0", ki)] for ki in sorted(set(int(v) for v in kk))]
+    ak = abs(k)
+    out = {"hz_per_count": float(k), "k_mhz": int(round(k * 1000)),
+           "fast_fraction": float(alpha), "tau_ms": round(tau * 1000, 1),
+           "tail_fraction": float(tail / k) if k else 0.0,
+           "tail_tau_ms": round(tau2 * 1000, 1) if tau2 else None,
+           "reached_after_ms": r_sym,
+           "t90_ms": round(t90 * 1000, 1), "settle_ms": round(t90 * 1000, 1),
+           "write_delay_ms": round(dl * 1000, 1),
+           "delay_from": "send" if v3 else "reply",
+           "k_per_step": k_per, "k_spread": spread, "monotonic": mono,
            "residual_rms_hz": float(np.sqrt(np.mean(res ** 2))),
            "residual_max_hz": float(np.max(np.abs(res))),
-           "linearity_max_hz": float(np.max(np.abs(lin))),
-           "monotonic": mono, "centre": centre,
-           "drift_hz_per_s": [float(sol[nk + col[k_]]) for k_ in kis],
-           "drift_between_keyups_hz": float(sol[col[kis[-1]]] - sol[col[kis[0]]]),
-           "key_latency_s": float(np.median(ons)) if ons else None,
-           "effects": list(zip(counts, effects)),
-           "points": [(c, e) for c, e in zip(counts, effects)],
-           "rows": rows}
-    ak = abs(k)
-    out["range_hz"] = [-(centre * ak), (255 - centre) * ak]
-    # Settling: across the largest +d move, the 4 kHz trace against its
-    # plateau, the key-up's drift taken out
-    out["settle_ms"] = None
-    big = max(range(len(keys)), key=lambda i: keys[i][0])
-    if big in col:
-        d, marks, t_end = keys[big]
-        mp = next((m for m in marks if m[1] == "p"), None)
-        if mp is not None:
-            i = marks.index(mp)
-            tn = marks[i + 1][0] if i + 1 < len(marks) else t_end
-            on = span_of(spans, marks[0][0] - 0.3, t_end + 0.3)[0]
-            t, tr = wide_trace(x, fs, start, mp[0] - 0.05, tn, sol[col[big]],
-                               abs(k * d) + 400, 4000)
-            if len(tr):
-                tr = tr - sol[col[big]] - sol[nk + col[big]] * (t - on)
-                target = float(np.median(tr[t > tn - 0.12]))
-                noise = float(np.std(tr[t < mp[0] - 0.01])) if np.any(t < mp[0] - 0.01) else 0
-                tol = max(0.1 * abs(k * d), 3 * noise)
-                after = t >= mp[0]
-                bad = np.nonzero(after & (np.abs(tr - target) > tol))[0]
-                if len(bad) == 0:
-                    out["settle_ms"] = 0.0
-                elif t[bad[-1]] < tn - 0.13:
-                    # Against the console's time of the move: an upper bound
-                    first = np.nonzero(after)[0][0]
-                    out["settle_ms"] = float(1000 * (t[bad[-1]] - t[first]))
+           "residual_by_keyup_hz": res_by_key,
+           "drift_over_keyup_hz": drifts,
+           "drift_between_keyups_hz": float(c0s[-1] - c0s[0]) if c0s else None,
+           "centre": centre, "range_hz": [-(centre * ak), (255 - centre) * ak],
+           "samples": int(len(t))}
     return out
 
 
@@ -464,10 +603,13 @@ def run_da(bench, amp, dwell):
     marks = [(ck.now(), 0)]
     ck.sleep(0.35)
     for v in (amp, -amp, 0):
-        r.cal_set(fine=v)
+        err = cal_set_safe(r, fine=v)
+        if err:
+            dm.log(f"DA0: the key-up ended under it: {err}")
+            break
         marks.append((ck.now(), v))
         ck.sleep(dwell)
-    end = r.cal_unkey()
+    end = cal_unkey_safe(r)
     bench.mark("unkey", str(end))
     ck.sleep(0.5)
     return marks
@@ -623,10 +765,35 @@ def load_session(path):
     x = np.load(os.path.join(path, "iq.npy"))
     runs = s["runs"]
     if "refc" in runs:
-        runs["refc"] = [(d, [tuple(m) for m in marks], t_end) for d, marks, t_end in runs["refc"]]
+        r = runs["refc"]
+        keys = r["keys"] if isinstance(r, dict) else r
+        keys = [(d, [tuple(m) for m in marks], t_end) for d, marks, t_end in keys]
+        runs["refc"] = ({"keys": keys, "aborted": r.get("aborted")} if isinstance(r, dict)
+                        else {"keys": keys, "aborted": None})
     if "da" in runs:
         runs["da"] = [tuple(m) for m in runs["da"]]
     return x, s["start"], runs, s["meta"]
+
+
+def modes_advice(refc, band):
+    """What REFC's measured response means for the modes: which lever
+    carries their tones (digimodes/cli.py's --lever auto does the same)."""
+    t90 = refc["t90_ms"]
+    k = abs(refc["hz_per_count"])
+    k_now = k * refc["fast_fraction"]
+    if t90 <= 5 and k <= 7:
+        return ("REFC follows within 5 ms at <= 7 Hz/count: FT8 / FT4 / JT65 / Q65 tones on REFC "
+                "(DA0 or the DSP for the fine part)")
+    why = []
+    if t90 > 5:
+        why.append(f"REFC reaches {100 * refc['reached_after_ms'][160]:.0f} % of a step in "
+                   f"160 ms (FT8's symbol), 90 % only after {t90:.0f} ms")
+    if max(k, k_now) > 7:
+        why.append(f"{max(k, k_now):.1f} Hz a count is coarser than FT8's 6.25 Hz tones")
+    return ("; ".join(why) + ": REFC stays at its centre (the table's mean on the 5 kHz grid "
+            "point, so it never moves and its slow pole is never excited); every tone goes on "
+            "the DSP's TX DAC with the DV path's coupling pre-compensated (dsp_tau_ms). "
+            "digimodes picks that lever and that placement on its own")
 
 
 def analyse(x, start, runs, meta, args):
@@ -638,29 +805,44 @@ def analyse(x, start, runs, meta, args):
                                      "more attenuation, or lower --lna/--vga")
     centre_hz = None
     if "refc" in runs:
-        refc = analyse_refc(x, start, runs["refc"], centre, args.settle)
-        result["refc"] = {k: v for k, v in (refc or {}).items() if k != "rows"} or None
+        rr = runs["refc"] if isinstance(runs["refc"], dict) else {"keys": runs["refc"]}
+        refc = analyse_refc(x, start, rr["keys"], centre)
+        result["refc"] = refc
+        if rr.get("aborted"):
+            verdicts["refc-run"] = (False, rr["aborted"] + " (the console's round trip in "
+                                    "the key-up budget, or a shorter --dwell)")
         if refc:
             k = abs(refc["hz_per_count"])
-            limit = 10.0 if band == "a" else 25.0
             spread = refc["k_spread"] if refc["k_spread"] is not None else 1.0
-            ok = (refc["monotonic"] and 0.2 <= k <= limit
+            dmax = max(dd for dd, _ in refc["k_per_step"]) if refc["k_per_step"] else 40
+            slow_tau = max(refc["tau_ms"], refc.get("tail_tau_ms") or 0) / 1000
+            # The calibration holds: a static gain of either sign, the same
+            # for every step size, the model fitting the carrier. How fast
+            # REFC follows is reported (t90) and decides the lever for
+            # each mode (the modes line), not this verdict
+            ok = (refc["monotonic"] and k >= 0.2
                   and min(abs(refc["range_hz"][0]), refc["range_hz"][1]) >= 300
                   and spread < 0.15
-                  and (refc["settle_ms"] is None or refc["settle_ms"] < 50))
-            verdicts["refc"] = (ok, f"{refc['hz_per_count']:+.3f} Hz/count, either sign ("
+                  and refc["residual_rms_hz"] < max(10.0, 0.03 * k * dmax))
+            verdicts["refc"] = (ok, f"static {refc['hz_per_count']:+.3f} Hz/count (either sign; "
                                     f"per step {', '.join(f'{v:+.2f}' for _, v in refc['k_per_step'])}"
-                                    f", spread {100 * spread:.0f} %; drift fit "
-                                    f"{refc['k_fit_hz']:+.3f}, up {refc['k_up_hz']:+.3f} down "
-                                    f"{refc['k_down_hz']:+.3f}), "
-                                    f"residual rms {refc['residual_rms_hz']:.2f} Hz, linearity "
-                                    f"{refc['linearity_max_hz']:.1f} Hz, monotonic "
-                                    f"{refc['monotonic']}, reach {refc['range_hz'][0]:.0f}.."
-                                    f"{refc['range_hz'][1]:+.0f} Hz, settle {refc['settle_ms']} "
-                                    f"ms; drift while keyed "
-                                    f"{', '.join(f'{v:+.0f}' for v in refc['drift_hz_per_s'])} "
-                                    f"Hz/s, between key-ups {refc['drift_between_keyups_hz']:+.1f} Hz")
-            store_vals.update(k_mhz=refc["k_mhz"], centre=None)
+                                    f", spread {100 * spread:.0f} %), response: "
+                                    f"{100 * refc['fast_fraction']:.0f} % at once, the rest with "
+                                    f"tau {refc['tau_ms']} ms, t90 {refc['t90_ms']} ms; write "
+                                    f"{refc['write_delay_ms']} ms after the {refc['delay_from']}; "
+                                    f"model residual {refc['residual_rms_hz']:.1f} Hz rms; drift "
+                                    f"over each key-up {', '.join(f'{v:+.0f}' for v in refc['drift_over_keyup_hz'])}"
+                                    f" Hz, between key-ups {refc['drift_between_keyups_hz']:+.1f} Hz; "
+                                    f"reach {refc['range_hz'][0]:.0f}..{refc['range_hz'][1]:+.0f} Hz"
+                                    + (f"; the slow pole ({slow_tau:.1f} s) outlasts a key-up: the "
+                                       "static gain is extrapolated" if slow_tau > 1.5 else ""))
+            store_vals.update(k_mhz=refc["k_mhz"], centre=None,
+                              refc_tau_ms=refc["tau_ms"],
+                              refc_fast=round(refc["fast_fraction"], 3),
+                              refc_t90_ms=refc["t90_ms"] if math.isfinite(refc["t90_ms"]) else 1e6,
+                              refc_160ms=round(refc["reached_after_ms"][160], 3))
+            result["modes"] = modes_advice(refc, band)
+            verdicts["modes"] = (None, result["modes"])
         else:
             verdicts["refc"] = (False, "no REFC plateaus measured (no carrier heard?)")
     if len(x):
@@ -706,8 +888,9 @@ def main(argv=None):
                                              "144-148 / 420-450 MHz")
     ap.add_argument("--levers", default="refc,da,dsp", help="any of refc,da,dsp")
     ap.add_argument("--steps", default="10,20,30,40", help="REFC counts either side, one key-up each")
-    ap.add_argument("--dwell", type=float, default=0.16,
-                    help="s at each REFC value (10 a key-up)")
+    ap.add_argument("--dwell", type=float, default=0.14,
+                    help="s at each REFC value, at most (10 a key-up; shortened to fit the "
+                         "console's round trip)")
     ap.add_argument("--settle", type=float, default=0.06, help="s skipped after each move")
     ap.add_argument("--da", type=int, default=200, help="DA0 step, counts (0 skips DA0)")
     ap.add_argument("--dsp-level", type=int, default=4000, help="DSP step, TX DAC counts")
@@ -746,7 +929,6 @@ def main(argv=None):
     if not args.dry_run and not args.port:
         ap.error("--port, or --dry-run")
     levers = set(args.levers.split(","))
-    dwell = min(args.dwell, (args.max_key - 0.3) / len(REFC_SEQ))
 
     log = open(args.log, "a") if args.log else None
     if args.dry_run:
@@ -784,7 +966,19 @@ def main(argv=None):
             radio.check(f"fsk par {band} g {args.dev}", "fsk par")
         radio.check(f"fsk max {int(math.ceil(args.max_key))}")
         if "refc" in levers:
-            runs["refc"] = run_refc(bench, centre, [int(s) for s in args.steps.split(",")], dwell)
+            steps = [int(s) for s in args.steps.split(",")]
+            # The key-up's budget: the values, plus a console round trip
+            # per move, plus the PLL's lock, under the ceiling
+            rtt = console_rtt(radio, band) if not args.dry_run else 0.01
+            moves = sum(1 for a_, b_ in zip(REFC_SEQ, REFC_SEQ[1:]) if a_ != b_)
+            budget = args.max_key - 0.35 - moves * rtt
+            dwell = min(args.dwell, budget / len(REFC_SEQ))
+            dm.log(f"console round trip {1000 * rtt:.0f} ms: REFC dwell {1000 * dwell:.0f} ms")
+            if dwell < 0.06:
+                raise SystemExit(f"the console's {1000 * rtt:.0f} ms round trip leaves no time "
+                                 "for the REFC values in a 2 s key-up")
+            runs["refc"] = run_refc(bench, centre, steps, dwell, step_d=max(steps),
+                                    step_hold=min(1.3, args.max_key - 0.65 - rtt))
         if "da" in levers and args.da:
             runs["da"] = run_da(bench, args.da, min(0.4, (args.max_key - 0.5) / 3))
         if "dsp" in levers:
@@ -825,7 +1019,8 @@ def report(meta, result, verdicts, store_vals, args):
                       **store_vals}, default=float))
     all_ok = True
     for name, (ok, text) in verdicts.items():
-        tag = "GO" if ok else ("SKIP" if ok is None else "NO-GO")
+        tag = "GO" if ok else ("INFO" if (ok is None and name == "modes") else
+                               "SKIP" if ok is None else "NO-GO")
         print(f"{name}: {tag}: {text}")
         all_ok &= ok is not False
     print("E2 GO" if all_ok else "E2 NO-GO")
