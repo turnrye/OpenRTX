@@ -108,6 +108,47 @@ TEST_CASE("ID-5100 FM deviation and balance follow the frequency and width",
     REQUIRE(c.modulation(7, 446 * MHZ, true, TEMP_NEUTRAL) == 119);
 }
 
+TEST_CASE("ID-5100 DV deviation and balance follow the frequency",
+          "[id5100][cal]")
+{
+    // The bench radio's DV bytes (cal 0x0B8 MDS, 0x0D8 MDB: L C H, VHF then
+    // UHF; their frequencies at 0x0C0 / 0x0E0, 12 bytes per band), read from
+    // its EEPROM backup with the layout of stock FUN_fff663cd / fff6660d's
+    // DV branches, and the results worked by hand with FUN_fff6684e's line
+    Calibration c = benchBlock();
+    put3(c, 0x0B8, 100, 95, 92);
+    put3(c, 0x0BB, 101, 93, 86);
+    put3(c, 0x0D8, 134, 140, 140);
+    put3(c, 0x0DB, 106, 121, 120);
+    const uint32_t vhf[3] = { 144100000, 146100000, 147900000 };
+    const uint32_t uhf[3] = { 430100000, 440100000, 449900000 };
+    for (uint16_t base : { 0x0C0, 0x0E0 }) {
+        for (int k = 0; k < 3; k++) {
+            put32(c, base + 4 * k, vhf[k]);
+            put32(c, base + 12 + 4 * k, uhf[k]);
+        }
+    }
+
+    // 146.520: upper segment, (420000 >> 8) * -3 / (1800000 >> 8) = 0
+    REQUIRE(c.dvModulation(6, 146520000, TEMP_NEUTRAL) == 95);
+    REQUIRE(c.dvModulation(7, 146520000, TEMP_NEUTRAL) == 140);
+    // 446.000: (5900000 >> 8) * -7 / (9800000 >> 8) = -4, truncated
+    REQUIRE(c.dvModulation(6, 446 * MHZ, TEMP_NEUTRAL) == 89);
+    REQUIRE(c.dvModulation(7, 446 * MHZ, TEMP_NEUTRAL) == 121);
+    // On the points, and extrapolated below the lowest (stock clamps
+    // nothing): 420 MHz is 10.1 MHz under 430.1
+    REQUIRE(c.dvModulation(6, 144100000, TEMP_NEUTRAL) == 100);
+    REQUIRE(c.dvModulation(6, 440100000, TEMP_NEUTRAL) == 93);
+    REQUIRE(c.dvModulation(6, 420 * MHZ, TEMP_NEUTRAL) == 109);
+    // DV has no narrow set and leaves FM's alone
+    REQUIRE(c.modulation(6, 146520000, false, TEMP_NEUTRAL) == 141);
+
+    Calibration blank;
+    std::memset(blank.raw, 0, sizeof(blank.raw));
+    blank.valid = false;
+    REQUIRE(blank.dvModulation(6, 146520000, TEMP_NEUTRAL) == 0);
+}
+
 TEST_CASE("ID-5100 TX power follows the frequency, level and temperature",
           "[id5100][cal]")
 {
