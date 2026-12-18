@@ -67,6 +67,7 @@ static struct codecDiag diag;
  * disturbed; the MCU's Codec 2 runs only if the provider fails to start.
  */
 static bool provPreferred;
+static bool provBlocked; /* a test's override: the MCU's Codec 2 only */
 #ifdef CONFIG_VOCODER_CODEC2
 static bool provRun; /* the session in force is the provider's */
 #endif
@@ -117,6 +118,16 @@ bool codec_startDecode(const pathId path, const uint8_t gain)
 void codec_preferProvider(const bool on)
 {
     provPreferred = on;
+}
+
+void codec_blockProvider(const bool block)
+{
+    provBlocked = block;
+}
+
+bool codec_providerBlocked()
+{
+    return provBlocked;
 }
 
 void codec_stop(const pathId path)
@@ -497,7 +508,8 @@ static bool startThread(const pathId path, void *(*func)(void *),
 
 #ifdef CONFIG_VOCODER_CODEC2
     // The provider first, if preferred; the MCU's codec when it fails
-    if (provPreferred && (provStart(path, func == encodeFunc) == 0)) {
+    if (provPreferred && (provBlocked == false)
+        && (provStart(path, func == encodeFunc) == 0)) {
         running = true;
         provRun = true;
         audioPath = path;

@@ -1261,6 +1261,15 @@ def m17_call_checks(console):
     # setup sent again, the M17 mode entered again, the stream still on A
     time.sleep(3)
     enters0 = setup_counters(console.cmd("dsp", 2.0))["enters"]
+    # This call on the main's Codec 2 only (codec prov 0, the bench's A/B
+    # of codec 4): the DSP's codec is not tried, its failures stay put
+    def prov_fails():
+        m = re.search(r"codec dsp starts=\d+ fails=(\d+)",
+                      console.cmd("dsp", 2.0))
+        return int(m.group(1)) if m else -1
+    fails0 = prov_fails()
+    check("codec prov 0: the main's Codec 2 only",
+          "codec prov 0 (main)" in console.cmd("codec prov 0"))
     for line in call:
         console.cmd(line, 0.4)
     go = console.cmd("J go hello", 6.0)
@@ -1281,6 +1290,10 @@ def m17_call_checks(console):
           and setup["flags"] > mid2.get("flags", 0))
     check("DSP restart mid-call: the stream goes on on A's DAC",
           hello.get("codec") == 1 and hello.get("dasel") == 1)
+    check("codec prov 0: the call ran without trying the DSP's codec",
+          fails0 >= 0 and prov_fails() == fails0)
+    check("codec prov 1: the DSP's codec preferred again",
+          "codec prov 1 (dsp)" in console.cmd("codec prov 1"))
     after = setup_counters(console.cmd("dsp", 2.0))
     check("DSP restart: the M17 mode entered again",
           after["enters"] == enters0 + 1

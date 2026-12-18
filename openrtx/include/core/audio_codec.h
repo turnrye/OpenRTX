@@ -74,6 +74,20 @@ void codec_stop(const pathId path);
 void codec_preferProvider(const bool on);
 
 /**
+ * Keep the next sessions on the MCU's Codec 2 whatever a mode prefers, for
+ * testing the provider against the MCU's codec on the same build. Off by
+ * default; a session already running keeps its codec until it ends.
+ *
+ * @param block: true to bypass the provider.
+ */
+void codec_blockProvider(const bool block);
+
+/**
+ * @return true if codec_blockProvider() bypasses the provider.
+ */
+bool codec_providerBlocked();
+
+/**
  * What the codec thread did since boot, for diagnostics.
  */
 struct codecDiag {

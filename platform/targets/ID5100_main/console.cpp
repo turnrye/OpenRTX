@@ -123,6 +123,9 @@
  *     ids                  the digital modes' identities in the settings
  *     mem                  the heap free now, its low-water mark since
  *                           boot, its size
+ *     codec prov [0|1]     M17's Codec 2 on the DSP (1, default) or only on
+ *                           the main (0), from the next call on; no
+ *                           argument prints it
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
@@ -3977,6 +3980,18 @@ void run(char *cmd)
         puts5(out);
         return;
     }
+
+#if defined(CONFIG_ID5100_VOICE) || defined(CONFIG_M17)
+    if (isCmd(cmd, "codec prov")) {
+        // An A/B of the DSP's Codec 2 against the main's on one build
+        const char *arg = cmd + 10;
+        if (*arg == ' ')
+            codec_blockProvider(arg[1] == '0');
+        puts5(codec_providerBlocked() ? "codec prov 0 (main)\r\n" :
+                                        "codec prov 1 (dsp)\r\n");
+        return;
+    }
+#endif
 
     if (std::strncmp(cmd, "ids ", 4) == 0) {
         idsSetCmd(cmd + 4);
