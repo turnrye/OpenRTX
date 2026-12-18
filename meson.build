@@ -110,6 +110,47 @@ fec_src = ['openrtx/src/core/golay.c',
 vocoder_src = ['openrtx/src/core/vocoder.c',
                'openrtx/src/core/mic_frame.c']
 
+##
+## P25 (TIA-102 Phase 1) sources
+##
+
+# Link control, low speed data and FEC (Golay, Hamming, Reed-Solomon)
+p25_src_com = ['openrtx/src/protocols/P25/AMBEFEC.cpp',
+               'openrtx/src/protocols/P25/RS241213.cpp',
+               'openrtx/src/protocols/P25/ReedSolomon.cpp',
+               'openrtx/src/protocols/P25/P25Utils.cpp',
+               'openrtx/src/protocols/P25/P25LowSpeedData.cpp',
+               'openrtx/src/protocols/P25/P25Data.cpp',
+               'openrtx/src/protocols/P25/P25_Audio.cpp',
+               'openrtx/src/protocols/P25/Hamming.cpp',
+               'openrtx/src/protocols/P25/Golay24128.cpp',
+               'openrtx/src/protocols/P25/ImbeConcealment.cpp',
+               'openrtx/src/protocols/P25/PduHeader.cpp',
+               'openrtx/src/protocols/P25/DataTrellis.cpp',
+               'openrtx/src/protocols/P25/PacketFramer.cpp',
+               'openrtx/src/protocols/P25/PacketDeframer.cpp',
+               'openrtx/src/protocols/P25/SmsPacket.cpp',
+               'openrtx/src/protocols/P25/MessageSource.cpp',
+               'openrtx/src/protocols/P25/InboundStatus.cpp',
+               'openrtx/src/protocols/P25/Tsbk.cpp',
+               'openrtx/src/protocols/P25/ChannelPlan.cpp',
+               'openrtx/src/protocols/P25/TrunkTracker.cpp',
+               'openrtx/src/protocols/P25/LinkControl.cpp']
+
+# Operating mode
+p25_src = ['openrtx/src/rtx/OpMode_P25.cpp',
+           'openrtx/src/rtx/P25Squelch.cpp']
+
+# C4FM modem
+p25_modem_src = ['openrtx/src/protocols/P25/modem/Modulator.cpp',
+                 'openrtx/src/protocols/P25/modem/Demodulator.cpp',
+                 'openrtx/src/protocols/P25/modem/Nid.cpp',
+                 'openrtx/src/protocols/P25/modem/Trellis.cpp',
+                 'openrtx/src/protocols/P25/modem/DataUnit.cpp']
+
+# IMBE vocoder provider, on the imbe_vocoder subproject
+p25_imbe_src = ['openrtx/src/protocols/P25/modem/Vocoder.cpp']
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
@@ -222,6 +263,10 @@ if not meson.is_cross_build()
 else
   codec2_dep = codec2_proj.get_variable('codec2_dep')
 endif
+
+# IMBE vocoder for P25, fetched and built as a subproject like codec2
+imbe_vocoder_proj = subproject('imbe_vocoder')
+imbe_vocoder_dep  = imbe_vocoder_proj.get_variable('imbe_vocoder_dep')
 
 # Catch2, C++ testing framework (only for native/linux builds)
 if not meson.is_cross_build()
@@ -535,8 +580,9 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
+linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
 linux_inc  += openrtx_inc
-linux_def  += openrtx_def
+linux_def  += openrtx_def + {'CONFIG_P25': ''}
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
 
 #
@@ -1193,7 +1239,7 @@ endforeach
 linux_opts = {
   'sources'            : linux_default_src,
   'include_directories': linux_inc,
-  'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
   'c_args'             : linux_c_args,
   'cpp_args'           : linux_cpp_args,
   'link_args'          : linux_l_args
@@ -1202,7 +1248,7 @@ linux_opts = {
 linux_small_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_small_c_args,
     'cpp_args'           : linux_small_cpp_args,
     'link_args'          : linux_l_args
@@ -1211,7 +1257,7 @@ linux_small_opts = {
 linux_uv3x0_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_uv3x0_c_args,
     'cpp_args'           : linux_uv3x0_cpp_args,
     'link_args'          : linux_l_args
@@ -1220,7 +1266,7 @@ linux_uv3x0_opts = {
 linux_mod17_opts = {
     'sources'            : linux_mod17_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_mod17_c_args,
     'cpp_args'           : linux_mod17_cpp_args,
     'link_args'          : linux_l_args
@@ -1229,7 +1275,7 @@ linux_mod17_opts = {
 linux_rt950pro_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_rt950pro_c_args,
     'cpp_args'           : linux_rt950pro_cpp_args,
     'link_args'          : linux_l_args
@@ -1238,7 +1284,7 @@ linux_rt950pro_opts = {
 linux_touch_opts = {
     'sources'            : linux_default_src,
     'include_directories': linux_inc,
-    'dependencies'       : [sdl_dep, threads_dep, codec2_dep],
+    'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
     'c_args'             : linux_touch_c_args,
     'cpp_args'           : linux_touch_cpp_args,
     'link_args'          : linux_l_args
@@ -1786,7 +1832,7 @@ endif
 unit_test_opts = {'c_args'             : linux_c_args,
                   'cpp_args'           : linux_cpp_args,
                   'include_directories': linux_inc,
-                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, catch2_dep],
+                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, catch2_dep],
                   'link_args'          : linux_l_args}
 
 unit_test_src = linux_src + ui_src
@@ -2011,7 +2057,7 @@ m17_replay_tool = executable('m17_replay_tool',
                              c_args              : linux_c_args,
                              cpp_args            : linux_cpp_args,
                              include_directories : m17_replay_inc,
-                             dependencies        : [sdl_dep, threads_dep, codec2_dep],
+                             dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep],
                              link_args           : linux_l_args)
 
 m17_replay_test_opts = unit_test_opts + {'include_directories' : m17_replay_inc,
@@ -2020,6 +2066,102 @@ m17_replay_test_opts = unit_test_opts + {'include_directories' : m17_replay_inc,
 m17_replay_test = executable('m17_replay_test',
                              sources : unit_test_src + m17_replay_src + m17_signal_src + ['tests/unit/M17_replay.cpp'],
                              kwargs  : m17_replay_test_opts)
+
+# P25
+p25_cqpsk_signal_src = ['tests/platform/P25CqpskSignal.cpp']
+p25_cqpsk_signal_inc = linux_inc + ['tests/platform']
+
+p25_audio_queue_test = executable('p25_audio_queue_test',
+                              sources : unit_test_src + ['tests/unit/P25_audio_queue.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_o25_loopback_test = executable('p25_o25_loopback_test',
+                                   sources : unit_test_src + ['tests/unit/P25_o25_loopback.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_cqpsk_test = executable('p25_cqpsk_test',
+                            sources : unit_test_src + p25_cqpsk_signal_src + ['tests/unit/P25_cqpsk.cpp'],
+                            kwargs  : unit_test_opts + {'include_directories' : p25_cqpsk_signal_inc})
+
+p25_o25_nid_test = executable('p25_o25_nid_test',
+                              sources : unit_test_src + ['tests/unit/P25_o25_nid.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_o25_golay_test = executable('p25_o25_golay_test',
+                                sources : unit_test_src + ['tests/unit/P25_o25_golay_erasures.cpp'],
+                                kwargs  : unit_test_opts)
+
+p25_o25_hamming_test = executable('p25_o25_hamming_test',
+                                  sources : unit_test_src + ['tests/unit/P25_o25_hamming_erasures.cpp'],
+                                  kwargs  : unit_test_opts)
+
+p25_o25_framing_test = executable('p25_o25_framing_test',
+                                  sources : unit_test_src + ['tests/unit/P25_o25_framing.cpp'],
+                                  kwargs  : unit_test_opts)
+
+p25_trellis_test = executable('p25_trellis_test',
+                              sources : unit_test_src + ['tests/unit/P25_trellis.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_reed_solomon_test = executable('p25_reed_solomon_test',
+                                   sources : unit_test_src + ['tests/unit/P25_reed_solomon.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_squelch_test = executable('p25_squelch_test',
+                              sources : unit_test_src + ['tests/unit/P25_squelch.cpp'],
+                              kwargs  : unit_test_opts)
+
+p25_data_test = executable('p25_data_test',
+                           sources : unit_test_src + ['tests/unit/P25_data.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_baab_test = executable('p25_baab_test',
+                           sources : unit_test_src + ['tests/unit/P25_baab.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_imbe_concealment_test = executable('p25_imbe_concealment_test',
+                                       sources : unit_test_src + ['tests/unit/P25_imbe_concealment.cpp'],
+                                       kwargs  : unit_test_opts)
+
+p25_tsbk_test = executable('p25_tsbk_test',
+                           sources : unit_test_src + ['tests/unit/P25_tsbk.cpp'],
+                           kwargs  : unit_test_opts)
+
+p25_trunk_follow_test = executable('p25_trunk_follow_test',
+                                   sources : unit_test_src + ['tests/unit/P25_trunk_follow.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_link_control_test = executable('p25_link_control_test',
+                                   sources : unit_test_src + ['tests/unit/P25_link_control.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_trunk_loopback_test = executable('p25_trunk_loopback_test',
+                                     sources : unit_test_src + ['tests/unit/P25_trunk_loopback.cpp'],
+                                     kwargs  : unit_test_opts)
+
+p25_frequency_offset_test = executable('p25_frequency_offset_test',
+                                       sources : unit_test_src + ['tests/unit/P25_frequency_offset.cpp'],
+                                       kwargs  : unit_test_opts)
+
+p25_trunk_site_test = executable('p25_trunk_site_test',
+                                 sources : unit_test_src + ['tests/unit/P25_trunk_site.cpp'],
+                                 kwargs  : unit_test_opts)
+
+p25_channel_plan_test = executable('p25_channel_plan_test',
+                                   sources : unit_test_src + ['tests/unit/P25_channel_plan.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_pdu_test = executable('p25_pdu_test',
+                          sources : unit_test_src + ['tests/unit/P25_pdu.cpp'],
+                          kwargs  : unit_test_opts)
+
+p25_pdu_loopback_test = executable('p25_pdu_loopback_test',
+                                   sources : unit_test_src + ['tests/unit/P25_pdu_loopback.cpp'],
+                                   kwargs  : unit_test_opts)
+
+p25_sms_packet_test = executable('p25_sms_packet_test',
+                                 sources : unit_test_src + ['tests/unit/P25_sms_packet.cpp'],
+                                 kwargs  : unit_test_opts)
 
 call_session_test = executable('call_session_test',
                                sources : ['tests/unit/call_session.cpp',
@@ -2241,6 +2383,29 @@ test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI w
 test('Ring Buffer Test', ringbuf_test)
 test('TX Timeout Test', tx_timeout_test)
 test('Call Session Test', call_session_test)
+test('P25 Audio Queue Test', p25_audio_queue_test)
+test('P25 o25 Modem Loopback Unit Test', p25_o25_loopback_test)
+test('P25 CQPSK Receive Test', p25_cqpsk_test)
+test('P25 o25 NID Unit Test', p25_o25_nid_test)
+test('P25 o25 Golay Erasure Unit Test', p25_o25_golay_test)
+test('P25 o25 Hamming Erasure Unit Test', p25_o25_hamming_test)
+test('P25 o25 Framing Unit Test', p25_o25_framing_test)
+test('P25 Trellis Unit Test', p25_trellis_test)
+test('P25 Reed-Solomon Unit Test', p25_reed_solomon_test)
+test('P25 Squelch Unit Test', p25_squelch_test)
+test('P25 Header and Link Data Unit Test', p25_data_test)
+test('P25 BAAB-B Annex B Vector Test', p25_baab_test)
+test('P25 IMBE Concealment Unit Test', p25_imbe_concealment_test)
+test('P25 TSBK Unit Test', p25_tsbk_test)
+test('P25 Trunk Follow Unit Test', p25_trunk_follow_test)
+test('P25 Link Control Unit Test', p25_link_control_test)
+test('P25 Trunk Control Channel Loopback Test', p25_trunk_loopback_test)
+test('P25 Frequency Offset Unit Test', p25_frequency_offset_test)
+test('P25 Trunk Site Unit Test', p25_trunk_site_test)
+test('P25 Channel Plan Unit Test', p25_channel_plan_test)
+test('P25 PDU Packet Test', p25_pdu_test)
+test('P25 PDU Modem Loopback Test', p25_pdu_loopback_test)
+test('P25 SMS Packet Test', p25_sms_packet_test)
 test('Golay Unit Test', golay_test)
 test('Hamming Unit Test', hamming_test)
 test('CRC Test', crc_test)

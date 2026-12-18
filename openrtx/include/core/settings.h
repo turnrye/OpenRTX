@@ -235,6 +235,18 @@ static const struct settings default_settings =
 };
 
 /**
+ * Largest P25 talkgroup: talkgroups are 16 bits, from 1 to $FFFF
+ * (TIA-102.AABF-D 7.4, page 31; TIA-102.BAAD-B 6.1.1.1, page 24).
+ */
+#define P25_TALKGROUP_MAX 0xFFFFu
+
+/**
+ * Largest P25 unit ID sent on the air: source IDs run from 1 to 9,999,999
+ * (TIA-102.BAAD-B 6.1.1.1, page 24); 0 leaves the ID unset.
+ */
+#define P25_UNIT_ID_MAX 9999999u
+
+/**
  * Bytes one copy of the settings takes in its partition: the settings and
  * the header settings.c checks them with. A partition must hold at least
  * this much.

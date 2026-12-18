@@ -11,6 +11,9 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
 #include "rtx/TxTimeout.hpp"
+#ifdef CONFIG_P25
+#include "rtx/OpMode_P25.hpp"
+#endif
 #include "interfaces/delays.h"
 #include "interfaces/platform.h"
 #include <atomic>
@@ -25,6 +28,9 @@ static OpMode noMode;             // Empty opMode handler for opmode::NONE
 static OpMode_FM fmMode;          // FM mode handler
 #ifdef CONFIG_M17
 static OpMode_M17 m17Mode;        // M17 mode handler
+#endif
+#ifdef CONFIG_P25
+static OpMode_P25 p25Mode; // P25 mode handler
 #endif
 
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
@@ -184,6 +190,11 @@ void rtx_task()
 #ifdef CONFIG_M17
                 case OPMODE_M17:
                     newMode = &m17Mode;
+                    break;
+#endif
+#ifdef CONFIG_P25
+                case OPMODE_P25:
+                    newMode = &p25Mode;
                     break;
 #endif
                 default:

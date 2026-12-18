@@ -248,6 +248,19 @@ void state_init()
                  sizeof(state.settings.dstar_message),
                  default_settings.dstar_message);
 
+    /*
+     * A P25 talkgroup is 16 bits and never 0, a P25 unit ID at most
+     * 9,999,999 (TIA-102.BAAD-B 6.1.1.1, page 24): fall back to the defaults
+     * for values an older firmware let through.
+     */
+    if ((state.settings.p25_dstId == 0)
+        || (state.settings.p25_dstId > P25_TALKGROUP_MAX)) {
+        state.settings.p25_dstId = default_settings.p25_dstId;
+    }
+
+    if (state.settings.p25_srcId > P25_UNIT_ID_MAX)
+        state.settings.p25_srcId = default_settings.p25_srcId;
+
     // The emergency state is off at power-on
     state.settings.p25_emergency = 0;
 
@@ -398,6 +411,15 @@ void state_rtxConfig(rtxStatus_t *cfg)
     cfg->canRxEn = state.settings.m17_can_rx;
     strncpy(cfg->source_address, state.settings.callsign, 10);
     strncpy(cfg->destination_address, state.channel.m17_dest, 10);
+
+    // P25 NAC, IDs and options
+    cfg->p25Nac = state.settings.p25_nac;
+    cfg->p25SrcId = state.settings.p25_srcId;
+    cfg->p25DstId = state.settings.p25_dstId;
+    cfg->p25DstCheck = state.settings.p25_dst_check;
+    cfg->p25Emergency = state.settings.p25_emergency;
+    cfg->p25Trunking = state.settings.p25_trunk;
+    cfg->p25Mod = state.settings.p25_mod;
 
 #ifdef CONFIG_M17_REFLECTOR
     // The M17 reflector to link to, if any

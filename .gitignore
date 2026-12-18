@@ -71,6 +71,7 @@ subprojects/tinyusb
 subprojects/XPowersLib
 subprojects/catch2
 subprojects/nanopb
+subprojects/imbe_vocoder
 
 # ignore log files
 *.log

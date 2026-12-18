@@ -9,6 +9,8 @@
 
 #include "core/datatypes.h"
 #include "core/call_session.h"
+#include "core/datetime.h"
+#include "core/settings.h"
 #include <stdint.h>
 #include "core/cps.h"
 #include <pthread.h>
@@ -92,6 +94,61 @@ typedef struct {
     uint8_t reflLink;             /**< An enum reflLinkState      */
     char reflModule;              /**< M17 reflector module       */
     char reflHost[40];            /**< M17 reflector, empty: none */
+#endif
+
+    uint32_t P25_SrcId;         /**< P25 received call source ID    */
+    uint32_t P25_DstId;         /**< P25 received call destination  */
+    uint32_t p25SrcId;          /**< P25 own ID                     */
+    uint32_t p25DstId;          /**< P25 talkgroup                  */
+    uint16_t p25Nac;            /**< P25 network access code        */
+    uint16_t p25RxNac;          /**< P25 received call NAC          */
+    uint8_t p25DstCheck    : 1; /**< P25 play only calls to us   */
+    uint8_t p25RxEncrypted : 1; /**< P25 received call encrypted */
+    uint8_t p25RxGroupCall : 1; /**< P25 received call to a group */
+    uint8_t p25RxEmergency : 1; /**< P25 received emergency call */
+    uint8_t p25Emergency   : 1; /**< P25 send emergency calls    */
+    uint8_t p25Trunking    : 2; /**< P25 trunking, enum p25Trunk */
+    uint8_t                : 1;
+    uint8_t p25Mod         : 2; /**< P25 RX, enum p25Modulation  */
+    uint8_t                : 6;
+    uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
+
+#ifdef CONFIG_P25
+    /**
+     * What the P25 control channel received tells, kept by the OpMode for
+     * the UI and the CAT to read.
+     */
+    struct {
+        datetime_t time;        /**< Network time, UTC, if timeValid   */
+        uint32_t wacn;          /**< WACN of the system                */
+        uint32_t blocks;        /**< Signalling blocks received        */
+        uint32_t grants;        /**< Voice grants and updates seen     */
+        uint32_t grantTarget;   /**< Last grant, talkgroup or unit     */
+        uint32_t grantSource;   /**< Last grant, source, 0 if unknown  */
+        freq_t grantFrequency;  /**< Last grant, frequency, 0 unknown  */
+        int32_t freqOffset;     /**< Receive frequency offset, in Hz   */
+        uint16_t follows;       /**< Voice channels tuned to           */
+        uint16_t acquired;      /**< ... where the call came up        */
+        uint16_t timeouts;      /**< ... where it never did            */
+        uint16_t terminated;    /**< Calls ended by a call termination */
+        uint16_t lost;          /**< Calls ended by a silent channel   */
+        uint16_t overs;         /**< Calls left between overs          */
+        uint16_t preempted;     /**< Calls the selected group took     */
+        uint16_t encrypted;     /**< Encrypted calls skipped or left   */
+        uint16_t sysId;         /**< System ID                         */
+        uint16_t nac;           /**< NAC of the control channel        */
+        uint8_t rfss;           /**< RFSS ID                           */
+        uint8_t site;           /**< Site ID                           */
+        uint8_t idens;          /**< Channel identifiers known         */
+        uint8_t alternates;     /**< Secondary control channels known  */
+        uint8_t timeSeq;        /**< Bumped with each network time     */
+        uint8_t siteValid  : 1; /**< The site identity is known        */
+        uint8_t grantGroup : 1; /**< Last grant is a group call        */
+        uint8_t grantCrypt : 1; /**< Last grant is encrypted           */
+        uint8_t timeValid  : 1; /**< The network time is known         */
+        uint8_t follow     : 2; /**< Control, voice wait, voice        */
+        uint8_t            : 2;
+    } p25Trunk;
 #endif
 
     char callPeer[CALL_PEER_LEN]; /**< Peer of the private call session */
