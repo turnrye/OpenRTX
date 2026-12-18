@@ -2069,6 +2069,12 @@ m17_remote_modem_test = executable('m17_remote_modem_test',
                                              {'c_args' : linux_c_args + m17_remote_def,
                                               'cpp_args' : linux_cpp_args + m17_remote_def})
 
+id5100_dsp_vocoder_test = executable('id5100_dsp_vocoder_test',
+                                     sources : unit_test_src +
+                                               ['platform/targets/ID5100_main/dsp_vocoder.c',
+                                                'tests/unit/ID5100_dsp_vocoder.cpp'],
+                                     kwargs  : unit_test_opts)
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -2076,6 +2082,7 @@ rtxlink_link_test = executable('rtxlink_link_test',
                                kwargs  : unit_test_opts)
 
 test('M17 Golay Unit Test',   m17_golay_test)
+test('ID-5100 DSP vocoder Unit Test', id5100_dsp_vocoder_test)
 test('M17 Viterbi Unit Test', m17_viterbi_test)
 test('M17 Demodulator Test',  m17_demodulator_test)
 test('M17 RRC Test',          m17_rrc_test)
