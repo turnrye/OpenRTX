@@ -90,6 +90,19 @@ adds the polarity parameter and the longer status:
   `dsp` also shows the flow line's state when frames were due, voice FIFO
   waits, the audio streams' starts and the free heap; `dsp m17` the rtx's
   CAN check and callsign.
+- **The speaker during M17 voice**: the DSP's DAC on the call's band
+  (`L_DASEL`/`R_DASEL`), that band's analog AF off (`x_RMUTE` = 0), as
+  stock's DV receive (`audio-paths.md` (d): DASEL 1 on the DV band, RMUTE
+  0). While the player carries voice the other band's analog is held muted
+  too (`x_RMUTE` 0, `x_AFMUTE` 1, M61545 127): in dual watch on the call's
+  frequency, or opened by a strong carrier, it plays the M17 carrier as FM
+  noise louder than the DSP's voice (the bench, 2026-12-18: both squelches
+  open, flat noise over the decoded speech) [I]. Beeps leave it playing.
+  `dsp` prints the state sent: `af A dasel= rmute= afmute= vol= B ...`.
+  `c2ref` decodes 50 Codec 2 frames a little-endian host encoded (hts1a)
+  and compares each frame's level with the host's: Codec 2 on this CPU
+  decodes another radio's frames to the same speech (`c2ref match 50/50`
+  in QEMU).
 - **A DSP reset, any cause**: every hello reply (a bring-up's, the restart
   after a `dspfw` update, or the DSP's own) runs `reapply()`, which sends
   again all this main had set: stock's parameter blocks, a PCM stream from
