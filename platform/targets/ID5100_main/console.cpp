@@ -49,8 +49,9 @@
  *                           refused, replies, NAKs, with their times
  *     dsp voc spk 0|1       tests: the speaker switched as for the speech
  *                           the vocoder plays on the DSP
- *     dsp voc on [raw] | imbe | off  set its AMBE codec up (raw: 6-byte
- *                           frames), or IMBE
+ *     dsp voc on [raw] | imbe | ambe2 [raw] | off  set its AMBE codec up
+ *                           (raw: 6-byte frames), or IMBE, or DMR's AMBE+2
+ *                           (raw: 7-byte, 49-bit frames)
  *     dsp voc fl e|w|c ...  its overlay half of the boot flash (0x40000 up):
  *                           e AAAAA erase the 64 KB block, w AAAAA <hex,
  *                           1-64 bytes> program, c AAAAA LLLLL CRC-32;
@@ -58,9 +59,16 @@
  *     dsp voc load          read the overlay from flash again
  *     dsp voc selftest [n]  its self-test, the report in hex for
  *                           id5100-dsp's tools/vocselftest.py
- *     dsp voc loop [imbe] [n]  n frames of a 500 Hz tone through encode
- *                           and decode over the link (AMBE, or IMBE), with
- *                           the times
+ *     dsp voc selftest2 [n] AMBE+2's self-test on the DSP (codec 3, n tone
+ *                           frames, 25 for the reference hashes): flags,
+ *                           hashes and cycles per frame each way
+ *     dsp voc loop [imbe|ambe2] [n]  n frames of a 500 Hz tone through
+ *                           encode and decode over the link (AMBE, IMBE or
+ *                           AMBE+2), with the times
+ *     bench [ms]           this CPU's load: the share of ms (default 2000)
+ *                           a lowest-priority thread found idle
+ *     bench ambe [n]       IMBE on this CPU (imbe-main builds), n frames,
+ *                           cycles each way, and AMBE+2's estimate from it
  *     dspfw check          what runs on the DSP, and whether it can be updated
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
@@ -164,6 +172,7 @@ extern "C" {
 #include "dsp_vocoder.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
+#include <miosix.h>            /* PauseKernelLock: bench's calibration */
 #include "interfaces/arch_registers.h"
 #include "store.h"
 #include "fsk.h"
@@ -1548,8 +1557,57 @@ static void dspVocSelftest(const char *args)
 }
 
 /**
- * dsp voc loop [imbe] [n]: a 500 Hz tone through dsp_vocoder_ambe's (or
- * dsp_vocoder_imbe's) encode and
+ * dsp voc selftest2 [n]: AMBE+2's self-test on the DSP (OP_VOC_SELFTEST
+ * [n][3], VS2_*), the report in hex and read out. With 25 frames (the
+ * default) "ref 1" says both tone hashes are the host's (id5100-dsp make
+ * ambe2-ref); "vec 1" says the speech vectors' are, at any n.
+ */
+static void dspVocSelftest2(const char *args)
+{
+    static uint8_t rep[VS2_LEN];
+    char out[160];
+    uint8_t n = 25;
+
+    if (args[0] != '\0')
+        n = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+    const int got = dspVoc_selftest2(n, VOC_CODEC_AMBE2, rep, sizeof(rep));
+    std::snprintf(out, sizeof(out), "dsp voc selftest2 %d\r\n", got);
+    puts5(out);
+    for (int i = 0; i < got; i += 32) {
+        int k = std::snprintf(out, sizeof(out), "dsp voc selftest2 +%03d ", i);
+        for (int j = i; (j < got) && (j < i + 32); j++)
+            k += std::snprintf(out + k, sizeof(out) - k, "%02X", rep[j]);
+        std::snprintf(out + k, sizeof(out) - k, "\r\n");
+        puts5(out);
+    }
+    if (got < VS2_LEN)
+        return;
+    const unsigned f = rep[VS2_FLAGS];
+    std::snprintf(out, sizeof(out),
+                  "dsp voc selftest2 codec %u ran %u vec %u (%08lX fec %u) "
+                  "tone %u (%u/1000) ref %u (%08lX %08lX)\r\n",
+                  rep[VS2_CODEC], (f & VS2F_RAN) != 0, (f & VS2F_VEC_OK) != 0,
+                  vle32(&rep[VS2_VEC_HASH]), vle16(&rep[VS2_VEC_FEC]),
+                  (f & VS2F_TONE_OK) != 0, vle16(&rep[VS2_TONE]),
+                  (f & VS2F_REF_OK) != 0, vle32(&rep[VS2_ENC_HASH]),
+                  vle32(&rep[VS2_DEC_HASH]));
+    puts5(out);
+    /* cycles per 20 ms frame, and the share of the C5517's 3.93 M */
+    const unsigned long e = vle32(&rep[VS2_ENC_CYCLES]);
+    const unsigned long d = vle32(&rep[VS2_DEC_CYCLES]);
+    const unsigned long v = vle32(&rep[VS2_VEC_CYCLES]);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc selftest2 cycles enc %lu (%lu%%) max %lu, dec "
+                  "tone %lu max %lu, dec speech %lu (%lu%%) max %lu\r\n",
+                  e, e / 39322UL, vle32(&rep[VS2_ENC_MAX]), d,
+                  vle32(&rep[VS2_DEC_MAX]), v, v / 39322UL,
+                  vle32(&rep[VS2_VEC_MAX]));
+    puts5(out);
+}
+
+/**
+ * dsp voc loop [imbe|ambe2] [n]: a 500 Hz tone through dsp_vocoder_ambe's
+ * (or dsp_vocoder_imbe's, dsp_vocoder_ambe2's) encode and
  * decode, n frames (50), with the time of each way over the link: what
  * the codec thread would see.
  */
@@ -1559,6 +1617,9 @@ static void dspVocLoop(const char *args)
     if (std::strncmp(args, "imbe", 4) == 0) {
         ops = &dsp_vocoder_imbe;
         args += (args[4] == ' ') ? 5 : 4;
+    } else if (std::strncmp(args, "ambe2", 5) == 0) {
+        ops = &dsp_vocoder_ambe2;
+        args += (args[5] == ' ') ? 6 : 5;
     }
     static int16_t pcm[160], back[160];
     char out[128];
@@ -1744,6 +1805,12 @@ static void dspVocCmd(const char *args)
     } else if (std::strcmp(args, "imbe") == 0) {
         ret = dspVoc_config(VOC_CODEC_IMBE, 0, vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strncmp(args, "ambe2", 5) == 0) {
+        const uint8_t flags = (std::strcmp(args, "ambe2 raw") == 0) ?
+                                  VOC_CF_RAW :
+                                  0;
+        ret = dspVoc_config(VOC_CODEC_AMBE2, flags, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strcmp(args, "off") == 0) {
         ret = dspVoc_config(VOC_CODEC_OFF, 0, vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
@@ -1752,6 +1819,8 @@ static void dspVocCmd(const char *args)
     } else if (std::strcmp(args, "load") == 0) {
         ret = dspVoc_load(vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strncmp(args, "selftest2", 9) == 0) {
+        dspVocSelftest2(args[9] == ' ' ? args + 10 : args + 9);
     } else if (std::strncmp(args, "selftest", 8) == 0) {
         dspVocSelftest(args[8] == ' ' ? args + 9 : args + 8);
     } else if (std::strncmp(args, "loop", 4) == 0) {
@@ -2244,6 +2313,284 @@ void clockCmd()
                   static_cast<unsigned long>(rx610_pclkHz()),
                   static_cast<unsigned long>(SYSTEM_SCKCR));
     puts5(out);
+}
+
+/*
+ * bench: this CPU's load, and the vocoders' cost on it.
+ *
+ * Time to a fraction of a microsecond: the kernel's tick (1 ms, CMT0) and
+ * CMT0's count inside it, at PCLK / 8.
+ */
+static uint32_t fineNow()
+{
+    long long t1, t2;
+    uint16_t c;
+
+    do {
+        t1 = getTick();
+        c = CMT0_CMCNT;
+        t2 = getTick();
+    } while (t1 != t2);
+    return static_cast<uint32_t>(t1) * (static_cast<uint32_t>(CMT0_CMCOR) + 1u)
+         + c;
+}
+
+/** Counts of fineNow() per second. */
+static uint32_t fineHz()
+{
+    return rx610_pclkHz() / 8u;
+}
+
+struct LoadBench {
+    volatile bool stop;
+    volatile uint32_t n; // loops run
+};
+
+/**
+ * The loop both the calibration and the lowest-priority thread run: the
+ * same work a loop, so the counts compare. The clock is read every 256 loops
+ * only, for the calibration's end.
+ */
+static inline bool spinStep(LoadBench *b, long long end)
+{
+    b->n = b->n + 1;
+    if ((b->n & 255u) != 0)
+        return false;
+    return b->stop || ((end != 0) && (getTick() >= end));
+}
+
+/**
+ * The lowest-priority thread: it runs only when nothing else wants the CPU,
+ * so the loops it gets through, against those of the calibration, are the
+ * share of time the CPU had idle.
+ */
+void *loadSpin(void *arg)
+{
+    LoadBench *b = static_cast<LoadBench *>(arg);
+
+    while (!spinStep(b, 0)) {
+    }
+    return nullptr;
+}
+
+/**
+ * bench [ms]: the share of ms (default 2000, 100-10000) the CPU had idle, as
+ * a lowest-priority thread measured it while this console slept, against
+ * the same loop run for 20 ms with the scheduler held (interrupts still on:
+ * their time counts as idle's in both, a small error). Run it in the mode
+ * to measure (e.g. receiving the DMR call vectors).
+ */
+static void benchLoad(const char *args)
+{
+    unsigned long ms = std::strtoul(args, nullptr, 0);
+    if ((ms < 100) || (ms > 10000))
+        ms = 2000;
+
+    // Calibration: the loops in 20 ms with nothing else scheduled
+    static const unsigned CAL_MS = 20;
+    LoadBench cal = {};
+    {
+        miosix::PauseKernelLock lock;
+        long long t0 = getTick();
+        while (getTick() == t0) {
+        }
+        const long long end = getTick() + CAL_MS;
+        while (!spinStep(&cal, end)) {
+        }
+    }
+
+    LoadBench b = {};
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 1024);
+    struct sched_param param;
+    // Unix-like: THREAD_PRIO_LOW is Miosix's 0, the lowest above the idle
+    // thread (pthread_create() turns it round)
+    param.sched_priority = THREAD_PRIO_LOW;
+    pthread_attr_setschedparam(&attr, &param);
+    pthread_t th;
+    if (pthread_create(&th, &attr, loadSpin, &b) != 0) {
+        puts5("bench no thread\r\n");
+        return;
+    }
+    const long long t0 = getTick();
+    sleepFor(0, static_cast<unsigned>(ms));
+    b.stop = true;
+    pthread_join(th, nullptr);
+    const long long took = getTick() - t0;
+
+    const unsigned long long full = static_cast<unsigned long long>(cal.n)
+                                  * static_cast<unsigned long long>(took)
+                                  / CAL_MS;
+    unsigned long permille =
+        (full > 0) ? static_cast<unsigned long>(1000ull * b.n / full) : 0;
+    if (permille > 1000)
+        permille = 1000;
+    char out[128];
+    std::snprintf(out, sizeof(out),
+                  "bench ms %lu iclk %lu idle %lu.%lu%% busy %lu.%lu%% "
+                  "(loops %lu of %lu)\r\n",
+                  static_cast<unsigned long>(took),
+                  static_cast<unsigned long>(rx610_iclkHz()), permille / 10,
+                  permille % 10, (1000 - permille) / 10, (1000 - permille) % 10,
+                  static_cast<unsigned long>(b.n),
+                  static_cast<unsigned long>(full));
+    puts5(out);
+}
+
+/* IMBE on this CPU: imbe-main builds link imbe_vocoder */
+#if defined(__has_include)
+#if __has_include("imbe2.h")
+#define BENCH_IMBE 1
+#endif
+#endif
+
+#ifdef BENCH_IMBE
+extern "C" {
+#include "imbe2.h"
+}
+
+/** Frames, PCLK/8 counts, the slowest frame each way. */
+struct ImbeBench {
+    unsigned n;
+    uint32_t enc, dec, encMax, decMax;
+    bool ok;
+};
+
+void *imbeBenchThread(void *arg)
+{
+    ImbeBench *b = static_cast<ImbeBench *>(arg);
+    void *enc = std::malloc(imbe2_encoder_state_size());
+    void *dec = std::malloc(imbe2_decoder_state_size());
+    if ((enc == nullptr) || (dec == nullptr)) {
+        std::free(enc);
+        std::free(dec);
+        return nullptr;
+    }
+    imbe2_encoder_init(enc);
+    imbe2_decoder_init(dec);
+
+    // Voiced: a 140 Hz pulse train's first harmonics, swinging at 4 Hz
+    static int16_t pcm[160];
+    uint8_t bits[IMBE2_BYTES_PER_FRAME];
+    float t = 0.0f;
+    for (unsigned i = 0; i < b->n; i++) {
+        for (int16_t &v : pcm) {
+            float s = 0.0f;
+            for (int h = 1; h <= 12; h++)
+                s += sinf(6.2831853f * 140.0f * h * t) / static_cast<float>(h);
+            s *= 0.5f + 0.5f * sinf(6.2831853f * 4.0f * t);
+            v = static_cast<int16_t>(6000.0f * s);
+            t += 1.0f / 8000.0f;
+        }
+        const uint32_t t0 = fineNow();
+        imbe2_encode(enc, bits, pcm);
+        const uint32_t t1 = fineNow();
+        imbe2_decode(dec, pcm, bits);
+        const uint32_t t2 = fineNow();
+        b->enc += t1 - t0;
+        b->dec += t2 - t1;
+        if (t1 - t0 > b->encMax)
+            b->encMax = t1 - t0;
+        if (t2 - t1 > b->decMax)
+            b->decMax = t2 - t1;
+    }
+    std::free(enc);
+    std::free(dec);
+    b->ok = true;
+    return nullptr;
+}
+#endif
+
+/**
+ * bench ambe [n]: what DMR's AMBE+2 (id5100-dsp lib/ambe2, on
+ * imbe_embedded's analysis and synthesis) would cost on this CPU. Its
+ * library is the DSP's, not built here; IMBE is, in imbe-main builds, and
+ * AMBE+2 is IMBE's analysis and synthesis with another quantiser: on the
+ * RX610 QEMU cycle model AMBE+2 takes 1.06 times IMBE's decode (935 K
+ * against 879 K cycles a frame) and 1.06 times its encode (1722 K against
+ * 1620 K). This measures IMBE, wall time with whatever else runs, and
+ * scales it.
+ */
+static void benchAmbe(const char *args)
+{
+#ifdef BENCH_IMBE
+    unsigned long n = std::strtoul(args, nullptr, 0);
+    if ((n == 0) || (n > 200))
+        n = 50;
+
+    ImbeBench b = {};
+    b.n = static_cast<unsigned>(n);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 8192);
+    pthread_t th;
+    if (pthread_create(&th, &attr, imbeBenchThread, &b) != 0) {
+        puts5("bench ambe no thread\r\n");
+        return;
+    }
+    pthread_join(th, nullptr);
+    if (!b.ok) {
+        puts5("bench ambe no memory\r\n");
+        return;
+    }
+
+    // per frame in us, the share of its 20 ms, and AMBE+2's estimates
+    const uint32_t hz = fineHz();
+    const unsigned long encUs =
+        static_cast<unsigned long>(1000000ull * b.enc / n / hz);
+    const unsigned long decUs =
+        static_cast<unsigned long>(1000000ull * b.dec / n / hz);
+    const unsigned long a2Enc = encUs * 1722ul / 1620ul;
+    const unsigned long a2Dec = decUs * 935ul / 879ul;
+    char out[160];
+    std::snprintf(
+        out, sizeof(out),
+        "bench ambe n %lu iclk %lu imbe enc %lu us (%lu%%) dec %lu us "
+        "(%lu%%) worst %lu/%lu us\r\n",
+        n, static_cast<unsigned long>(rx610_iclkHz()), encUs, encUs / 200,
+        decUs, decUs / 200,
+        static_cast<unsigned long>(1000000ull * b.encMax / hz),
+        static_cast<unsigned long>(1000000ull * b.decMax / hz));
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "bench ambe ambe2 estimate enc %lu us (%lu%%) dec %lu us "
+                  "(%lu%%)\r\n",
+                  a2Enc, a2Enc / 200, a2Dec, a2Dec / 200);
+    puts5(out);
+#else
+    (void)args;
+    puts5(
+        "bench ambe needs IMBE on this CPU: -Did5100_vocoders=dsp,imbe-main\r\n");
+#endif
+}
+
+/** bench time: eight readings of the fine clock in a row, to check it */
+static void benchTime()
+{
+    uint32_t t[8];
+    for (uint32_t &v : t)
+        v = fineNow();
+    char out[160];
+    int k = std::snprintf(out, sizeof(out), "bench time %lu Hz cmcor %u:",
+                          static_cast<unsigned long>(fineHz()),
+                          static_cast<unsigned>(CMT0_CMCOR));
+    for (uint32_t v : t)
+        k += std::snprintf(out + k, sizeof(out) - k, " %lu",
+                           static_cast<unsigned long>(v));
+    std::snprintf(out + k, sizeof(out) - k, "\r\n");
+    puts5(out);
+}
+
+/** bench [ms] | bench ambe [n] | bench time */
+static void benchCmd(const char *args)
+{
+    if (std::strcmp(args, "time") == 0)
+        benchTime();
+    else if (std::strncmp(args, "ambe", 4) == 0)
+        benchAmbe(args[4] == ' ' ? args + 5 : args + 4);
+    else
+        benchLoad(args);
 }
 
 #ifdef CONFIG_ID5100_VOICE
@@ -3024,6 +3371,11 @@ void run(char *cmd)
 
     if (isCmd(cmd, "voice")) {
         voiceCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
+        return;
+    }
+
+    if (isCmd(cmd, "bench")) {
+        benchCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
         return;
     }
 
