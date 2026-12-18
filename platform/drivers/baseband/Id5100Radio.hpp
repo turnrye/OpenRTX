@@ -480,6 +480,21 @@ public:
         return subFailed;
     }
 
+    /**
+     * The speaker's sources as last applied (diagnostics): SUB regs 0x19
+     * (b4 R_DASEL), 0x1A (b2 L_DASEL, b3 L_RMUTE, b4 R_RMUTE, 1 = pass) and
+     * 0x1B (b3 L_AFMUTE, b4 R_AFMUTE, 1 = mute), and the M61545 codes, band
+     * A then B (127 = mute).
+     */
+    void afState(uint8_t regs[3], uint8_t vol[2]) const
+    {
+        regs[0] = sub.reg(0x19);
+        regs[1] = sub.reg(0x1A);
+        regs[2] = sub.reg(0x1B);
+        vol[0] = static_cast<uint8_t>((volReg >= 0) ? (volReg >> 8) : 127);
+        vol[1] = static_cast<uint8_t>((volReg >= 0) ? (volReg & 0xFF) : 127);
+    }
+
 private:
     friend class Receiver;
     Radio();
@@ -545,6 +560,7 @@ private:
     bool apcOn = false;     ///< Keyed: the APC is live
     bool dspAudio = false;  ///< The DSP's DAC on a band's speaker
     Band dspBand = Band::A; ///< That band
+    bool dspVoice = false;  ///< And it plays voice: the other band muted
     bool txDv = false;      ///< The key-up took the DV path
     uint16_t dvScaleQ8 = DV_SCALE_M17_Q8; ///< DV deviation scale, Q8
     Band active = Band::A;                ///< The receiver the rtx drives
