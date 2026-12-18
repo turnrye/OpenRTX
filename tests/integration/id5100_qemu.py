@@ -20,6 +20,7 @@ Checked, in OUT/report.txt:
   - the DSP update relay (dspfw): with no DSP it answers NONE and NODSP and
     refuses an empty image, one past the marker and a malformed request,
     and leaves no session open;
+  - the DSP's M17 self-test command: with no DSP it answers -ENODEV;
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -888,6 +889,10 @@ def dsp_update_checks(console):
     check("dspfw without a DSP: no session", "DSPFW ERR NODSP" in console.cmd("dspfw 0E330 12345678", 4.0))
     # No session is left open: a data line is no command
     check("dspfw: data lines refused outside a session", console.cmd("W 10000 FF 0000") == "?")
+    # The M17 self-test needs the id5100-dsp firmware: -ENODEV (newlib: 19)
+    reply = console.cmd("dsp m17 selftest", 4.0)
+    note("main dsp m17 selftest: " + reply)
+    check("dsp m17 selftest without a DSP: -ENODEV", "dsp selftest -19 flags 1" in reply)
 
 
 def storage_checks(sys_, console, gdb, stock):
