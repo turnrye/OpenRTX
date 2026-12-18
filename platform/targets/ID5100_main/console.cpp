@@ -107,6 +107,7 @@ extern "C" {
 #include "interfaces/arch_registers.h"
 #include "store.h"
 #include "fsk.h"
+#include "dsp_fsk.h"
 extern "C" {
 #include "core/crc.h"
 }
@@ -275,8 +276,10 @@ void status()
                   radio.subFramesFailed());
     puts5(out);
 
+#ifdef CONFIG_ID5100_DIGIMODES
     fsk_status(out, sizeof(out));
     puts5(out);
+#endif
 }
 
 /** CRC-32 (ISO-HDLC, as zlib), reflected, one byte at a time. */
@@ -1359,6 +1362,7 @@ void toneCmd(char *args)
     puts5("tone ok\r\n");
 }
 
+#ifdef CONFIG_ID5100_DIGIMODES
 /** The console's name for an FSK error. */
 const char *fskError(int err)
 {
@@ -1379,6 +1383,12 @@ const char *fskError(int err)
             return "full";
         case ENOTCONN:
             return "notcal";
+        case ENODEV:
+            return "nodsp";
+        case EDOM:
+            return "nocal";
+        case EIO:
+            return "link";
         default:
             return "inval";
     }
@@ -1408,7 +1418,17 @@ const char FSK_HELP[] =
     "fsk sum                     symbols loaded and their CRC-16\r\n"
     "fsk go <hz> <offset Hz> [delay ms]  key at Low and play\r\n"
     "fsk stop                    unkey; any byte but LF also stops a play\r\n"
-    "fsk rx a|b                  stream the band's discriminator\r\n";
+    "fsk rx a|b                  stream the band's discriminator\r\n"
+    "fsk id                      this unit's id (its factory cal's CRC)\r\n"
+    "fsk dsp                     the DSP's FSK state\r\n"
+    "fsk dload <mode> <period ns> <ramp ns> <n> [tau ms]  a DSP table\r\n"
+    "fsk dsym <S...>             append symbols (one hex digit each)\r\n"
+    "fsk dsum                    check the DSP's table\r\n"
+    "fsk dlev <mHz> ...          each symbol value's offset (<= 16)\r\n"
+    "fsk dgo <hz> <refc> [delay ms] [repeat]  key at Low (DV path), play\r\n"
+    "fsk drx a|b [decim]         the DSP's narrow discriminator stream\r\n"
+    "fsk drel                    give the DSP back to M17 or idle\r\n"
+    "fsk par keys h (DSP mHz/count) and v (DV reg 6, -1 DV cal)\r\n";
 
 /** fsk ...: the direct-carrier FSK engine (fsk.h). */
 void fskCmd(char *args)
@@ -1511,10 +1531,95 @@ void fskCmd(char *args)
         }
         fskReply("rx", 0);
         fsk_rx(static_cast<uint8_t>(b));
+    } else if (std::strcmp(cmd, "id") == 0) {
+        uint32_t crc;
+        bool factory;
+        fsk_unitId(&crc, &factory);
+        std::snprintf(out, sizeof(out), "fsk id %08lX cal %s\r\n",
+                      static_cast<unsigned long>(crc),
+                      factory ? "factory" : "default");
+        puts5(out);
+    } else if (std::strcmp(cmd, "dsp") == 0) {
+        const int ret = fsk_dspInfo(out, sizeof(out));
+        if (ret < 0)
+            fskReply("dsp", ret);
+        else
+            puts5(out);
+    } else if ((std::strcmp(cmd, "dload") == 0) && w[1] && w[2] && w[3]
+               && w[4]) {
+        const uint32_t tau = w[5] ? std::strtoul(w[5], nullptr, 10) : 0;
+        fskReply("dload", fsk_dload(w[1], std::strtoul(w[2], nullptr, 10),
+                                    std::strtoul(w[3], nullptr, 10),
+                                    std::strtoul(w[4], nullptr, 10), tau));
+    } else if ((std::strcmp(cmd, "dsym") == 0) && w[1]) {
+        const int ret = fsk_dsym(w[1]);
+        char detail[16];
+        std::snprintf(detail, sizeof(detail), " %d", ret);
+        fskReply("dsym", ret, detail);
+    } else if (std::strcmp(cmd, "dsum") == 0) {
+        char detail[48] = "";
+        const int ret = fsk_dsum(detail, sizeof(detail));
+        if (ret == -EIO) {
+            // A mismatch: say both sides
+            std::snprintf(out, sizeof(out), "fsk ERR sum%s\r\n", detail);
+            puts5(out);
+        } else {
+            fskReply("dsum", ret, detail);
+        }
+    } else if ((std::strcmp(cmd, "dlev") == 0) && w[1]) {
+        // Up to 16 values: the rest of the line, not the 7 words above
+        int32_t mhz[DSPFSK_MAX_LEVELS];
+        size_t n = 0;
+        bool bad = false;
+        for (int i = 1; (i < 7) && w[i]; i++) {
+            char *end = nullptr;
+            mhz[n++] = static_cast<int32_t>(std::strtol(w[i], &end, 10));
+            bad |= (end == w[i]) || (*end != '\0');
+        }
+        for (char *t = strtok_r(nullptr, " ", &save); t;
+             t = strtok_r(nullptr, " ", &save)) {
+            char *end = nullptr;
+            if (n == DSPFSK_MAX_LEVELS) {
+                bad = true;
+                break;
+            }
+            mhz[n++] = static_cast<int32_t>(std::strtol(t, &end, 10));
+            bad |= (end == t) || (*end != '\0');
+        }
+        char detail[16];
+        std::snprintf(detail, sizeof(detail), " %u", static_cast<unsigned>(n));
+        fskReply("dlev", bad ? -EINVAL : fsk_dlev(mhz, n), detail);
+    } else if ((std::strcmp(cmd, "dgo") == 0) && w[1] && w[2]) {
+        const uint32_t delay = w[3] ? std::strtoul(w[3], nullptr, 10) : 0;
+        const uint32_t rep = w[4] ? std::strtoul(w[4], nullptr, 10) : 1;
+        const int ret = fsk_dgo(std::strtoul(w[1], nullptr, 10),
+                                static_cast<int32_t>(num(w[2])), delay, rep);
+        char detail[16];
+        std::snprintf(detail, sizeof(detail), " %d", ret);
+        fskReply("dgo", ret, detail);
+    } else if ((std::strcmp(cmd, "drx") == 0) && (band(w[1]) >= 0)) {
+        const uint32_t decim = w[2] ? std::strtoul(w[2], nullptr, 10) :
+                                      DSPFSK_DECIM_DEFAULT;
+        // The reply goes first: the stream follows it. fsk_drx() only hands
+        // the stream to the engine, whose first line waits for samples
+        const int ret = fsk_drx(static_cast<uint8_t>(band(w[1])), decim);
+        char detail[16];
+        std::snprintf(detail, sizeof(detail), " %d", ret);
+        fskReply("drx", ret, detail);
+    } else if (std::strcmp(cmd, "drel") == 0) {
+        fskReply("drel", fsk_drel());
     } else {
         fskReply("?", -EINVAL);
     }
 }
+#else
+/** fsk ...: not in this build (-Did5100_digimodes=true). */
+void fskCmd(char *args)
+{
+    (void)args;
+    puts5("fsk ERR off\r\n");
+}
+#endif
 
 /**
  * voice <hz> [ms]: up to 3 s of a sine through the voice path (the FIFO the codec's
