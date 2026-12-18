@@ -154,6 +154,7 @@ the reg 6 / 7 of the last key-up. The bench sets the product:
 `dsp m17 txtest [ms]` keys the DV path on the tuner's TX frequency with M17
 preamble, a 2.4 kHz tone of sqrt(2) times the outer deviation (M17:
 2400 Hz outer, a 3394 Hz tone).
+
 ## DMR, P25 and D-STAR: the symbol modem of the modem engine
 
 With the multimode firmware (id5100-dsp e1977ec, `dsp_phy_proto.h`) the DSP runs the physical
@@ -173,7 +174,10 @@ main, as on the CS7000-PLUS line.
 - A DSP without it (the voice firmware's 0.6, stock) NAKs the mode: `phy` shows `refused 1` and
   the mode hears nothing. No DSP: `avail 0`.
 - Transmit only with `-Did5100_digital_tx` (the DV path, amateur bands, Low): `67` frames of up
-  to 192 symbols, flow on DSP_REMP as `62`; a refused frame ends the transmission.
+  to 192 symbols, flow on DSP_REMP as `62`; a refused frame ends the transmission. They key with
+  reg 6 at its clamp (`DV_SCALE_FULL_Q8`) and set each mode's outer deviation (DMR 1944, P25 1800,
+  D-STAR 1200 Hz) with the DSP's TX level, from the bench's 1971 Hz at reg 6 = 255 and level
+  16384, taken as linear (`phyLevel()`); M17's `dsp m17 dev` trim stays M17's.
 - The console's `phy` shows the state, `call` the last call heard as the head gets it.
 
 ## The DSP's boot flash

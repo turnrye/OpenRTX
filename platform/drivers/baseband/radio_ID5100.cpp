@@ -18,7 +18,8 @@ using namespace id5100;
 
 static const rtxStatus_t *config;
 static enum opstatus status = OFF;
-static bool afOn; ///< The rtx opened the receiver's audio
+static uint16_t keptDvScale; ///< M17's DV scale while a digital mode keys
+static bool afOn;            ///< The rtx opened the receiver's audio
 
 /** The receiver the rtx drives: the selected tuner's. */
 static Receiver &rxA()
@@ -112,6 +113,12 @@ void radio_enableTx()
         if (!fskBandAllowed(f - DV_HALF_CHANNEL_HZ, f + DV_HALF_CHANNEL_HZ))
             return;
         dv = true;
+
+        // Reg 6 at its clamp: the DSP's TX level of each mode sets its
+        // deviation (dsp_host.c); M17's trim comes back at the unkey
+        Radio &radio = Radio::instance();
+        keptDvScale = radio.dvScale();
+        radio.setDvScale(DV_SCALE_FULL_Q8);
     }
 #endif
     if ((config->opMode != OPMODE_FM) && !dv)
@@ -119,12 +126,22 @@ void radio_enableTx()
 
     if (Radio::instance().transmit(config->txFrequency, dv))
         status = TX;
+    else if (keptDvScale != 0) {
+        Radio::instance().setDvScale(keptDvScale);
+        keptDvScale = 0;
+    }
 }
 
 void radio_disableRtx()
 {
     if (status == TX)
         Radio::instance().transmit(0);
+
+    // M17's DV scale again after a digital mode's key-up
+    if (keptDvScale != 0) {
+        Radio::instance().setDvScale(keptDvScale);
+        keptDvScale = 0;
+    }
 
     status = OFF;
 }

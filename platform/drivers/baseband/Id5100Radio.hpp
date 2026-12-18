@@ -34,6 +34,14 @@ namespace id5100
  */
 constexpr uint16_t DV_SCALE_M17_Q8 = 888;
 
+/**
+ * A DV deviation scale that puts reg 6 at its clamp, 255, whatever the
+ * unit's DV calibration: the digital modes of the DSP's physical layers
+ * key with it and set their deviation with the DSP's TX level alone
+ * (dsp_host.c's phyLevel()), from the deviation measured there.
+ */
+constexpr uint16_t DV_SCALE_FULL_Q8 = 0xFFFF;
+
 class Radio;
 
 /**
