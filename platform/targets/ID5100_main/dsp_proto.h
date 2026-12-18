@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 324300a,
- * branch dsp-next, protocol 0.7), the other end of the link: update it from
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at a7b55fa,
+ * branch dsp-next-6, protocol 0.8), the other end of the link: update it from
  * there, never by hand.
  */
 /**
@@ -22,7 +22,7 @@
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 7
+#define PROTO_MINOR 8
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -35,7 +35,7 @@
 #define OP_TX_SYMBOLS 0x62 /**< [seq][count][dibits], TXS_* below (m17) */
 #define OP_ECHO 0x63       /**< [bytes]; reply OP_ECHO_REPLY */
 #define OP_GET_STATUS 0x64 /**< []; reply OP_STATUS */
-#define OP_TX_FRAME 0x65   /**< reserved: [kind][bytes] (AX.25 etc.) */
+#define OP_TX_FRAME 0x65   /**< (0.8) [flags][txdelay][len][AX.25], TXF_* */
 #define OP_FLAGS 0x01      /**< stock flags C8..CC (0.6: C9.3, C9.0, CA.4) */
 #define OP_LEVEL 0x14      /**< stock [tap][gain] codes (0.6: the gain) */
 #define OP_PCM_IN 0x17     /**< stock: [id][seq be16][80 x s16 le] (0.6) */
@@ -46,12 +46,13 @@
 /* DSP to MAIN. */
 #define OP_STATUS 0x70         /**< status_t layout below */
 #define OP_RX_SYMBOLS 0x71     /**< [band][seq][kind][quality][int8...] */
-#define OP_RX_FRAME 0x72       /**< reserved: [band][kind][bytes] */
+#define OP_RX_FRAME 0x72       /**< (0.8) [band][flags][level][len][AX.25] */
 #define OP_ECHO_REPLY 0x73     /**< same bytes as OP_ECHO */
 #define OP_CAPTURE 0x74        /**< [seq le16][src][nch][samples le16...] */
 #define OP_LOG 0x75            /**< text (debug UART once it is framed) */
 #define OP_SELFTEST_REPLY 0x76 /**< SLT_* layout below (0.5) */
 #define OP_PHY_RX 0x77         /**< (0.6) PHR_* layout below */
+#define OP_TX_DONE 0x78        /**< (0.8) AFSK TX ended: TXD_* below */
 #define OP_NAK 0x7F            /**< [op][reason] */
 #define OP_PCM_OUT 0x18 /**< stock: [flags][id][seq be16][80 x s16 le] (0.6) */
 
@@ -68,6 +69,7 @@
 #define MODE_COUNT 9
 #define MODE_FSK_TX 12  /**< FSK: play the symbol table on the TX DAC */
 #define MODE_FSK_RX 13  /**< FSK: narrowband discriminator, OP_FSK_RX */
+#define MODE_AFSK 14    /**< (0.8) AFSK1200 packet: OP_RX_FRAME, OP_TX_FRAME */
 
 /* Parameters (OP_SET_PARAM). */
 #define PARAM_TONE_HZ 0    /**< tone frequency, Hz */
@@ -105,6 +107,7 @@
 #define AUTO_DMR 0x02
 #define AUTO_P25 0x04
 #define AUTO_DSTAR 0x08
+#define AUTO_AFSK 0x10    /**< (0.8) AFSK1200 frames beside the others */
 
 #define AUTOS_A 0x01      /**< PARAM_PHY_AUTO_STREAM: band A always */
 #define AUTOS_B 0x02      /**< band B always */
@@ -135,14 +138,17 @@
 #define NAK_NOT_READY 4 /**< e.g. no SC-1445 clock */
 
 /* OP_STATUS payload offsets. */
-#define ST_PROTO 0         /**< major, minor */
-#define ST_MODE 2          /**< mode */
-#define ST_FLAGS 3         /**< STF_* */
-#define ST_I2S2_HZ 4       /**< le16 measured SC-1445 frame rate */
-#define ST_MCBSP_FRAMES 6  /**< le32 PCM3008 frames since boot */
-#define ST_I2S2_FRAMES 10  /**< le32 SC-1445 frames since boot */
-#define ST_RX_OVERRUNS 14  /**< le16 */
-#define ST_TX_UNDERRUNS 16 /**< le16 */
+#define ST_PROTO 0        /**< major, minor */
+#define ST_MODE 2         /**< mode */
+#define ST_FLAGS 3        /**< STF_* */
+#define ST_I2S2_HZ 4      /**< le16 measured SC-1445 frame rate */
+#define ST_MCBSP_FRAMES 6 /**< le32 PCM3008 frames since boot */
+#define ST_I2S2_FRAMES 10 /**< le32 SC-1445 frames since boot */
+#define ST_RX_OVERRUNS \
+    14 /**< le16 input overruns (0.8: since the mode was last set or
+          restarted, self-test runs left out, at most 65535; before 0.8
+          since boot, wrapping) */
+#define ST_TX_UNDERRUNS 16 /**< le16 output underruns, the same basis */
 #define ST_LINK_ERRORS 18  /**< le16 bad frames received */
 #define ST_CAP_DROPS 20    /**< le16 capture frames not sent */
 #define ST_LEN_0_2 22      /**< status length before protocol 0.3 */
@@ -186,6 +192,8 @@
 #define STS_VOC 3       /**< the vocoder (docs/vocoder.md) */
 #define STS_FSK 4       /**< FSK, modes 12-13 (OP_FSK_STATE has more) */
 #define STS_LOOP 5      /**< the main loop's longest passes, read and cleared */
+#define STS_AFSK 6      /**< (0.8) AFSK1200 packet, mode 14 and MODE_AUTO */
+#define STS_DIAG 7      /**< (0.8) which output underran, the MAIN's reading */
 
 #define ST_PHY_SEC 66   /**< STS_PHY, ST_PHY_LEN */
 #define ST_PHY_LEN 20
@@ -228,10 +236,42 @@
 #define ST_LOOP_LEN 10
 #define ST_LOOP_PASS 132     /**< le16 longest main-loop pass, PCM3008 frames */
 #define ST_LOOP_LINK 134     /**< le16 longest of its host-link commands */
-#define ST_LOOP_AUDIO 136 /**< le16 longest audio service (codec, app_poll) */
-#define ST_LOOP_VOC 138   /**< le16 longest vocoder step (voc_poll) */
-#define ST_LOOP_UART 140  /**< le16 longest debug-UART part */
-#define ST_LEN 142
+#define ST_LOOP_AUDIO 136  /**< le16 longest audio service (codec, app_poll) */
+#define ST_LOOP_VOC 138    /**< le16 longest vocoder step (voc_poll) */
+#define ST_LOOP_UART 140   /**< le16 longest debug-UART part */
+#define ST_LEN_0_7 142     /**< status length of protocol 0.7 */
+
+#define ST_AFSK_SEC 142    /**< STS_AFSK, ST_AFSK_LEN (0.8) */
+#define ST_AFSK_LEN 22
+#define ST_AFSK_BANDS 144  /**< u8 bit 0 band A, bit 1 band B: demodulating */
+#define ST_AFSK_TX 145     /**< u8 AFT_* TX state */
+#define ST_AFSK_OK 146     /**< le16 per band: frames out (good FCS) */
+#define ST_AFSK_BAD 150    /**< le16 per band: frames with a bad FCS */
+#define ST_AFSK_LEVEL 154  /**< u8 per band: last good frame's level, RXL */
+#define ST_AFSK_TWIST 156  /**< s8 per band: its space minus mark, 0.5 dB */
+#define ST_AFSK_DCD \
+    158                    /**< u8 bit 0 band A, bit 1 band B: HDLC flags
+                                  or a frame in the last 100 ms */
+#define ST_AFSK_TX_END 159 /**< u8 TXE_* of the last transmission */
+#define ST_AFSK_SENT 160   /**< le16 frames sent since the mode started */
+#define ST_AFSK_DROPS 162  /**< le16 OP_RX_FRAME messages not sent */
+#define ST_AFSK_QUEUED 164 /**< u8 TX frames queued, the one sending too */
+#define ST_AFSK_SPARE 165  /**< u8 0 */
+#define ST_LEN_0_8A 166    /**< status length before STS_DIAG */
+
+#define ST_DIAG_SEC 166    /**< STS_DIAG, ST_DIAG_LEN (0.8) */
+#define ST_DIAG_LEN 12
+#define ST_DIAG_SPK_UNDER 168 /**< le16 speaker (PCM3008) underruns */
+#define ST_DIAG_TX_UNDER 170  /**< le16 TX DAC (SC-1445) underruns */
+#define ST_DIAG_DISC_OVER 172 /**< le16 discriminator input overruns */
+#define ST_DIAG_I2S_OVER \
+    174                       /**< le16 SC-1445 input overruns; these four
+                                   on ST_RX_OVERRUNS' basis, which sum them */
+#define ST_DIAG_LINK_HIGH 176 /**< le16 most bytes queued for the MAIN */
+#define ST_DIAG_LINK_WAIT \
+    178 /**< le16 longest the MAIN left queued frames untaken, PCM3008
+           frames; this and LINK_HIGH are read and cleared */
+#define ST_LEN 180
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
@@ -266,6 +306,81 @@
 #define PARAM_FSK_MAX_MS 68      /**< longest play, ms, low 16 bits */
 #define PARAM_FSK_MAX_MS_HI 69   /**< its high 16 bits (feature 2) */
 #define PARAM_FSK_COUNT 10       /**< 60..69 */
+
+/*
+ * AFSK1200 packet (0.8): Bell 202 (mark 1200 Hz = 1, space 2200 Hz),
+ * NRZI, HDLC with bit stuffing and the AX.25 FCS (CRC-16/X.25) on the
+ * DSP; the MAIN deals in AX.25 frames without their FCS. MODE_AFSK runs
+ * both bands' receivers and the TX; MODE_AUTO with AUTO_AFSK runs the
+ * receivers beside the PHY detector and takes OP_TX_FRAME while the PHY
+ * shaper is idle. docs/protocol.md "AFSK1200 packet (0.8)".
+ */
+#define PARAM_AFSK_FIRST 70
+#define PARAM_AFSK_BANDS 70   /**< bit 0 band A, bit 1 band B; default 3 */
+#define PARAM_AFSK_DEEMPH 71  /**< RX: 1 de-emphasis (default), 0 flat */
+#define PARAM_AFSK_LEVEL \
+    72                        /**< TX: Q15 peak of the stronger tone; 0 =
+                                   M17_LEVEL x 3000 / 2400 (default) */
+#define PARAM_AFSK_PREEMPH 73 /**< TX: 1 pre-emphasis (default), 0 flat */
+#define PARAM_AFSK_TXDELAY \
+    74                        /**< TX: flags before a frame, 10 ms, when
+                                   OP_TX_FRAME's is 0; default 30 */
+#define PARAM_AFSK_TXTAIL 75  /**< TX: flags after the last, 10 ms; dflt 2 */
+#define PARAM_AFSK_COUNT 10   /**< 70..79; 76-79 unused (NAK 3) */
+#define PARAM_AFSK_USED 6
+
+#define AFSK_MAX_FRAME 330 /**< AX.25 bytes without the FCS, either way */
+
+/* OP_TX_FRAME, MAIN to DSP: [flags][txdelay][len][len bytes]. A frame of
+ * more than TXF_MAX bytes comes in parts: TXF_MORE on all but the last,
+ * TXF_CONT on all but the first (whose txdelay counts). Frames queue
+ * (AFSK_TX_SLOTS) and go back to back in one transmission; the first
+ * after an idle TX DAC gets txdelay x 10 ms of flags (0: the parameter),
+ * the last PARAM_AFSK_TXTAIL; OP_TX_DONE once that has left the DAC.
+ * Flow control: DSP_REMP in MODE_AFSK. NAK 2 len, NAK 3 a TXF_CONT with
+ * nothing open or past AFSK_MAX_FRAME, NAK 4 no room, wrong mode, no TX
+ * rate, or the PHY shaper busy (MODE_AUTO). */
+#define TXF_FLAGS 0
+#define TXF_TXDELAY 1  /**< 10 ms units, 0 = PARAM_AFSK_TXDELAY */
+#define TXF_LEN 2      /**< bytes that follow, 1..TXF_MAX */
+#define TXF_DATA 3
+#define TXF_MAX 249    /**< LINK_MAX_PAYLOAD - TXF_DATA */
+#define TXF_MORE 0x01  /**< the frame goes on in the next OP_TX_FRAME */
+#define TXF_CONT 0x02  /**< this goes on with the open frame */
+#define TXF_ABORT 0x80 /**< alone (len 0): drop the queue, stop now */
+#define AFSK_TX_SLOTS 2
+
+/* OP_RX_FRAME, DSP to MAIN: one good frame (FCS checked and removed), in
+ * parts of up to RXF_MAX bytes back to back if longer. */
+#define RXF_BAND 0    /**< 0 band A, 1 band B */
+#define RXF_FLAGS 1   /**< RXF_MORE, RXF_CONT */
+#define RXF_LEVEL 2   /**< RXL: the frame's tone level */
+#define RXF_LEN 3     /**< bytes that follow */
+#define RXF_DATA 4
+#define RXF_MAX 248   /**< LINK_MAX_PAYLOAD - RXF_DATA */
+#define RXF_MORE 0x01 /**< the frame goes on in the next OP_RX_FRAME */
+#define RXF_CONT 0x02 /**< this goes on with the band's previous one */
+#define RXF_AUTO 0x04 /**< heard in MODE_AUTO */
+/* RXL: mean tone amplitude at the discriminator, 0.5 dB steps: 255 a
+ * full-scale (32767) sine, 255 - 2 x dB below it, 0 for 127.5 dB or less. */
+
+/* OP_TX_DONE, DSP to MAIN: the transmission's last sample has left the TX
+ * DAC (unkey now). */
+#define TXD_REASON 0 /**< TXE_* */
+#define TXD_FRAMES 1 /**< u8 frames sent in it */
+#define TXD_UNDER 2  /**< le16 TX DAC underruns during it */
+#define TXD_LEN 4
+#define TXE_NONE 0   /**< no transmission has ended yet */
+#define TXE_DONE 1   /**< every queued frame and the tail sent */
+#define TXE_ABORT 2  /**< TXF_ABORT */
+#define TXE_MODE 3   /**< the mode changed under it */
+#define TXE_NORATE 4 /**< the TX DAC rate vanished or changed */
+
+#define AFT_IDLE 0   /**< ST_AFSK_TX: nothing to send */
+#define AFT_DELAY 1  /**< txdelay flags */
+#define AFT_DATA 2   /**< a frame (and flags between frames) */
+#define AFT_TAIL 3   /**< tail flags */
+#define AFT_DRAIN 4  /**< all rendered, the DAC emptying */
 
 #define FSK_FEATURE 2
 #define FSK_MAX_SYMBOLS 16384U /**< symbol table, 4 bits each: 8 KB */
@@ -384,13 +499,44 @@
 /*
  * SELFTEST_PHY with mode 11 (0.7): the load test. For two seconds the DSP
  * decodes a frame every 20 ms into the speaker player (AMBE's null frame,
- * or IMBE's zeros with LTF_IMBE) beside whatever the mode runs (put both
- * bands in mode 7 for a D-STAR call's load), all in the normal main loop,
+ * or with LTF_IMBE voiced IMBE frames; zeros before 0.8) beside whatever
+ * the mode runs (both bands in mode 7 for a D-STAR call's load, mode 6 for
+ * P25's), all in the normal main loop,
  * then replies with LT_*: the input overruns and output underruns it
  * caused and the longest stalls. NAK 4 without that codec, during an FSK
  * play or while one runs.
  */
 #define SELFTEST_LOAD 0x0B
+/*
+ * SELFTEST_PHY with mode 14 (0.8): the AFSK self-test. The DSP sends
+ * AST_FRAMES frames of its own (16 to 128 bytes) through its modulator
+ * (flat, space at -12 dBFS), at 24 kHz, a twist and noise as the flags
+ * say, then through a receiver of its own (de-emphasis on); the
+ * core (AST_CORE_LEN) is bit for bit the host's (make afsk-selftest).
+ * Holds the main loop; mode 14 and MODE_AUTO restart after it. NAK 4
+ * during an FSK play.
+ */
+#define SELFTEST_AFSK 0x0E
+#define ASTF_TWIST 0x10    /**< space 6 dB below mark */
+#define ASTF_NOISE 0x20    /**< white noise, about 16 dB below the tones */
+#define ASTF_SLOW 0x40     /**< mark 6 dB below space instead */
+#define AST_FRAMES 8
+#define AST_FLAGS 0        /**< le16 flags run */
+#define AST_N 2            /**< le32 samples run (24 kHz) */
+#define AST_SENT 6         /**< le16 frames sent */
+#define AST_OK 8           /**< le16 frames decoded, FCS good */
+#define AST_MATCH 10       /**< le16 of those equal to one sent */
+#define AST_BAD 12         /**< le16 frames with a bad FCS */
+#define AST_HASH 14        /**< le32 FNV-1a of the decoded frames' bytes */
+#define AST_LEVEL 18       /**< u8 last frame's RXL, u8 its twist (s8) */
+#define AST_IN_HASH 20     /**< le32 FNV-1a of the samples synthesised */
+#define AST_CORE_LEN 24
+#define AST_ELAPSED 24     /**< le32 PCM3008 frames: synthesis and receive */
+#define AST_ELAPSED_SYN 28 /**< le32 PCM3008 frames: synthesis alone */
+#define AST_ST0 32         /**< le16 x 4: ST0_55..ST3_55 */
+#define AST_MODE 40        /**< le16 the mode running */
+#define AST_OVERRUNS 42    /**< le16 input overruns before the run */
+#define AST_LEN 44
 #define LTF_IMBE 0x10
 #define LT_FLAGS 0         /**< le16 flags run */
 #define LT_FRAMES 2        /**< le32 PCM3008 frames it ran */
