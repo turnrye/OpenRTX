@@ -286,7 +286,9 @@ def run_emulator(script, binary, workdir, args):
         **os.environ,
         "TZ": "UTC",
         "XDG_STATE_HOME": str(workdir / "state"),
-        "SDL_VIDEODRIVER": "offscreen",
+        # offscreen as CI has it; dummy where offscreen has no renderer
+        # (macOS)
+        "SDL_VIDEODRIVER": os.environ.get("SDL_VIDEODRIVER", "offscreen"),
         "SDL_RENDER_DRIVER": "software",
         "SDL_FRAMEBUFFER_ACCELERATION": "0",
         "SDL_AUDIODRIVER": "dummy",
