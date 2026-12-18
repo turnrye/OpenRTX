@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -494,4 +495,152 @@ TEST_CASE("D-STAR through the DSP's physical layer decodes header, frames "
     REQUIRE(frames == FRAMES);
     REQUIRE(text == MESSAGE);
     REQUIRE(end);
+}
+
+/*
+ * The DSP's own messages for the call vectors (id5100-dsp phy_msgdump,
+ * normal and PHY_INVERT=1): the first call after the DSP starts, on POL 0,
+ * through an inverted discriminator gives the same as through a normal
+ * one. P25's and D-STAR's syncwords tell the polarity at the first lock.
+ */
+static std::vector<std::vector<uint8_t>> recorded(const char *name)
+{
+    std::vector<std::vector<uint8_t>> msgs;
+    FILE *f = std::fopen((std::string(ASSET_DIR) + "/" + name).c_str(), "rb");
+    REQUIRE(f != nullptr);
+    int n;
+    while ((n = std::fgetc(f)) != EOF) {
+        std::vector<uint8_t> m(static_cast<size_t>(n));
+        REQUIRE(std::fread(m.data(), 1, m.size(), f) == m.size());
+        msgs.push_back(m);
+    }
+    std::fclose(f);
+    return msgs;
+}
+
+struct replaySource {
+    struct dspPhyRx rx = {};
+    std::vector<std::vector<uint8_t>> msgs;
+    size_t next = 0;
+
+    static int start(void *priv, struct symbolFormat *format)
+    {
+        auto *src = static_cast<replaySource *>(priv);
+        dspPhy_sourceFormat(format);
+        dspPhy_rxReset(&src->rx, dspPhy_modeOf(format), 0);
+        return 0;
+    }
+
+    static void stop(void *priv)
+    {
+        dspPhy_rxReset(&static_cast<replaySource *>(priv)->rx, 0, 0);
+    }
+
+    static int read(void *priv, struct softSymbol *out, size_t max,
+                    uint32_t waitMs)
+    {
+        (void)waitMs;
+        auto *src = static_cast<replaySource *>(priv);
+        while ((src->next < src->msgs.size())
+               && dspPhy_rxPush(&src->rx, src->msgs[src->next].data(),
+                                src->msgs[src->next].size()))
+            src->next++;
+        return static_cast<int>(dspPhy_rxTake(&src->rx, out, max));
+    }
+};
+
+static const struct symbol_source_ops REPLAY_RX = {
+    replaySource::start,
+    replaySource::stop,
+    replaySource::read,
+};
+
+static size_t p25Units(const char *asset, size_t &nids)
+{
+    replaySource src;
+    src.msgs = recorded(asset);
+    P25::Demodulator demod;
+    size_t units = 0, locks = 0;
+    nids = 0;
+    demod.setSymbolSource(REPLAY_RX, &src);
+    demod.init();
+    demod.startBasebandSampling();
+    drive(
+        demod,
+        [&]() {
+            const uint8_t *raw = demod.getRawUnit();
+            uint8_t nid[8];
+            uint16_t nac;
+            uint8_t duid;
+            P25::Nid::fromFrame(raw, nid);
+            if (P25::Nid::decode(nid, nac, duid) && (nac == 0x293))
+                nids++;
+            units++;
+            demod.getFrame();
+        },
+        locks, true);
+    demod.terminate();
+    REQUIRE(src.next == src.msgs.size());
+    return units;
+}
+
+TEST_CASE("P25 through an inverted discriminator: the first call is whole",
+          "[id5100][dsp][phy][p25][polarity]")
+{
+    size_t nidsN, nidsI;
+    const size_t normal = p25Units("id5100_p25_call.phr", nidsN);
+    const size_t inverted = p25Units("id5100_p25_call_inv.phr", nidsI);
+    // HDU, 28 LDU1/LDU2 pairs, TDU
+    REQUIRE(normal >= 57);
+    REQUIRE(nidsN >= 57);
+    REQUIRE(inverted == normal);
+    REQUIRE(nidsI == nidsN);
+}
+
+static void dstarCall(const char *asset, size_t &headers, size_t &frames,
+                      bool &end)
+{
+    using namespace DStar;
+    replaySource src;
+    src.msgs = recorded(asset);
+    Demodulator demod;
+    size_t locks = 0;
+    headers = frames = 0;
+    end = false;
+    demod.setSymbolSource(REPLAY_RX, &src);
+    demod.init();
+    demod.startBasebandSampling();
+    drive(
+        demod,
+        [&]() {
+            if (demod.headerReady()) {
+                FrameDecoder dec;
+                Header h;
+                if (dec.decodeHeader(demod.getHeader(), h) >= 0)
+                    headers++;
+            }
+            if (demod.frameReady()) {
+                demod.getFrame();
+                frames++;
+            }
+            end |= demod.endReceived();
+        },
+        locks);
+    demod.terminate();
+    REQUIRE(src.next == src.msgs.size());
+}
+
+TEST_CASE("D-STAR through an inverted discriminator: the first call is whole",
+          "[id5100][dsp][phy][dstar][polarity]")
+{
+    size_t hN, fN, hI, fI;
+    bool eN, eI;
+    dstarCall("id5100_dstar_call.phr", hN, fN, eN);
+    dstarCall("id5100_dstar_call_inv.phr", hI, fI, eI);
+    REQUIRE(hN == 1);
+    REQUIRE(fN == 504);
+    REQUIRE(eN);
+    REQUIRE(hI == hN);
+    REQUIRE(fI == fN);
+    REQUIRE(eI == eN);
 }
