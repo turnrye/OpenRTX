@@ -9,6 +9,7 @@
  * repaints it when dirty and sends it to the display.
  */
 
+#include "core/heard.h"
 #include "core/ui.h"
 #include "core/beeps.h"
 #include "core/state.h"
@@ -641,6 +642,16 @@ static bool handleTextKeyboard(bool *sync_rtx)
  * @param now: current tick.
  * @param sync_rtx: set when the radio configuration must be re-applied.
  */
+/**
+ * Note the call the selected receiver hears in the list of stations heard.
+ *
+ * @param now: current time, in ms.
+ */
+static void noteCallHeard(long long now)
+{
+    heard_update(rtx_getStatus(), static_cast<uint32_t>(now / 1000));
+}
+
 static void handleTick(long long now, bool *sync_rtx)
 {
     /* RF and the volume knob keep the display awake; checked every tick, as
@@ -671,6 +682,8 @@ static void handleTick(long long now, bool *sync_rtx)
 #if !defined(PLATFORM_TTWRPLUS)
     updateLowBattery();
 #endif
+
+    noteCallHeard(now);
 
 #ifdef CONFIG_TOUCH
     if (handleTouch(now, sync_rtx))

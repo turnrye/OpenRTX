@@ -19,6 +19,7 @@ static constexpr MenuRow MAIN_MENU[] = {
     { STR(banks), ViewId::Banks },
     { STR(channels), ViewId::Channels },
     { STR(contacts), ViewId::Contacts },
+    { STR(lastHeard), ViewId::Heard },
 #ifdef CONFIG_GPS
     { STR(gps), ViewId::Gps },
 #endif
