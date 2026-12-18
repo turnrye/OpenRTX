@@ -156,7 +156,8 @@ bool dspHost_speakerWanted(void);
 
 /**
  * @return true while the player's stream carries voice (M17 receive, voice
- * prompts), not only beeps: the other band's analog audio is muted.
+ * prompts), or the vocoder plays on it (P25, D-STAR), not only beeps: the
+ * other band's analog audio is muted.
  */
 bool dspHost_speakerVoice(void);
 

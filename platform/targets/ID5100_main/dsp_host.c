@@ -1207,7 +1207,7 @@ bool dspHost_speakerWanted(void)
 
 bool dspHost_speakerVoice(void)
 {
-    return (pcmState != PCM_IDLE) && voiceWanted;
+    return ((pcmState != PCM_IDLE) && voiceWanted) || vocSpeaker;
 }
 
 uint8_t dspHost_speakerBand(void)
