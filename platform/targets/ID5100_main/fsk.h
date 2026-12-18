@@ -29,6 +29,19 @@
  * manual p51: IC119 -> R506 / R499 / R492 68k -> Q126 -> R488 / R470),
  * follows the carrier's offset from the channel down to DC. The stream
  * sends it to the host, which decodes.
+ *
+ * The DSP path, with the id5100-dsp firmware's FSK feature (dsp_fsk.h):
+ * the host loads a table of 4-bit symbols into the DSP and a level (mHz
+ * from the carrier) per symbol value; the engine keys a data carrier on
+ * the DV path (MAIN_DASEL: the SC-1445 TX DAC into the modulator, flat to
+ * about 11.6 kHz, AC-coupled), REFC holds the carrier's mean, and the DSP
+ * plays the table on its own clock: the fast modes (MSK144, POCSAG, 9600
+ * bd, PSK31's phase pulses). The same limits hold. And the DSP's capture of
+ * a band's discriminator (the PCM3008, 24 kHz, about 3 Hz of high-pass:
+ * dsp-hardware.md 2.1), decimated on the DSP, streams to the host.
+ *
+ * Built with -Did5100_digimodes=true (CONFIG_ID5100_DIGIMODES) only;
+ * without it the hooks below are empty and "fsk" answers "fsk ERR off".
  */
 #ifndef FSK_H
 #define FSK_H
@@ -53,7 +66,10 @@ enum class FskEnd : uint8_t {
     NOLOCK,   ///< The TX PLL did not lock, nothing was keyed
     UNKEYED,  ///< Something else unkeyed the transmitter
     POWER,    ///< The radio is powering off
+    DSP,      ///< The DSP refused, stopped early or never reported the end
 };
+
+#ifdef CONFIG_ID5100_DIGIMODES
 
 /**
  * Start the engine's thread. Call once, after the radio is up.
@@ -206,5 +222,121 @@ void fsk_status(char *out, size_t n);
  * @return true when there was one.
  */
 bool fsk_takeEnd(char *out, size_t n);
+
+/**
+ * This unit's identity for the host's calibration files: the CRC-32 of the
+ * factory calibration block (EEPROM 0x3FB80, 588 bytes), unique per unit.
+ *
+ * @param crc: the CRC.
+ * @param factory: true when the block is the factory's (signed).
+ * @return 0.
+ */
+int fsk_unitId(uint32_t *crc, bool *factory);
+
+/**
+ * Print the DSP's FSK state ("fsk dsp ...").
+ *
+ * @return 0, -ENODEV without the id5100-dsp firmware or its FSK feature.
+ */
+int fsk_dspInfo(char *out, size_t n);
+
+/**
+ * Start a DSP table: the DSP leaves M17 (or idle) for its FSK TX mode with
+ * an empty table, until fsk_drel(), fsk_drx() or the next load.
+ *
+ * @param mode: the mode's name, for the status.
+ * @param periodNs: symbol period, ns (20.8 us .. 1.36 s).
+ * @param rampNs: raised-cosine transition, ns, at most the period.
+ * @param count: symbols to come, up to the DSP's capacity.
+ * @param tauMs: the DV path's AC-coupling pre-compensation, 0 off.
+ * @return 0, -EINVAL, -ENOSPC past the capacity, -ENODEV, -EIO, -EBUSY.
+ */
+int fsk_dload(const char *mode, uint32_t periodNs, uint32_t rampNs,
+              uint32_t count, uint32_t tauMs);
+
+/**
+ * Append symbols, one hex digit each (the symbol value, 0-F).
+ *
+ * @return symbols loaded so far, -EINVAL, -ENOSPC, -ENODATA with no
+ * fsk_dload(), -EIO, -EBUSY.
+ */
+int fsk_dsym(const char *hex);
+
+/**
+ * Check the DSP's table against what was sent.
+ *
+ * @param out: " <have>/<want> <crc> dsp <loaded> <crc>".
+ * @return 0 when they match, -EIO when not, -ENODATA, -ENODEV.
+ */
+int fsk_dsum(char *out, size_t n);
+
+/**
+ * Set the levels: symbol value i moves the carrier mhz[i] from where REFC
+ * holds it.
+ *
+ * @return 0, -EINVAL, -EBUSY.
+ */
+int fsk_dlev(const int32_t *mhz, size_t count);
+
+/**
+ * Key on the DV path at Low and have the DSP play its table.
+ *
+ * @param hz: carrier, on the 5 kHz grid.
+ * @param refc: REFC counts from the centre while keyed (the mean; 0 needs
+ * no REFC calibration).
+ * @param delayMs: time to the first symbol.
+ * @param repeat: plays of the table in a row (1-65535).
+ * @return the play's duration, ms; -ENOTSUP in a receive-only build,
+ * -ENODATA with no full table or the DSP taken back, -EDOM with no DSP
+ * (or REFC) calibration, -ERANGE for a level past the DAC or REFC's range,
+ * -EPERM outside the bands, -E2BIG past the ceiling, -EBUSY.
+ */
+int fsk_dgo(uint32_t hz, int32_t refc, uint32_t delayMs, uint32_t repeat);
+
+/**
+ * Stream a band's discriminator through the DSP until a console byte:
+ * lines "D <line> <25 samples>", four hex digits each (int16, the DSP's
+ * capture units), and "G <frames lost>" when the DSP loses some.
+ *
+ * @param band: 0 or 1.
+ * @param decim: from 24 kHz, at least 32 (750 S/s) for the console.
+ * @return the sample rate, -EINVAL, -ENODEV, -EBUSY.
+ */
+int fsk_drx(uint8_t band, uint32_t decim);
+
+/**
+ * Give the DSP back to M17 (or idle) after fsk_dload().
+ *
+ * @return 0, -EBUSY.
+ */
+int fsk_drel();
+
+#else  // !CONFIG_ID5100_DIGIMODES
+
+// Without the digital modes: nothing runs, the console runs everything
+inline void fsk_init()
+{
+}
+inline void fsk_stop(FskEnd)
+{
+}
+inline bool fsk_consoleByte(uint8_t)
+{
+    return false;
+}
+inline bool fsk_busy()
+{
+    return false;
+}
+inline bool fsk_takesCommands()
+{
+    return true;
+}
+inline bool fsk_takeEnd(char *, size_t)
+{
+    return false;
+}
+
+#endif // CONFIG_ID5100_DIGIMODES
 
 #endif // FSK_H

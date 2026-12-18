@@ -559,12 +559,12 @@ bool Radio::transmit(uint32_t hz, bool dv)
     return key(hz, dv, false, -1);
 }
 
-bool Radio::transmitData(uint32_t hz, int deviation)
+bool Radio::transmitData(uint32_t hz, int deviation, bool dv)
 {
     if (hz == 0)
         return false;
 
-    return key(hz, false, true, deviation);
+    return key(hz, dv, true, deviation);
 }
 
 bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
@@ -632,8 +632,12 @@ bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
                 // fff677dc) and reg 2 = 0x37 (bit 0: FUN_fff67834), where
                 // FM has 0x60 / 0x36; the DV deviation and balance at cal
                 // 0x0B8 / 0x0D8 (FUN_fff663cd / fff6660d DV branches)
+                // A data carrier on the DV path (the DSP's FSK modes) may
+                // set its own reg 6
                 uint8_t r6, r7;
                 dvRegs(hz, r6, r7);
+                if (data && (deviation >= 0))
+                    r6 = static_cast<uint8_t>(deviation);
                 sc1445Write(0x01, 0x63);
                 sc1445Write(0x02, 0x37);
                 sc1445Write(0x14, 0x44);

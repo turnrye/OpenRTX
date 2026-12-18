@@ -887,7 +887,6 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/console.cpp',
                    'platform/targets/ID5100_main/console_diag.c',
                    'platform/targets/ID5100_main/cat.cpp',
-                   'platform/targets/ID5100_main/fsk.cpp',
                    'platform/targets/ID5100_main/mic_keys.c',
                    'platform/targets/ID5100_main/dsp_host.c',
                    'platform/targets/ID5100_main/dsp_m17.c',
@@ -940,6 +939,16 @@ if get_option('id5100_tx')
 endif
 if get_option('id5100_console_diag')
   id5100_main_def += {'ID5100_CONSOLE_DIAG': ''}
+endif
+# The direct-carrier digital modes, experimental (fsk.h): the FSK engine on
+# the reference trim and DA0, and on the id5100-dsp firmware's TX DAC and
+# discriminators (dsp_fsk.h). They key only with id5100_tx. Id5100Fsk.cpp,
+# the engine's sequencer and the amateur bands, stays in every build: the
+# DV modes check their TX frequency against its bands.
+if get_option('id5100_digimodes')
+  id5100_main_def += {'CONFIG_ID5100_DIGIMODES': ''}
+  id5100_main_src += ['platform/targets/ID5100_main/fsk.cpp',
+                      'platform/targets/ID5100_main/dsp_fsk.c']
 endif
 # M17 on the id5100-dsp firmware's modem, experimental. Voice needs
 # id5100_voice: Codec 2 runs on the main, whose CPU clock it raises to

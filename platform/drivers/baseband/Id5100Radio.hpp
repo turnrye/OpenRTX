@@ -290,9 +290,12 @@ public:
      *
      * @param hz: TX frequency in Hz.
      * @param deviation: SC-1445 reg 6 while keyed, -1 for the calibration's.
+     * @param dv: take the DV path (the DSP's TX DAC, transmit()'s dv) in
+     * place of the FM chain, for the modes the DSP modulates; reg 6 is then
+     * the DV calibration's times the DV scale (setDvScale()) unless given.
      * @return true if transmitting.
      */
-    bool transmitData(uint32_t hz, int deviation);
+    bool transmitData(uint32_t hz, int deviation, bool dv = false);
 
     /**
      * @return true while transmitting.

@@ -273,7 +273,10 @@ debug console.
 
 ## Direct-carrier FSK (`fsk.h`)
 
-FT8, Q65, JT65, RTTY and QRSS / DFCW go out as a single carrier moved in frequency,
+Experimental, built only with `-Did5100_digimodes=true` (otherwise `fsk` answers
+`fsk ERR off`).
+
+FT8, FT4, Q65, JT65, WSPR, RTTY and QRSS / DFCW go out as a single carrier moved in frequency,
 not as audio on FM: the PLL sits on a 5 kHz grid point and the TCXO trim (REFC, SUB
 reg 0x1C for band A / VHF, 0x1D for band B / UHF, written with no retune) carries the
 tones; DA0 can carry what one REFC count cannot. A host (`scripts/id5100_digi.py`)
@@ -291,6 +294,16 @@ uploads the symbol table, then the engine's own thread plays it on the 1 ms tick
 | `fsk go <hz> <offset Hz> [delay ms]` | key at Low, hold tone 0 for the delay, play; `FSK END <why> ...` when it ends |
 | `fsk stop` | unkey |
 | `fsk rx a\|b` | stream the band's discriminator: `R <line> <25 x 4 hex>` at 250 samples/s, each the sum of 16 A/D readings; any byte stops it |
+| `fsk id` | `fsk id <CRC-32> cal factory\|default`: the unit's id (its factory calibration block's CRC), which the host keeps its calibration under |
+| `fsk par ... h <v>`, `v <v>` | h: the DSP TX DAC's carrier mHz per DAC count (0 = uncalibrated, the DSP path refuses to key); v: SC-1445 reg 6 on the DV path (-1 = the DV cal's) |
+| `fsk dsp` | the id5100-dsp firmware's FSK state (`ERR nodsp` without it) |
+| `fsk dload <mode> <period ns> <ramp ns> <n> [tau ms]` | take the DSP (M17 pauses) and start a table of n symbols on it: one period each, raised-cosine transitions, tau = the DV path's coupling to pre-compensate |
+| `fsk dsym <S...>` | append symbols, one hex digit (symbol value 0-15) each |
+| `fsk dsum` | `fsk dsum ok <have>/<want> <crc> dsp <loaded> <crc>`, or `fsk ERR sum ...` when the DSP's copy differs |
+| `fsk dlev <mHz> ...` | up to 16 levels: symbol value i moves the carrier this far from where REFC holds it |
+| `fsk dgo <hz> <refc counts> [delay ms] [repeat]` | key at Low on the DV path, REFC this many counts from its centre (the table's mean), the DSP plays the table `repeat` times; `FSK END <why> sym ... dsp <reason>` |
+| `fsk drx a\|b [decim]` | the band's discriminator through the DSP's 24 kHz capture, decimated (32-96, default 48: 500 S/s): `D <line> <25 x 4 hex>` (int16), `G <n>` when the DSP lost frames; any byte stops it |
+| `fsk drel` | give the DSP back to M17 (or idle) |
 
 Enforced whatever the host sends: TX builds only; carrier and tones inside
 144–148 or 420–450 MHz; Low power (`Radio::transmitData()`), the mic off the
@@ -298,6 +311,15 @@ modulator, no CTCSS; the ceiling; a table stops on any console byte but LF (that
 byte and the rest of its line are dropped), on the mic's PTT, on `fsk stop` or if
 something else unkeys; refused while the radio transmits or PTT is held. At unkey
 REFC goes back to the calibration's value, DA0 to mid-scale, the mic back on.
+
+The DSP path (`dsp_fsk.h`, the id5100-dsp firmware's branch `digimodes`): the DSP's
+TX DAC (SC-1445) reaches the modulator through MAIN_DASEL (SUB reg 0x18 bit 1, the DV
+path), flat to about 11.6 kHz and AC-coupled, so it carries the fast symbols (MSK144,
+FSK441, POCSAG, 9600 bd G3RUH, PSK31's phase pulses, FT4) while REFC holds the mean.
+The same limits hold, with the whole excursion (REFC plus the largest level) checked
+against the band; the DSP's end report, or a NAK, or no report by the end, ends the
+key-up too, and the DSP has its own ceiling. Without the DSP every `d` command
+answers `fsk ERR nodsp` and nothing keys.
 
 The discriminator stream reads L_DTCSIN (AN12) / R_DTCSIN (AN1): the FM detector
 through IC119 and the CTCSS low-pass (R506 / R499 / R492 68k, C718 / C700 / C704,
