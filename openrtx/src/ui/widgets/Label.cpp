@@ -19,10 +19,15 @@ Size Label::natural() const
 
 void Label::draw(DrawCtx &d)
 {
-    if (overflow == Overflow::Ellipsize)
-        d.textInBoxEllipsized(bounds, textFont, align, color, labelText.str());
+    fontSize_t font = textFont;
+    if ((overflow == Overflow::Shrink)
+        && (gfx_getTextWidth(textFont, labelText.str()) > bounds.w))
+        font = smallFont;
+
+    if (overflow == Overflow::Clip)
+        d.textInBox(bounds, font, align, color, labelText.str());
     else
-        d.textInBox(bounds, textFont, align, color, labelText.str());
+        d.textInBoxEllipsized(bounds, font, align, color, labelText.str());
 }
 
 } // namespace ortxui
