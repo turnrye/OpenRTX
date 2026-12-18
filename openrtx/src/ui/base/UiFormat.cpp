@@ -7,6 +7,9 @@
 #include "base/UiFormat.hpp"
 #include "core/utils.h"
 #include "rtx/rtx.h"
+#ifdef CONFIG_PEER_UI
+#include "core/peer.h"
+#endif
 
 #include <cstdio>
 
@@ -78,6 +81,63 @@ uint32_t nextPower(uint32_t mw)
     return POWER_STEPS_MW[0];
 }
 
+bool modeAvailable(uint8_t mode)
+{
+    if (mode == OPMODE_FM)
+        return true;
+
+    bool built = false;
+    for (uint8_t m : MODES)
+        built = built || (m == mode);
+
+#ifdef CONFIG_PEER_UI
+    /* A radio that did not say runs what it is asked to. */
+    const uint32_t radio = peer_radioModes();
+    if ((radio != 0) && ((radio & (1u << mode)) == 0))
+        return false;
+#endif
+
+    return built;
+}
+
+uint8_t nextMode(uint8_t mode)
+{
+    size_t at = 0;
+    for (size_t i = 0; i < ARRAY_SIZE(MODES); i++) {
+        if (MODES[i] == mode)
+            at = i;
+    }
+
+    for (size_t i = 1; i < ARRAY_SIZE(MODES); i++) {
+        const uint8_t next = MODES[(at + i) % ARRAY_SIZE(MODES)];
+        if (modeAvailable(next))
+            return next;
+    }
+
+    return OPMODE_FM;
+}
+
+uint32_t parseId(const char *text, uint8_t base, uint32_t max)
+{
+    uint32_t value = 0;
+
+    for (const char *c = text; *c != '\0'; c++) {
+        uint32_t d;
+        if ((*c >= '0') && (*c <= '9'))
+            d = static_cast<uint32_t>(*c - '0');
+        else if ((base == 16) && (*c >= 'A') && (*c <= 'F'))
+            d = static_cast<uint32_t>(*c - 'A' + 10);
+        else
+            continue; /* a blank cell */
+
+        value = (value * base) + d;
+        if (value > max)
+            return max;
+    }
+
+    return value;
+}
+
 UiText bandwidthLabel(uint8_t bandwidth)
 {
     return (bandwidth == BW_25) ? STR(fm) : STR(nfm);
@@ -90,6 +150,10 @@ UiText modeLabel(uint8_t mode)
             return STR(m17);
         case OPMODE_DMR:
             return STR(dmr);
+        case OPMODE_P25:
+            return STR(p25);
+        case OPMODE_DSTAR:
+            return STR(dstar);
         default:
             return STR(fm);
     }
