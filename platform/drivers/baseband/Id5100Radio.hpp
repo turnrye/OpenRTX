@@ -18,6 +18,7 @@
 #include "Id5100Cal.hpp"
 #include "Id5100Fan.hpp"
 #include "Id5100Sub.hpp"
+#include "Id5100SubWire.hpp"
 
 namespace id5100
 {
@@ -491,6 +492,15 @@ public:
     }
 
     /**
+     * @return the SUB's firmware as probed at the first tune: Icom's
+     * (register frames) or OpenRTX's (core/peer on the SUB line).
+     */
+    SubKind subKind() const
+    {
+        return subFw;
+    }
+
+    /**
      * The speaker's sources as last applied (diagnostics): SUB regs 0x19
      * (b4 R_DASEL), 0x1A (b2 L_DASEL, b3 L_RMUTE, b4 R_RMUTE, 1 = pass) and
      * 0x1B (b3 L_AFMUTE, b4 R_AFMUTE, 1 = mute), and the M61545 codes, band
@@ -590,6 +600,7 @@ private:
     unsigned subSent = 0;
     unsigned subFailed = 0;
     bool subPinged = false;  ///< The power-on ping FB 01 FE has been sent.
+    SubKind subFw = SubKind::Unknown; ///< Which backend takes the SUB plan
     bool bandBKeptOn = true; ///< Band B powered while parked, as stock runs.
 };
 

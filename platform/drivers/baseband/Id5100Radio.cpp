@@ -39,6 +39,8 @@ constexpr unsigned AN_R_LV = 3;
 constexpr uint8_t SQL_DEBOUNCE = 3;      // polls of 10 ms
 constexpr long long SUB_BOOT_MS = 150;   // SUB init time after reset release
 constexpr long long SUB_INIT_MS = 400;   // after the ping, as stock leaves
+constexpr unsigned SUB_PROBE_MS = 100;   // SCRXD watched for a peer SUB
+constexpr unsigned SUB_APPLY_MS = 100;   // a peer SUB's report of a plan
 constexpr unsigned TX_LOCK_MS = 35;      // stock's wait before SCTXS
 constexpr unsigned TX_LOCK_MAX_MS = 150; // then polled for the lock up to
 constexpr unsigned TX_LOCK_POLL_MS = 5;
@@ -248,12 +250,21 @@ void Radio::apply()
     while (getTick() < subReleasedAt + SUB_BOOT_MS)
         sleepFor(0, 10);
 
+    // Which firmware the SUB runs (sub-cpu-study.md 6.4): OpenRTX's holds
+    // SCRXD low with its hello queued and takes the plan as core/peer
+    // groups; Icom's takes it as register frames
+    if (subFw == SubKind::Unknown) {
+        subFw = subProbe(SUB_PROBE_MS);
+        if (subFw == SubKind::Peer)
+            subPeerStart();
+    }
+
     // The SUB boots into a gate loop that only exits on the stock main's
     // power-on ping FB 01 FE (SUB 0x41D8 gate, 0x470E dispatch: only FB 01
     // returns 2 and leaves the loop). Everything sent before it is stored in
     // the register file but never applied: no PLL programming, no port
     // fan-out, no hello. Send it once, then the first register image applies.
-    if (!subPinged) {
+    if ((subFw == SubKind::Stock) && !subPinged) {
         static const uint8_t ping[3] = { 0xFB, 0x01, 0xFE };
         if (subSend(ping, sizeof(ping)))
             subSent++;
@@ -298,13 +309,18 @@ void Radio::apply()
                               cal.refTrim(Band::B);
     sub.setTrim(trimA, trimB);
 
-    uint8_t frame[SUB_FRAME_MAX];
-    size_t n;
-    while ((n = sub.nextFrame(frame)) != 0) {
-        if (subSend(frame, n))
-            subSent++;
-        else
-            subFailed++;
+    // One plan, two backends: register frames, or the groups to a peer SUB
+    if (subFw == SubKind::Peer) {
+        subPeerStart().setPlan(sub);
+    } else {
+        uint8_t frame[SUB_FRAME_MAX];
+        size_t n;
+        while ((n = sub.nextFrame(frame)) != 0) {
+            if (subSend(frame, n))
+                subSent++;
+            else
+                subFailed++;
+        }
     }
 
     uint8_t exp[3];
@@ -613,6 +629,10 @@ bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
         if (data)
             sub.setMicMuteBit(0);
         apply();
+        // A peer SUB says when the TX PLL's words are latched: the lock wait
+        // starts from there, not from a guess
+        if (subFw == SubKind::Peer)
+            subPeerWaitApplied(SUB_APPLY_MS);
         uint8_t unlk = (hz < 400000000) ? P8_L_UNLK : P8_R_UNLK;
         unsigned waited = TX_LOCK_MS;
         sleepFor(0, TX_LOCK_MS);
