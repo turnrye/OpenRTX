@@ -125,7 +125,8 @@ With `-Did5100_voice=true` the main runs Codec 2 (core/audio_codec.c) on
 these streams: M17 voice both ways, and the voice prompts, whose Codec 2
 frames the head sends over `ID5100_PORT_VOICE` (`voice_link.h`,
 `voice_main.c`; the head's `codec_link.c` stands in for its codec). Codec 2
-needs the CPU at 98.304 MHz (`bsp.cpp`): ICLK x8, PCLK and BCLK unchanged.
+needs the CPU at 98.304 MHz (`bsp.cpp`): ICLK x8, PCLK and BCLK unchanged;
+`fastmath_rx.c` puts its square roots on the FPU.
 
 ## M17 transmit: the DV path
 
@@ -135,6 +136,12 @@ bit 1 (MAIN_DASEL: the modulator takes the SC-1445 TX DAC), SC-1445 reg 1 =
 (cal 0x0B8 / 0x0D8, stock FUN_fff663cd / fff6660d's DV branches, the FM
 line and trims), no CTCSS, and Low power until deviation and spectrum are
 measured. Only in the amateur bands (`txAllowed()`).
+
+The deviation is the SC-1445's DV gain times the DSP's TX DAC level of a
++3 symbol (`dsp m17 level`, 8192 by default), whose product the bench sets:
+`dsp m17 txtest [ms]` keys the DV path on the tuner's TX frequency with M17
+preamble, a 2.4 kHz tone of sqrt(2) times the outer deviation (M17:
+2400 Hz outer, a 3394 Hz tone).
 ## The DSP's boot flash
 
 `dspfw` writes a new id5100-dsp Image B through Icom's Image A, over this
