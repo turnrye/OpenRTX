@@ -434,6 +434,9 @@ void Radio::applyVolume()
 void Radio::poll()
 {
     micKeys_poll();
+    // The receivers' bands, for their discriminators' polarity on the DSP
+    dspHost_setRxFreq(0, rxA.frequency());
+    dspHost_setRxFreq(1, rxB.frequency());
     dspHost_poll(); // the DSP link: REQ filler bursts and the PCM player
 
     // The DSP's audio on its band's speaker while it plays (beeps, voice

@@ -212,6 +212,8 @@ static void reapply(void);
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
 static int setParam(uint8_t param, uint16_t value);
+static uint8_t polWanted(void);
+static void polUpdate(void);
 static bool phyAvailable(void);
 static int phyEnter(uint8_t mode);
 static volatile uint16_t reqEdges, rxBytes;
@@ -247,6 +249,13 @@ static volatile uint8_t m17Pol = POL_TX; /* PARAM_M17_POL wanted */
 #else
 static volatile uint8_t m17Pol; /* PARAM_M17_POL wanted */
 #endif
+/* The receivers' frequencies (Radio::poll()), for their discriminators'
+ * polarity (hwconfig.h DSP_RX_DISC_*), and PARAM_M17_POL as last sent since
+ * the hello, POL_UNSENT none */
+#define POL_UNSENT 0xFFu
+static volatile uint32_t rxHz[2];
+static uint8_t polSent = POL_UNSENT;
+static uint16_t polSends;
 static volatile uint16_t m17Level = M17_LEVEL_MAIN; /* PARAM_M17_LEVEL */
 static volatile bool m17LevelSet; /* set by hand: key-ups leave it alone */
 static uint8_t m17TxSeq, m17RxSeq;
@@ -1321,8 +1330,12 @@ static int m17Configure(void)
     const uint8_t band = m17WantBand;
     int ret = 0;
 
-    if (protoMinor() >= POL_PROTO_MINOR)
-        ret = setParam(PARAM_M17_POL, m17Pol);
+    if (protoMinor() >= POL_PROTO_MINOR) {
+        const uint8_t pol = polWanted();
+        ret = setParam(PARAM_M17_POL, pol);
+        if (ret == 0)
+            polSent = pol;
+    }
     if ((ret == 0) && (m17Level != M17_LEVEL_DEFAULT))
         ret = setParam(PARAM_M17_LEVEL, m17Level);
     if (ret == 0)
@@ -1556,6 +1569,8 @@ void dspHost_poll(void)
 
     if (ready && !initsSent && !linkActive)
         sendInits();
+    /* The discriminators' polarity, before a mode is entered again */
+    polUpdate();
     /* The player speaks Icom's PCM frames, which ours takes from 0.6 */
     if (initsSent && pcmAvailable())
         pcmStep();
@@ -1605,6 +1620,7 @@ static void reapply(void)
     modeEpoch++;
     reapplies++;
     initsSent = false;
+    polSent = POL_UNSENT; /* the DSP starts on its default */
 
     if (pcmState != PCM_IDLE) {
         pcmState = PCM_IDLE; /* the next poll arms the stream again */
@@ -1651,6 +1667,7 @@ void dspHost_fakeOrtx(bool on, uint8_t minor)
     ortxProto = on ? (uint16_t)((PROTO_MAJOR << 8) | minor) : 0;
     ready = on;
     fakeDsp = on;
+    polSent = POL_UNSENT;    /* as after a hello */
     if (!on)
         pcmState = PCM_IDLE; /* no player: a stream in flight ends */
 }
@@ -1680,6 +1697,71 @@ void dspHost_setRxBand(uint8_t band)
     m17WantBand = band & 1u;
 }
 
+void dspHost_setRxFreq(uint8_t band, uint32_t hz)
+{
+    rxHz[band & 1u] = hz;
+}
+
+/**
+ * A receiver's discriminator polarity on its band (hwconfig.h).
+ *
+ * @return 1 inverted, 0 normal, -1 not known (off, or not measured).
+ */
+static int discInverted(uint8_t band, uint32_t hz)
+{
+    if (hz == 0)
+        return -1;
+
+    const bool uhf = hz >= DSP_RX_DISC_UHF_HZ;
+    if (band == 0)
+        return uhf ? DSP_RX_DISC_A_UHF : DSP_RX_DISC_A_VHF;
+    return uhf ? DSP_RX_DISC_B_UHF : DSP_RX_DISC_B_VHF;
+}
+
+/**
+ * PARAM_M17_POL for the receivers' bands: the measured polarity of each,
+ * the rest as set (dspHost_setM17Polarity(), default normal) for the DSP to
+ * find from the syncwords.
+ */
+static uint8_t polWanted(void)
+{
+    uint8_t pol = m17Pol;
+
+    for (uint8_t b = 0; b < 2; b++) {
+        const int inv = discInverted(b, rxHz[b]);
+        const uint8_t bit = (uint8_t)(POL_RX_A << b);
+        if (inv > 0)
+            pol |= bit;
+        else if (inv == 0)
+            pol &= (uint8_t)~bit;
+    }
+
+    return pol;
+}
+
+/**
+ * Send PARAM_M17_POL if the receivers' bands want another than the DSP
+ * has since its hello. Setting it restarts the DSP's mode, which then
+ * starts from it (id5100-dsp forgets the polarity it had found on a band
+ * whose bit changes). Poll context.
+ */
+static void polUpdate(void)
+{
+    if (!ready || !ortx || (protoMinor() < POL_PROTO_MINOR))
+        return;
+
+    const uint8_t pol = polWanted();
+    if (pol == polSent)
+        return;
+
+    pthread_mutex_lock(&m17Mutex);
+    if (setParam(PARAM_M17_POL, pol) == 0) {
+        polSent = pol;
+        polSends++;
+    }
+    pthread_mutex_unlock(&m17Mutex);
+}
+
 int dspHost_setM17Polarity(uint8_t pol)
 {
     if (!m17modem_available())
@@ -1690,8 +1772,12 @@ int dspHost_setM17Polarity(uint8_t pol)
     int ret = 0;
     pthread_mutex_lock(&m17Mutex);
     m17Pol = pol & (POL_RX_A | POL_RX_B | POL_TX);
-    if (m17On || phyOn) /* the PHY profiles take its TX bit too */
-        ret = setParam(PARAM_M17_POL, m17Pol);
+    if (m17On || phyOn) { /* the PHY profiles take its TX bit too */
+        const uint8_t sent = polWanted();
+        ret = setParam(PARAM_M17_POL, sent);
+        if (ret == 0)
+            polSent = sent;
+    }
     pthread_mutex_unlock(&m17Mutex);
 
     return ret;
@@ -1921,9 +2007,12 @@ static int phyEnter(uint8_t mode)
     phyRefused = false;
     /* The TX polarity (POL_TX) applies to every profile, the receive bits
      * are where the syncwords' polarity search starts */
-    int ret = setParam(PARAM_M17_POL, m17Pol);
-    if (ret == 0)
+    const uint8_t pol = polWanted();
+    int ret = setParam(PARAM_M17_POL, pol);
+    if (ret == 0) {
+        polSent = pol;
         ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
+    }
     if (ret == 0)
         ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
     if (ret != 0)
@@ -2249,7 +2338,8 @@ void dspHost_diag(struct dspDiag *out)
     out->m17Quality = m17Quality;
     out->m17Band = m17Band;
     out->m17WantBand = m17WantBand;
-    out->m17Pol = m17Pol;
+    out->m17Pol = (polSent != POL_UNSENT) ? polSent : polWanted();
+    out->polSends = polSends;
     out->m17Level = m17Level;
     out->m17LevelSet = m17LevelSet;
     out->naks = naks;

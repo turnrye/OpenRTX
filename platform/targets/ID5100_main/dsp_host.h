@@ -76,6 +76,7 @@ struct dspDiag {
     uint8_t m17Band;       /* the band the DSP demodulates: 0 A, 1 B */
     uint8_t m17WantBand;   /* the rtx's receiver */
     uint8_t m17Pol;        /* PARAM_M17_POL sent */
+    uint16_t polSends;     /* PARAM_M17_POL sent for the receivers' bands */
     uint16_t m17Level;     /* PARAM_M17_LEVEL wanted */
     uint8_t m17LevelSet;   /* set by hand (dspHost_setM17Level()) */
     uint8_t nakOp;         /* the latest NAK: opcode refused */
@@ -322,6 +323,16 @@ int dspHost_injectRx(const uint8_t *payload, uint8_t len);
  * @param band: 0 for receiver A, 1 for B.
  */
 void dspHost_setRxBand(uint8_t band);
+
+/**
+ * A receiver's frequency, for the discriminator polarity the DSP starts
+ * from (hwconfig.h DSP_RX_DISC_*): a move between VHF and UHF sends the new
+ * one at the next poll. Any thread.
+ *
+ * @param band: 0 for receiver A, 1 for B.
+ * @param hz: its frequency, 0 when off.
+ */
+void dspHost_setRxFreq(uint8_t band, uint32_t hz);
 
 /**
  * Set the id5100-dsp firmware's M17 polarity (PARAM_M17_POL): POL_RX_A,
