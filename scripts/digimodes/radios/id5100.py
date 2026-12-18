@@ -43,7 +43,8 @@ class Console:
             # A device, or socket://host:port (the QEMU main's console)
             ser = serial.serial_for_url(port, baudrate=BAUD, timeout=0.1)
             time.sleep(0.3)  # the port just opened: let DTR/RTS settle
-            ser.reset_input_buffer()
+            if hasattr(ser, "reset_input_buffer"):
+                ser.reset_input_buffer()
         self.s = ser
         self.log = log
         self.buf = b""
