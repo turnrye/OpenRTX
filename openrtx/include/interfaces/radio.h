@@ -42,11 +42,15 @@ void radio_init(const rtxStatus_t *rtxState);
 void radio_terminate();
 
 /**
- * Set current operating mode.
+ * Set current operating mode. The rtx thread sets the receive path the mode
+ * needs, rxPath in the configuration, before calling it; the driver picks
+ * its IF filter and detector level from it, never from the mode itself.
  *
  * @param mode: new operating mode.
+ * @return 0 on success, -ENOTSUP if the radio cannot receive with the
+ * receive path the mode needs.
  */
-void radio_setOpmode(const enum opmode mode);
+int radio_setOpmode(const enum opmode mode);
 
 /**
  * Check if digital squelch is opened, that is if a CTC/DCS code is being

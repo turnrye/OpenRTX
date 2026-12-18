@@ -90,7 +90,7 @@ void radio_terminate()
     SIM->SCGC6 &= ~SIM_SCGC6_DAC0_MASK;
 }
 
-void radio_setOpmode(const enum opmode mode)
+int radio_setOpmode(const enum opmode mode)
 {
     switch(mode)
     {
@@ -111,6 +111,8 @@ void radio_setOpmode(const enum opmode mode)
         default:
             break;
     }
+
+    return 0;
 }
 
 bool radio_checkRxDigitalSquelch()

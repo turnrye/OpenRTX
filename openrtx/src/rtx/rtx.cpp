@@ -102,10 +102,13 @@ void rtx_task()
     bool reconfigure = false;
     if (pthread_mutex_trylock(cfgMutex) == 0) {
         if (newCnf != NULL) {
-            // Copy new configuration and override opStatus flags
+            // Copy new configuration and override opStatus flags and the
+            // receive path, which the opMode sets
             uint8_t tmp = rtxStatus.opStatus;
+            struct rxPath path = rtxStatus.rxPath;
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
+            rtxStatus.rxPath = path;
 
             reconfigure = true;
             newCnf = NULL;
@@ -133,28 +136,37 @@ void rtx_task()
          * - enable the new mode handler
          */
         if (currMode->getID() != rtxStatus.opMode) {
-            // Forward opMode change also to radio driver
-            radio_setOpmode(static_cast<enum opmode>(rtxStatus.opMode));
-
-            currMode->disable();
-            rtxStatus.opStatus = OFF;
+            OpMode *newMode;
 
             switch (rtxStatus.opMode) {
                 case OPMODE_NONE:
-                    currMode = &noMode;
+                    newMode = &noMode;
                     break;
                 case OPMODE_FM:
-                    currMode = &fmMode;
+                    newMode = &fmMode;
                     break;
 #ifdef CONFIG_M17
                 case OPMODE_M17:
-                    currMode = &m17Mode;
+                    newMode = &m17Mode;
                     break;
 #endif
                 default:
-                    currMode = &noMode;
+                    newMode = &noMode;
             }
 
+            // Forward opMode change also to radio driver. The radio refuses
+            // a mode whose receive path it cannot set up: run no mode rather
+            // than one that cannot receive.
+            rtxStatus.rxPath = newMode->rxPath();
+            if (radio_setOpmode(newMode->getID()) < 0) {
+                newMode = &noMode;
+                rtxStatus.rxPath = newMode->rxPath();
+                radio_setOpmode(OPMODE_NONE);
+            }
+
+            currMode->disable();
+            rtxStatus.opStatus = OFF;
+            currMode = newMode;
             currMode->enable();
         }
 
