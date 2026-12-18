@@ -226,6 +226,12 @@ def cmd_tx(args):
             dm.log(f"{table.mode}: deviation {dev:.0f} Hz, the DAC's reach at "
                    f"{cal['dsp_mhz']} mHz/count (asked {want:.0f})")
         table = table_from(args, deviation_hz=dev)
+    if lever == "fast" and table.duration_s() > 65.0:
+        # The DSP's own ceiling, FSK_MAX_MS, is 16 bits of ms (id5100-dsp
+        # digimodes 7bb1c85): a longer play is cut at 65.5 s
+        raise SystemExit(f"{table.mode}: {table.duration_s():.1f} s on the DSP lever, past the "
+                         "DSP's 65.5 s ceiling (FSK_MAX_MS is 16 bits of ms): this needs a DSP "
+                         "and main update; REFC cannot carry it either on this radio")
     if args.max_key and table.duration_s() > args.max_key:
         raise SystemExit(f"{table.mode}: {table.duration_s():.2f} s on air, over --max-key "
                          f"{args.max_key} s (shorter message, or --repeat-table)")
@@ -251,7 +257,7 @@ def cmd_tx(args):
         refc, levels = radio.dsp_plan(table, offset, cal.get("k_mhz") or 0, cal["dsp_mhz"])
         how = (f"DSP {cal['dsp_mhz']} mHz/count, REFC {refc:+d} counts, levels "
                f"{min(levels) / 1000:+.1f}..{max(levels) / 1000:+.1f} Hz")
-    dm.log(f"{table.mode} {table.message!r}: carrier {carrier} Hz, tone 0 at {offset:+d} Hz "
+    dm.log(f"{table.mode} {table.message!r}: carrier {carrier} Hz, tone 0 at {offset:+.1f} Hz "
            f"(dial {args.dial} + {table.audio_hz:.0f} Hz), {table.duration_s():.2f} s, "
            f"{lever} lever: {how}")
     ends = []
