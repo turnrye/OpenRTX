@@ -87,6 +87,33 @@ int dspVoc_decode(const uint8_t *frame, uint8_t len, int16_t *pcm);
 int dspVoc_selftest(uint8_t frames, uint8_t *buf, uint8_t size);
 
 /**
+ * One OP_VOC_FLASH command: the DSP erases, programs or checks its boot
+ * flash's upper half (0x40000-0x7FFFF, the overlay's; it refuses any other
+ * address), where the owner's vocoder overlay goes.
+ *
+ * @param cmd: VFL_ERASE (the 64 KB block at addr, about 1 s), VFL_WRITE
+ * (n bytes at addr, inside a 256-byte page) or VFL_CRC (len bytes from addr).
+ * @param addr: flash address.
+ * @param data: VFL_WRITE's bytes.
+ * @param n: their count, 1..128 (0 otherwise).
+ * @param len: VFL_CRC's length.
+ * @param result: set to VFL_OK or the VFL_* failure.
+ * @param sr: set to the flash's status register before the write.
+ * @param crc: set to VFL_CRC's CRC-32 (zlib).
+ * @return 0, or as dspVoc_config() (-EINVAL: an address outside the half).
+ */
+int dspVoc_flash(uint8_t cmd, uint32_t addr, const uint8_t *data, uint8_t n,
+                 uint32_t len, uint8_t *result, uint8_t *sr, uint32_t *crc);
+
+/**
+ * Have the DSP read its overlay from flash again (OP_VOC_LOAD).
+ *
+ * @param vst: VST_LEN bytes for the status it answers with.
+ * @return 0, or as dspVoc_config().
+ */
+int dspVoc_load(uint8_t *vst);
+
+/**
  * A vocoder reply (OP_VOC_STATUS..0x8F) from the link's receive interrupt.
  *
  * @param op: its opcode.
