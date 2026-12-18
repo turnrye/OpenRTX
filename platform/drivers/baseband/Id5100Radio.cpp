@@ -274,12 +274,18 @@ void Radio::apply()
         // The DSP's audio on its band's speaker: the DAC through DASEL, the
         // receiver muted, the speaker on, as stock's announcer does. The
         // other band's receiver plays on: IC111 sums both into the M61545
+        // While it plays voice (M17 receive, prompts), the other band's
+        // analog is muted too: in dual watch on the call's frequency, or a
+        // carrier strong enough to open it, it plays the M17 carrier's
+        // 4FSK as FM noise over the voice (the bench, 2026-12-18: both
+        // squelches open, flat noise 15 dB over the DSP's level) [I]
         const bool dsp = dspAudio && (r->band == dspBand);
+        const bool held = dspAudio && dspVoice && (r->band != dspBand);
+        const bool analog = !held && r->enabled()
+                         && (r->hwSql ? r->sqlOpen : r->audioOn);
         sub.setDspAudio(r->band, dsp);
-        sub.setSquelchOpen(r->band,
-                           !dsp && r->enabled()
-                               && (r->hwSql ? r->sqlOpen : r->audioOn));
-        sub.setAudio(r->band, dsp || (r->enabled() && r->audioOn));
+        sub.setSquelchOpen(r->band, !dsp && analog);
+        sub.setAudio(r->band, dsp || (!held && r->enabled() && r->audioOn));
     }
     sub.setTrim(cal.refTrim(Band::A), cal.refTrim(Band::B));
 
@@ -337,8 +343,14 @@ void Radio::applyVolume()
 {
     const bool dspA = dspAudio && (dspBand == Band::A);
     const bool dspB = dspAudio && (dspBand == Band::B);
-    uint8_t a = (dspA || (rxA.enabled() && rxA.audioOn)) ? rxA.volume : 127;
-    uint8_t b = (dspB || (rxB.enabled() && rxB.audioOn)) ? rxB.volume : 127;
+    const bool heldA = dspAudio && dspVoice && !dspA;
+    const bool heldB = dspAudio && dspVoice && !dspB;
+    uint8_t a = (dspA || (!heldA && rxA.enabled() && rxA.audioOn)) ?
+                    rxA.volume :
+                    127;
+    uint8_t b = (dspB || (!heldB && rxB.enabled() && rxB.audioOn)) ?
+                    rxB.volume :
+                    127;
     int v = (a << 8) | b;
     if (v != volReg) {
         m61545Write(a, b);
@@ -354,10 +366,12 @@ void Radio::poll()
     // The DSP's audio on its band's speaker while it plays (beeps, voice
     // prompts, M17 voice)
     const Band band = (dspHost_speakerBand() != 0) ? Band::B : Band::A;
+    const bool voice = dspHost_speakerVoice();
     if ((dspHost_speakerWanted() != dspAudio)
-        || (dspAudio && (band != dspBand))) {
+        || (dspAudio && ((band != dspBand) || (voice != dspVoice)))) {
         dspAudio = dspHost_speakerWanted();
         dspBand = band;
+        dspVoice = voice;
         apply();
     }
 

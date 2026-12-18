@@ -1139,6 +1139,11 @@ bool dspHost_speakerWanted(void)
     return pcmState != PCM_IDLE;
 }
 
+bool dspHost_speakerVoice(void)
+{
+    return (pcmState != PCM_IDLE) && voiceWanted;
+}
+
 uint8_t dspHost_speakerBand(void)
 {
     return pcmBand;
@@ -1397,6 +1402,8 @@ void dspHost_fakeOrtx(bool on)
     ortx = on;
     ortxProto = on ? (uint16_t)((PROTO_MAJOR << 8) | PROTO_MINOR) : 0;
     ready = on;
+    if (!on)
+        pcmState = PCM_IDLE; /* no player: a stream in flight ends */
 }
 
 int dspHost_injectRx(const uint8_t *payload, uint8_t len)

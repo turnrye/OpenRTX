@@ -130,6 +130,12 @@ void dspHost_tonePlay(uint16_t hz, uint16_t ms);
 bool dspHost_speakerWanted(void);
 
 /**
+ * @return true while the player's stream carries voice (M17 receive, voice
+ * prompts), not only beeps: the other band's analog audio is muted.
+ */
+bool dspHost_speakerVoice(void);
+
+/**
  * @return the band whose speaker the player's stream is on: 0 A, 1 B.
  */
 uint8_t dspHost_speakerBand(void);
