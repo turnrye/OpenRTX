@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 962258c),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at ffd77e8),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -20,7 +20,7 @@
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 5
+#define PROTO_MINOR 6
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -34,7 +34,9 @@
 #define OP_ECHO 0x63       /**< [bytes]; reply OP_ECHO_REPLY */
 #define OP_GET_STATUS 0x64 /**< []; reply OP_STATUS */
 #define OP_TX_FRAME 0x65   /**< reserved: [kind][bytes] (AX.25 etc.) */
-#define OP_PCM_IN 0x17     /**< reserved: stock 8 kHz PCM shape */
+#define OP_FLAGS 0x01      /**< stock flags C8..CC (0.6: C9.3, C9.0, CA.4) */
+#define OP_LEVEL 0x14      /**< stock [tap][gain] codes (0.6: the gain) */
+#define OP_PCM_IN 0x17     /**< stock: [id][seq be16][80 x s16 le] (0.6) */
 #define OP_SELFTEST 0x66   /**< [flags] (0.5): M17 self-test, SLT_* below */
 #define OP_UPDATE 0xC1     /**< [34][84] (stock, 0.4): to Image A, below */
 
@@ -47,7 +49,7 @@
 #define OP_LOG 0x75            /**< text (debug UART once it is framed) */
 #define OP_SELFTEST_REPLY 0x76 /**< SLT_* layout below (0.5) */
 #define OP_NAK 0x7F            /**< [op][reason] */
-#define OP_PCM_OUT 0x18        /**< reserved: stock 8 kHz PCM shape */
+#define OP_PCM_OUT 0x18 /**< stock: [flags][id][seq be16][80 x s16 le] (0.6) */
 
 /* Modes (OP_SET_MODE). */
 #define MODE_IDLE 0     /**< codecs off */
@@ -70,7 +72,12 @@
 #define PARAM_M17_TX_HZ 9  /**< TX shaping rate, 0 = the measured one */
 #define PARAM_M17_LEVEL 10 /**< TX DAC level of a +3 symbol, Q15, to 32767 */
 #define PARAM_M17_POL 11   /**< M17 polarity, POL_* bits (0.3) */
-#define PARAM_COUNT 12
+#define PARAM_MIC 12       /**< MIC_* bits: 0x18 frames from the mic (0.6) */
+#define PARAM_PCM_START 13 /**< 0x17 frames that start the player (0.6) */
+#define PARAM_COUNT 14
+
+#define MIC_ON 0x01          /**< send the SC-1445 TX ADC as 0x18 frames */
+#define MIC_RIGHT 0x02       /**< its right slot, not the left */
 
 #define LOOP_DISC_A_TO_SPK 0 /**< band A discriminator to the speaker DAC */
 #define LOOP_MIC_TO_TX 1     /**< SC-1445 TX ADC to its TX DAC */
@@ -114,7 +121,22 @@
 #define ST_M17_DROPS 38    /**< le16 per band: held frames a new lock dropped */
 #define ST_LEN_0_3 42      /**< status length of protocol 0.3 */
 #define ST_FLASH_CRC 42    /**< le32 CRC-32 of flash 0x10000-0x3FFFB (0.4) */
-#define ST_LEN 46
+#define ST_LEN_0_5 46      /**< status length of protocols 0.4 and 0.5 */
+#define ST_PCM_STATE 46    /**< le16 PCMS_* bits (0.6) */
+#define ST_PCM_FILL 48     /**< le16 0x17 frames queued */
+#define ST_PCM_FRAMES 50   /**< le32 0x17 frames queued since boot */
+#define ST_PCM_DROPS 54    /**< le16 0x17 frames dropped: off, ring full */
+#define ST_PCM_UNDERRUNS 56 /**< le16 the ring ran dry while playing */
+#define ST_PCM_GAPS 58      /**< le16 0x17 sequence gaps */
+#define ST_MIC_FRAMES 60    /**< le32 0x18 frames sent */
+#define ST_MIC_DROPS 64     /**< le16 0x18 frames the link had no room for */
+#define ST_LEN 66
+
+#define PCMS_ON 0x01        /**< C9.3: the player is on */
+#define PCMS_PLAYING 0x02   /**< it plays from its ring */
+#define PCMS_ROOM 0x04      /**< DSP_DEMP high: more 0x17 frames welcome */
+#define PCMS_CHAN_B 0x08    /**< C9.0: the right DAC channel */
+#define PCMS_MIC 0x10       /**< 0x18 frames flow */
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
