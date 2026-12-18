@@ -197,12 +197,12 @@ static const struct symbol_source_ops PHY_RX = {
 };
 
 template <class Demod, class Take>
-static void drive(Demod &demod, Take take, size_t &locks)
+static void drive(Demod &demod, Take take, size_t &locks, bool invert = false)
 {
     bool locked = false;
 
     for (size_t i = 0; i < 4000; i++) {
-        if (demod.update())
+        if (demod.update(invert))
             take();
         if (demod.isLocked() && (locked == false))
             locks++;
@@ -395,7 +395,10 @@ TEST_CASE("P25 through the DSP's physical layer gives the units sent",
                 units.emplace_back(raw, raw + demod.getFrameLength());
                 demod.getFrame();
             },
-            locks);
+            locks,
+            // As OpMode_P25 asks by default for a local baseband
+            // (CONFIG_P25_RX_INVERT): the DSP's symbols stay as they are
+            true);
         demod.terminate();
     }
 

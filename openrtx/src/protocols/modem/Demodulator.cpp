@@ -358,8 +358,11 @@ struct modemLevels Demodulator::levels()
 
 bool Demodulator::update(const bool invertPhase)
 {
+    // A physical layer outside the MCU finds the polarity itself, from the
+    // syncwords, and hands the symbols the right way round: the phase
+    // inversion is the local baseband chain's, and stays with it
     if (fromSymbols())
-        return updateSymbols(invertPhase);
+        return updateSymbols(false);
 
     // Read samples from the ADC: none with the audio path closed
     dataBlock_t baseband = input.read();

@@ -112,9 +112,11 @@ public:
     void reset();
 
     /**
-     * Demodulate one block of baseband samples, blocking until it is in.
+     * Demodulate one block of baseband samples, blocking until it is in,
+     * or the symbols a symbol source has.
      *
-     * @param invertPhase: invert the baseband before demodulating.
+     * @param invertPhase: invert the baseband before demodulating; not the
+     * symbols of a source, which come the right way round.
      * @return true if a new frame is ready.
      */
     bool update(const bool invertPhase = false);
