@@ -22,6 +22,17 @@ static const rtxStatus_t *config;
 static enum opstatus status = OFF;
 static uint16_t keptDvScale; ///< M17's DV scale while a digital mode keys
 static bool afOn;            ///< The rtx opened the receiver's audio
+static struct radioId5100DvKeyUp lastKeyUp; ///< radioId5100_lastDvKeyUp()
+
+/** Keep a digital key-up's level, and the deviation it gives, for txd. */
+static void noteKeyUp(uint32_t hz, uint32_t wantHz, uint16_t level)
+{
+    lastKeyUp.hz = hz;
+    lastKeyUp.wantHz = static_cast<uint16_t>(wantHz);
+    lastKeyUp.level = level;
+    lastKeyUp.devHz = static_cast<uint16_t>(radioId5100_dvDeviation(hz, level));
+    lastKeyUp.opMode = config->opMode;
+}
 
 /** The receiver the rtx drives: the selected tuner's. */
 static Receiver &rxA()
@@ -127,11 +138,17 @@ void radio_enableTx()
         // +-1800 Hz (TIA-102.BAAA 9.1), D-STAR's GMSK +-1200 Hz (index 0.5
         // at 4800 bit/s)
         uint32_t outer = 1200;
-        if (config->opMode == OPMODE_DMR)
+        uint16_t max = RADIO_ID5100_LEVEL_MAX_DSTAR;
+        if (config->opMode == OPMODE_DMR) {
             outer = 1944;
-        else if (config->opMode == OPMODE_P25)
+            max = RADIO_ID5100_LEVEL_MAX_DMR;
+        } else if (config->opMode == OPMODE_P25) {
             outer = 1800;
-        dspHost_keyPhyLevel(radioId5100_dvLevel(f, outer));
+            max = RADIO_ID5100_LEVEL_MAX_P25;
+        }
+        const uint16_t level = radioId5100_dvLevel(f, outer, max);
+        noteKeyUp(f, outer, level);
+        dspHost_keyPhyLevel(level);
     }
 #endif
     if ((config->opMode != OPMODE_FM) && !dv)
@@ -139,8 +156,11 @@ void radio_enableTx()
 
     // M17's deviation: the DSP's level for this band and frequency, before
     // the first symbol
-    if (dv && (config->opMode == OPMODE_M17))
-        dspHost_keyM17Level(radioId5100_m17Level(config->txFrequency));
+    if (dv && (config->opMode == OPMODE_M17)) {
+        const uint16_t level = radioId5100_m17Level(config->txFrequency);
+        noteKeyUp(config->txFrequency, RADIO_ID5100_M17_OUTER_HZ, level);
+        dspHost_keyM17Level(level);
+    }
 
     if (Radio::instance().transmit(config->txFrequency, dv))
         status = TX;
@@ -216,13 +236,19 @@ namespace
  * until a DV deviation calibration says otherwise [I] */
 constexpr uint16_t M17_DEV16K_DEFAULT_HZ = 1971;
 constexpr uint32_t M17_LEVEL_REF = 16384;
-constexpr uint32_t M17_LEVEL_MAX = 21000;
 constexpr uint32_t M17_LEVEL_MIN = 2048;
 constexpr uint32_t TX_BAND_SPLIT_HZ = 300000000; // stock's TX band b
 
 } // namespace
 
-uint16_t radioId5100_dvLevel(uint32_t hz, uint32_t outerHz)
+/**
+ * The outer deviation at the reference level with the reg 6 a DV key-up
+ * writes at a frequency: deviation follows level and reg 6 linearly (bench,
+ * 2026-12-18).
+ *
+ * @return Hz, 0 without a reg 6 or a calibration.
+ */
+static uint32_t devAtRef(uint32_t hz)
 {
     uint16_t cal[2];
     if (store_dvCalRead(cal) != 0)
@@ -231,25 +257,38 @@ uint16_t radioId5100_dvLevel(uint32_t hz, uint32_t outerHz)
 
     uint8_t reg6, reg7;
     Radio::instance().dvRegs(hz, reg6, reg7);
-    if ((reg6 == 0) || (dev16k == 0))
+    return (static_cast<uint32_t>(dev16k) * reg6) / 255;
+}
+
+uint16_t radioId5100_dvLevel(uint32_t hz, uint32_t outerHz, uint16_t maxLevel)
+{
+    const uint32_t dev = devAtRef(hz);
+    if (dev == 0)
         return M17_LEVEL_REF;
 
-    // The outer deviation at the reference level with this reg 6, then the
-    // level that makes it the mode's: deviation follows level and reg 6
-    // linearly (bench, 2026-12-18)
-    const uint32_t dev = (static_cast<uint32_t>(dev16k) * reg6) / 255;
     uint32_t level = (M17_LEVEL_REF * outerHz) / dev;
-    if (level > M17_LEVEL_MAX)
-        level = M17_LEVEL_MAX;
+    if (level > maxLevel)
+        level = maxLevel;
     if (level < M17_LEVEL_MIN)
         level = M17_LEVEL_MIN;
 
     return static_cast<uint16_t>(level);
 }
 
+uint32_t radioId5100_dvDeviation(uint32_t hz, uint16_t level)
+{
+    return (devAtRef(hz) * level) / M17_LEVEL_REF;
+}
+
 uint16_t radioId5100_m17Level(uint32_t hz)
 {
-    return radioId5100_dvLevel(hz, RADIO_ID5100_M17_OUTER_HZ);
+    return radioId5100_dvLevel(hz, RADIO_ID5100_M17_OUTER_HZ,
+                               RADIO_ID5100_LEVEL_MAX_M17);
+}
+
+void radioId5100_lastDvKeyUp(struct radioId5100DvKeyUp *out)
+{
+    *out = lastKeyUp;
 }
 
 int radioId5100_m17DevCal(uint16_t measuredHz, uint16_t level, uint16_t *stored)

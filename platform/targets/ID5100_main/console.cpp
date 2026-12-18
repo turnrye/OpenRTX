@@ -249,6 +249,18 @@ void txDiag()
     snprintf(out, sizeof(out), "tx reg6=%u reg7=%u%s\r\n", a.reg6, a.reg7,
              Radio::instance().transmittingDv() ? " dv" : "");
     puts5(out);
+
+    // The last digital key-up: the mode's outer deviation, the DSP level
+    // set (clamped to the mode's DAC headroom), what it gives with reg 6
+    struct radioId5100DvKeyUp k;
+    radioId5100_lastDvKeyUp(&k);
+    if (k.hz != 0) {
+        snprintf(out, sizeof(out),
+                 "tx dv mode %u %lu Hz level %u dev %u Hz of %u%s\r\n",
+                 k.opMode, static_cast<unsigned long>(k.hz), k.level, k.devHz,
+                 k.wantHz, (k.devHz + 10 < k.wantHz) ? " SHORT" : "");
+        puts5(out);
+    }
 }
 
 void status()
