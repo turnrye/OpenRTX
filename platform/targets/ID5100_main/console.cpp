@@ -928,6 +928,17 @@ static void dspM17Status()
                       st.held[b]);
         puts5(out);
     }
+    if (!st.flash)
+        return;
+
+    // Protocol 0.4: the DSP's own read of its Image B area (dspfw's check)
+    if (st.flags & STF_FLASH_CRC)
+        std::snprintf(out, sizeof(out), "dsp st flash crc %08lX\r\n",
+                      static_cast<unsigned long>(st.flashCrc));
+    else
+        std::snprintf(out, sizeof(out), "dsp st flash %s\r\n",
+                      (st.flags & STF_FLASH_ERR) ? "unreadable" : "pending");
+    puts5(out);
 }
 
 /**
