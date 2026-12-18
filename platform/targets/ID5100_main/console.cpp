@@ -965,7 +965,7 @@ static void m17RtxLine()
     // the last accepted frame number, Codec 2 frames to the decoder, and the
     // voice path (0 none yet, 1 CAN or call gated, 2 no speaker, 3 no
     // decoder, 4 decoding); the rtx state, and its reconfigurations
-    char call[128];
+    char call[144];
     std::snprintf(call, sizeof(call),
                   "m17 rtx call frames=%u lsfs=%u streams=%u lich=%u ok=%u "
                   "fn=%u voice=%u audio=%u stopped=%u op=%u cfg=%u\r\n",
