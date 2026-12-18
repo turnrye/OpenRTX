@@ -2873,7 +2873,9 @@ id5100_dsp_phy_test = executable('id5100_dsp_phy_test',
                                  sources : unit_test_src +
                                            ['tests/unit/id5100_dsp_phy.cpp',
                                             'platform/targets/ID5100_main/dsp_phy.c'],
-                                 kwargs  : unit_test_opts)
+                                 kwargs  : unit_test_opts +
+                                           {'cpp_args' : linux_cpp_args +
+                                            ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"']})
 
 # A direct-mode DMR call's voice through the ID-5100 DSP's messages, the
 # MAIN's receive queue, the symbol-modem baseband and the receiver
