@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 4fd6533,
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at e6ce0c2,
  * branch dsp-next-6, protocol 0.8), the other end of the link: update it from
  * there, never by hand.
  */
@@ -190,6 +190,7 @@
 #define STS_FSK 4       /**< FSK, modes 12-13 (OP_FSK_STATE has more) */
 #define STS_LOOP 5      /**< the main loop's longest passes, read and cleared */
 #define STS_AFSK 6      /**< (0.8) AFSK1200 packet, mode 14 and MODE_AUTO */
+#define STS_DIAG 7      /**< (0.8) which output underran, the MAIN's reading */
 
 #define ST_PHY_SEC 66   /**< STS_PHY, ST_PHY_LEN */
 #define ST_PHY_LEN 20
@@ -253,7 +254,19 @@
 #define ST_AFSK_DROPS 162  /**< le16 OP_RX_FRAME messages not sent */
 #define ST_AFSK_QUEUED 164 /**< u8 TX frames queued, the one sending too */
 #define ST_AFSK_SPARE 165  /**< u8 0 */
-#define ST_LEN 166
+#define ST_LEN_0_8A 166    /**< status length before STS_DIAG */
+
+#define ST_DIAG_SEC 166    /**< STS_DIAG, ST_DIAG_LEN (0.8) */
+#define ST_DIAG_LEN 12
+#define ST_DIAG_SPK_UNDER 168 /**< le16 speaker (PCM3008) underruns, boot */
+#define ST_DIAG_TX_UNDER 170  /**< le16 TX DAC (SC-1445) underruns, boot */
+#define ST_DIAG_DISC_OVER 172 /**< le16 discriminator input overruns, boot */
+#define ST_DIAG_I2S_OVER 174  /**< le16 SC-1445 input overruns, boot */
+#define ST_DIAG_LINK_HIGH 176 /**< le16 most bytes queued for the MAIN */
+#define ST_DIAG_LINK_WAIT \
+    178 /**< le16 longest the MAIN left queued frames untaken, PCM3008
+           frames; this and LINK_HIGH are read and cleared */
+#define ST_LEN 180
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
@@ -481,8 +494,9 @@
 /*
  * SELFTEST_PHY with mode 11 (0.7): the load test. For two seconds the DSP
  * decodes a frame every 20 ms into the speaker player (AMBE's null frame,
- * or IMBE's zeros with LTF_IMBE) beside whatever the mode runs (put both
- * bands in mode 7 for a D-STAR call's load), all in the normal main loop,
+ * or with LTF_IMBE voiced IMBE frames; zeros before 0.8) beside whatever
+ * the mode runs (both bands in mode 7 for a D-STAR call's load, mode 6 for
+ * P25's), all in the normal main loop,
  * then replies with LT_*: the input overruns and output underruns it
  * caused and the longest stalls. NAK 4 without that codec, during an FSK
  * play or while one runs.
