@@ -1034,6 +1034,12 @@ def af_state(dsp):
     return out
 
 
+def counter(text, key):
+    """The number after "key=" in text; -1 when it is missing."""
+    m = re.search(r"\b" + re.escape(key) + r"=(-?\d+)", text)
+    return int(m.group(1)) if m else -1
+
+
 def setup_counters(dsp):
     """The dsp line "setup hellos=.. reapplied=.. flags=.. m17 enters=..";
     -1 when it is missing."""
@@ -1061,6 +1067,7 @@ def m17_call_checks(console):
     # The other tuner's receiver playing, as its squelch would open on a
     # strong carrier: its analog audio passes before the call
     console.cmd("audio b on")
+    console.cmd("vol a 128")  # the head's [VOL] knob at half
     af = af_state(console.cmd("dsp", 2.0))
     note(f"main af before the call: {af}")
     check("before the call: receiver B's analog audio passes, no DSP on A",
@@ -1072,6 +1079,9 @@ def m17_call_checks(console):
     note("main J go: " + go)
     check(f"J go: the {len(call)} frames handed over",
           f"J played {len(call)} errors 0" in go)
+    dsp = console.cmd("dsp", 2.0)
+    check("M17 call: the decoder's stream started on the speaker",
+          counter(dsp, "starts") >= 1 and " codec=1 " in dsp)
     m17 = console.cmd("dsp m17", 2.0)
     note("main dsp m17: " + m17)
     check("M17 call: LSF, 24 stream frames with LICH and payload, EOT",
@@ -1084,8 +1094,10 @@ def m17_call_checks(console):
     af = af_state(console.cmd("dsp", 2.0))
     note(f"main af during the call's voice: {af}")
     a, b = af.get("A", {}), af.get("B", {})
-    check("M17 voice: the DSP's DAC on A's speaker, A's analog muted",
-          a.get("dasel") == 1 and a.get("rmute") == 0 and a.get("afmute") == 0)
+    check("M17 voice: the DSP's DAC on A's speaker, A's analog muted, the "
+          "volume A's knob sets",
+          a.get("dasel") == 1 and a.get("rmute") == 0 and a.get("afmute") == 0
+          and 0 <= a.get("vol", 127) < 127)
     check("M17 voice: B's analog muted while it plays",
           b.get("dasel") == 0 and b.get("rmute") == 0 and b.get("afmute") == 1
           and b.get("vol") == 127)
@@ -1104,6 +1116,26 @@ def m17_call_checks(console):
     check("DSP restart: the M17 mode entered again",
           after["enters"] == before["enters"] + 1
           and " on=1 " in console.cmd("dsp m17", 2.0))
+    # A second call, after the first one's end: on the bench the second
+    # call's decoder opened no speaker stream (voice-5, 2026-12-18)
+    time.sleep(3)
+    dsp = console.cmd("dsp", 2.0)
+    note("main dsp before the second call: " + dsp)
+    spk0 = re.search(r"audio spk starts=(\d+)", dsp)
+    spk0 = int(spk0.group(1)) if spk0 else -1
+    for line in call:
+        console.cmd(line, 0.4)
+    go = console.cmd("J go", 6.0)
+    dsp = console.cmd("dsp", 2.0)
+    note("main dsp in the second call: " + dsp)
+    spk1 = re.search(r"audio spk starts=(\d+)", dsp)
+    spk1 = int(spk1.group(1)) if spk1 else -1
+    af = af_state(dsp)
+    check("second M17 call: the frames handed over, the decoder running",
+          f"J played {len(call)} errors 0" in go and " codec=1 " in dsp)
+    check("second M17 call: a new speaker stream, the DSP's DAC on A",
+          spk1 == spk0 + 1 and af.get("A", {}).get("dasel") == 1
+          and af["A"].get("afmute") == 0)
     check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
     check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
     dsp = console.cmd("dsp", 2.0)
@@ -1114,6 +1146,7 @@ def m17_call_checks(console):
     check("after the call: B's analog passes again, no DSP on A",
           af.get("B", {}).get("rmute") == 1 and af.get("A", {}).get("dasel") == 0)
     console.cmd("audio b off")
+    console.cmd("vol a 0")
 
 
 # enum opmode bits (rtx.h) and what each main build runs
