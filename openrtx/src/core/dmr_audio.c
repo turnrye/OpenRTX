@@ -13,6 +13,9 @@
 #include "core/threads.h"
 #include "core/dsp.h"
 #include "core/dmr_debug.h"
+#include "core/vocoder.h"
+#include "interfaces/delays.h"
+#include <errno.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +74,83 @@ static struct dmrAudioStats stats;
 static pthread_t thread;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
+#ifdef CONFIG_VOCODER_AMBE2
+/*
+ * A codec that plays and records by itself (vocoder_ops.routeStart(), the
+ * ID-5100's DSP): the frames go to it and come from it, and the speech never
+ * crosses to this CPU. As core/vocoder.c's route: polled a few times a
+ * frame, the frames sent at most ROUTE_LEAD_FRAMES ahead of the speech.
+ */
+#define ROUTE_POLL_MS 5u
+#define ROUTE_FRAME_MS 20
+#define ROUTE_LEAD_FRAMES 3
+
+/**
+ * The provider's route hooks, NULL without them.
+ */
+static const struct vocoder_ops *routed(void)
+{
+    const struct vocoder_ops *ops = vocoder_provider(VOCODER_AMBE2);
+
+    if ((ops == NULL) || (ops->routeStart == NULL))
+        return NULL;
+    return ops;
+}
+
+/**
+ * Play through the route until stopped.
+ * @return false if the route could not start: play on samples instead.
+ */
+static bool playRouted(pathId path)
+{
+    const struct vocoder_ops *ops = routed();
+
+    if ((ops == NULL) || (ops->routeStart(path, false) != 0))
+        return false;
+
+    long long playedTo = 0;
+    uint32_t played = 0;
+
+    while (reqStop == false) {
+        if (audioPath_getStatus(path) != PATH_OPEN)
+            break;
+
+        const long long now = getTick();
+        if (playedTo < now)
+            playedTo = now;
+
+        uint8_t frame[DMR_CODEC_FRAME_BYTES];
+        bool haveFrame = false;
+        if ((playedTo - now) < (ROUTE_LEAD_FRAMES * ROUTE_FRAME_MS)) {
+            pthread_mutex_lock(&mutex);
+            if (numFrames > 0) {
+                memcpy(frame, queue[readPos], DMR_CODEC_FRAME_BYTES);
+                readPos = (readPos + 1) % QUEUE_FRAMES;
+                numFrames -= 1;
+                haveFrame = true;
+            }
+            pthread_mutex_unlock(&mutex);
+        }
+
+        if (haveFrame) {
+            ops->routePlay(frame, 100);
+            playedTo += ROUTE_FRAME_MS;
+            played += 1;
+#ifdef CONFIG_CAT_DEBUG
+            stats.decoded += 1;
+#endif
+        } else {
+            sleepFor(0u, ROUTE_POLL_MS);
+        }
+    }
+
+    ops->routeStop();
+    dmrDebug_log(DMR_DBG_INFO, "audio: routed playback ended, %lu frames",
+                 (unsigned long)played);
+    return true;
+}
+#endif
+
 /**
  * Playback thread: pull one AMBE frame per DMA slot, decode it into the idle
  * output buffer, and hand it to the stream. When the queue is empty the slot is
@@ -90,6 +170,13 @@ static void *playbackFunc(void *arg)
         running = false;
         return NULL;
     }
+
+#ifdef CONFIG_VOCODER_AMBE2
+    if (playRouted(path)) {
+        running = false;
+        return NULL;
+    }
+#endif
 
     memset(audioBuf, 0, sizeof(audioBuf));
     streamId os = audioStream_start(path, audioBuf, DMA_BUF_SAMPLES, 8000,
@@ -319,6 +406,32 @@ static void *captureFunc(void *arg)
 
     if (dmr_codec_init() == false)
         goto freebuf;
+
+#ifdef CONFIG_VOCODER_AMBE2
+    {
+        /* The codec records by itself: take its frames as they come */
+        const struct vocoder_ops *ops = routed();
+        if ((ops != NULL) && (ops->routeStart(path, true) == 0)) {
+            while (txReqStop == false) {
+                if (audioPath_getStatus(path) != PATH_OPEN)
+                    break;
+                uint8_t frame[DMR_CODEC_FRAME_BYTES];
+                if (ops->routeRecord(frame) != 0) {
+                    sleepFor(0u, ROUTE_POLL_MS);
+                    continue;
+                }
+                if ((txHead - txTail) < TX_QUEUE_FRAMES) {
+                    memcpy(txQueue[txHead % TX_QUEUE_FRAMES], frame,
+                           DMR_CODEC_FRAME_BYTES);
+                    __sync_synchronize();
+                    txHead += 1;
+                }
+            }
+            ops->routeStop();
+            goto freebuf;
+        }
+    }
+#endif
 
     streamId is = audioStream_start(path, adcBuf,
                                     DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE,

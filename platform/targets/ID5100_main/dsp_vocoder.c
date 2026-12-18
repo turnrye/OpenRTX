@@ -318,6 +318,14 @@ int dspVoc_selftest(uint8_t frames, uint8_t *buf, uint8_t size)
     return (ret == 0) ? outLen : ret;
 }
 
+int dspVoc_selftest2(uint8_t frames, uint8_t codec, uint8_t *buf, uint8_t size)
+{
+    const uint8_t p[2] = { frames, codec };
+    int ret = exchange(OP_VOC_SELFTEST, p, sizeof(p), OP_VOC_SELFTEST2, 1, buf,
+                       size, NULL, SELFTEST_MS);
+    return (ret == 0) ? outLen : ret;
+}
+
 int dspVoc_flash(uint8_t cmd, uint32_t addr, const uint8_t *data, uint8_t n,
                  uint32_t len, uint8_t *result, uint8_t *sr, uint32_t *crc)
 {
@@ -522,6 +530,29 @@ static void imbeReset(void)
     (void)dspVoc_config(VOC_CODEC_IMBE, 0, NULL);
 }
 
+/* AMBE+2 (DMR): no overlay; a DSP firmware without it answers NAK 3 */
+
+static int ambe2Init(void)
+{
+    uint8_t vst[VST_LEN];
+
+    int ret = dspVoc_config(VOC_CODEC_AMBE2, 0, vst);
+    if ((ret == 0) && (vst[VST_CODEC] != VOC_CODEC_AMBE2))
+        ret = -ENOTSUP;
+    return ret;
+}
+
+static void ambe2Reset(void)
+{
+    (void)dspVoc_config(VOC_CODEC_AMBE2, 0, NULL);
+}
+
+static int ambe2RouteStart(pathId path, bool encode)
+{
+    (void)path;
+    return routeStart(VOC_CODEC_AMBE2, AMBE_BYTES, encode);
+}
+
 static int imbeRouteStart(pathId path, bool encode)
 {
     (void)path;
@@ -559,6 +590,21 @@ const struct vocoder_ops dsp_vocoder_ambe = {
     .pcmSamples = FRAME_SAMPLES,
     .reset = ambeReset,
     .routeStart = ambeRouteStart,
+    .routePlay = routePlay,
+    .routeRecord = routeRecord,
+    .routeStop = routeStop,
+};
+
+const struct vocoder_ops dsp_vocoder_ambe2 = {
+    .name = "AMBE+2 (DSP)",
+    .init = ambe2Init,
+    .terminate = ambeTerminate,
+    .encode = ambeEncode,
+    .decode = ambeDecode,
+    .frameBytes = AMBE_BYTES,
+    .pcmSamples = FRAME_SAMPLES,
+    .reset = ambe2Reset,
+    .routeStart = ambe2RouteStart,
     .routePlay = routePlay,
     .routeRecord = routeRecord,
     .routeStop = routeStop,
