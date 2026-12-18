@@ -131,8 +131,11 @@ void Tuner::setup(Style s, uint8_t num)
     chanName.setAlign(TEXT_ALIGN_LEFT);
     chanName.setColor(Sem::Primary);
     chanName.setGrow(1);
-    /* A name wider than the line ellipsizes rather than wrapping. */
-    chanName.setOverflow(Label::Overflow::Ellipsize);
+    /* A name wider than the line ellipsizes rather than wrapping; on a
+     * card, after a smaller font, so a call's addresses fit side by side. */
+    chanName.setOverflow(card ? Label::Overflow::Shrink :
+                                Label::Overflow::Ellipsize);
+    chanName.setSmallFont(FONT_SIZE_6PT);
 
     /* A small CAN or CTCSS tag, then the value. */
     chanDetail.setRun(0, FONT_SIZE_5PT, Sem::OnSurfaceMuted);
