@@ -403,6 +403,19 @@ void rtx_voiceDiag(struct rtxVoiceDiag *diag)
     memcpy(diag->corrected, v.corrected, sizeof(diag->corrected));
     memcpy(diag->gated, v.gated, sizeof(diag->gated));
 #endif
+#ifdef CONFIG_P25
+    OpMode_P25::RxAudioStats p;
+    p25Mode.getRxAudioStats(p);
+    diag->p25Locks = p.locks;
+    diag->p25Unlocks = p.unlocks;
+    diag->p25Stops[0] = p.stopLock;
+    diag->p25Stops[1] = p.stopUnlock;
+    diag->p25Stops[2] = p.stopNotUs;
+    diag->p25Stops[3] = p.stopNotClr;
+    diag->p25Stops[4] = p.stopEnd;
+    diag->p25Played = p.lduPlayed;
+    diag->p25Erased = p.lduErased;
+#endif
 }
 
 #ifdef CONFIG_DUAL_RX

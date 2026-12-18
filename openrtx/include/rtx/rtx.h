@@ -63,6 +63,13 @@ enum M17RxAudio {
     M17_RX_AUDIO_DECODING,   ///< Frames go to the decoder
 };
 
+/** Why a received M17 call's decoder stopped, for diagnostics. */
+enum M17RxStop {
+    M17_RX_STOP_NONE = 0,   ///< It did not
+    M17_RX_STOP_UNLOCK = 1, ///< The lock was lost and its queue ran out
+    M17_RX_STOP_LEFT = 2,   ///< The lock was lost while leaving RX
+};
+
 /** A received M17 call, from its lock until the next one (diagnostics). */
 typedef struct {
     uint16_t frames;    /**< Frames decoded            */
@@ -73,6 +80,7 @@ typedef struct {
     uint16_t fn;        /**< Last accepted frame number */
     uint16_t voice;     /**< Codec 2 frames to decoder */
     uint8_t audio;      /**< Voice path: an M17RxAudio */
+    uint8_t stopped;    /**< The decoder stopped: an M17RxStop */
 } m17RxStats_t;
 
 typedef struct {
@@ -461,12 +469,18 @@ struct rtxVoiceDiag {
     uint32_t refused;      ///< Frames the full codec queue refused
     uint32_t corrected[4]; ///< Frames by bits corrected: 0, 1, 2, 3 or more
     uint32_t gated[3];     ///< Played, concealed, stopped
+    uint32_t p25Locks;     ///< P25: demodulator locks, and lost
+    uint32_t p25Unlocks;
+    uint32_t p25Stops[5];  ///< P25 audio stops: at a lock, after an unlock,
+                           ///< not for us, not clear, at a terminator
+    uint32_t p25Played;    ///< P25 voice frames played, and repeated/muted
+    uint32_t p25Erased;
 };
 
 /**
- * Get the voice counters of D-STAR, the one mode that keeps them.
+ * Get the voice counters of D-STAR and P25.
  *
- * @param diag: filled in; zero without D-STAR voice.
+ * @param diag: filled in; a mode not built in leaves its fields zero.
  */
 void rtx_voiceDiag(struct rtxVoiceDiag *diag);
 

@@ -562,6 +562,11 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
         // Let the codec play the audio already queued, unless leaving RX
         if ((status->opStatus != RX) || codec_queueEmpty(rxAudioPath)) {
+            if ((rxAudioPath >= 0)
+                && (status->M17_rx.stopped == M17_RX_STOP_NONE))
+                status->M17_rx.stopped = (status->opStatus != RX) ?
+                                             M17_RX_STOP_LEFT :
+                                             M17_RX_STOP_UNLOCK;
             codec_stop(rxAudioPath);
             audioPath_release(rxAudioPath);
         }
