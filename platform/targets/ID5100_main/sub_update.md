@@ -36,6 +36,17 @@ talks over SCI3_2 a byte at a time:
   SCTXD low, waits, clocks 8 bits in, SCTXD high. A byte the main sends
   while the SUB asks is received and dropped (0x11B0): the main never sends
   while a reply is due.
+- **Each bit is read in the clock's low half** (`sub_bits.hpp`), a port
+  read after SCSCK falls. The SCI3 puts a bit on TXD after the falling
+  edge and sets TEND as bit 7 starts (HM 21.4.3); the loader then clears
+  TE (0x11F0), and TXD is back high a few tenths of a microsecond into
+  bit 7. The first build read after the rising edge, at the link's slow
+  pace, and got every byte from the loader with bit 7 set (bench
+  2026-12-18: `55` as `D5`, `ERROR` as `C5 D2 D2 CF D2`). The stock main
+  reads about 0.3 us after the falling edge at its fast pace. The
+  application's hello never showed it: it is sent by DTC, byte after byte,
+  and its last byte is `FE`. OpenRTX's flasher keeps TE on after TEND
+  until the main lets go of the grant.
 
 The handshake (0x127C, 0x13EA):
 
@@ -57,7 +68,7 @@ the loader answer `ERROR` and hang until SCRES.
 ## OpenRTX's RAM flasher
 
 `sub_flasher/sub_flasher.c`, GPL, built with an h8300-elf GCC by
-`sub_flasher/build.sh` into `sub_flasher_blob.h` (1206 bytes). It is not
+`sub_flasher/build.sh` into `sub_flasher_blob.h` (1212 bytes). It is not
 Icom's flasher and does not speak its frames: it has no erase, no compare
 (`08`) and no way to write below 0x4000. Commands
 (`sub_flasher_proto.h`), the same byte handshake:
@@ -111,8 +122,8 @@ the boot-mode pads remain (study §6.5 path 5).
 
 ```
 subfw check                     SUBFW CHECK APP <ver>/<ver> | SUBFW CHECK NOREPLY | SUBFW ERR TX|BUSY
-subfw probe [trace] [grant <us>] [gap <us>]
-                                [the trace,] SUBFW TIMING grant <us>, gap <us>; last byte from the loader <xx>
+subfw probe [trace] [grant <us>] [gap <us>] [sample <reads>]
+                                [the trace,] SUBFW TIMING grant <us>, gap <us>, sample <n>; last byte from the loader <xx>
                                 SUBFW PROBE OK APP|LOADER <ver>/<ver>|NOREPLY
                                 | SUBFW PROBE ERR <step>|ENTER <ver>/<ver>|NOREPLY | SUBFW ERR TX|BUSY
 subfw trace                     the last probe's trace
@@ -143,7 +154,7 @@ The flasher CLI's `id5100 flash-sub` speaks this.
 
 ## Debugging the loader's handshake on the bench
 
-`subfw probe trace [grant <us>] [gap <us>]` prints every event of the probe:
+`subfw probe trace [grant <us>] [gap <us>] [sample <reads>]` prints every event of the probe:
 
 ```
     0 ms  frame [3] x02 acked  SCACK=1 SCRXD=1          FB 02 FE taken (SCACK fell)
@@ -167,12 +178,15 @@ Reading a failure:
 | `hello … reply 31 bytes` (ERR ENTER) | FB 02 FE did not send the application to the loader | capture the frame (below) |
 | `> 49 BUSY` / `NOACK` | SCACK never read high / never fell for a byte | the loader is not polling SCTRG: capture SCACK |
 | all nine `> … ok`, no `< 55` | the loader did not match `ICOM3484S`, or did not ask | capture: is there an SCRXD fall? |
-| `< xx` not 55 | the reply is clocked in wrong | try `grant 300`; capture the reply's bits |
+| `< xx` not 55 | the reply is clocked in wrong (`D5`: bit 7 read after TE dropped) | try `sample 0`, `grant 300`; capture the reply's bits |
 
 `grant` is the wait after SCTXD falls before the first clock (default 100 us;
 stock waits 153 counts of a 3.072 MHz timer, 50 us); `gap` a pause before
 every byte to the SUB (the stock relay forwards the PC's bytes ~260 us
-apart). Both stay set for later sessions until the next probe.
+apart); `sample` the port reads after SCSCK falls before a bit from the SUB
+is read (default 1, about 0.1 us). They stay set for later sessions until
+the next probe. A byte from the loader with bit 7 wrongly set means the
+bit is read too late: try `sample 0`.
 
 `scripts/id5100_sub_relay_probe.py PORT` runs the same handshake from the PC
 through the `34 84 01` relay, paced like Icom's updater (a byte every
@@ -197,7 +211,10 @@ SCTRG, SCSCK, SCTXD, SCRXD; trigger on SCTRG falling; ≥ 4 MHz, 2 s):
 4. **The 55:** after the ninth SCTRG rise, SCRXD falls (the loader asks;
    tens of microseconds). SCTXD falls (the grant); 100 us later 8 clocks;
    SCRXD changes after each falling SCSCK edge: 55 = 1 0 1 0 1 0 1 0; SCTXD
-   rises; SCRXD rises a few microseconds later.
+   rises; SCRXD rises a few microseconds later. **Bit 7 is short:** SCRXD
+   goes back high a few tenths of a microsecond after the eighth falling
+   edge (the loader drops TE), before the eighth rising edge at our pace:
+   the main reads each bit just after the falling edge.
 5. The same per step: `00`→`00`, `5A`→`A5`, `63`→`AA`, eight version bytes
    then `AA`, `04` `B6` then `04` and `B6` (two asks).
 6. Then nothing on these lines for 210 ms (SCRES, not in set B), and the
@@ -217,8 +234,9 @@ main also gives one, but it goes on to rewrite the SUB with Icom's flasher.
 As the stock main (FUN_fff03867): `AA` to the PC, `FB 02 FE` to the SUB,
 then bytes both ways over the byte handshake with every interrupt masked; a
 byte the SUB asks to send goes first. `EXIT `, `RESET` or `ERROR` from the
-SUB, or two minutes without a byte, end it: two seconds later the main
-resets, and the SUB with it (stock pulses SCRES on `RESET` and goes on).
+SUB (matched without bit 7), two minutes without a byte, or 30 s of bytes
+the SUB does not take (a loader that sent `ERROR` hangs), end it: two
+seconds after an end word the main resets, and the SUB with it (stock pulses SCRES on `RESET` and goes on).
 The relay passes whatever the PC sends, Icom's RAM flasher and its compare
 frames included: that is Icom's updater's own risk, as on a stock radio.
 The native `subfw` path is the safe one.

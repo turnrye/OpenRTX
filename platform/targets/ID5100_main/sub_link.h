@@ -83,10 +83,12 @@ size_t subLink_hello(uint8_t *buf, size_t max);
 
 /**
  * Timing knobs for the bench: the wait after a grant before the first
- * clock (0: the default, 100 us) and a gap before each byte to the SUB
- * (0: none; the stock relay's bytes come ~260 us apart, at 38400 baud).
+ * clock (0: the default, 100 us), a gap before each byte to the SUB (0:
+ * none; the stock relay's bytes come ~260 us apart, at 38400 baud), and
+ * the port reads after SCSCK falls before a bit from the SUB is read
+ * (negative: the default, 1; sub_bits.hpp).
  */
-void subLink_setTiming(unsigned grantUs, unsigned gapUs);
+void subLink_setTiming(unsigned grantUs, unsigned gapUs, int sampleReads);
 
 /**
  * Record each byte to and from the SUB, each frame and reset, with the

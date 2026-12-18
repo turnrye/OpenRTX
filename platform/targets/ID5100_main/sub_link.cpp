@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstdio>
 #include "sub_link.h"
+#include "sub_bits.hpp"
 #include "Id5100Bus.hpp"
 #include "Id5100Radio.hpp"
 #include "interfaces/arch_registers.h"
@@ -38,6 +39,11 @@ constexpr uint8_t SCRES = 0x80; // PH7, low holds the SUB in reset
 constexpr unsigned GRANT_US = 100;
 unsigned grantUs = GRANT_US;
 unsigned gapUs = 0; // before each byte to the SUB (the stock relay: ~260 us)
+/* Port reads after SCSCK falls before the bit is read (sub_bits.hpp): one
+ * I/O read is a few PCLK cycles, ~0.1 us; the SUB's TXD is valid ~50 ns
+ * after the edge, and Icom's loader drops TE ~0.3 us into bit 7 */
+constexpr int SAMPLE_READS = 1;
+int sampleReads = SAMPLE_READS;
 /* After a byte in: the SUB turns its transmitter off, SCRXD back high */
 constexpr unsigned SETTLE_US = 20;
 
@@ -137,19 +143,30 @@ void clockOut(uint8_t b)
     irqRestore(psw);
 }
 
-/** Eight clocks with SCTXD held low (the grant); LSB first. */
+/** Port H as sub_bits.hpp reads a byte. */
+struct PortH {
+    int loops;
+    void sck(bool high)
+    {
+        setBits(SCSCK, high);
+    }
+    bool rxd()
+    {
+        return level(SCRXD);
+    }
+    void half()
+    {
+        halfBit(loops);
+    }
+};
+
+/** Eight clocks with SCTXD held low (the grant); LSB first, each bit read
+ *  in the clock's low half (sub_bits.hpp). */
 uint8_t clockIn()
 {
-    const int loops = subPace();
+    PortH port{ subPace() };
     const uint32_t psw = irqSave();
-    uint8_t b = 0;
-    for (int i = 0; i < 8; i++) {
-        setBits(SCSCK, false);
-        halfBit(loops);
-        setBits(SCSCK, true);
-        halfBit(loops);
-        b = static_cast<uint8_t>((b >> 1) | (level(SCRXD) ? 0x80 : 0));
-    }
+    const uint8_t b = id5100::subReadByte(port, sampleReads);
     irqRestore(psw);
     return b;
 }
@@ -250,10 +267,11 @@ size_t subLink_hello(uint8_t *buf, size_t max)
     return n;
 }
 
-void subLink_setTiming(unsigned grant, unsigned gap)
+void subLink_setTiming(unsigned grant, unsigned gap, int sample)
 {
     grantUs = grant ? grant : GRANT_US;
     gapUs = gap;
+    sampleReads = (sample < 0) ? SAMPLE_READS : sample;
 }
 
 void subLink_trace(bool on)

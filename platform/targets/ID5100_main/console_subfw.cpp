@@ -206,20 +206,26 @@ void printTrace()
 }
 
 /**
- * subfw probe [trace] [grant <us>] [gap <us>]: FB 02 FE, the loader's
+ * subfw probe [trace] [grant <us>] [gap <us>] [sample <reads>]: FB 02 FE, the loader's
  * handshake up to the length's echo, no program; then a reset brings the
  * application back. Erases nothing. trace prints every byte both ways;
- * grant and gap set subLink_setTiming() (they stay for later sessions).
+ * grant, gap and sample set subLink_setTiming() (they stay for later
+ * sessions).
  */
 void probe(char *args)
 {
     bool show = false;
     unsigned grant = 0;
     unsigned gap = 0;
+    int sample = -1;
     for (char *w = std::strtok(args, " "); w; w = std::strtok(nullptr, " ")) {
         if (std::strcmp(w, "trace") == 0)
             show = true;
-        else if ((std::strcmp(w, "grant") == 0) || (std::strcmp(w, "gap") == 0)) {
+        else if (std::strcmp(w, "sample") == 0) {
+            char *v = std::strtok(nullptr, " ");
+            const int n = v ? std::atoi(v) : -1;
+            sample = (n > 64) ? 64 : n;
+        } else if ((std::strcmp(w, "grant") == 0) || (std::strcmp(w, "gap") == 0)) {
             char *v = std::strtok(nullptr, " ");
             const unsigned us = v ? static_cast<unsigned>(std::strtoul(v, nullptr, 0)) : 0;
             if (w[1] == 'r')
@@ -237,7 +243,7 @@ void probe(char *args)
         return;
     }
 
-    subLink_setTiming(grant, gap);
+    subLink_setTiming(grant, gap, sample);
     subLink_trace(true);
     const Entry entry = toLoader();
     int ret = -EIO;
@@ -264,8 +270,9 @@ void probe(char *args)
         printTrace();
     char out[96];
     std::snprintf(out, sizeof(out),
-                  "SUBFW TIMING grant %u us, gap %u us; last byte from the loader %02X%s\r\n",
-                  grant ? grant : 100u, gap, (lastRx >= 0) ? lastRx : 0,
+                  "SUBFW TIMING grant %u us, gap %u us, sample %d; last byte from the loader %02X%s\r\n",
+                  grant ? grant : 100u, gap, (sample < 0) ? 1 : sample,
+                  (lastRx >= 0) ? lastRx : 0,
                   (lastRx >= 0) ? "" : " (none)");
     puts5(out);
     if (ret != 0)
