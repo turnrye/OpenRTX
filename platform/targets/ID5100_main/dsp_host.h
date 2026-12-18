@@ -162,6 +162,13 @@ bool dspHost_speakerWanted(void);
 bool dspHost_speakerVoice(void);
 
 /**
+ * @return true once the player plays what it was sent (the stream's start
+ * sent, its first frames in), or the vocoder plays on it: the speaker may
+ * open. Before, from dspHost_speakerWanted(), only the DAC is selected.
+ */
+bool dspHost_speakerPlaying(void);
+
+/**
  * @return the band whose speaker the player's stream, or the vocoder, is
  * on: 0 A, 1 B.
  */

@@ -2144,10 +2144,13 @@ void dspCmd(char *args)
                       (r[0] >> 4) & 1, (r[1] >> 4) & 1, (r[2] >> 4) & 1, v[1]);
         puts5(out);
         // What the radio thread switches them from: the player or the
-        // vocoder wanting a band's speaker, and which
-        std::snprintf(out, sizeof(out), "spk wanted=%u voice=%u band=%c\r\n",
+        // vocoder wanting a band's speaker, which, and whether it plays yet
+        // (the speaker opens then, the DAC before)
+        std::snprintf(out, sizeof(out),
+                      "spk wanted=%u voice=%u playing=%u band=%c\r\n",
                       dspHost_speakerWanted() ? 1u : 0u,
                       dspHost_speakerVoice() ? 1u : 0u,
+                      dspHost_speakerPlaying() ? 1u : 0u,
                       dspHost_speakerBand() ? 'B' : 'A');
         puts5(out);
     }
