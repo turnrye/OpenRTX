@@ -1265,8 +1265,10 @@ static void dspM17Cmd(const char *args)
     if (std::strncmp(args, "fake", 4) == 0) {
         // Tests: the M17 mode on a link with no DSP behind it, for "J";
         // "fake off" ends it
+        // "fake old": protocol 0.5, a DSP without the PCM player
         const bool on = std::strcmp(args + 4, " off") != 0;
-        dspHost_fakeOrtx(on);
+        const bool old = std::strcmp(args + 4, " old") == 0;
+        dspHost_fakeOrtx(on, old ? 5 : 6);
         puts5(on ? "dsp m17 fake on\r\n" : "dsp m17 fake off\r\n");
         return;
     }
@@ -1463,6 +1465,19 @@ void dspCmd(char *args)
                   a.micFails, codec,
                   miosix::MemoryProfiling::getCurrentFreeHeap());
     puts5(out);
+#if defined(CONFIG_ID5100_VOICE) || defined(CONFIG_M17)
+    // The codec thread: started, not created, refused for a higher
+    // priority, ended for its stream (and that error) or for memory, ended
+    // on its own, stopped
+    struct codecDiag cd;
+    codec_getDiag(&cd);
+    std::snprintf(out, sizeof(out),
+                  "codec starts=%u nothread=%u refused=%u nostream=%u err=%d "
+                  "nomem=%u exits=%u stops=%u\r\n",
+                  cd.starts, cd.threadFails, cd.refused, cd.streamFails,
+                  cd.streamErr, cd.memFails, cd.exits, cd.stops);
+    puts5(out);
+#endif
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
     puts5(out);

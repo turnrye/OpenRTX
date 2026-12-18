@@ -261,8 +261,9 @@ void dspHost_rxIsr(uint8_t c);
  * sent go nowhere.
  *
  * @param on: true to fake the DSP, false for none again.
+ * @param minor: its protocol's minor version (0.6 has the PCM player).
  */
-void dspHost_fakeOrtx(bool on);
+void dspHost_fakeOrtx(bool on, uint8_t minor);
 
 /**
  * Tests: a hello reply from the id5100-dsp firmware (protocol 0.6), as the
