@@ -4,7 +4,8 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Generate the nanopb code of core/peer from peer.proto. The generated files
+# Generate the nanopb code of core/peer from peer.proto, and from
+# sub_peer.proto, its pruned twin for an RF processor. The generated files
 # are committed, so building the firmware needs neither Python nor protobuf.
 #
 # Usage: scripts/gen_peer_proto.sh [--check]
@@ -34,9 +35,9 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
 "${PY[@]}" "$NANOPB/generator/nanopb_generator.py" -q -I "$DIR" -D "$OUT" \
-    "$DIR/peer.proto"
+    "$DIR/peer.proto" "$DIR/sub_peer.proto"
 
-for f in peer.pb.h peer.pb.c; do
+for f in peer.pb.h peer.pb.c sub_peer.pb.h sub_peer.pb.c; do
     if [ "$1" == "--check" ]; then
         if ! cmp -s "$OUT/$f" "$DIR/$f"; then
             echo "$DIR/$f is out of date: run scripts/gen_peer_proto.sh"

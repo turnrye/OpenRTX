@@ -13,7 +13,8 @@
 typedef enum _Role {
     Role_ROLE_NONE = 0,
     Role_ROLE_RADIO = 1, /* Holds the radio and masters the state */
-    Role_ROLE_UI = 2 /* Shows the state and proposes changes */
+    Role_ROLE_UI = 2, /* Shows the state and proposes changes */
+    Role_ROLE_RF = 3 /* Mirrors the RF configuration the radio masters onto */
 } Role;
 
 typedef enum _StateKind {
@@ -51,6 +52,8 @@ typedef struct _Hello {
     uint32_t peer_id; /* The UI's identity, keys its storage */
     bool has_capabilities;
     uint32_t capabilities; /* Bit n: port 0x10 + n is spoken */
+    bool has_firmware;
+    char firmware[25]; /* The processor's build, for the logs */
 } Hello;
 
 typedef struct _HelloAck {
@@ -226,6 +229,81 @@ typedef struct _Settings {
     uint32_t tx_timeout; /* enum txTimeout steps */
 } Settings;
 
+/* The RF configuration a ROLE_RF processor applies: mastered by the radio,
+ mirrored and put on the pins by the RF processor. On the ID-5100 these are
+ the SUB CPU's stock registers 0x00-0x17 and 0x1E bit 0 (Synth) and
+ 0x18-0x1B (Routing), bit for bit */
+typedef struct _Synth {
+    bool has_if_a_hz;
+    uint32_t if_a_hz; /* First IFs */
+    bool has_if_b_hz;
+    uint32_t if_b_hz;
+    bool has_rx_a_hz;
+    uint32_t rx_a_hz; /* Receive frequencies, 0 parks the PLL */
+    bool has_rx_b_hz;
+    uint32_t rx_b_hz;
+    bool has_tx_hz;
+    uint32_t tx_hz; /* 0: none set, the rails stay off */
+    bool has_step_a_hz;
+    uint32_t step_a_hz; /* Comparison steps: 5000, 6250, 8330 */
+    bool has_step_b_hz;
+    uint32_t step_b_hz; /* (8333.3) or any divisor of the */
+    bool has_step_tx_hz;
+    uint32_t step_tx_hz; /* reference */
+    bool has_lo_mode_a;
+    uint32_t lo_mode_a; /* 0 f + IF, 1 f - IF, 3 2(f - IF) */
+    bool has_lo_mode_b;
+    uint32_t lo_mode_b;
+    bool has_presc_a;
+    bool presc_a; /* Prescaler 64/65 instead of 128/129 */
+    bool has_presc_b;
+    bool presc_b;
+    bool has_tx_mode;
+    bool tx_mode; /* TX permit: the TX PLL on f_TX; the */
+    /* rails still need the key line */
+    bool has_tx_pll;
+    uint32_t tx_pll; /* 0 auto (below 400 MHz A), 1 A, 2 B */
+} Synth;
+
+typedef struct _Routing {
+    bool has_mic;
+    uint32_t mic; /* Bit 0 MIC1, 1 MIC2, 2 BTMICSW */
+    bool has_main_dasel;
+    bool main_dasel; /* The modulator from the DSP (DV) */
+    bool has_l_dasel;
+    bool l_dasel; /* A speaker from the DSP's DAC */
+    bool has_r_dasel;
+    bool r_dasel;
+    bool has_play;
+    bool play;
+    bool has_micmute;
+    bool micmute;
+    bool has_vrx_rpt;
+    bool vrx_rpt; /* Cross-band repeat paths */
+    bool has_urx_rpt;
+    bool urx_rpt;
+    bool has_fmrec_sel;
+    bool fmrec_sel;
+    bool has_af_sw;
+    bool af_sw; /* External speaker */
+    bool has_af_rsw;
+    bool af_rsw;
+    bool has_l_rmute;
+    bool l_rmute; /* Squelch gates, set = open */
+    bool has_r_rmute;
+    bool r_rmute;
+    bool has_dtcs_sel;
+    bool dtcs_sel; /* The tone ladder's filter */
+    bool has_clsft;
+    uint32_t clsft; /* Bits 0-2: CLSFT1-3 clock shifts */
+    bool has_l_afmute;
+    bool l_afmute; /* Set = muted */
+    bool has_r_afmute;
+    bool r_afmute;
+    bool has_dcsft;
+    bool dcsft; /* The DSP clock's shift */
+} Routing;
+
 typedef struct _Versions {
     bool has_tuning;
     uint32_t tuning;
@@ -241,6 +319,10 @@ typedef struct _Versions {
     uint32_t channel_alt;
     bool has_vfo_alt;
     uint32_t vfo_alt;
+    bool has_synth;
+    uint32_t synth; /* ROLE_RF: the groups it holds */
+    bool has_routing;
+    uint32_t routing;
 } Versions;
 
 typedef struct _StateMsg {
@@ -256,6 +338,8 @@ typedef struct _StateMsg {
         Tuning tuning_alt; /* CONFIG_DUAL_RX: the tuner not selected */
         Channel channel_alt;
         Channel vfo_alt;
+        Synth synth; /* ROLE_RF: the synthesizers */
+        Routing routing; /* ROLE_RF: the audio and mode switches */
     } group;
     bool has_version;
     uint32_t version; /* The group's version after it */
@@ -372,6 +456,18 @@ typedef struct _Values {
     CallInfo call; /* The last call heard */
     bool has_modes;
     uint32_t modes; /* Bit n: the radio runs enum opmode n */
+    /* ROLE_RF to the radio */
+    bool has_rf_applied;
+    uint32_t rf_applied; /* Version of Synth and Routing on the pins */
+    bool has_tx_rails;
+    uint32_t tx_rails; /* PA rails on: 0 none, 1 VHF, 2 UHF */
+    bool has_rf_fault;
+    uint32_t rf_fault; /* Bits of what it refused, see rf_node.h */
+    /* The radio to ROLE_RF */
+    bool has_refc_a;
+    uint32_t refc_a; /* Reference trims, D/A codes */
+    bool has_refc_b;
+    uint32_t refc_b;
 } Values;
 
 typedef struct _KeyState {
@@ -429,8 +525,8 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _Role_MIN Role_ROLE_NONE
-#define _Role_MAX Role_ROLE_UI
-#define _Role_ARRAYSIZE ((Role)(Role_ROLE_UI+1))
+#define _Role_MAX Role_ROLE_RF
+#define _Role_ARRAYSIZE ((Role)(Role_ROLE_RF+1))
 
 #define _StateKind_MIN StateKind_STATE_DELTA
 #define _StateKind_MAX StateKind_STATE_SYNC_REQ
@@ -445,6 +541,8 @@ extern "C" {
 #define _StoreKind_ARRAYSIZE ((StoreKind)(StoreKind_KIND_INFO+1))
 
 #define Hello_role_ENUMTYPE Role
+
+
 
 
 
@@ -468,35 +566,39 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define Hello_init_default                       {false, 0, false, _Role_MIN, false, 0, false, 0}
+#define Hello_init_default                       {false, 0, false, _Role_MIN, false, 0, false, 0, false, ""}
 #define HelloAck_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Pong_init_default                        {false, 0, false, 0}
 #define LinkMsg_init_default                     {0, {Hello_init_default}}
 #define Tuning_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Channel_init_default                     {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Settings_init_default                    {false, "", false, 0, false, 0, false, 0, false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0}
-#define Versions_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Synth_init_default                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Routing_init_default                     {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Versions_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_default                    {false, _StateKind_MIN, 0, {Tuning_init_default}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_default                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define CallInfo_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, "", false, 0}
-#define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, CallInfo_init_default, false, 0}
+#define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, CallInfo_init_default, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define KeyState_init_default                    {false, 0, false, 0}
 #define StoreMsg_init_default                    {0, {StoreReq_init_default}}
 #define StoreReq_init_default                    {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
 #define StoreReply_init_default                  {false, _StoreStatus_MIN, false, _StoreKind_MIN, false, 0, false, {0, {0}}}
 #define StoreState_init_default                  {false, 0, false, 0}
-#define Hello_init_zero                          {false, 0, false, _Role_MIN, false, 0, false, 0}
+#define Hello_init_zero                          {false, 0, false, _Role_MIN, false, 0, false, 0, false, ""}
 #define HelloAck_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Pong_init_zero                           {false, 0, false, 0}
 #define LinkMsg_init_zero                        {0, {Hello_init_zero}}
 #define Tuning_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Channel_init_zero                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Settings_init_zero                       {false, "", false, 0, false, 0, false, 0, false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0}
-#define Versions_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Synth_init_zero                          {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Routing_init_zero                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define Versions_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_zero                       {false, _StateKind_MIN, 0, {Tuning_init_zero}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_zero                           {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define CallInfo_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, "", false, 0}
-#define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, CallInfo_init_zero, false, 0}
+#define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, CallInfo_init_zero, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define KeyState_init_zero                       {false, 0, false, 0}
 #define StoreMsg_init_zero                       {0, {StoreReq_init_zero}}
 #define StoreReq_init_zero                       {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
@@ -508,6 +610,7 @@ extern "C" {
 #define Hello_role_tag                           2
 #define Hello_peer_id_tag                        3
 #define Hello_capabilities_tag                   4
+#define Hello_firmware_tag                       5
 #define HelloAck_proto_version_tag               1
 #define HelloAck_epoch_tag                       2
 #define HelloAck_capabilities_tag                3
@@ -585,6 +688,38 @@ extern "C" {
 #define Settings_dstar_rpt2_tag                  20
 #define Settings_dstar_message_tag               21
 #define Settings_tx_timeout_tag                  22
+#define Synth_if_a_hz_tag                        1
+#define Synth_if_b_hz_tag                        2
+#define Synth_rx_a_hz_tag                        3
+#define Synth_rx_b_hz_tag                        4
+#define Synth_tx_hz_tag                          5
+#define Synth_step_a_hz_tag                      6
+#define Synth_step_b_hz_tag                      7
+#define Synth_step_tx_hz_tag                     8
+#define Synth_lo_mode_a_tag                      9
+#define Synth_lo_mode_b_tag                      10
+#define Synth_presc_a_tag                        11
+#define Synth_presc_b_tag                        12
+#define Synth_tx_mode_tag                        13
+#define Synth_tx_pll_tag                         14
+#define Routing_mic_tag                          1
+#define Routing_main_dasel_tag                   2
+#define Routing_l_dasel_tag                      3
+#define Routing_r_dasel_tag                      4
+#define Routing_play_tag                         5
+#define Routing_micmute_tag                      6
+#define Routing_vrx_rpt_tag                      7
+#define Routing_urx_rpt_tag                      8
+#define Routing_fmrec_sel_tag                    9
+#define Routing_af_sw_tag                        10
+#define Routing_af_rsw_tag                       11
+#define Routing_l_rmute_tag                      12
+#define Routing_r_rmute_tag                      13
+#define Routing_dtcs_sel_tag                     14
+#define Routing_clsft_tag                        15
+#define Routing_l_afmute_tag                     16
+#define Routing_r_afmute_tag                     17
+#define Routing_dcsft_tag                        18
 #define Versions_tuning_tag                      1
 #define Versions_channel_tag                     2
 #define Versions_vfo_tag                         3
@@ -592,6 +727,8 @@ extern "C" {
 #define Versions_tuning_alt_tag                  5
 #define Versions_channel_alt_tag                 6
 #define Versions_vfo_alt_tag                     7
+#define Versions_synth_tag                       8
+#define Versions_routing_tag                     9
 #define StateMsg_kind_tag                        1
 #define StateMsg_tuning_tag                      2
 #define StateMsg_channel_tag                     3
@@ -601,6 +738,8 @@ extern "C" {
 #define StateMsg_tuning_alt_tag                  11
 #define StateMsg_channel_alt_tag                 12
 #define StateMsg_vfo_alt_tag                     13
+#define StateMsg_synth_tag                       14
+#define StateMsg_routing_tag                     15
 #define StateMsg_version_tag                     7
 #define StateMsg_base_version_tag                8
 #define StateMsg_seq_tag                         9
@@ -652,6 +791,11 @@ extern "C" {
 #define Values_set_time_tag                      24
 #define Values_call_tag                          25
 #define Values_modes_tag                         26
+#define Values_rf_applied_tag                    30
+#define Values_tx_rails_tag                      31
+#define Values_rf_fault_tag                      32
+#define Values_refc_a_tag                        33
+#define Values_refc_b_tag                        34
 #define KeyState_source_tag                      1
 #define KeyState_held_tag                        2
 #define StoreReq_kind_tag                        1
@@ -674,7 +818,8 @@ extern "C" {
 X(a, STATIC,   OPTIONAL, UINT32,   proto_version,     1) \
 X(a, STATIC,   OPTIONAL, UENUM,    role,              2) \
 X(a, STATIC,   OPTIONAL, UINT32,   peer_id,           3) \
-X(a, STATIC,   OPTIONAL, UINT32,   capabilities,      4)
+X(a, STATIC,   OPTIONAL, UINT32,   capabilities,      4) \
+X(a, STATIC,   OPTIONAL, STRING,   firmware,          5)
 #define Hello_CALLBACK NULL
 #define Hello_DEFAULT NULL
 
@@ -782,6 +927,46 @@ X(a, STATIC,   OPTIONAL, UINT32,   tx_timeout,       22)
 #define Settings_CALLBACK NULL
 #define Settings_DEFAULT NULL
 
+#define Synth_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, UINT32,   if_a_hz,           1) \
+X(a, STATIC,   OPTIONAL, UINT32,   if_b_hz,           2) \
+X(a, STATIC,   OPTIONAL, UINT32,   rx_a_hz,           3) \
+X(a, STATIC,   OPTIONAL, UINT32,   rx_b_hz,           4) \
+X(a, STATIC,   OPTIONAL, UINT32,   tx_hz,             5) \
+X(a, STATIC,   OPTIONAL, UINT32,   step_a_hz,         6) \
+X(a, STATIC,   OPTIONAL, UINT32,   step_b_hz,         7) \
+X(a, STATIC,   OPTIONAL, UINT32,   step_tx_hz,        8) \
+X(a, STATIC,   OPTIONAL, UINT32,   lo_mode_a,         9) \
+X(a, STATIC,   OPTIONAL, UINT32,   lo_mode_b,        10) \
+X(a, STATIC,   OPTIONAL, BOOL,     presc_a,          11) \
+X(a, STATIC,   OPTIONAL, BOOL,     presc_b,          12) \
+X(a, STATIC,   OPTIONAL, BOOL,     tx_mode,          13) \
+X(a, STATIC,   OPTIONAL, UINT32,   tx_pll,           14)
+#define Synth_CALLBACK NULL
+#define Synth_DEFAULT NULL
+
+#define Routing_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, UINT32,   mic,               1) \
+X(a, STATIC,   OPTIONAL, BOOL,     main_dasel,        2) \
+X(a, STATIC,   OPTIONAL, BOOL,     l_dasel,           3) \
+X(a, STATIC,   OPTIONAL, BOOL,     r_dasel,           4) \
+X(a, STATIC,   OPTIONAL, BOOL,     play,              5) \
+X(a, STATIC,   OPTIONAL, BOOL,     micmute,           6) \
+X(a, STATIC,   OPTIONAL, BOOL,     vrx_rpt,           7) \
+X(a, STATIC,   OPTIONAL, BOOL,     urx_rpt,           8) \
+X(a, STATIC,   OPTIONAL, BOOL,     fmrec_sel,         9) \
+X(a, STATIC,   OPTIONAL, BOOL,     af_sw,            10) \
+X(a, STATIC,   OPTIONAL, BOOL,     af_rsw,           11) \
+X(a, STATIC,   OPTIONAL, BOOL,     l_rmute,          12) \
+X(a, STATIC,   OPTIONAL, BOOL,     r_rmute,          13) \
+X(a, STATIC,   OPTIONAL, BOOL,     dtcs_sel,         14) \
+X(a, STATIC,   OPTIONAL, UINT32,   clsft,            15) \
+X(a, STATIC,   OPTIONAL, BOOL,     l_afmute,         16) \
+X(a, STATIC,   OPTIONAL, BOOL,     r_afmute,         17) \
+X(a, STATIC,   OPTIONAL, BOOL,     dcsft,            18)
+#define Routing_CALLBACK NULL
+#define Routing_DEFAULT NULL
+
 #define Versions_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, UINT32,   tuning,            1) \
 X(a, STATIC,   OPTIONAL, UINT32,   channel,           2) \
@@ -789,7 +974,9 @@ X(a, STATIC,   OPTIONAL, UINT32,   vfo,               3) \
 X(a, STATIC,   OPTIONAL, UINT32,   settings,          4) \
 X(a, STATIC,   OPTIONAL, UINT32,   tuning_alt,        5) \
 X(a, STATIC,   OPTIONAL, UINT32,   channel_alt,       6) \
-X(a, STATIC,   OPTIONAL, UINT32,   vfo_alt,           7)
+X(a, STATIC,   OPTIONAL, UINT32,   vfo_alt,           7) \
+X(a, STATIC,   OPTIONAL, UINT32,   synth,             8) \
+X(a, STATIC,   OPTIONAL, UINT32,   routing,           9)
 #define Versions_CALLBACK NULL
 #define Versions_DEFAULT NULL
 
@@ -806,7 +993,9 @@ X(a, STATIC,   OPTIONAL, UINT32,   seq,               9) \
 X(a, STATIC,   OPTIONAL, UINT32,   origin,           10) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (group,tuning_alt,group.tuning_alt),  11) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (group,channel_alt,group.channel_alt),  12) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (group,vfo_alt,group.vfo_alt),  13)
+X(a, STATIC,   ONEOF,    MESSAGE,  (group,vfo_alt,group.vfo_alt),  13) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (group,synth,group.synth),  14) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (group,routing,group.routing),  15)
 #define StateMsg_CALLBACK NULL
 #define StateMsg_DEFAULT NULL
 #define StateMsg_group_tuning_MSGTYPE Tuning
@@ -817,6 +1006,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (group,vfo_alt,group.vfo_alt),  13)
 #define StateMsg_group_tuning_alt_MSGTYPE Tuning
 #define StateMsg_group_channel_alt_MSGTYPE Channel
 #define StateMsg_group_vfo_alt_MSGTYPE Channel
+#define StateMsg_group_synth_MSGTYPE Synth
+#define StateMsg_group_routing_MSGTYPE Routing
 
 #define Time_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, UINT32,   hour,              1) \
@@ -873,7 +1064,12 @@ X(a, STATIC,   OPTIONAL, UINT32,   knob_sql,         22) \
 X(a, STATIC,   OPTIONAL, UINT32,   knob_sql_b,       23) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  set_time,         24) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  call,             25) \
-X(a, STATIC,   OPTIONAL, UINT32,   modes,            26)
+X(a, STATIC,   OPTIONAL, UINT32,   modes,            26) \
+X(a, STATIC,   OPTIONAL, UINT32,   rf_applied,       30) \
+X(a, STATIC,   OPTIONAL, UINT32,   tx_rails,         31) \
+X(a, STATIC,   OPTIONAL, UINT32,   rf_fault,         32) \
+X(a, STATIC,   OPTIONAL, UINT32,   refc_a,           33) \
+X(a, STATIC,   OPTIONAL, UINT32,   refc_b,           34)
 #define Values_CALLBACK NULL
 #define Values_DEFAULT NULL
 #define Values_time_MSGTYPE Time
@@ -927,6 +1123,8 @@ extern const pb_msgdesc_t LinkMsg_msg;
 extern const pb_msgdesc_t Tuning_msg;
 extern const pb_msgdesc_t Channel_msg;
 extern const pb_msgdesc_t Settings_msg;
+extern const pb_msgdesc_t Synth_msg;
+extern const pb_msgdesc_t Routing_msg;
 extern const pb_msgdesc_t Versions_msg;
 extern const pb_msgdesc_t StateMsg_msg;
 extern const pb_msgdesc_t Time_msg;
@@ -946,6 +1144,8 @@ extern const pb_msgdesc_t StoreState_msg;
 #define Tuning_fields &Tuning_msg
 #define Channel_fields &Channel_msg
 #define Settings_fields &Settings_msg
+#define Synth_fields &Synth_msg
+#define Routing_fields &Routing_msg
 #define Versions_fields &Versions_msg
 #define StateMsg_fields &StateMsg_msg
 #define Time_fields &Time_msg
@@ -961,21 +1161,23 @@ extern const pb_msgdesc_t StoreState_msg;
 #define CallInfo_size                            160
 #define Channel_size                             301
 #define HelloAck_size                            28
-#define Hello_size                               20
+#define Hello_size                               46
 #define KeyState_size                            12
-#define LinkMsg_size                             30
+#define LinkMsg_size                             48
 #define PEER_PB_H_MAX_SIZE                       StoreMsg_size
 #define Pong_size                                12
+#define Routing_size                             47
 #define Settings_size                            191
 #define StateMsg_size                            330
 #define StoreMsg_size                            532
 #define StoreReply_size                          525
 #define StoreReq_size                            529
 #define StoreState_size                          12
+#define Synth_size                               72
 #define Time_size                                42
 #define Tuning_size                              40
-#define Values_size                              443
-#define Versions_size                            42
+#define Values_size                              478
+#define Versions_size                            54
 
 #ifdef __cplusplus
 } /* extern "C" */

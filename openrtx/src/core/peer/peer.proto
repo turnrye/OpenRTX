@@ -16,6 +16,8 @@ enum Role {
     ROLE_NONE  = 0;
     ROLE_RADIO = 1; // Holds the radio and masters the state
     ROLE_UI    = 2; // Shows the state and proposes changes
+    ROLE_RF    = 3; // Mirrors the RF configuration the radio masters onto
+                    // its pins (the ID-5100's SUB CPU); never proposes
 }
 
 message Hello {
@@ -23,6 +25,7 @@ message Hello {
     optional Role   role          = 2;
     optional uint32 peer_id       = 3; // The UI's identity, keys its storage
     optional uint32 capabilities  = 4; // Bit n: port 0x10 + n is spoken
+    optional string firmware      = 5; // The processor's build, for the logs
 }
 
 message HelloAck {
@@ -129,6 +132,49 @@ message Settings {
     optional uint32 tx_timeout    = 22; // enum txTimeout steps
 }
 
+// The RF configuration a ROLE_RF processor applies: mastered by the radio,
+// mirrored and put on the pins by the RF processor. On the ID-5100 these are
+// the SUB CPU's stock registers 0x00-0x17 and 0x1E bit 0 (Synth) and
+// 0x18-0x1B (Routing), bit for bit
+message Synth {
+    optional uint32 if_a_hz    = 1;  // First IFs
+    optional uint32 if_b_hz    = 2;
+    optional uint32 rx_a_hz    = 3;  // Receive frequencies, 0 parks the PLL
+    optional uint32 rx_b_hz    = 4;
+    optional uint32 tx_hz      = 5;  // 0: none set, the rails stay off
+    optional uint32 step_a_hz  = 6;  // Comparison steps: 5000, 6250, 8330
+    optional uint32 step_b_hz  = 7;  // (8333.3) or any divisor of the
+    optional uint32 step_tx_hz = 8;  // reference
+    optional uint32 lo_mode_a  = 9;  // 0 f + IF, 1 f - IF, 3 2(f - IF)
+    optional uint32 lo_mode_b  = 10;
+    optional bool   presc_a    = 11; // Prescaler 64/65 instead of 128/129
+    optional bool   presc_b    = 12;
+    optional bool   tx_mode    = 13; // TX permit: the TX PLL on f_TX; the
+                                     // rails still need the key line
+    optional uint32 tx_pll     = 14; // 0 auto (below 400 MHz A), 1 A, 2 B
+}
+
+message Routing {
+    optional uint32 mic        = 1;  // Bit 0 MIC1, 1 MIC2, 2 BTMICSW
+    optional bool   main_dasel = 2;  // The modulator from the DSP (DV)
+    optional bool   l_dasel    = 3;  // A speaker from the DSP's DAC
+    optional bool   r_dasel    = 4;
+    optional bool   play       = 5;
+    optional bool   micmute    = 6;
+    optional bool   vrx_rpt    = 7;  // Cross-band repeat paths
+    optional bool   urx_rpt    = 8;
+    optional bool   fmrec_sel  = 9;
+    optional bool   af_sw      = 10; // External speaker
+    optional bool   af_rsw     = 11;
+    optional bool   l_rmute    = 12; // Squelch gates, set = open
+    optional bool   r_rmute    = 13;
+    optional bool   dtcs_sel   = 14; // The tone ladder's filter
+    optional uint32 clsft      = 15; // Bits 0-2: CLSFT1-3 clock shifts
+    optional bool   l_afmute   = 16; // Set = muted
+    optional bool   r_afmute   = 17;
+    optional bool   dcsft      = 18; // The DSP clock's shift
+}
+
 enum StateKind {
     STATE_DELTA    = 0; // Radio to UIs: what changed
     STATE_FULL     = 1; // Radio to a UI: the whole group
@@ -145,6 +191,8 @@ message Versions {
     optional uint32 tuning_alt  = 5;
     optional uint32 channel_alt = 6;
     optional uint32 vfo_alt     = 7;
+    optional uint32 synth       = 8; // ROLE_RF: the groups it holds
+    optional uint32 routing     = 9;
 }
 
 message StateMsg {
@@ -158,6 +206,8 @@ message StateMsg {
         Tuning   tuning_alt  = 11; // CONFIG_DUAL_RX: the tuner not selected
         Channel  channel_alt = 12;
         Channel  vfo_alt     = 13;
+        Synth    synth       = 14; // ROLE_RF: the synthesizers
+        Routing  routing     = 15; // ROLE_RF: the audio and mode switches
     }
     optional uint32 version      = 7;  // The group's version after it
     optional uint32 base_version = 8;  // A proposal: the version it saw
@@ -226,6 +276,13 @@ message Values {
     optional Time   set_time   = 24; // Set the radio's clock
     optional CallInfo call     = 25; // The last call heard
     optional uint32 modes      = 26; // Bit n: the radio runs enum opmode n
+    // ROLE_RF to the radio
+    optional uint32 rf_applied = 30; // Version of Synth and Routing on the pins
+    optional uint32 tx_rails   = 31; // PA rails on: 0 none, 1 VHF, 2 UHF
+    optional uint32 rf_fault   = 32; // Bits of what it refused, see rf_node.h
+    // The radio to ROLE_RF
+    optional uint32 refc_a     = 33; // Reference trims, D/A codes
+    optional uint32 refc_b     = 34;
 }
 
 // ---------------------------------------------------------------------------

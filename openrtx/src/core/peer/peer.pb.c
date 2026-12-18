@@ -27,6 +27,12 @@ PB_BIND(Channel, Channel, 2)
 PB_BIND(Settings, Settings, 2)
 
 
+PB_BIND(Synth, Synth, AUTO)
+
+
+PB_BIND(Routing, Routing, AUTO)
+
+
 PB_BIND(Versions, Versions, AUTO)
 
 
