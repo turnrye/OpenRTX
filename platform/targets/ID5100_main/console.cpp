@@ -32,10 +32,14 @@
  *                           syncword, and the rtx's callsigns in M17 mode
  *     dsp m17 st           the id5100-dsp firmware's status counters
  *     dsp m17 pol [rx|tx 0|1]  its M17 polarity; rx: the selected tuner's band
+ *     dspfw check          what runs on the DSP, and whether it can be updated
+ *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
+ *                           lines like eerestore's, then END (dsp_update.md)
  *     mode fm|m17          the selected tuner's mode, as the head sets it
  *                           (m17 with -Did5100_m17=true only)
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  */
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -80,6 +84,8 @@ extern "C" {
 #include "dtmf_ID5100.h"
 #include "dsp_host.h"
 #include "dsp_proto.h"
+#include "dsp_m17.h"
+#include "dsp_update.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
@@ -136,6 +142,31 @@ constexpr uint16_t DFLRE_NONE = 0x2D00;
 bool restoring; // eerestore: lines are W/END
 uint32_t restoreWritten;
 uint32_t restoreSkipped;
+
+// dspfw: a DSP boot-flash update session (dsp_update.h, dsp_update.md).
+// The long steps (Image A's erase, the fill, the new image's boot) run a
+// slice per console_poll(), as eedump does, so the head link keeps going.
+enum class DspFw : uint8_t {
+    Idle,      // no session
+    Entering,  // C1 sent, Image A erasing
+    Writing,   // lines are W/END/ABORT
+    Padding,   // the fill and the marker
+    Booting,   // the DSP restarting on the new image
+    Verifying, // asking it for its flash CRC
+};
+DspFw dspFw;
+struct dspUpd dspFwUpd;
+const struct dspUpdIo dspFwIo = { dspHost_updateCf, nullptr };
+long long dspFwDeadline; // ms: the current step gives up
+long long dspFwAskAt;    // ms: the next status request
+uint16_t dspFwMark;      // bring-ups, or status replies, before the step
+uint32_t dspFwWant;      // CRC-32 of flash 0x10000-0x3FFFB to expect
+constexpr long long DSPFW_ENTER_MS = 15000; // stock waits 10000 ticks
+constexpr long long DSPFW_LINE_MS = 60000;  // a quiet PC ends the session
+constexpr long long DSPFW_BOOT_MS = 3000;
+constexpr long long DSPFW_VERIFY_MS = 5000;
+constexpr long long DSPFW_ASK_MS = 200;
+constexpr unsigned DSPFW_PAD_FRAMES = 64; // per poll: 512 bytes, ~30 ms
 
 Receiver *pick(const char *s)
 {
@@ -461,6 +492,315 @@ void restoreLine(char *l)
 
     restoreWritten++;
     putsf("OK %05lX\r\n", addr);
+}
+
+/**
+ * Ask the housekeeping thread for a DSP bring-up and wait for it, and for
+ * the hello's reply, which may come after the bring-up's own window (3 s
+ * at most in all).
+ */
+void dspBringUp()
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+    const uint16_t before = d.resets;
+    dspHost_requestReset();
+    for (int i = 0; i < 500; i++) {
+        dspHost_diag(&d);
+        if (d.resets != before)
+            break;
+        sleepFor(0, 5);
+    }
+    for (int i = 0; (i < 100) && !d.ready; i++) {
+        sleepFor(0, 5);
+        dspHost_diag(&d);
+    }
+}
+
+const char *dspFwName(enum dspFirmware fw)
+{
+    switch (fw) {
+        case DSP_FW_ORTX:
+            return "ORTX";
+        case DSP_FW_ORTX_OLD:
+            return "ORTX-OLD";
+        case DSP_FW_ICOM:
+            return "ICOM";
+        case DSP_FW_LOADER:
+            return "LOADER";
+        default:
+            return "NONE";
+    }
+}
+
+/**
+ * End a session. Before the marker Image A keeps the DSP and a bring-up
+ * finds it (LOADER); after it the DSP was restarted already.
+ */
+void dspFwEnd(bool restart)
+{
+    dspUpd_abort(&dspFwUpd);
+    dspHost_setUpdating(false);
+    if (restart)
+        dspHost_requestReset();
+    dspFw = DspFw::Idle;
+}
+
+/** dspfw check: what answers the DSP's hello, without writing anything. */
+void dspFwCheck()
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+    if (!d.ready)
+        dspBringUp();
+
+    char ver[9];
+    const enum dspFirmware fw = dspHost_firmware(ver, sizeof(ver));
+    dspHost_diag(&d);
+    char proto[8] = "-";
+    if ((fw == DSP_FW_ORTX) || (fw == DSP_FW_ORTX_OLD))
+        std::snprintf(proto, sizeof(proto), "%u.%u", d.ortxProto >> 8,
+                      d.ortxProto & 0xFFu);
+    char out[64];
+    std::snprintf(out, sizeof(out), "DSPFW CHECK %s %s %s\r\n", dspFwName(fw),
+                  ver, proto);
+    puts5(out);
+}
+
+/**
+ * dspfw LLLLL CCCCCCCC: open a session: restart the DSP to know what runs,
+ * then the C1 that hands it to Image A, which erases 0x10000-0x3FFFF.
+ */
+void dspFwCmd(char *args)
+{
+    if (std::strcmp(args, "check") == 0) {
+        dspFwCheck();
+        return;
+    }
+
+    uint32_t len;
+    uint32_t crc;
+    if ((std::strlen(args) != 14) || (args[5] != ' ')
+        || !hexValue(args, 5, &len) || !hexValue(&args[6], 8, &crc)) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (dspUpd_open(&dspFwUpd, len, crc) != 0) {
+        puts5("DSPFW ERR LEN\r\n");
+        return;
+    }
+
+    if (dspHost_setUpdating(true) != 0) {
+        puts5("DSPFW ERR BUSY\r\n");
+        return;
+    }
+
+    dspBringUp();
+    const enum dspFirmware fw = dspHost_firmware(nullptr, 0);
+    if ((fw == DSP_FW_NONE) || (fw == DSP_FW_ORTX_OLD)) {
+        puts5(fw == DSP_FW_NONE ? "DSPFW ERR NODSP\r\n" :
+                                  "DSPFW ERR NORETURN\r\n");
+        dspFwEnd(false);
+        return;
+    }
+
+    // Ours (0.4 on) and Icom's application jump to Image A on it; Image A
+    // itself was synchronised by the bring-up's hello
+    uint8_t c1[8];
+    const size_t n = dspUpd_enterFrame(c1);
+    if (dspHost_updateSend(c1, n) != 0) {
+        puts5("DSPFW ERR ENTER\r\n");
+        dspFwEnd(true);
+        return;
+    }
+
+    dspFw = DspFw::Entering;
+    dspFwDeadline = getTick() + DSPFW_ENTER_MS;
+}
+
+/** One session line: "W AAAAA <hex> CCCC", "END" or "ABORT". */
+void dspFwLine(char *l)
+{
+    dspFwDeadline = getTick() + DSPFW_LINE_MS;
+
+    if (std::strcmp(l, "ABORT") == 0) {
+        puts5("DSPFW ABORTED\r\n");
+        dspFwEnd(true);
+        return;
+    }
+
+    if (std::strcmp(l, "END") == 0) {
+        const int ret = dspUpd_finish(&dspFwUpd);
+        if (ret != 0) {
+            puts5(ret == -EMSGSIZE ? "DSPFW ERR SIZE\r\n" :
+                                     "DSPFW ERR CRC\r\n");
+            dspFwEnd(true);
+            return;
+        }
+        dspFwWant = dspUpd_areaCrc(dspFwUpd.len, dspFwUpd.crcWant);
+        dspFw = DspFw::Padding;
+        return;
+    }
+
+    size_t len = std::strlen(l);
+    uint32_t addr;
+    uint32_t crc;
+    if (len < 15 || l[0] != 'W' || l[1] != ' ' || l[7] != ' '
+        || l[len - 5] != ' ' || !hexValue(&l[2], 5, &addr)
+        || !hexValue(&l[len - 4], 4, &crc)) {
+        puts5("ERR FORMAT\r\n");
+        return;
+    }
+
+    size_t hex = len - 13;
+    uint8_t data[LINE_DATA];
+    size_t n = hex / 2;
+    bool ok = (hex % 2 == 0) && n > 0 && n <= LINE_DATA;
+    for (size_t i = 0; ok && i < n; i++) {
+        uint32_t v;
+        ok = hexValue(&l[8 + 2 * i], 2, &v);
+        data[i] = static_cast<uint8_t>(v);
+    }
+
+    if (!ok) {
+        putsf("ERR %05lX FORMAT\r\n", addr);
+        return;
+    }
+
+    if (crc_ccittFalse(data, n) != crc) {
+        putsf("ERR %05lX CRC\r\n", addr);
+        return;
+    }
+
+    // Out of order, or outside the image: the session ends without the
+    // marker, Image A keeps the DSP
+    const int ret = dspUpd_write(&dspFwUpd, addr, data, n, &dspFwIo);
+    if (ret != 0) {
+        putsf(ret == -EINVAL ? "ERR %05lX ADDR\r\n" : "ERR %05lX DSP\r\n",
+              addr);
+        dspFwEnd(true);
+        return;
+    }
+
+    putsf("OK %05lX\r\n", addr);
+}
+
+/** The new image's verdict on its flash: the CRC it reports. */
+void dspFwVerdict(const struct dspStatus *st)
+{
+    char ver[9];
+    char out[64];
+    dspHost_firmware(ver, sizeof(ver));
+    if ((st != nullptr) && st->flash && (st->flags & STF_FLASH_CRC)
+        && (st->flashCrc == dspFwWant)) {
+        std::snprintf(out, sizeof(out), "DSPFW DONE %s %08lX\r\n", ver,
+                      static_cast<unsigned long>(dspFwWant));
+    } else if ((st != nullptr) && st->flash && (st->flags & STF_FLASH_CRC)) {
+        std::snprintf(out, sizeof(out), "DSPFW ERR VERIFY %08lX %08lX\r\n",
+                      static_cast<unsigned long>(st->flashCrc),
+                      static_cast<unsigned long>(dspFwWant));
+    } else {
+        std::snprintf(out, sizeof(out), "DSPFW ERR VERIFY -------- %08lX\r\n",
+                      static_cast<unsigned long>(dspFwWant));
+    }
+    puts5(out);
+    dspFwEnd(false);
+}
+
+/** A slice of the session's long steps, from console_poll(). */
+void dspFwStep()
+{
+    const long long now = getTick();
+    struct dspDiag d;
+
+    switch (dspFw) {
+        case DspFw::Entering:
+            if (dspHost_updateAcked(DSPUPD_ACK_ENTER)) {
+                dspUpd_entered(&dspFwUpd);
+                putsf("DSPFW READY %05lX\r\n", DSPUPD_BASE);
+                dspFw = DspFw::Writing;
+                dspFwDeadline = now + DSPFW_LINE_MS;
+            } else if (now > dspFwDeadline) {
+                puts5("DSPFW ERR ENTER\r\n");
+                dspFwEnd(true);
+            }
+            return;
+
+        case DspFw::Writing:
+            if (now > dspFwDeadline) {
+                puts5("DSPFW ERR TIMEOUT\r\n");
+                dspFwEnd(true);
+            }
+            return;
+
+        case DspFw::Padding: {
+            const int ret = dspUpd_pad(&dspFwUpd, &dspFwIo, DSPFW_PAD_FRAMES);
+            if (ret < 0) {
+                puts5("DSPFW ERR DSP\r\n");
+                dspFwEnd(true);
+            } else if (ret == 0) {
+                // The marker is in: a cold start boots the new image
+                dspHost_diag(&d);
+                dspFwMark = d.resets;
+                dspHost_requestReset();
+                dspFw = DspFw::Booting;
+                dspFwDeadline = now + DSPFW_BOOT_MS;
+            }
+            return;
+        }
+
+        case DspFw::Booting: {
+            dspHost_diag(&d);
+            const enum dspFirmware fw = dspHost_firmware(nullptr, 0);
+            const bool restarted = (d.resets != dspFwMark);
+            if (restarted && (fw == DSP_FW_ORTX)) {
+                struct dspStatus st;
+                dspHost_ortxStatus(&st, &dspFwMark);
+                dspFw = DspFw::Verifying;
+                dspFwAskAt = now;
+                dspFwDeadline = now + DSPFW_VERIFY_MS;
+            } else if (restarted
+                       && ((fw == DSP_FW_ICOM) || (fw == DSP_FW_ORTX_OLD))) {
+                // It runs, but reports no flash CRC
+                char ver[9];
+                char out[48];
+                dspHost_firmware(ver, sizeof(ver));
+                std::snprintf(out, sizeof(out), "DSPFW DONE %s UNCHECKED\r\n",
+                              ver);
+                puts5(out);
+                dspFwEnd(false);
+            } else if (now > dspFwDeadline) {
+                // Nothing, or Image A still waiting: the image did not boot
+                puts5("DSPFW ERR BOOT\r\n");
+                dspFwEnd(false);
+            }
+            return;
+        }
+
+        case DspFw::Verifying: {
+            struct dspStatus st;
+            uint16_t count;
+            const int ret = dspHost_ortxStatus(&st, &count);
+            if ((ret == 0) && (count != dspFwMark)
+                && (st.flags & (STF_FLASH_CRC | STF_FLASH_ERR))) {
+                dspFwVerdict((st.flags & STF_FLASH_CRC) ? &st : nullptr);
+                return;
+            }
+            if (now > dspFwDeadline) {
+                dspFwVerdict(ret == 0 ? &st : nullptr);
+                return;
+            }
+            if (now >= dspFwAskAt) {
+                dspHost_requestStatus();
+                dspFwAskAt = now + DSPFW_ASK_MS;
+            }
+            return;
+        }
+
+        default:
+            return;
+    }
 }
 
 void eeinitCmd(char *args)
@@ -802,6 +1142,16 @@ void run(char *cmd)
 {
     if (restoring) {
         restoreLine(cmd);
+        return;
+    }
+
+    if (dspFw == DspFw::Writing) {
+        dspFwLine(cmd);
+        return;
+    }
+
+    if (isCmd(cmd, "dspfw")) {
+        dspFwCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
         return;
     }
 
@@ -1214,8 +1564,16 @@ void console_poll()
         return;
     }
 
+    if (dspFw != DspFw::Idle) {
+        dspFwStep();
+        // Lines wait in the SCI ring until the session takes them again
+        if (dspFw != DspFw::Writing && dspFw != DspFw::Idle)
+            return;
+    }
+
     int c;
-    while (!dumping && (c = sci_getc(UPDATE_SCI)) >= 0) {
+    while (!dumping && (dspFw == DspFw::Idle || dspFw == DspFw::Writing)
+           && (c = sci_getc(UPDATE_SCI)) >= 0) {
         if (c == ';') {
             // CAT: two letters and parameters, answered on the same port
             line[lineLen] = '\0';

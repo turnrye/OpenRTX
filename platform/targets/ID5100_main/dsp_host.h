@@ -13,6 +13,7 @@
 #ifndef ID5100_DSP_HOST_H
 #define ID5100_DSP_HOST_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "dsp_m17.h"
@@ -211,6 +212,63 @@ int dspHost_requestStatus(void);
  * @return zero on success, -EINVAL if none came yet.
  */
 int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count);
+
+/** What answered the last hello (dspHost_firmware()). */
+enum dspFirmware {
+    DSP_FW_NONE = 0, ///< Nothing: no hello reply since the last bring-up
+    DSP_FW_ORTX,     ///< id5100-dsp, protocol 0.4 on: takes the update C1
+    DSP_FW_ORTX_OLD, ///< id5100-dsp before 0.4: no way back to Image A
+    DSP_FW_ICOM,     ///< Icom's application: takes the update C1
+    DSP_FW_LOADER,   ///< Icom's Image A, no marker: waiting for an update
+};
+
+/**
+ * Which firmware answered the last hello, and its version text.
+ *
+ * @param version: filled with the 8-character version (trailing blanks
+ * dropped, unprintable characters as '_', "-" if none), or NULL.
+ * @param size: room in version.
+ * @return the firmware.
+ */
+enum dspFirmware dspHost_firmware(char *version, size_t size);
+
+/**
+ * Start or end a boot-flash update session (dsp_update.h): while it runs,
+ * the poll sends nothing of its own (it still runs a requested bring-up)
+ * and only services DSP_REQ, so the update's frames have the link.
+ *
+ * @param on: true to start.
+ * @return zero, or -EBUSY while the M17 modem is started.
+ */
+int dspHost_setUpdating(bool on);
+
+/**
+ * Send one update frame (a session must be on) and arm the reply latch.
+ *
+ * @param frame: [LEN]..[FF].
+ * @param len: its length.
+ * @return zero, -EPERM without a session, -EIO if the link stayed busy.
+ */
+int dspHost_updateSend(const uint8_t *frame, size_t len);
+
+/**
+ * Service DSP_REQ, then tell whether Image A's reply with this opcode came
+ * since the last dspHost_updateSend().
+ *
+ * @param op: DSPUPD_ACK_ENTER or DSPUPD_ACK_CF.
+ * @return true once it came.
+ */
+bool dspHost_updateAcked(uint8_t op);
+
+/**
+ * dspUpdIo's cf on this link: send a CF frame, wait up to 50 ms for 02 CE.
+ *
+ * @param ctx: unused.
+ * @param frame: the frame.
+ * @param len: its length.
+ * @return zero, or negative on a timeout or a busy link.
+ */
+int dspHost_updateCf(void *ctx, const uint8_t *frame, size_t len);
 
 /**
  * A snapshot for the console.
