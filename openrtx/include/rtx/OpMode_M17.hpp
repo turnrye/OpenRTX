@@ -9,8 +9,13 @@
 
 #include "protocols/M17/FrameDecoder.hpp"
 #include "protocols/M17/FrameEncoder.hpp"
+#ifdef CONFIG_M17_REMOTE_MODEM
+#include "protocols/M17/RemoteDemodulator.hpp"
+#include "protocols/M17/RemoteModulator.hpp"
+#else
 #include "protocols/M17/Demodulator.hpp"
 #include "protocols/M17/Modulator.hpp"
+#endif
 #include "protocols/M17/MetaText.hpp"
 #include "protocols/M17/PacketDeframer.hpp"
 #include "protocols/M17/PacketFramer.hpp"
@@ -134,6 +139,34 @@ private:
     void txState(rtxStatus_t *const status);
 
     /**
+     * Whether PTT asks for a voice transmission that may go out: pressed,
+     * allowed, and released since the latest failed one.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     * @return true if it does.
+     */
+    bool pttKeys(const rtxStatus_t *const status);
+
+    /**
+     * End a packet transmission the modulator could not carry: unkey, hand
+     * the packet back with -EIO, back to receive.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void txPacketAbort(rtxStatus_t *const status);
+
+    /**
+     * End a transmission the modulator could not carry: unkey, back to
+     * receive, and no new transmission until PTT is released.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void txAbort(rtxStatus_t *const status);
+
+    /**
      * Function handling packet TX.
      *
      * @param status: pointer to the rtxStatus_t structure containing the
@@ -248,6 +281,15 @@ private:
     void reflectorLeave();
 #endif
 
+#ifdef CONFIG_M17_REMOTE_MODEM
+    // The physical layer runs on a modem outside the MCU
+    using Modulator = M17::RemoteModulator;
+    using Demodulator = M17::RemoteDemodulator;
+#else
+    using Modulator = M17::Modulator;
+    using Demodulator = M17::Demodulator;
+#endif
+
     // GPS update interval in superframes. Each superframe is 6 LICH frames
     // (~240 ms), so 25 superframes ≈ 6 seconds.
     static constexpr uint16_t GPS_UPDATE_TICKS = 25;
@@ -274,10 +316,11 @@ private:
     bool extendedCall;               ///< Extended callsign data received
     bool invertTxPhase;              ///< TX signal phase inversion setting.
     bool invertRxPhase;              ///< RX signal phase inversion setting.
+    bool txFailed;                   ///< No voice TX until PTT is released.
     pathId rxAudioPath;              ///< Audio path ID for RX
     pathId txAudioPath;              ///< Audio path ID for TX
-    M17::Modulator modulator;        ///< M17 modulator.
-    M17::Demodulator demodulator;    ///< M17 demodulator.
+    Modulator modulator;             ///< M17 modulator.
+    Demodulator demodulator;         ///< M17 demodulator.
     M17::FrameDecoder decoder;       ///< M17 frame decoder
     M17::FrameEncoder encoder;       ///< M17 frame encoder
     uint16_t gpsTimer;               ///< GPS data transmission interval timer

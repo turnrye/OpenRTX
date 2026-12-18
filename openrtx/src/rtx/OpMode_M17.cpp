@@ -22,6 +22,9 @@
 #ifdef CONFIG_M17_REFLECTOR
 #include "interfaces/reflector.h"
 #endif
+#ifdef CONFIG_M17_REMOTE_MODEM
+#include "interfaces/m17modem.h"
+#endif
 
 #ifdef PLATFORM_MOD17
 #include "calibration/calibInfo_Mod17.h"
@@ -35,6 +38,14 @@ extern mod17Calib_t mod17CalData;
  */
 #ifndef CONFIG_M17_DECODE_GAIN
 #define CONFIG_M17_DECODE_GAIN 1
+#endif
+
+/*
+ * Received voice is decoded and played: 0 on a target with no sampled audio
+ * path to play it on yet, where the codec could not open its stream.
+ */
+#ifndef CONFIG_M17_RX_VOICE
+#define CONFIG_M17_RX_VOICE 1
 #endif
 
 using namespace std;
@@ -52,7 +63,7 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    currRxPkt(nullptr), currTxPkt(nullptr)
+    txFailed(false), currRxPkt(nullptr), currTxPkt(nullptr)
 {
 #ifdef CONFIG_M17_REFLECTOR
     reflectorHost[0] = '\0';
@@ -80,6 +91,7 @@ void OpMode_M17::enable()
     extendedCall = false;
     startRx = true;
     startTx = false;
+    txFailed = false;
     pktDeframer.reset();
     cancelPackets();
 
@@ -224,12 +236,24 @@ void OpMode_M17::offState(rtxStatus_t *const status)
     codec_stop(txAudioPath);
     audioPath_release(txAudioPath);
 
+#ifdef CONFIG_M17_REMOTE_MODEM
+    // Without its modem the mode neither receives nor transmits: stay off,
+    // and hand back a packet waiting to be sent
+    if (m17modem_available() == false) {
+        struct pktDesc *pkt = currTxPkt.exchange(nullptr,
+                                                 std::memory_order_acq_rel);
+        setPktError(pkt, -ENODEV);
+        sleepFor(0, 30);
+        return;
+    }
+#endif
+
     if (startRx) {
         status->opStatus = RX;
         return;
     }
 
-    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
+    bool pttTx = pttKeys(status);
 
 #ifdef CONFIG_M17_REFLECTOR
     // Without a link there is nobody to talk to
@@ -250,6 +274,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
             struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
             setPktError(pkt, -EPERM);
             currTxPkt.store(nullptr, std::memory_order_release);
+            startRx = true;
             return;
         }
         startTx = false;
@@ -413,7 +438,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
                 if ((pthSts == PATH_CLOSED) && (canMatch == true)
                     && (callMatch == true) && (type == FrameType::STREAM)
-                    && payloadOk) {
+                    && payloadOk && CONFIG_M17_RX_VOICE) {
                     rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK,
                                                     PRIO_RX);
                     pthSts = audioPath_getStatus(rxAudioPath);
@@ -483,7 +508,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     locked = lock;
 
-    bool shouldExit = platform_getPttStatus() || (currTxPkt != nullptr);
+    // PTT that may not key leaves the receiver on
+    bool shouldExit = pttKeys(status) || (currTxPkt != nullptr);
     if (shouldExit) {
         demodulator.stopBasebandSampling();
         locked = false;
@@ -564,9 +590,11 @@ void OpMode_M17::txState(rtxStatus_t *const status)
             radio_enableTx();
 
             modulator.invertPhase(invertTxPhase);
-            modulator.start();
-            modulator.sendPreamble();
-            modulator.sendFrame(m17Frame);
+            if (!modulator.start() || !modulator.sendPreamble()
+                || !modulator.sendFrame(m17Frame)) {
+                txAbort(status);
+                return;
+            }
         }
     }
     payload_t dataFrame;
@@ -591,12 +619,18 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
 
+    bool sent = true;
 #ifdef CONFIG_M17_REFLECTOR
     if (reflectorOn)
         reflectorSend(status, dataFrame, lastFrame);
     else
 #endif
-        modulator.sendFrame(m17Frame);
+        sent = modulator.sendFrame(m17Frame);
+
+    if (!sent) {
+        txAbort(status);
+        return;
+    }
 
     // After encoding a stream frame the encoder advances its LICH counter.
     // When it wraps back to zero a new superframe begins and the encoder
@@ -864,6 +898,43 @@ void OpMode_M17::reflectorLeave()
 }
 #endif
 
+bool OpMode_M17::pttKeys(const rtxStatus_t *const status)
+{
+    const bool ptt = platform_getPttStatus();
+
+    // After a failed transmission, PTT has to be released first
+    if (ptt == false)
+        txFailed = false;
+
+    return ptt && (status->pttDisable == 0) && (txFailed == false);
+}
+
+void OpMode_M17::txPacketAbort(rtxStatus_t *const status)
+{
+    struct pktDesc *pkt = currTxPkt.exchange(nullptr,
+                                             std::memory_order_acq_rel);
+
+    radio_disableRtx();
+    modulator.stop();
+    setPktError(pkt, -EIO);
+    pktTxStarted = false;
+    pktTxLastSent = false;
+    startRx = true;
+    status->opStatus = OFF;
+}
+
+void OpMode_M17::txAbort(rtxStatus_t *const status)
+{
+    radio_disableRtx();
+    modulator.stop();
+    codec_stop(txAudioPath);
+    audioPath_release(txAudioPath);
+
+    txFailed = true;
+    startRx = true;
+    status->opStatus = OFF;
+}
+
 void OpMode_M17::txPacketState(rtxStatus_t *const status)
 {
     frame_t m17Frame;
@@ -910,9 +981,12 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         radio_enableTx();
         modulator.invertPhase(invertTxPhase);
-        modulator.start();
-        modulator.sendPreamble();
-        modulator.sendFrame(m17Frame);
+        bool sent = modulator.start() && modulator.sendPreamble()
+                 && modulator.sendFrame(m17Frame);
+        if (!sent) {
+            txPacketAbort(status);
+            return;
+        }
 
         pktTxStarted = true;
         pktTxLastSent = false;
@@ -940,7 +1014,10 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
     PacketFrame pf;
     bool isLast = pktFramer.nextFrame(pf);
     encoder.encodePacketFrame(pf, m17Frame);
-    modulator.sendFrame(m17Frame);
+    if (!modulator.sendFrame(m17Frame)) {
+        txPacketAbort(status);
+        return;
+    }
     if (isLast)
         pktTxLastSent = true;
 }

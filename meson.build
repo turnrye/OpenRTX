@@ -79,6 +79,11 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/JitterBuffer.cpp',
                'openrtx/src/protocols/M17/ReflectorClient.cpp']
 
+# M17 on a modem outside the MCU (interfaces/m17modem.h), for the targets
+# defining CONFIG_M17_REMOTE_MODEM in place of the analog modem
+m17_remote_src = ['openrtx/src/protocols/M17/RemoteDemodulator.cpp',
+                  'openrtx/src/protocols/M17/RemoteModulator.cpp']
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
@@ -670,12 +675,16 @@ id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/drivers/chardev/chardev_stm32f1.c']
 id5100_head_src += peer_src + peer_ui_src
 
+# The head's codec forwards the voice prompts' frames to the main
+# (codec_link.c): it decodes nothing itself
 foreach f : openrtx_src
   if not (f.startswith('openrtx/src/rtx/') or
-          f.startswith('openrtx/src/protocols/M17/'))
+          f.startswith('openrtx/src/protocols/M17/') or
+          f == 'openrtx/src/core/audio_codec.c')
     id5100_head_src += f
   endif
 endforeach
+id5100_head_src += ['platform/targets/ID5100_head/codec_link.c']
 
 id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/targets/ID5100_main',
@@ -719,6 +728,8 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/fsk.cpp',
                    'platform/targets/ID5100_main/mic_keys.c',
                    'platform/targets/ID5100_main/dsp_host.c',
+                   'platform/targets/ID5100_main/dsp_m17.c',
+                   'platform/targets/ID5100_main/dsp_update.c',
                    'platform/targets/ID5100_main/store.c',
                    'platform/targets/ID5100_main/power.cpp',
                    'platform/drivers/NVM/M24M02.c',
@@ -763,6 +774,48 @@ if get_option('id5100_tx')
 endif
 if get_option('id5100_console_diag')
   id5100_main_def += {'ID5100_CONSOLE_DIAG': ''}
+endif
+# M17 on the id5100-dsp firmware's modem, experimental. Voice needs
+# id5100_voice: Codec 2 runs on the main, whose CPU clock it raises to
+# 98.304 MHz, and its samples go through the DSP's 8 kHz PCM link; without
+# it received frames are decoded but not heard (CONFIG_M17_RX_VOICE 0).
+# M17 transmits only with id5100_m17_tx, on the DV path (radio_enableTx()).
+id5100_main_dep = []
+id5100_voice = get_option('id5100_voice')
+if id5100_voice
+  id5100_main_def += {'CONFIG_ID5100_VOICE': '', 'CONFIG_ID5100_ICLK_X8': ''}
+  id5100_main_src += ['openrtx/src/core/audio_codec.c',
+                      'openrtx/src/core/audio_stream.c',
+                      'openrtx/src/core/dsp.cpp',
+                      'platform/targets/ID5100_main/voice_main.c',
+                      'platform/targets/ID5100_main/fastmath_rx.c']
+  id5100_main_dep += [codec2_dep]
+endif
+if get_option('id5100_m17_tx')
+  if not (get_option('id5100_m17') and get_option('id5100_tx') and id5100_voice)
+    error('id5100_m17_tx needs id5100_m17, id5100_tx and id5100_voice')
+  endif
+  id5100_main_def += {'CONFIG_ID5100_M17_TX': ''}
+endif
+if get_option('id5100_m17')
+  id5100_main_def += {'CONFIG_M17': '', 'CONFIG_M17_REMOTE_MODEM': '',
+                      'CONFIG_M17_RX_VOICE': id5100_voice ? '1' : '0'}
+  id5100_main_src += ['openrtx/src/rtx/OpMode_M17.cpp',
+                      'openrtx/src/protocols/M17/Golay.cpp',
+                      'openrtx/src/protocols/M17/MetaText.cpp',
+                      'openrtx/src/protocols/M17/Callsign.cpp',
+                      'openrtx/src/protocols/M17/FrameEncoder.cpp',
+                      'openrtx/src/protocols/M17/FrameDecoder.cpp',
+                      'openrtx/src/protocols/M17/LinkSetupFrame.cpp',
+                      'openrtx/src/protocols/M17/PacketDeframer.cpp',
+                      'openrtx/src/protocols/M17/PacketFramer.cpp'] + m17_remote_src
+  if not id5100_voice
+    # OpMode_M17 links the codec; it never runs without voice
+    id5100_main_src += ['openrtx/src/core/audio_codec.c',
+                        'openrtx/src/core/audio_stream.c',
+                        'openrtx/src/core/dsp.cpp']
+    id5100_main_dep += [codec2_dep]
+  endif
 endif
 
 id5100_main_src += rx610_src
@@ -1230,7 +1283,7 @@ rt4d_opts = {
 id5100_main_opts = {
   'sources'            : id5100_main_src,
   'include_directories': id5100_main_inc,
-  'dependencies'       : [],
+  'dependencies'       : id5100_main_dep,
   'c_args'             : id5100_main_args,
   'cpp_args'           : id5100_main_args,
   'link_args'          : ['-Wl,-T../platform/targets/ID5100_main/linker_script.ld',
@@ -1240,7 +1293,7 @@ id5100_main_opts = {
 id5100_head_opts = {
   'sources'            : id5100_head_src,
   'include_directories': id5100_head_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [],
   'c_args'             : id5100_head_args,
   'cpp_args'           : id5100_head_args,
   'link_args'          : ['-Wl,-T../platform/targets/ID5100_head/linker_script.ld',
@@ -2034,6 +2087,29 @@ id5100_tuner_store_test = executable('id5100_tuner_store_test',
                                                 'openrtx/src/core/crc.c'],
                                      kwargs  : unit_test_opts)
 
+# The DSP boot-flash update relay against a model of Icom's Image A
+id5100_dsp_update_test = executable('id5100_dsp_update_test',
+                                    sources : ['tests/unit/id5100_dsp_update.cpp',
+                                               'platform/targets/ID5100_main/dsp_update.c'],
+                                    kwargs  : unit_test_opts)
+
+# The voice prompts' link messages and the DSP's PCM frames
+id5100_voice_test = executable('id5100_voice_test',
+                               sources : ['tests/unit/id5100_voice.cpp',
+                                          'platform/targets/ID5100_main/dsp_m17.c'],
+                               kwargs  : unit_test_opts)
+
+# OpMode_M17 on a remote modem: the test stands in for the modem and speaks
+# the ID-5100 DSP's messages
+m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
+m17_remote_modem_test = executable('m17_remote_modem_test',
+                                   sources : unit_test_src + m17_remote_src +
+                                             ['platform/targets/ID5100_main/dsp_m17.c',
+                                              'tests/unit/M17_remote_modem.cpp'],
+                                   kwargs  : unit_test_opts +
+                                             {'c_args' : linux_c_args + m17_remote_def,
+                                              'cpp_args' : linux_cpp_args + m17_remote_def})
+
 rtxlink_link_test = executable('rtxlink_link_test',
                                sources : unit_test_src +
                                          ['tests/unit/rtxlink_link.cpp',
@@ -2052,6 +2128,8 @@ test('VFO Test', vfo_test)
 test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
 test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
+test('ID-5100 DSP Update Test', id5100_dsp_update_test)
+test('ID-5100 Voice Test', id5100_voice_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 test('ID-5100 FSK Test', id5100_fsk_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
@@ -2099,3 +2177,4 @@ test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
 test('ID-5100 Store Test', id5100_store_test)
+test('M17 Remote Modem Test', m17_remote_modem_test)

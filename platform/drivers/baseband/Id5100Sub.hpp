@@ -67,6 +67,14 @@ public:
     void setToneFilter(bool on);
 
     /**
+     * Route the modulator's input: the DSP's TX DAC (DV, MAIN_DASEL = 1)
+     * or the FM mic chain.
+     *
+     * @param dv: true for the DV path.
+     */
+    void setDvPath(bool dv);
+
+    /**
      * Enter or leave TX mode; the SUB retunes the TX PLL.
      *
      * @param tx: true for TX.

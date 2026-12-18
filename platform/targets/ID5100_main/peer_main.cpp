@@ -18,6 +18,7 @@
 #include "id5100_ports.h"
 #include "mic_keys.h"
 #include "store.h"
+#include "voice_main.h"
 #include "core/peer.h"
 #include "core/state.h"
 #include "core/utils.h"
@@ -199,6 +200,10 @@ static void poll(long long now)
     applySqlKnob();
     runMonitorSquelch();
 
+#ifdef CONFIG_ID5100_VOICE
+    // No voice prompt over any transmission, a data carrier's included
+    voiceMain_poll(Radio::instance().transmitting());
+#endif
     // A data carrier (the FSK modes) sends no DTMF: its modulator input is
     // the FSK engine's, so the pad stays the UI's
     const bool transmitting = Radio::instance().transmitting()
@@ -280,6 +285,12 @@ static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
                 dspHost_toneEvent(payload[0] | (payload[1] << 8),
                                   payload[2] | (payload[3] << 8));
             break;
+
+#ifdef CONFIG_ID5100_VOICE
+        case ID5100_PORT_VOICE:
+            voiceMain_onFrame(payload, len);
+            break;
+#endif
 
         default:
             break;
@@ -399,7 +410,14 @@ void peerMain_configure()
 #else
     bool txOk = false;
 #endif
-    // TX only where the radio may transmit: the amateur bands, TX builds
+    // TX only where the radio may transmit: the amateur bands, TX builds,
+    // FM, and M17 in the builds with its DV path (radio_enableTx())
+    bool modeTx = (cfg.opMode == OPMODE_FM);
+#ifdef CONFIG_ID5100_M17_TX
+    modeTx = modeTx || (cfg.opMode == OPMODE_M17);
+#endif
+    if (!modeTx)
+        txOk = false;
     if (!txOk) {
         cfg.txDisable = 1;
         cfg.pttDisable = 1;

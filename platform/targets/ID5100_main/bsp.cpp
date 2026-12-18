@@ -22,6 +22,18 @@ namespace miosix
  */
 void IRQbspInit()
 {
+#ifdef CONFIG_ID5100_ICLK_X8
+    /* The CPU at 98.304 MHz, the 12.288 MHz crystal x8, for Codec 2: about
+     * 1.3-1.5 times real time at stock's 49.152 MHz, 0.65-0.75 here
+     * (analysis/codec2-rx610/RESULTS.md). Only ICK changes (SCKCR 0x01820100
+     * of the boot block and stock FUN_fff2409e -> 0x00820100): PCLK stays at
+     * 49.152 MHz (50 MHz max) and BCLK at 24.576 MHz (25 MHz max), so every
+     * baud rate and timer stays; ICLK's limit is 100 MHz (HW manual 7.2.1).
+     * After startup.S, whose loop counts assume 49.152 MHz; delayUs() and
+     * the bit-banged buses (Id5100Bus.cpp) follow ICLK. */
+    SYSTEM_SCKCR = SYSTEM_SCKCR & ~0x0F000000u;
+#endif
+
     static const uint8_t pf[10] = { 0x02, 0x00, 0x00, 0x07, 0xFF,
                                     0x50, 0x8A, 0x00, 0x20, 0x06 };
     for (unsigned i = 0; i < sizeof(pf); i++)

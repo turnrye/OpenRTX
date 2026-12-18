@@ -247,9 +247,19 @@ public:
      * wide TX bands (txAllowed()).
      *
      * @param hz: TX frequency in Hz, 0 to unkey.
+     * @param dv: key the DV path, the DSP's TX DAC into the modulator
+     * (MAIN_DASEL, the DV deviation; Low power only), not the FM mic chain.
      * @return true if transmitting as requested.
      */
-    bool transmit(uint32_t hz);
+    bool transmit(uint32_t hz, bool dv = false);
+
+    /**
+     * @return true while transmitting on the DV path.
+     */
+    bool transmittingDv() const
+    {
+        return (txFreq != 0) && txDv;
+    }
 
     /**
      * Key a data carrier, for the direct-carrier FSK modes: as transmit(),
@@ -260,9 +270,11 @@ public:
      *
      * @param hz: TX frequency in Hz.
      * @param deviation: SC-1445 reg 6 while keyed, -1 for the calibration's.
+     * @param dv: take the DV path (the DSP's TX DAC, transmit()'s dv) in
+     * place of the FM chain, for the modes the DSP modulates.
      * @return true if transmitting.
      */
-    bool transmitData(uint32_t hz, int deviation);
+    bool transmitData(uint32_t hz, int deviation, bool dv = false);
 
     /**
      * @return true while transmitting.
@@ -457,11 +469,12 @@ private:
      * Key up or down, for transmit() and transmitData().
      *
      * @param hz: TX frequency, 0 to unkey.
+     * @param dv: the DV path (see transmit()).
      * @param data: a data carrier (see transmitData()).
      * @param deviation: reg 6 for a data carrier, -1 for the calibration's.
      * @return true if transmitting as requested.
      */
-    bool key(uint32_t hz, bool data, int deviation);
+    bool key(uint32_t hz, bool dv, bool data, int deviation);
     void poll();
     static void *threadFunc(void *arg);
 
@@ -479,7 +492,9 @@ private:
     int apcOut = -1;          ///< APC last written, -1 none
     long long apcAt = 0;      ///< Last APC pass, ms
     bool apcOn = false;       ///< Keyed: the APC is live
-    bool dspAudio = false;    ///< The DSP's DAC on band A's speaker
+    bool dspAudio = false;    ///< The DSP's DAC on a band's speaker
+    Band dspBand = Band::A;   ///< That band
+    bool txDv = false;        ///< The key-up took the DV path
     Band active = Band::A;    ///< The receiver the rtx drives
     Fan fan;                  ///< The cooling fan's rule
     long long fanTempAt = -1; ///< Last temperature read for the fan, ms

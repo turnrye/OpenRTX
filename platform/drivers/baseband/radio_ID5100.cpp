@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * OpenRTX radio interface for the ID-5100 main unit: the rtx stage drives
- * the selected tuner's receiver, FM only. Nothing reaches the SUB CPU until the first
+ * the selected tuner's receiver. It transmits FM only. Nothing reaches the SUB CPU until the first
  * configuration from the head (op mode other than NONE).
  */
 #include "interfaces/radio.h"
 #include "Id5100Radio.hpp"
 #include "ctcss_ID5100.h"
 #include "radio_ID5100.h"
+#include "dsp_host.h"
 
 using namespace id5100;
 
@@ -29,6 +30,9 @@ void radioId5100_select(uint8_t band)
 {
     Radio &radio = Radio::instance();
     const Band b = (band != 0) ? Band::B : Band::A;
+
+    // M17 runs on the DSP's demodulator for this receiver's band
+    dspHost_setRxBand(band != 0);
     if (b == radio.activeBand())
         return;
 
@@ -87,7 +91,18 @@ void radio_enableTx()
     if (config->txDisable || config->pttDisable)
         return;
 
-    if (Radio::instance().transmit(config->txFrequency))
+    // FM keys the mic through the FM processing. M17 keys the DV path: the
+    // DSP's TX DAC through MAIN_DASEL (SUB reg 0x18 bit 1), the DV deviation
+    // from the cal block, Low power (Radio::transmit()), in builds made for
+    // it only; no other mode keys.
+    bool dv = false;
+#ifdef CONFIG_ID5100_M17_TX
+    dv = (config->opMode == OPMODE_M17);
+#endif
+    if ((config->opMode != OPMODE_FM) && !dv)
+        return;
+
+    if (Radio::instance().transmit(config->txFrequency, dv))
         status = TX;
 }
 

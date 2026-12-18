@@ -17,6 +17,10 @@ Checked, in OUT/report.txt:
     (L_SQL, P3 bit 1) shows on the head;
   - the main's TIME shows on the head;
   - a GPS time sync on the head sends SET_TIME to the main (debug console);
+  - the DSP update relay (dspfw): with no DSP it answers NONE and NODSP and
+    refuses an empty image, one past the marker and a malformed request,
+    and leaves no session open;
+  - the DSP's M17 self-test command: with no DSP it answers -ENODEV;
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -901,6 +905,56 @@ def radio_checks(sys_, console, gdb):
     check("GPS view open", "Gps" in gdb.value("nav.stack"))
 
 
+def dsp_update_checks(console):
+    """The DSP boot-flash relay (dspfw): QEMU has no C5517, so only what the
+    main refuses or answers on its own shows; nothing reaches a DSP."""
+    check("dspfw check: no DSP answers", "DSPFW CHECK NONE" in console.cmd("dspfw check", 4.0))
+    check("dspfw refuses an empty image", "DSPFW ERR LEN" in console.cmd("dspfw 00000 00000000"))
+    check("dspfw refuses an image past the marker (0x2FFFD bytes)",
+          "DSPFW ERR LEN" in console.cmd("dspfw 2FFFD 00000000"))
+    check("dspfw refuses a malformed request", console.cmd("dspfw 1000 0") == "?")
+    check("dspfw without a DSP: no session", "DSPFW ERR NODSP" in console.cmd("dspfw 0E330 12345678", 4.0))
+    # No session is left open: a data line is no command
+    check("dspfw: data lines refused outside a session", console.cmd("W 10000 FF 0000") == "?")
+    # The M17 self-test needs the id5100-dsp firmware: -ENODEV (newlib: 19)
+    reply = console.cmd("dsp m17 selftest", 4.0)
+    note("main dsp m17 selftest: " + reply)
+    check("dsp m17 selftest without a DSP: -ENODEV", "dsp selftest -19 flags 1" in reply)
+
+
+def voice_checks(console):
+    """Voice through the DSP's PCM link: QEMU has no C5517, so the paths run
+    to their no-DSP ends; a voice build (-Did5100_voice) also runs Codec 2
+    on the main, which checks its heap and stack."""
+    clock = console.cmd("clock")
+    note("main clock: " + clock)
+    # Only ICLK may change (x8 in voice builds): PCLK times every baud rate
+    check("clock: PCLK stays 49.152 MHz", "pclk 49152000" in clock)
+    check("clock: ICLK 49.152 or 98.304 MHz",
+          "iclk 49152000" in clock or "iclk 98304000" in clock)
+    check("voice without a DSP: the samples go at their pace, dropped",
+          "voice ok" in console.cmd("voice 1000 200", 4.0))
+    dsp = console.cmd("dsp", 2.0)
+    check("dsp: the mic is off without a DSP", "mic on=0" in dsp)
+    check("dsp m17 level without a DSP: -ENODEV, the default kept",
+          "m17 level=8192 -19" in console.cmd("dsp m17 level 9000"))
+    bench = console.cmd("c2bench 2", 20.0)
+    note("main c2bench: " + bench)
+    if bench == "?":
+        note("not a voice build: no Codec 2 on the main")
+        return
+    check("voice build: ICLK 98.304 MHz", "iclk 98304000" in clock)
+    check("c2bench: Codec 2 runs on the main (heap, 16 KB stack)",
+          "c2bench n 2 iclk 98304000 enc" in bench)
+    check("vp: no prompt queued", "vp state 0 queued 0" in console.cmd("vp"))
+    tx = console.cmd("dsp m17 txtest 100", 3.0)
+    note("main dsp m17 txtest: " + tx)
+    if tx != "?":
+        # An M17 transmit build: never keyed without the DSP (or off-band)
+        check("dsp m17 txtest without a DSP: not keyed",
+              "refused" in tx or (" frames 0 " in tx and tx.endswith("-19")))
+
+
 def storage_checks(sys_, console, gdb, stock):
     """Stock EEPROM, backup, eeinit, codeplug and settings over the link."""
     note("main eest: " + console.cmd("eest"))
@@ -1289,6 +1343,8 @@ def main():
         gdb.screenshot("01_boot")
         radio_checks(run, console, gdb)
         dual_checks(console, gdb)
+        dsp_update_checks(console)
+        voice_checks(console)
         eeprom = storage_checks(run, console, gdb, stock)
         try:
             fsk_checks(console)

@@ -129,6 +129,28 @@ TEST_CASE("A forced E byte replaces the table only while receiving", "[id5100]")
     REQUIRE(std::memcmp(e, tx, 3) == 0);
 }
 
+TEST_CASE("The DV path is MAIN_DASEL alone", "[id5100]")
+{
+    // SUB reg 0x18 b1 (stock FUN_fff647e3); MIC1/MIC2 and every other
+    // register stay as they were
+    SubRegs s;
+    s.setRx(Band::A, 146520000);
+    const uint8_t r18 = s.reg(0x18);
+    REQUIRE((r18 & 0x02) == 0);
+    uint8_t before[SUB_REGS];
+    for (size_t i = 0; i < SUB_REGS; i++)
+        before[i] = s.reg(i);
+
+    s.setDvPath(true);
+    REQUIRE(s.reg(0x18) == (r18 | 0x02));
+    for (size_t i = 0; i < SUB_REGS; i++)
+        if (i != 0x18)
+            REQUIRE(s.reg(i) == before[i]);
+
+    s.setDvPath(false);
+    REQUIRE(s.reg(0x18) == r18);
+}
+
 TEST_CASE("TX band limits", "[id5100]")
 {
     // Stock's wide table: 137-174 and 400-470 MHz, edges included

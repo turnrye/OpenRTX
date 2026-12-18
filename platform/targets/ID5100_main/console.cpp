@@ -27,12 +27,28 @@
  *     dsp                   DSP link status: bring-up, frames, counters
  *     dsp reset            re-run the DSP bring-up (the bench tool)
  *     dsp hold | release   hold the DSP in reset (its flash free) or boot it
+ *     dsp m17 [on|off]     M17 on the id5100-dsp firmware: start or stop its
+ *                           modem by hand, or show the frames received by
+ *                           syncword, and the rtx's callsigns in M17 mode
+ *     dsp m17 st           the id5100-dsp firmware's status counters
+ *     dsp m17 pol [rx|tx 0|1]  its M17 polarity; rx: the selected tuner's band
+ *     dsp m17 selftest [flags]  its M17 self-test on a recorded capture
+ *                           (flags: 1 inverted, the default; 2 flat filter;
+ *                           4 its demodulator instance in SARAM),
+ *                           the report in hex for id5100-dsp's
+ *                           tools/m17selftest.py
+ *     dspfw check          what runs on the DSP, and whether it can be updated
+ *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
+ *                           lines like eerestore's, then END (dsp_update.md)
+ *     mode fm|m17          the selected tuner's mode, as the head sets it
+ *                           (m17 with -Did5100_m17=true only)
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
  */
 #include <cerrno>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -45,9 +61,18 @@
 #include "sci_rx610.h"
 extern "C" {
 #include "peripherals/rtc.h"
+#ifdef CONFIG_ID5100_VOICE
+#include <pthread.h>
+#include "codec2.h"
+#include "core/threads.h"
+#include "voice_main.h"
+#endif
 }
 #include "Id5100Radio.hpp"
+#include "Id5100Sub.hpp"
 #include "Id5100Bus.hpp"
+#include "interfaces/m17modem.h"
+#include "rtx/rtx.h"
 #include "M24M02.h"
 #include "adc_rx610.h"
 
@@ -74,6 +99,9 @@ extern "C" {
 #include "ctcss_ID5100.h"
 #include "dtmf_ID5100.h"
 #include "dsp_host.h"
+#include "dsp_proto.h"
+#include "dsp_m17.h"
+#include "dsp_update.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
@@ -132,6 +160,31 @@ bool restoring;   // eerestore: lines are W/END
 bool fskDropping; // the line of a byte that stopped the FSK engine
 uint32_t restoreWritten;
 uint32_t restoreSkipped;
+
+// dspfw: a DSP boot-flash update session (dsp_update.h, dsp_update.md).
+// The long steps (Image A's erase, the fill, the new image's boot) run a
+// slice per console_poll(), as eedump does, so the head link keeps going.
+enum class DspFw : uint8_t {
+    Idle,      // no session
+    Entering,  // C1 sent, Image A erasing
+    Writing,   // lines are W/END/ABORT
+    Padding,   // the fill and the marker
+    Booting,   // the DSP restarting on the new image
+    Verifying, // asking it for its flash CRC
+};
+DspFw dspFw;
+struct dspUpd dspFwUpd;
+const struct dspUpdIo dspFwIo = { dspHost_updateCf, nullptr };
+long long dspFwDeadline; // ms: the current step gives up
+long long dspFwAskAt;    // ms: the next status request
+uint16_t dspFwMark;      // bring-ups, or status replies, before the step
+uint32_t dspFwWant;      // CRC-32 of flash 0x10000-0x3FFFB to expect
+constexpr long long DSPFW_ENTER_MS = 15000; // stock waits 10000 ticks
+constexpr long long DSPFW_LINE_MS = 60000;  // a quiet PC ends the session
+constexpr long long DSPFW_BOOT_MS = 3000;
+constexpr long long DSPFW_VERIFY_MS = 5000;
+constexpr long long DSPFW_ASK_MS = 200;
+constexpr unsigned DSPFW_PAD_FRAMES = 64; // per poll: 512 bytes, ~30 ms
 
 Receiver *pick(const char *s)
 {
@@ -462,6 +515,315 @@ void restoreLine(char *l)
     putsf("OK %05lX\r\n", addr);
 }
 
+/**
+ * Ask the housekeeping thread for a DSP bring-up and wait for it, and for
+ * the hello's reply, which may come after the bring-up's own window (3 s
+ * at most in all).
+ */
+void dspBringUp()
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+    const uint16_t before = d.resets;
+    dspHost_requestReset();
+    for (int i = 0; i < 500; i++) {
+        dspHost_diag(&d);
+        if (d.resets != before)
+            break;
+        sleepFor(0, 5);
+    }
+    for (int i = 0; (i < 100) && !d.ready; i++) {
+        sleepFor(0, 5);
+        dspHost_diag(&d);
+    }
+}
+
+const char *dspFwName(enum dspFirmware fw)
+{
+    switch (fw) {
+        case DSP_FW_ORTX:
+            return "ORTX";
+        case DSP_FW_ORTX_OLD:
+            return "ORTX-OLD";
+        case DSP_FW_ICOM:
+            return "ICOM";
+        case DSP_FW_LOADER:
+            return "LOADER";
+        default:
+            return "NONE";
+    }
+}
+
+/**
+ * End a session. Before the marker Image A keeps the DSP and a bring-up
+ * finds it (LOADER); after it the DSP was restarted already.
+ */
+void dspFwEnd(bool restart)
+{
+    dspUpd_abort(&dspFwUpd);
+    dspHost_setUpdating(false);
+    if (restart)
+        dspHost_requestReset();
+    dspFw = DspFw::Idle;
+}
+
+/** dspfw check: what answers the DSP's hello, without writing anything. */
+void dspFwCheck()
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+    if (!d.ready)
+        dspBringUp();
+
+    char ver[9];
+    const enum dspFirmware fw = dspHost_firmware(ver, sizeof(ver));
+    dspHost_diag(&d);
+    char proto[8] = "-";
+    if ((fw == DSP_FW_ORTX) || (fw == DSP_FW_ORTX_OLD))
+        std::snprintf(proto, sizeof(proto), "%u.%u", d.ortxProto >> 8,
+                      d.ortxProto & 0xFFu);
+    char out[64];
+    std::snprintf(out, sizeof(out), "DSPFW CHECK %s %s %s\r\n", dspFwName(fw),
+                  ver, proto);
+    puts5(out);
+}
+
+/**
+ * dspfw LLLLL CCCCCCCC: open a session: restart the DSP to know what runs,
+ * then the C1 that hands it to Image A, which erases 0x10000-0x3FFFF.
+ */
+void dspFwCmd(char *args)
+{
+    if (std::strcmp(args, "check") == 0) {
+        dspFwCheck();
+        return;
+    }
+
+    uint32_t len;
+    uint32_t crc;
+    if ((std::strlen(args) != 14) || (args[5] != ' ')
+        || !hexValue(args, 5, &len) || !hexValue(&args[6], 8, &crc)) {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (dspUpd_open(&dspFwUpd, len, crc) != 0) {
+        puts5("DSPFW ERR LEN\r\n");
+        return;
+    }
+
+    if (dspHost_setUpdating(true) != 0) {
+        puts5("DSPFW ERR BUSY\r\n");
+        return;
+    }
+
+    dspBringUp();
+    const enum dspFirmware fw = dspHost_firmware(nullptr, 0);
+    if ((fw == DSP_FW_NONE) || (fw == DSP_FW_ORTX_OLD)) {
+        puts5(fw == DSP_FW_NONE ? "DSPFW ERR NODSP\r\n" :
+                                  "DSPFW ERR NORETURN\r\n");
+        dspFwEnd(false);
+        return;
+    }
+
+    // Ours (0.4 on) and Icom's application jump to Image A on it; Image A
+    // itself was synchronised by the bring-up's hello
+    uint8_t c1[8];
+    const size_t n = dspUpd_enterFrame(c1);
+    if (dspHost_updateSend(c1, n) != 0) {
+        puts5("DSPFW ERR ENTER\r\n");
+        dspFwEnd(true);
+        return;
+    }
+
+    dspFw = DspFw::Entering;
+    dspFwDeadline = getTick() + DSPFW_ENTER_MS;
+}
+
+/** One session line: "W AAAAA <hex> CCCC", "END" or "ABORT". */
+void dspFwLine(char *l)
+{
+    dspFwDeadline = getTick() + DSPFW_LINE_MS;
+
+    if (std::strcmp(l, "ABORT") == 0) {
+        puts5("DSPFW ABORTED\r\n");
+        dspFwEnd(true);
+        return;
+    }
+
+    if (std::strcmp(l, "END") == 0) {
+        const int ret = dspUpd_finish(&dspFwUpd);
+        if (ret != 0) {
+            puts5(ret == -EMSGSIZE ? "DSPFW ERR SIZE\r\n" :
+                                     "DSPFW ERR CRC\r\n");
+            dspFwEnd(true);
+            return;
+        }
+        dspFwWant = dspUpd_areaCrc(dspFwUpd.len, dspFwUpd.crcWant);
+        dspFw = DspFw::Padding;
+        return;
+    }
+
+    size_t len = std::strlen(l);
+    uint32_t addr;
+    uint32_t crc;
+    if (len < 15 || l[0] != 'W' || l[1] != ' ' || l[7] != ' '
+        || l[len - 5] != ' ' || !hexValue(&l[2], 5, &addr)
+        || !hexValue(&l[len - 4], 4, &crc)) {
+        puts5("ERR FORMAT\r\n");
+        return;
+    }
+
+    size_t hex = len - 13;
+    uint8_t data[LINE_DATA];
+    size_t n = hex / 2;
+    bool ok = (hex % 2 == 0) && n > 0 && n <= LINE_DATA;
+    for (size_t i = 0; ok && i < n; i++) {
+        uint32_t v;
+        ok = hexValue(&l[8 + 2 * i], 2, &v);
+        data[i] = static_cast<uint8_t>(v);
+    }
+
+    if (!ok) {
+        putsf("ERR %05lX FORMAT\r\n", addr);
+        return;
+    }
+
+    if (crc_ccittFalse(data, n) != crc) {
+        putsf("ERR %05lX CRC\r\n", addr);
+        return;
+    }
+
+    // Out of order, or outside the image: the session ends without the
+    // marker, Image A keeps the DSP
+    const int ret = dspUpd_write(&dspFwUpd, addr, data, n, &dspFwIo);
+    if (ret != 0) {
+        putsf(ret == -EINVAL ? "ERR %05lX ADDR\r\n" : "ERR %05lX DSP\r\n",
+              addr);
+        dspFwEnd(true);
+        return;
+    }
+
+    putsf("OK %05lX\r\n", addr);
+}
+
+/** The new image's verdict on its flash: the CRC it reports. */
+void dspFwVerdict(const struct dspStatus *st)
+{
+    char ver[9];
+    char out[64];
+    dspHost_firmware(ver, sizeof(ver));
+    if ((st != nullptr) && st->flash && (st->flags & STF_FLASH_CRC)
+        && (st->flashCrc == dspFwWant)) {
+        std::snprintf(out, sizeof(out), "DSPFW DONE %s %08lX\r\n", ver,
+                      static_cast<unsigned long>(dspFwWant));
+    } else if ((st != nullptr) && st->flash && (st->flags & STF_FLASH_CRC)) {
+        std::snprintf(out, sizeof(out), "DSPFW ERR VERIFY %08lX %08lX\r\n",
+                      static_cast<unsigned long>(st->flashCrc),
+                      static_cast<unsigned long>(dspFwWant));
+    } else {
+        std::snprintf(out, sizeof(out), "DSPFW ERR VERIFY -------- %08lX\r\n",
+                      static_cast<unsigned long>(dspFwWant));
+    }
+    puts5(out);
+    dspFwEnd(false);
+}
+
+/** A slice of the session's long steps, from console_poll(). */
+void dspFwStep()
+{
+    const long long now = getTick();
+    struct dspDiag d;
+
+    switch (dspFw) {
+        case DspFw::Entering:
+            if (dspHost_updateAcked(DSPUPD_ACK_ENTER)) {
+                dspUpd_entered(&dspFwUpd);
+                putsf("DSPFW READY %05lX\r\n", DSPUPD_BASE);
+                dspFw = DspFw::Writing;
+                dspFwDeadline = now + DSPFW_LINE_MS;
+            } else if (now > dspFwDeadline) {
+                puts5("DSPFW ERR ENTER\r\n");
+                dspFwEnd(true);
+            }
+            return;
+
+        case DspFw::Writing:
+            if (now > dspFwDeadline) {
+                puts5("DSPFW ERR TIMEOUT\r\n");
+                dspFwEnd(true);
+            }
+            return;
+
+        case DspFw::Padding: {
+            const int ret = dspUpd_pad(&dspFwUpd, &dspFwIo, DSPFW_PAD_FRAMES);
+            if (ret < 0) {
+                puts5("DSPFW ERR DSP\r\n");
+                dspFwEnd(true);
+            } else if (ret == 0) {
+                // The marker is in: a cold start boots the new image
+                dspHost_diag(&d);
+                dspFwMark = d.resets;
+                dspHost_requestReset();
+                dspFw = DspFw::Booting;
+                dspFwDeadline = now + DSPFW_BOOT_MS;
+            }
+            return;
+        }
+
+        case DspFw::Booting: {
+            dspHost_diag(&d);
+            const enum dspFirmware fw = dspHost_firmware(nullptr, 0);
+            const bool restarted = (d.resets != dspFwMark);
+            if (restarted && (fw == DSP_FW_ORTX)) {
+                struct dspStatus st;
+                dspHost_ortxStatus(&st, &dspFwMark);
+                dspFw = DspFw::Verifying;
+                dspFwAskAt = now;
+                dspFwDeadline = now + DSPFW_VERIFY_MS;
+            } else if (restarted
+                       && ((fw == DSP_FW_ICOM) || (fw == DSP_FW_ORTX_OLD))) {
+                // It runs, but reports no flash CRC
+                char ver[9];
+                char out[48];
+                dspHost_firmware(ver, sizeof(ver));
+                std::snprintf(out, sizeof(out), "DSPFW DONE %s UNCHECKED\r\n",
+                              ver);
+                puts5(out);
+                dspFwEnd(false);
+            } else if (now > dspFwDeadline) {
+                // Nothing, or Image A still waiting: the image did not boot
+                puts5("DSPFW ERR BOOT\r\n");
+                dspFwEnd(false);
+            }
+            return;
+        }
+
+        case DspFw::Verifying: {
+            struct dspStatus st;
+            uint16_t count;
+            const int ret = dspHost_ortxStatus(&st, &count);
+            if ((ret == 0) && (count != dspFwMark)
+                && (st.flags & (STF_FLASH_CRC | STF_FLASH_ERR))) {
+                dspFwVerdict((st.flags & STF_FLASH_CRC) ? &st : nullptr);
+                return;
+            }
+            if (now > dspFwDeadline) {
+                dspFwVerdict(ret == 0 ? &st : nullptr);
+                return;
+            }
+            if (now >= dspFwAskAt) {
+                dspHost_requestStatus();
+                dspFwAskAt = now + DSPFW_ASK_MS;
+            }
+            return;
+        }
+
+        default:
+            return;
+    }
+}
+
 void eeinitCmd(char *args)
 {
     bool force = std::strcmp(args, " force") == 0;
@@ -518,6 +880,345 @@ void timeCmd(char *args)
     puts5(out);
 }
 
+/**
+ * The rtx's M17 fields, while it runs M17: whether the LSF decoded, and the
+ * callsigns in it.
+ */
+static void m17RtxLine()
+{
+    const rtxStatus_t *rtx = rtx_getStatus();
+    if (rtx->opMode != OPMODE_M17)
+        return;
+
+    char out[80];
+    std::snprintf(out, sizeof(out), "m17 rtx lsf=%u src=%.9s dst=%.9s\r\n",
+                  rtx->lsfOk, rtx->lsfOk ? rtx->M17_src : "",
+                  rtx->lsfOk ? rtx->M17_dst : "");
+    puts5(out);
+}
+
+/**
+ * dsp m17 st: ask the id5100-dsp firmware for its status and show it.
+ */
+static void dspM17Status()
+{
+    struct dspStatus st;
+    uint16_t before, count;
+    char out[112];
+
+    dspHost_ortxStatus(&st, &before);
+    int ret = dspHost_requestStatus();
+    for (int i = 0; (ret == 0) && (i < 20); i++) {
+        sleepFor(0, 5);
+        dspHost_ortxStatus(&st, &count);
+        if (count != before)
+            break;
+    }
+
+    if ((ret != 0) || (dspHost_ortxStatus(&st, &count) != 0)
+        || (count == before)) {
+        std::snprintf(out, sizeof(out), "dsp st none %d\r\n", ret);
+        puts5(out);
+        return;
+    }
+
+    std::snprintf(out, sizeof(out),
+                  "dsp st proto %u.%u mode %u flags %02X i2s2 %u Hz "
+                  "linkerr %u ovr %u udr %u\r\n",
+                  st.major, st.minor, st.mode, st.flags, st.i2s2Hz,
+                  st.linkErrors, st.overruns, st.underruns);
+    puts5(out);
+    if (!st.extended)
+        return;
+
+    std::snprintf(out, sizeof(out),
+                  "dsp st ringdrops %u rxsdrops %u txsgaps %u pol %u\r\n",
+                  st.linkDrops, st.rxsDrops, st.txsGaps, st.pol);
+    puts5(out);
+    // The codecs' frame counts since the DSP booted: PCM3008 (the
+    // discriminators, what the M17 demodulators read) and SC-1445
+    std::snprintf(out, sizeof(out),
+                  "dsp st codecs pcm3008 %lu sc1445 %lu capdrops %u\r\n",
+                  static_cast<unsigned long>(st.mcbspFrames),
+                  static_cast<unsigned long>(st.i2s2Frames), st.capDrops);
+    puts5(out);
+    for (size_t b = 0; b < 2; b++) {
+        std::snprintf(out, sizeof(out),
+                      "dsp st %c locks %u verified %u held-dropped %u\r\n",
+                      'A' + static_cast<char>(b), st.locks[b], st.verified[b],
+                      st.held[b]);
+        puts5(out);
+    }
+    if (!st.flash)
+        return;
+
+    // Protocol 0.4: the DSP's own read of its Image B area (dspfw's check)
+    if (st.flags & STF_FLASH_CRC)
+        std::snprintf(out, sizeof(out), "dsp st flash crc %08lX\r\n",
+                      static_cast<unsigned long>(st.flashCrc));
+    else
+        std::snprintf(out, sizeof(out), "dsp st flash %s\r\n",
+                      (st.flags & STF_FLASH_ERR) ? "unreadable" : "pending");
+    puts5(out);
+    if (!st.pcm)
+        return;
+
+    // Protocol 0.6: the speaker's PCM player and the mic
+    std::snprintf(out, sizeof(out),
+                  "dsp st pcm state %02X fill %u frames %lu drops %u udr %u "
+                  "gaps %u\r\n",
+                  st.pcmState, st.pcmFill,
+                  static_cast<unsigned long>(st.pcmFrames), st.pcmDrops,
+                  st.pcmUnderruns, st.pcmGaps);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "dsp st mic frames %lu drops %u\r\n",
+                  static_cast<unsigned long>(st.micFrames), st.micDrops);
+    puts5(out);
+}
+
+/**
+ * dsp m17 pol [rx|tx 0|1 | <bits>]: show or set the DSP's M17 polarity;
+ * rx is the band of the selected tuner.
+ */
+static void dspM17Pol(const char *args)
+{
+    struct dspDiag d;
+    dspHost_diag(&d);
+    uint8_t pol = d.m17Pol;
+    int ret = 0;
+
+    const bool rx = std::strncmp(args, "rx ", 3) == 0;
+    const bool tx = std::strncmp(args, "tx ", 3) == 0;
+    if (rx || tx) {
+        const uint8_t bit = tx ? POL_TX : (d.m17WantBand ? POL_RX_B : POL_RX_A);
+        pol = (args[3] == '1') ? (pol | bit) : (pol & ~bit);
+        ret = dspHost_setM17Polarity(pol);
+    } else if (args[0] != '\0') {
+        pol = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+        ret = dspHost_setM17Polarity(pol);
+    }
+
+    dspHost_diag(&d);
+    char out[80];
+    std::snprintf(out, sizeof(out), "m17 pol=%u (rxA %u rxB %u tx %u) %d\r\n",
+                  d.m17Pol, (d.m17Pol & POL_RX_A) != 0,
+                  (d.m17Pol & POL_RX_B) != 0, (d.m17Pol & POL_TX) != 0, ret);
+    puts5(out);
+}
+
+/**
+ * dsp m17 level [n]: show or set the M17 TX DAC level of a +3 symbol (Q15,
+ * the firmware's default 8192): with the SC-1445's DV deviation from the
+ * calibration it sets the deviation, which the bench measures.
+ */
+static void dspM17Level(const char *args)
+{
+    int ret = 0;
+    if (args[0] != '\0')
+        ret = dspHost_setM17Level(
+            static_cast<uint16_t>(std::strtoul(args, nullptr, 0)));
+
+    struct dspDiag d;
+    dspHost_diag(&d);
+    char out[48];
+    std::snprintf(out, sizeof(out), "m17 level=%u %d\r\n", d.m17Level, ret);
+    puts5(out);
+}
+
+#ifdef CONFIG_ID5100_M17_TX
+/**
+ * dsp m17 txtest [ms]: key the DV path on the tuner's TX frequency (the
+ * amateur bands only, Low power) and send M17 preamble, +3 -3 +3 -3...: a
+ * 2.4 kHz tone at the outer deviation, for the bench's first deviation and
+ * spectrum check. At most 3 s: the console holds the main thread.
+ */
+static void dspM17TxTest(const char *args)
+{
+    unsigned long ms = std::strtoul(args, nullptr, 0);
+    if ((ms == 0) || (ms > 3000))
+        ms = 1000;
+
+    char out[112];
+    const uint32_t hz = rtx_getStatus()->txFrequency;
+    if (!id5100::txAllowed(hz)) {
+        std::snprintf(out, sizeof(out), "m17 txtest refused: %lu Hz\r\n",
+                      static_cast<unsigned long>(hz));
+        puts5(out);
+        return;
+    }
+
+    const bool wasOn = (rtx_getStatus()->opMode == OPMODE_M17);
+    int err = m17modem_start();
+    id5100::Radio &radio = id5100::Radio::instance();
+    if ((err == 0) && !radio.transmit(hz, true))
+        err = -EIO;
+
+    struct dspDiag d;
+    dspHost_diag(&d);
+    const uint16_t naks = d.m17TxNaks;
+    unsigned frames = 0;
+    if (err == 0) {
+        uint8_t pre[48];
+        std::memset(pre, 0x77, sizeof(pre)); // RemoteModulator's preamble
+        const long long end = getTick() + static_cast<long long>(ms);
+        while (getTick() < end) {
+            const int r = m17modem_send(pre, 192);
+            if (r == 0)
+                frames++;
+            else if (r == -EAGAIN)
+                sleepFor(0, 5);
+            else {
+                err = r;
+                break;
+            }
+        }
+        m17modem_drain();
+        radio.transmit(0);
+    }
+    if (!wasOn)
+        m17modem_stop();
+
+    dspHost_diag(&d);
+    std::snprintf(out, sizeof(out),
+                  "m17 txtest %lu Hz %lu ms frames %u naks %u level %u %d\r\n",
+                  static_cast<unsigned long>(hz), ms, frames,
+                  static_cast<unsigned>(d.m17TxNaks - naks), d.m17Level, err);
+    puts5(out);
+}
+#endif
+
+/**
+ * dsp m17 selftest [flags]: run the id5100-dsp firmware's M17 self-test and
+ * print its report in hex, 32 bytes a line with the offset, then a summary.
+ * id5100-dsp's tools/m17selftest.py compares the lines with the host's.
+ */
+static void dspM17Selftest(const char *args)
+{
+    static uint8_t rep[SLT_LEN];
+    uint8_t flags = 1;
+    char out[128];
+
+    if (args[0] != '\0')
+        flags = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+
+    const int got = dspHost_selftest(flags, rep, sizeof(rep));
+    std::snprintf(out, sizeof(out), "dsp selftest %d flags %u\r\n", got, flags);
+    puts5(out);
+    if (got <= 0)
+        return;
+
+    for (int i = 0; i < got; i += 32) {
+        int k = std::snprintf(out, sizeof(out), "dsp selftest +%03d ", i);
+        for (int j = i; (j < got) && (j < i + 32); j++)
+            k += std::snprintf(out + k, sizeof(out) - k, "%02X", rep[j]);
+        std::snprintf(out + k, sizeof(out) - k, "\r\n");
+        puts5(out);
+    }
+    if (got < SLT_CORE_LEN)
+        return;
+
+    auto le16 = [](const uint8_t *p) {
+        return static_cast<unsigned>(p[0] | (p[1] << 8));
+    };
+    std::snprintf(out, sizeof(out),
+                  "dsp selftest frames lsf %u stream %u none %u lost %u "
+                  "acquired %u verified %u\r\n",
+                  le16(&rep[SLT_FRAMES + 2 * RXK_LSF]),
+                  le16(&rep[SLT_FRAMES + 2 * RXK_STREAM]),
+                  le16(&rep[SLT_FRAMES + 2 * RXK_NONE]),
+                  le16(&rep[SLT_FRAMES + 2 * RXK_LOST]),
+                  le16(&rep[SLT_ACQUIRED]), le16(&rep[SLT_VERIFIED]));
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "dsp selftest peaks %u scored %u locked %u (host flags 1: "
+                  "stream 3 verified 1 peaks 187)\r\n",
+                  le16(&rep[SLT_PEAKS]), le16(&rep[SLT_SCORED]),
+                  le16(&rep[SLT_LOCKED]));
+    puts5(out);
+}
+
+/**
+ * dsp m17 [on|off|st|pol ...]: start or stop the M17 modem by hand, or show
+ * what it received, counted as the frames arrive by syncword, for the
+ * bench. With the rtx in M17 mode the frames are its; otherwise nothing
+ * else takes them, so this drops those waiting.
+ */
+static void dspM17Cmd(const char *args)
+{
+    if ((std::strcmp(args, "on") == 0) || (std::strcmp(args, "off") == 0)) {
+        int ret = 0;
+        if (args[1] == 'n')
+            ret = m17modem_start();
+        else
+            m17modem_stop();
+
+        char out[32];
+        std::snprintf(out, sizeof(out), "dsp m17 %s %d\r\n", args, ret);
+        puts5(out);
+        return;
+    }
+
+    if (std::strcmp(args, "st") == 0) {
+        dspM17Status();
+        return;
+    }
+
+    if (std::strncmp(args, "pol", 3) == 0) {
+        dspM17Pol(args[3] == ' ' ? args + 4 : args + 3);
+        return;
+    }
+
+    if (std::strncmp(args, "selftest", 8) == 0) {
+        dspM17Selftest(args[8] == ' ' ? args + 9 : args + 8);
+        return;
+    }
+
+    if (std::strncmp(args, "level", 5) == 0) {
+        dspM17Level(args[5] == ' ' ? args + 6 : args + 5);
+        return;
+    }
+
+#ifdef CONFIG_ID5100_M17_TX
+    if (std::strncmp(args, "txtest", 6) == 0) {
+        dspM17TxTest(args[6] == ' ' ? args + 7 : args + 6);
+        return;
+    }
+#endif
+
+    if (args[0] != '\0') {
+        puts5("?\r\n");
+        return;
+    }
+
+    if (rtx_getStatus()->opMode != OPMODE_M17) {
+        struct m17ModemFrame f;
+        while (m17modem_receive(&f) == 0)
+            ;
+    }
+
+    // Missed, LSF, stream, packet, BERT, EOT and lost syncwords
+    static const char names[] = "-LSPBEX";
+    struct dspDiag d;
+    dspHost_diag(&d);
+    char out[128];
+    int k = std::snprintf(out, sizeof(out),
+                          "m17 avail=%u on=%u band=%c want=%c pol=%u locks=%u",
+                          m17modem_available(), d.m17On, d.m17Band ? 'B' : 'A',
+                          d.m17WantBand ? 'B' : 'A', d.m17Pol, d.m17Locks);
+    for (size_t i = 0; i < (sizeof(names) - 1); i++)
+        k += std::snprintf(out + k, sizeof(out) - k, " %c=%u", names[i],
+                           d.m17Kinds[i]);
+    std::snprintf(out + k, sizeof(out) - k, " q=%u\r\n", d.m17Quality);
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "m17 rx=%u gaps=%u drops=%u tx=%u naks=%u last nak=%02X/%u"
+                  "\r\n",
+                  d.m17RxFrames, d.m17RxGaps, d.m17RxDrops, d.m17TxFrames,
+                  d.naks, d.nakOp, d.nakReason);
+    puts5(out);
+    m17RtxLine();
+}
+
 /** dsp [reset]: the DSP link's bring-up state, live pins and counters. */
 void dspCmd(char *args)
 {
@@ -531,6 +1232,38 @@ void dspCmd(char *args)
         const bool hold = (args[0] == 'h');
         dspHost_holdReset(hold);
         puts5(hold ? "dsp held in reset\r\n" : "dsp released\r\n");
+        return;
+    }
+
+    if (std::strncmp(args, "m17", 3) == 0) {
+        dspM17Cmd(args[3] == ' ' ? args + 4 : args + 3);
+        return;
+    }
+
+    if ((std::strncmp(args, "cap ", 4) == 0)
+        && ((args[4] == 'a') || (args[4] == 'b'))) {
+        /* dsp cap a|b [n]: n raw discriminator samples at 24 kHz (default
+         * 1200, at most 4096) from the id5100-dsp firmware, in hex, 16 per
+         * line; the DSP goes back to the mode it ran */
+        static int16_t buf[4096];
+        unsigned long n = 1200;
+        if (args[5] == ' ')
+            n = std::strtoul(args + 6, nullptr, 10);
+        if ((n == 0) || (n > 4096))
+            n = 1200;
+        const uint8_t src = (args[4] == 'a') ? CAP_SRC_DISC_A : CAP_SRC_DISC_B;
+        const int got = dspHost_capture(src, buf, static_cast<uint16_t>(n));
+        char out[96];
+        std::snprintf(out, sizeof(out), "dsp cap %c %d\r\n", args[4], got);
+        puts5(out);
+        for (int i = 0; i < got; i += 16) {
+            int k = 0;
+            for (int j = i; (j < got) && (j < i + 16); j++)
+                k += std::snprintf(out + k, sizeof(out) - k, "%04X ",
+                                   static_cast<uint16_t>(buf[j]));
+            std::snprintf(out + k, sizeof(out) - k, "\r\n");
+            puts5(out);
+        }
         return;
     }
 
@@ -590,11 +1323,22 @@ void dspCmd(char *args)
                   d.txFrames, d.rxFrames, d.rxOther, d.resyncs, d.linkActive,
                   d.dspReq, (PORT_PORT(4) >> 7) & 1, (PORT_PORT(3) >> 3) & 1);
     puts5(out);
-    std::snprintf(out, sizeof(out), "pcm state=%u frames=%u lost=%u\r\n",
-                  d.pcmState, d.pcmFrames, d.pcmUnderruns);
+    std::snprintf(out, sizeof(out),
+                  "pcm state=%u band=%c frames=%u lost=%u voice=%u gaps=%u "
+                  "P46=%u\r\n",
+                  d.pcmState, d.pcmBand ? 'B' : 'A', d.pcmFrames,
+                  d.pcmUnderruns, d.voiceOn, d.voiceGaps,
+                  (PORT_PORT(4) >> 6) & 1);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "mic on=%u frames=%u drops=%u gaps=%u\r\n",
+                  d.micOn, d.micFrames, d.micDrops, d.micGaps);
     puts5(out);
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "firmware %s proto %u.%u m17=%u\r\n",
+                  d.ortx ? "ORTX-DSP" : "stock", d.ortxProto >> 8,
+                  d.ortxProto & 0xFF, d.m17On);
     puts5(out);
 }
 
@@ -772,6 +1516,154 @@ void fskCmd(char *args)
     }
 }
 
+/**
+ * voice <hz> [ms]: up to 3 s of a sine through the voice path (the FIFO the codec's
+ * samples take), not the tone generator: the bench's check of voice output
+ * without Codec 2.
+ */
+void voiceCmd(char *args)
+{
+    char *end = nullptr;
+    const unsigned long hz = std::strtoul(args, &end, 0);
+    const unsigned long ms = (end && *end) ? std::strtoul(end, nullptr, 0) :
+                                             1000;
+
+    if ((hz == 0) || (hz > 3500) || (ms > 3000)) {
+        puts5("?\r\n");
+        return;
+    }
+
+    static int16_t buf[160];
+    float ph = 0.0f;
+    const float step = 6.2831853f * static_cast<float>(hz) / 8000.0f;
+    dspHost_voiceOpen();
+    for (unsigned long t = 0; t < ms; t += 20) {
+        for (int16_t &v : buf) {
+            v = static_cast<int16_t>(8000.0f * sinf(ph));
+            ph += step;
+            if (ph > 6.2831853f)
+                ph -= 6.2831853f;
+        }
+        if (dspHost_voiceWrite(buf, 160) < 0)
+            break;
+    }
+    dspHost_voiceClose();
+    puts5("voice ok\r\n");
+}
+
+/** clock: the CPU's clocks, from SCKCR. */
+void clockCmd()
+{
+    char out[64];
+    std::snprintf(out, sizeof(out), "clock iclk %lu pclk %lu sckcr %08lX\r\n",
+                  static_cast<unsigned long>(rx610_iclkHz()),
+                  static_cast<unsigned long>(rx610_pclkHz()),
+                  static_cast<unsigned long>(SYSTEM_SCKCR));
+    puts5(out);
+}
+
+#ifdef CONFIG_ID5100_VOICE
+/** The Codec 2 benchmark's job: its own thread, for Codec 2's 15 KB stack. */
+struct C2Bench {
+    unsigned n;
+    long long encMs, decMs;
+    unsigned worstEnc, worstDec; // ms of the slowest frame
+    bool ok;
+};
+
+void *c2benchThread(void *arg)
+{
+    C2Bench *b = static_cast<C2Bench *>(arg);
+    struct CODEC2 *c2 = codec2_create(CODEC2_MODE_3200);
+    if (c2 == nullptr)
+        return nullptr;
+
+    // A voiced test signal: a 140 Hz pulse train's first harmonics, the
+    // level swinging at 4 Hz; Codec 2's work hardly depends on the input
+    static int16_t pcm[160];
+    uint8_t bits[8];
+    float t = 0.0f;
+    for (unsigned i = 0; i < b->n; i++) {
+        for (int16_t &v : pcm) {
+            float s = 0.0f;
+            for (int h = 1; h <= 12; h++)
+                s += sinf(6.2831853f * 140.0f * h * t) / static_cast<float>(h);
+            s *= 0.5f + 0.5f * sinf(6.2831853f * 4.0f * t);
+            v = static_cast<int16_t>(6000.0f * s);
+            t += 1.0f / 8000.0f;
+        }
+        const long long t0 = getTick();
+        codec2_encode(c2, bits, pcm);
+        const long long t1 = getTick();
+        codec2_decode(c2, pcm, bits);
+        const long long t2 = getTick();
+        b->encMs += t1 - t0;
+        b->decMs += t2 - t1;
+        if (static_cast<unsigned>(t1 - t0) > b->worstEnc)
+            b->worstEnc = static_cast<unsigned>(t1 - t0);
+        if (static_cast<unsigned>(t2 - t1) > b->worstDec)
+            b->worstDec = static_cast<unsigned>(t2 - t1);
+    }
+    codec2_destroy(c2);
+    b->ok = true;
+    return nullptr;
+}
+
+/**
+ * c2bench [n]: encode and decode n Codec 2 3200 frames (default 50, at most 200) on
+ * this CPU and report the wall time per 20 ms frame, the load M17 voice
+ * puts on it. Wall time includes whatever else runs: bench it idle.
+ */
+void c2benchCmd(char *args)
+{
+    unsigned long n = std::strtoul(args, nullptr, 0);
+    // The console holds the main thread, and with it the head's link:
+    // keep it to a few seconds
+    if ((n == 0) || (n > 200))
+        n = 50;
+
+    C2Bench b = {};
+    b.n = static_cast<unsigned>(n);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, CODEC2_THREAD_STKSIZE);
+    pthread_t th;
+    if (pthread_create(&th, &attr, c2benchThread, &b) != 0) {
+        puts5("c2bench no thread\r\n");
+        return;
+    }
+    pthread_join(th, nullptr);
+    if (!b.ok) {
+        puts5("c2bench no memory\r\n");
+        return;
+    }
+
+    // us per frame, and the load: per cent of the frame's 20 ms
+    const unsigned long encUs = static_cast<unsigned long>(b.encMs * 1000 / n);
+    const unsigned long decUs = static_cast<unsigned long>(b.decMs * 1000 / n);
+    char out[128];
+    std::snprintf(out, sizeof(out),
+                  "c2bench n %lu iclk %lu enc %lu us (%lu%%, worst %u ms) "
+                  "dec %lu us (%lu%%, worst %u ms)\r\n",
+                  n, static_cast<unsigned long>(rx610_iclkHz()), encUs,
+                  encUs / 200, b.worstEnc, decUs, decUs / 200, b.worstDec);
+    puts5(out);
+}
+
+/** vp: the voice prompts the head sent. */
+void vpCmd()
+{
+    struct voiceMainDiag d;
+    voiceMain_diag(&d);
+    char out[96];
+    std::snprintf(out, sizeof(out),
+                  "vp state %u queued %u prompts %u frames %u drops %u "
+                  "gaps %u\r\n",
+                  d.state, d.queued, d.prompts, d.frames, d.drops, d.gaps);
+    puts5(out);
+}
+#endif
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -783,6 +1675,16 @@ void run(char *cmd)
 {
     if (restoring) {
         restoreLine(cmd);
+        return;
+    }
+
+    if (dspFw == DspFw::Writing) {
+        dspFwLine(cmd);
+        return;
+    }
+
+    if (isCmd(cmd, "dspfw")) {
+        dspFwCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
         return;
     }
 
@@ -815,6 +1717,28 @@ void run(char *cmd)
         fskCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
         return;
     }
+
+    if (isCmd(cmd, "voice")) {
+        voiceCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
+        return;
+    }
+
+    if (std::strcmp(cmd, "clock") == 0) {
+        clockCmd();
+        return;
+    }
+
+#ifdef CONFIG_ID5100_VOICE
+    if (isCmd(cmd, "c2bench")) {
+        c2benchCmd(cmd[7] == ' ' ? cmd + 8 : cmd + 7);
+        return;
+    }
+
+    if (std::strcmp(cmd, "vp") == 0) {
+        vpCmd();
+        return;
+    }
+#endif
 
     if (isCmd(cmd, "eeinit")) {
         eeinitCmd(cmd + 6);
@@ -1085,6 +2009,26 @@ void run(char *cmd)
         state.alt.channel.tx_frequency = hz;
         pthread_mutex_unlock(&state_mutex);
         puts5("alt ok\r\n");
+    } else if (std::strcmp(w0, "mode") == 0 && w1) {
+        // The selected tuner's mode as the head would set it: the state,
+        // then the peer publishes it to the head and reconfigures the rtx.
+        // It is saved with the tuner: set fm back before flashing a main
+        // without M17
+        uint8_t mode = OPMODE_NONE;
+        if (std::strcmp(w1, "fm") == 0)
+            mode = OPMODE_FM;
+#ifdef CONFIG_M17
+        else if (std::strcmp(w1, "m17") == 0)
+            mode = OPMODE_M17;
+#endif
+        if (mode != OPMODE_NONE) {
+            pthread_mutex_lock(&state_mutex);
+            state.channel.mode = mode;
+            pthread_mutex_unlock(&state_mutex);
+            puts5("mode set\r\n");
+        } else {
+            ok = false;
+        }
     } else if (std::strcmp(w0, "txpwr") == 0 && w1) {
         // The power the next CAT key-up uses, mW: High, Mid or Low from it
         Radio::instance().setTxPower(std::strtoul(w1, nullptr, 0));
@@ -1191,8 +2135,16 @@ void console_poll()
         return;
     }
 
+    if (dspFw != DspFw::Idle) {
+        dspFwStep();
+        // Lines wait in the SCI ring until the session takes them again
+        if (dspFw != DspFw::Writing && dspFw != DspFw::Idle)
+            return;
+    }
+
     int c;
-    while (!dumping && (c = sci_getc(UPDATE_SCI)) >= 0) {
+    while (!dumping && (dspFw == DspFw::Idle || dspFw == DspFw::Writing)
+           && (c = sci_getc(UPDATE_SCI)) >= 0) {
         // Any byte ends a playing FSK table or the discriminator stream;
         // it and the rest of its line are dropped, so nothing typed during
         // a run executes; the next command waits for the engine to let go

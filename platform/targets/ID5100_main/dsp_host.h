@@ -4,19 +4,26 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The C5517 DSP of the ID-5100 main unit, over SCI3: the stock firmware's
- * bring-up and status, and its PCM player as the speaker's sound card.
+ * bring-up and status, and its PCM player as the speaker's sound card. With
+ * the id5100-dsp firmware it is also the M17 modem of interfaces/m17modem.h,
+ * implemented in dsp_host.c.
  * Target code, not a portable driver -- the frame format and the port
  * writes come from the stock MAIN image (see dsp_host.md for the sources).
  */
 #ifndef ID5100_DSP_HOST_H
 #define ID5100_DSP_HOST_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "dsp_m17.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** The M17 frame kinds counted: RXK_NONE to RXK_LOST. */
+#define DSP_M17_KINDS 7
 
 /** The last accepted frame plus counters, for the console. Torn reads are
  *  possible (the SCI3 interrupt updates it): diagnostics only. */
@@ -35,10 +42,36 @@ struct dspDiag {
     uint16_t resyncs;      /* framing anomalies (bad LEN, missing FF) */
     uint16_t pcmFrames;    /* 0x17 frames sent */
     uint16_t pcmUnderruns; /* 0x17 frames lost: the link stayed busy */
+    uint16_t voiceGaps;    /* voice samples the stream lacked */
+    uint16_t micFrames;    /* 0x18 frames received */
+    uint16_t micDrops;     /* of those, dropped: mic off or FIFO full */
+    uint16_t micGaps;      /* gaps in their sequence numbers */
+    uint8_t pcmBand;       /* the stream's speaker: 0 A, 1 B */
+    uint8_t voiceOn;       /* a voice stream is open */
+    uint8_t micOn;         /* the mic runs */
     uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
     uint16_t bootMs;       /* the reset-to-hello wait of the last bring-up */
+    uint8_t ortx;          /* the hello came from the id5100-dsp firmware */
+    uint8_t m17On;         /* the DSP is in its M17 mode */
+    uint16_t ortxProto;    /* its protocol version, major << 8 | minor */
+    uint16_t m17RxFrames;  /* M17 frames taken by the receiver */
+    uint16_t m17RxGaps;    /* gaps in their sequence numbers */
+    uint16_t m17RxDrops;   /* frames dropped: no slot free */
+    uint16_t m17TxFrames;  /* symbol frames sent */
+    uint16_t m17TxNaks;    /* symbol frames the DSP refused */
+    uint16_t naks;         /* OP_NAK of any opcode */
+    uint16_t m17Locks;     /* first frames of a lock received */
+    uint8_t m17Quality;    /* the latest frame's quality, 0 clean */
+    uint8_t m17Band;       /* the band the DSP demodulates: 0 A, 1 B */
+    uint8_t m17WantBand;   /* the rtx's receiver */
+    uint8_t m17Pol;        /* PARAM_M17_POL sent */
+    uint16_t m17Level;     /* PARAM_M17_LEVEL wanted */
+    uint8_t nakOp;         /* the latest NAK: opcode refused */
+    uint8_t nakReason;     /* and its NAK_* reason */
+    /* M17 frames received by RXK_* kind */
+    uint16_t m17Kinds[DSP_M17_KINDS];
 };
 
 /**
@@ -85,6 +118,61 @@ void dspHost_tonePlay(uint16_t hz, uint16_t ms);
  * @return true while the player needs band A's speaker on the DSP's DAC.
  */
 bool dspHost_speakerWanted(void);
+
+/**
+ * @return the band whose speaker the player's stream is on: 0 A, 1 B.
+ */
+uint8_t dspHost_speakerBand(void);
+
+/**
+ * @return true when the DSP plays sampled audio: Icom's firmware, or the
+ * id5100-dsp firmware from its protocol 0.6.
+ */
+bool dspHost_voiceAvailable(void);
+
+/**
+ * Open a voice stream into the player (voice prompts, M17 voice): 8 kHz
+ * samples, mixed with the tones, on the speaker of the rtx's receiver. Any
+ * thread; the poll streams it.
+ */
+void dspHost_voiceOpen(void);
+
+/**
+ * Close the voice stream: what was written still plays.
+ */
+void dspHost_voiceClose(void);
+
+/**
+ * Write voice samples, blocking while the FIFO (80 ms) is full: the writer
+ * runs at the stream's pace. Without a player it sleeps for the samples'
+ * length and drops them.
+ *
+ * @param samples: 8 kHz samples.
+ * @param n: how many.
+ * @return n, or -EPIPE once the stream is closed.
+ */
+int dspHost_voiceWrite(const int16_t *samples, size_t n);
+
+/**
+ * Start the mic: the id5100-dsp firmware sends the SC-1445 TX ADC as 0x18
+ * frames of 8 kHz samples (PARAM_MIC, protocol 0.6).
+ *
+ * @return zero, -ENODEV without that firmware, -EIO if the link stayed busy.
+ */
+int dspHost_micStart(void);
+
+/** Stop the mic. */
+void dspHost_micStop(void);
+
+/**
+ * Read mic samples, blocking until n are in.
+ *
+ * @param samples: filled with 8 kHz samples.
+ * @param n: how many, at most 2047.
+ * @param timeoutMs: the longest wait.
+ * @return n, -ETIMEDOUT, or -EPIPE once the mic is stopped.
+ */
+int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs);
 
 /**
  * The 10 ms pacer, from the radio housekeeping thread: services a pending
@@ -152,11 +240,143 @@ uint8_t dspHost_status(void);
 void dspHost_rxIsr(uint8_t c);
 
 /**
+ * Set the receiver M17 runs on: the one the rtx drives. A running M17 mode
+ * follows at the next poll. Any thread.
+ *
+ * @param band: 0 for receiver A, 1 for B.
+ */
+void dspHost_setRxBand(uint8_t band);
+
+/**
+ * Set the id5100-dsp firmware's M17 polarity (PARAM_M17_POL): POL_RX_A,
+ * POL_RX_B and POL_TX bits. Kept for the next start; sent now, restarting
+ * the demodulators, while M17 runs.
+ *
+ * @param pol: the bits.
+ * @return zero on success, -ENODEV without that firmware, -ENOTSUP before
+ * its protocol 0.3, -EIO if the link stayed busy.
+ */
+int dspHost_setM17Polarity(uint8_t pol);
+
+/**
+ * Set the id5100-dsp firmware's M17 TX level (PARAM_M17_LEVEL): the TX DAC
+ * level of a +3 symbol, Q15, which with the SC-1445's DV deviation sets the
+ * transmitted deviation. Kept for the next start; sent now, restarting the
+ * mode, while M17 runs.
+ *
+ * @param level: 0 to 32767.
+ * @return zero on success, -ENODEV without that firmware, -EIO if the link
+ * stayed busy.
+ */
+int dspHost_setM17Level(uint16_t level);
+
+/**
+ * Ask the id5100-dsp firmware for its status (OP_GET_STATUS); the reply
+ * lands in dspHost_ortxStatus() a few milliseconds later.
+ *
+ * @return zero on success, -ENODEV without that firmware, -EIO if the link
+ * stayed busy.
+ */
+int dspHost_requestStatus(void);
+
+/**
+ * The latest OP_STATUS of the id5100-dsp firmware.
+ *
+ * @param st: filled with it.
+ * @param count: set to the replies received so far.
+ * @return zero on success, -EINVAL if none came yet.
+ */
+int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count);
+
+/** What answered the last hello (dspHost_firmware()). */
+enum dspFirmware {
+    DSP_FW_NONE = 0, ///< Nothing: no hello reply since the last bring-up
+    DSP_FW_ORTX,     ///< id5100-dsp, protocol 0.4 on: takes the update C1
+    DSP_FW_ORTX_OLD, ///< id5100-dsp before 0.4: no way back to Image A
+    DSP_FW_ICOM,     ///< Icom's application: takes the update C1
+    DSP_FW_LOADER,   ///< Icom's Image A, no marker: waiting for an update
+};
+
+/**
+ * Which firmware answered the last hello, and its version text.
+ *
+ * @param version: filled with the 8-character version (trailing blanks
+ * dropped, unprintable characters as '_', "-" if none), or NULL.
+ * @param size: room in version.
+ * @return the firmware.
+ */
+enum dspFirmware dspHost_firmware(char *version, size_t size);
+
+/**
+ * Start or end a boot-flash update session (dsp_update.h): while it runs,
+ * the poll sends nothing of its own (it still runs a requested bring-up)
+ * and only services DSP_REQ, so the update's frames have the link.
+ *
+ * @param on: true to start.
+ * @return zero, or -EBUSY while the M17 modem is started.
+ */
+int dspHost_setUpdating(bool on);
+
+/**
+ * Send one update frame (a session must be on) and arm the reply latch.
+ *
+ * @param frame: [LEN]..[FF].
+ * @param len: its length.
+ * @return zero, -EPERM without a session, -EIO if the link stayed busy.
+ */
+int dspHost_updateSend(const uint8_t *frame, size_t len);
+
+/**
+ * Service DSP_REQ, then tell whether Image A's reply with this opcode came
+ * since the last dspHost_updateSend().
+ *
+ * @param op: DSPUPD_ACK_ENTER or DSPUPD_ACK_CF.
+ * @return true once it came.
+ */
+bool dspHost_updateAcked(uint8_t op);
+
+/**
+ * dspUpdIo's cf on this link: send a CF frame, wait up to 50 ms for 02 CE.
+ *
+ * @param ctx: unused.
+ * @param frame: the frame.
+ * @param len: its length.
+ * @return zero, or negative on a timeout or a busy link.
+ */
+int dspHost_updateCf(void *ctx, const uint8_t *frame, size_t len);
+
+/**
  * A snapshot for the console.
  *
  * @param out: filled with the current counters and state.
  */
 void dspHost_diag(struct dspDiag *out);
+
+/**
+ * Capture raw samples from the id5100-dsp firmware (MODE_CAPTURE at 24 kHz),
+ * then put the DSP back in the mode it ran (M17 or idle). For the console.
+ *
+ * @param src: CAP_SRC_* bits (dsp_proto.h), one source.
+ * @param buf: where the samples go.
+ * @param n: how many to take.
+ * @return the samples taken (fewer after a 2 s timeout), -ENODEV without
+ * the id5100-dsp firmware, -EIO if the link stayed busy.
+ */
+int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n);
+
+/**
+ * Run the id5100-dsp firmware's M17 self-test (OP_SELFTEST, protocol 0.5):
+ * its recorded capture through a demodulator of its own. The mode keeps
+ * running. For the console.
+ *
+ * @param flags: bit 0 inverted polarity, bit 1 the flat filter.
+ * @param buf: where the report (SLT_* layout, dsp_proto.h) goes.
+ * @param size: room in buf, SLT_LEN for all of it.
+ * @return the report's length; -ENODEV without the id5100-dsp firmware,
+ * -ENOTSUP before protocol 0.5, -EIO if the link stayed busy, -EINVAL on a
+ * NAK, -ETIMEDOUT with no reply in 3 s.
+ */
+int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size);
 
 #ifdef __cplusplus
 }

@@ -273,9 +273,10 @@ void Radio::apply()
         // In TX mode the SUB itself moves the TX band's PLL to f_TX
         sub.setRx(r->band, r->freq);
 
-        // The DSP's audio on band A's speaker: the DAC through DASEL, the
-        // receiver muted, the speaker on, as stock's announcer does
-        const bool dsp = dspAudio && (r->band == Band::A);
+        // The DSP's audio on its band's speaker: the DAC through DASEL, the
+        // receiver muted, the speaker on, as stock's announcer does. The
+        // other band's receiver plays on: IC111 sums both into the M61545
+        const bool dsp = dspAudio && (r->band == dspBand);
         sub.setDspAudio(r->band, dsp);
         sub.setSquelchOpen(r->band,
                            !dsp && r->enabled()
@@ -381,8 +382,10 @@ uint8_t Radio::lockVoltage(Band band) const
 
 void Radio::applyVolume()
 {
-    uint8_t a = (dspAudio || (rxA.enabled() && rxA.audioOn)) ? rxA.volume : 127;
-    uint8_t b = (rxB.enabled() && rxB.audioOn) ? rxB.volume : 127;
+    const bool dspA = dspAudio && (dspBand == Band::A);
+    const bool dspB = dspAudio && (dspBand == Band::B);
+    uint8_t a = (dspA || (rxA.enabled() && rxA.audioOn)) ? rxA.volume : 127;
+    uint8_t b = (dspB || (rxB.enabled() && rxB.audioOn)) ? rxB.volume : 127;
     int v = (a << 8) | b;
     if (v != volReg) {
         m61545Write(a, b);
@@ -395,10 +398,13 @@ void Radio::poll()
     micKeys_poll();
     dspHost_poll(); // the DSP link: REQ filler bursts and the PCM player
 
-    // The DSP's audio on band A's speaker while it plays (the console's
-    // tone, OpenRTX's beeps)
-    if (dspHost_speakerWanted() != dspAudio) {
-        dspAudio = !dspAudio;
+    // The DSP's audio on its band's speaker while it plays (beeps, voice
+    // prompts, M17 voice)
+    const Band band = (dspHost_speakerBand() != 0) ? Band::B : Band::A;
+    if ((dspHost_speakerWanted() != dspAudio)
+        || (dspAudio && (band != dspBand))) {
+        dspAudio = dspHost_speakerWanted();
+        dspBand = band;
         apply();
     }
 
@@ -525,23 +531,24 @@ void Radio::micMuteBitPoke(uint8_t bit)
     unlock();
 }
 
-bool Radio::transmit(uint32_t hz)
+bool Radio::transmit(uint32_t hz, bool dv)
 {
-    return key(hz, false, -1);
+    return key(hz, dv, false, -1);
 }
 
-bool Radio::transmitData(uint32_t hz, int deviation)
+bool Radio::transmitData(uint32_t hz, int deviation, bool dv)
 {
     if (hz == 0)
         return false;
 
-    return key(hz, true, deviation);
+    return key(hz, dv, true, deviation);
 }
 
-bool Radio::key(uint32_t hz, bool data, int deviation)
+bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
 {
 #ifndef CONFIG_ID5100_TX
     (void)hz;
+    (void)dv;
     (void)data;
     (void)deviation;
     return false;
@@ -556,12 +563,18 @@ bool Radio::key(uint32_t hz, bool data, int deviation)
         // then the SUB raises the PA rails; TX_MUTE released last.
         txFreq = hz;
         dataTx = data;
+        txDv = dv;
         sub.setTx(hz);
         sub.setTxMode(true);
         // A data carrier takes the mic off the modulator (MICMUTE clear,
         // as stock's DTMF does, tone-encode.md 5.3)
         if (data)
             sub.setMicMuteBit(0);
+        // DV: the modulator takes the SC-1445 TX DAC, the DSP's, through
+        // MAIN_DASEL (SUB reg 0x18 b1). Stock holds it for as long as the
+        // channel is DV (FUN_fff647e3); here only while keyed [I: IC104
+        // only switches the TX path, the receivers do not see it]
+        sub.setDvPath(dv);
         apply();
         uint8_t unlk = (hz < 400000000) ? P8_L_UNLK : P8_R_UNLK;
         unsigned waited = TX_LOCK_MS;
@@ -590,17 +603,36 @@ bool Radio::key(uint32_t hz, bool data, int deviation)
             const uint8_t temp = adc8(AN_TEMP);
             fanTemp = temp;
             fanTempAt = getTick();
-            sc1445Write(0x02, 0x36);
-            sc1445Write(0x14, 0x44);
-            const uint8_t dev = (data && (deviation >= 0)) ?
-                                    static_cast<uint8_t>(deviation) :
-                                    cal.modulation(6, hz, narrow, temp);
-            sc1445Write(0x06, dev);
-            sc1445Write(0x07, cal.modulation(7, hz, narrow, temp));
+            // A data carrier's reg 6 is the caller's when it gives one,
+            // so the D/A's deviation per count stays fixed
+            const bool devSet = data && (deviation >= 0);
+            if (dv) {
+                // Stock's DV key-up (FUN_fff67861's mode registers in TX
+                // with mode 5): reg 1 = 0x63 (bits 1, 0: FUN_fff67786 /
+                // fff677dc) and reg 2 = 0x37 (bit 0: FUN_fff67834), where
+                // FM has 0x60 / 0x36; the DV deviation and balance at cal
+                // 0x0B8 / 0x0D8 (FUN_fff663cd / fff6660d DV branches)
+                sc1445Write(0x01, 0x63);
+                sc1445Write(0x02, 0x37);
+                sc1445Write(0x14, 0x44);
+                sc1445Write(0x06, devSet ? static_cast<uint8_t>(deviation) :
+                                           cal.dvModulation(6, hz, temp));
+                sc1445Write(0x07, cal.dvModulation(7, hz, temp));
+            } else {
+                sc1445Write(0x02, 0x36);
+                sc1445Write(0x14, 0x44);
+                sc1445Write(0x06, devSet ? static_cast<uint8_t>(deviation) :
+                                           cal.modulation(6, hz, narrow, temp));
+                sc1445Write(0x07, cal.modulation(7, hz, narrow, temp));
+            }
             // The power level, Low while the fan is at its top level, and
-            // always for a data carrier
-            apcLevel = (data || fan.overTemp()) ? 2 : powerLevel(txPowerMw);
-            if ((txToneDeci != 0) && !data)
+            // always for a data carrier. DV stays at Low until its
+            // deviation and spectrum are measured
+            apcLevel = (fan.overTemp() || dv || data) ? 2 :
+                                                        powerLevel(txPowerMw);
+            // Stock never starts a CTCSS tone in DV (FUN_fff5efdc), and a
+            // data carrier has none
+            if ((txToneDeci != 0) && !dv && !data)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));
             dtmf_setLevel(cal.dtmfLevel(hz, narrow));
             subTxKey(true);
@@ -620,6 +652,8 @@ bool Radio::key(uint32_t hz, bool data, int deviation)
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
         sc1445Write(0x0F, 0);
+        if (txDv)
+            sc1445Write(0x01, 0x60);
         sc1445Write(0x02, 0x34);
         sc1445Write(0x14, 0x45);
         sc1445Write(0x06, 0x00);
@@ -628,10 +662,12 @@ bool Radio::key(uint32_t hz, bool data, int deviation)
         subTxKey(false);
         sleepFor(0, 15);
         txFreq = 0;
+        txDv = false;
         sub.setTxMode(false);
         if (dataTx)
             sub.setMicMuteBit(1); // stock's value, in receive as in TX
         dataTx = false;
+        sub.setDvPath(false);
         apply();
     }
 

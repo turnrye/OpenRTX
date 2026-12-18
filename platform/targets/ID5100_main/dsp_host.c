@@ -21,10 +21,24 @@
  * at the start of every burst (FUN_fff69172); here the link is owned by
  * the linkActive flag -- a burst starts only from idle, and the RXI3
  * chain ends it by simply not writing TDR. The wire effect is the same.
+ *
+ * With the id5100-dsp firmware in place of Icom's (its hello carries the
+ * "ORTX-DSP" magic) the same link carries its messages (dsp_proto.h), and
+ * this file is the M17 modem of interfaces/m17modem.h: received frames
+ * come in as OP_RX_SYMBOLS, symbols to transmit go out as OP_TX_SYMBOLS
+ * while the DSP holds DSP_REMP (P47) high. With Icom's firmware M17 is not
+ * available and nothing of this runs.
  */
+#include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <string.h>
 #include "dsp_host.h"
+#include "dsp_m17.h"
+#include "dsp_proto.h"
+#include "dsp_update.h"
+#include "interfaces/m17modem.h"
 #include "toneSine_ID5100.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
@@ -38,6 +52,7 @@
 #define DSP_PD_BIT 0x04u  /* P62: high asks the DSP to power down */
 #define DSP_STB_BIT 0x10u /* P14: the per-byte strobe, high between bytes */
 #define P47_FLOW 0x80u    /* PIDR4.7: the DSP accepts another frame */
+#define P46_FLOW 0x40u    /* PIDR4.6, DSP_DEMP: id5100-dsp's PCM room (0.6) */
 #define IRQ3_PRIO 5u      /* as the SCI driver: above the kernel tick */
 
 /* Stock FUN_fff62e9b's waits: 10 ms after the power-down release, then
@@ -52,7 +67,7 @@
  * samples, 10 ms at 8 kHz, played from a ring the DSP starts on CA.4. */
 #define PCM_RATE 8000u
 #define PCM_SAMPLES 80u
-#define PCM_FRAME_LEN (5u + 2u * PCM_SAMPLES + 1u) /* A5 17 id seq..FF */
+#define PCM_FRAME_LEN DSPPCM_FRAME_LEN /* A5 17 id seq..FF */
 #define PCM_FRAME_MS 10
 #define PCM_MIN_FRAMES 5 /* below 50 ms the DSP waits ~100 ms to play */
 #define PCM_LEAD_MS 100  /* an open tone is generated this far ahead */
@@ -63,10 +78,58 @@
 #define PCM_DRAIN_MS 100 /* the DSP's output ring, 62 ms, and margin */
 #define PCM_EVENTS 16    /* tone changes queued ahead of their time */
 #define PCM_SPMS (PCM_RATE / 1000u) /* samples per ms */
-#define PCM_C9_PLAY 0x08u  /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
-#define PCM_CA_START 0x10u /* CA.4 */
-#define PCM_TONE_PEAK 8192 /* -12 dBFS; the band A volume knob sets the rest */
+#define PCM_C9_PLAY 0x08u   /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
+#define PCM_CA_START 0x10u  /* CA.4 */
+#define PCM_C9_CHAN_B 0x01u /* C9.0: channel 1, band B's speaker */
+#define PCM_TONE_PEAK 8192  /* -12 dBFS; the band's volume knob sets the rest */
 #define TONE_SINE_PEAK 508
+
+/* Frames: the longest LEN stock accepts, and ours (dsp_proto.h's frames go
+ * up to the 0xFE the 0xFF filler leaves) */
+#define STOCK_MAX_LEN 0xA6u
+#define ORTX_MAX_LEN 0xFEu
+#define HELLO_REPLY_LEN 0x16u  /* OP, the 20 bytes, FF */
+#define HELLO_PROTO (1u + 16u) /* the protocol version in the reply */
+#define UPDATE_PROTO_MINOR 4u  /* id5100-dsp answers the stock C1 */
+#define UPD_REPLY_LEN 0x02u    /* Image A's 02 C1 FF and 02 CE FF */
+#define UPD_CF_POLL_US 20u     /* a CF's reply is polled this often */
+#define UPD_CF_POLLS 2500u     /* for 50 ms (stock waits 30 ticks) */
+
+/* M17 (interfaces/m17modem.h): the DSP firmware's protocol 0.2 brought it,
+ * 0.3 the polarity parameter and the longer status; a major version other
+ * than ours is not understood. Received frames wait in a few slots for the
+ * rtx thread; the DSP demodulates the band of the receiver the rtx drives.
+ * The DSP keeps its TX DAC 10 ms ahead of the symbols and its shaper's
+ * tail is under 2 ms (id5100-dsp docs/protocol.md). */
+#define M17_PROTO_MINOR 2u
+#define POL_PROTO_MINOR 3u
+#define SELFTEST_PROTO_MINOR 5u /* OP_SELFTEST, the M17 self-test */
+#define PCM_PROTO_MINOR 6u      /* the 0x17 player, DSP_DEMP, the 0x18 mic */
+
+/* Sampled audio through the player (voice prompts, M17 voice) and from the
+ * mic: 8 kHz, one FIFO each way. The voice FIFO holds 80 ms, so a decoder
+ * writing into it runs at most that far ahead of the stream; the stream
+ * starts once VOICE_PREROLL samples wait, and while voice is on a frame
+ * waits for its samples unless it is due within VOICE_MIN_MS. */
+#define VOICE_FIFO 640u
+#define VOICE_PREROLL 320u
+#define VOICE_MIN_MS 30
+#define MIC_FIFO 2048u      /* 256 ms of 0x18 frames, from the RXI3 interrupt */
+#define MIC_FRAME_LEN 0xA6u /* LEN of an 0x18: OP, 4-byte header, 160, FF */
+#define M17_RX_SLOTS 4u
+#define M17_RX_PAYLOAD (RXS_SYMBOLS + RX_M17_SYMBOLS)
+#define M17_KINDS (RXK_LOST + 1u)
+#if (RXK_LOST + 1) != DSP_M17_KINDS
+#error "struct dspDiag's m17Kinds does not hold every RXK_* kind"
+#endif
+#define M17_SYMBOL_RATE 4800u
+#ifdef CONFIG_ID5100_M17_TX
+#define M17_TX_PATH 1   /* the DV transmit path is built (radio_enableTx()) */
+#else
+#define M17_TX_PATH 0   /* see m17modem_send() */
+#endif
+#define M17_DRAIN_MS 15 /* the DAC lead and the shaper's tail, rounded up */
+#define M17_LEVEL_DEFAULT 8192u /* the firmware's PARAM_M17_LEVEL default */
 
 /*
  * The byte bit-reversal for SCI3, transcribed byte for byte from the stock
@@ -110,7 +173,7 @@ static volatile bool ready;         /* the hello reply arrived (0x14159) */
 static volatile bool started;       /* the bring-up ran at least once */
 static volatile uint8_t statusByte; /* the last 0x02 frame's first payload byte */
 static volatile uint8_t lastStatus[4]; /* that frame, LEN..last payload byte */
-static uint8_t rxBuf[0xA6];            /* ISR only: the frame being received */
+static uint8_t rxBuf[ORTX_MAX_LEN];    /* ISR only: the frame being received */
 static volatile uint8_t rxState, rxLen, rxIdx;
 static volatile bool rxSync; /* false: drop until the next 0xFF filler */
 static volatile uint16_t txFrames, rxFrames, rxOther, resyncs, statusFrames;
@@ -119,10 +182,64 @@ static volatile uint16_t
 static volatile bool resetReq;
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
+static int setParam(uint8_t param, uint16_t value);
 static volatile uint16_t reqEdges, rxBytes;
 static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
 static volatile uint8_t rawRxN;
 static uint16_t bootMs = DSP_BOOT_MS;
+static volatile bool ortx;             /* the hello came from id5100-dsp */
+static volatile uint16_t ortxProto;    /* its protocol, major << 8 | minor */
+static volatile uint8_t helloText[16]; /* the hello reply's two strings */
+
+/* The boot-flash update (dsp_update.c): while a session runs, the poll
+ * only services DSP_REQ, and Image A's two-byte replies are latched. */
+static volatile bool updating;
+static volatile uint16_t updAcks; /* 02 C1 / 02 CE replies received */
+static volatile uint8_t updAckOp; /* the latest one's opcode */
+static uint16_t updMark;          /* updAcks when the last frame went */
+
+/* M17: frames in from the RXI3 interrupt, out to the rtx thread */
+struct m17RxSlot {
+    uint8_t len;
+    uint8_t data[M17_RX_PAYLOAD];
+};
+static struct m17RxSlot m17Rx[M17_RX_SLOTS];
+static volatile uint8_t m17Head, m17Tail; /* ISR writes head, thread tail */
+static volatile bool m17On;               /* the DSP was put in its M17 mode */
+static volatile bool m17Wanted; /* M17 is started: restore it after a reset */
+static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
+static uint8_t m17Band;              /* the band the DSP was set to */
+static volatile uint8_t m17Pol;      /* PARAM_M17_POL wanted */
+static volatile uint16_t m17Level = M17_LEVEL_DEFAULT; /* PARAM_M17_LEVEL */
+static uint8_t m17TxSeq, m17RxSeq;
+static bool m17RxSeqValid;
+static long long m17TxEndAt; /* when the symbols sent are all on air, ms */
+static volatile uint16_t m17RxFrames, m17RxGaps, m17RxDrops, m17TxFrames,
+    m17TxNaks;
+static volatile uint16_t m17Kinds[M17_KINDS]; /* frames by RXK_* kind */
+static volatile uint16_t m17Locks;            /* of those, new locks */
+static volatile uint8_t m17Quality;           /* the latest with symbols */
+/* Starting, stopping and setting the M17 mode up: the rtx thread, the
+ * housekeeping poll and the console all do, each a few frames in a row. */
+static pthread_mutex_t m17Mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* dspHost_capture(): OP_CAPTURE samples go to capBuf while capWant > capGot */
+static int16_t *volatile capBuf;
+static volatile uint16_t capWant;
+static volatile uint16_t capGot;
+
+/* dspHost_selftest(): the OP_SELFTEST_REPLY payload goes to sltBuf while
+ * sltWant is set */
+static uint8_t *volatile sltBuf;
+static volatile uint8_t sltSize, sltLen;
+static volatile bool sltWant;
+
+/* The id5100-dsp firmware's replies, from the RXI3 interrupt */
+static uint8_t ortxStatus[ST_LEN]; /* the latest OP_STATUS payload */
+static volatile uint8_t ortxStatusLen;
+static volatile uint16_t ortxStatusCount;
+static volatile uint16_t naks; /* OP_NAK of any opcode */
+static volatile uint8_t nakOp, nakReason;
 
 /* The PCM player, all of it on the housekeeping thread but the tone's
  * frequency, which any thread sets. */
@@ -154,6 +271,26 @@ static long long pcmEndAt;   /* when the last frame has played */
 static long long armedAt;    /* when the player went on */
 static long long playStart;  /* when the DSP was first told to start */
 static uint16_t pcmFrames, pcmUnderruns;
+static uint8_t pcmBand;      /* the stream's speaker: 0 A, 1 B */
+
+/* Voice into the player: the producer (an audio stream's thread) writes
+ * at head, the housekeeping poll reads at tail */
+static int16_t voiceBuf[VOICE_FIFO];
+static volatile uint16_t voiceHead, voiceTail;
+static volatile bool voiceWanted; /* a voice stream is open */
+static uint16_t voiceGaps;        /* samples the stream lacked, filled silent */
+
+/* The mic, from 0x18 frames: the RXI3 interrupt writes, a reader thread
+ * takes */
+static int16_t micBuf[MIC_FIFO];
+static volatile uint16_t micHead, micTail;
+static volatile bool micOn;
+static volatile uint16_t micFrames, micDrops, micGaps;
+static uint16_t micSeq;
+static bool micSeqValid;
+
+/* NAKs of OP_TX_SYMBOLS when the transmission started */
+static uint16_t m17TxNakMark;
 
 /**
  * Stock FUN_fff67ae6's register set, run at the start of every burst as
@@ -174,20 +311,45 @@ static uint8_t wire(uint8_t b)
 }
 
 /**
- * Start a burst from idle: strobe low, first byte out. Interrupts masked
- * so an IRQ3 or a pending RXI3 cannot interleave a second start; the
- * RXI3 chain owns the link from here until it stops writing TDR.
+ * Claim the idle link for a burst. Interrupts masked: the housekeeping
+ * poll, the rtx thread (M17) and the console all start bursts.
+ *
+ * @return false while a burst is in flight.
+ */
+static bool claimLink(void)
+{
+    bool claimed = false;
+
+    __asm volatile("clrpsw i" ::: "memory");
+    if (!linkActive) {
+        linkActive = true;
+        claimed = true;
+    }
+    __asm volatile("setpsw i" ::: "memory");
+
+    return claimed;
+}
+
+/**
+ * Start the claimed burst: strobe low, first byte out. Interrupts masked
+ * so a pending RXI3 cannot interleave; the RXI3 chain owns the link from
+ * here until it stops writing TDR.
  */
 static void burstStart(uint8_t firstLogical)
 {
     __asm volatile("clrpsw i" ::: "memory");
-    if (!linkActive) {
-        linkActive = true;
-        PORT_DR(1) &= (uint8_t)~DSP_STB_BIT;
-        linkInit();
-        sci_writeSync(DSP_SCI, wire(firstLogical));
-    }
+    PORT_DR(1) &= (uint8_t)~DSP_STB_BIT;
+    linkInit();
+    sci_writeSync(DSP_SCI, wire(firstLogical));
     __asm volatile("setpsw i" ::: "memory");
+}
+
+/** burstStart() for interrupt context, where interrupts are already off. */
+static void burstStartIsr(uint8_t firstLogical)
+{
+    PORT_DR(1) &= (uint8_t)~DSP_STB_BIT;
+    linkInit();
+    sci_writeSync(DSP_SCI, wire(firstLogical));
 }
 
 /**
@@ -197,7 +359,7 @@ static void burstStart(uint8_t firstLogical)
  */
 static bool sendFrame(const uint8_t *f, uint8_t n)
 {
-    if (linkActive)
+    if (!claimLink())
         return false;
 
     for (uint8_t i = 0; i < n; i++)
@@ -233,12 +395,43 @@ static void pumpReq(void)
 {
     const bool reqHigh = (PORT_PORT(3) & 0x08u) != 0; /* P33, DSP_REQ */
 
-    if ((dspReqSeen || reqHigh) && (!linkActive)) {
+    if ((dspReqSeen || reqHigh) && claimLink()) {
         dspReqSeen = false;
         txLen = 0;
         txIdx = 0;
         burstStart(0xFF);
     }
+}
+
+/**
+ * Keep an OP_RX_SYMBOLS payload for the rtx thread, if M17 runs and a slot
+ * is free. RXI3 interrupt context.
+ */
+static void m17RxIn(const uint8_t *payload, uint8_t len)
+{
+    const uint8_t next = (uint8_t)((m17Head + 1u) % M17_RX_SLOTS);
+
+    if (!m17On || (len < RXS_SYMBOLS) || (len > M17_RX_PAYLOAD)
+        || (payload[RXS_BAND] != m17WantBand))
+        return;
+
+    /* Counted here, whoever takes the frames: the console's tally */
+    const uint8_t kind = payload[RXS_KIND] & RXK_MASK;
+    if (kind < M17_KINDS)
+        m17Kinds[kind]++;
+    if ((payload[RXS_KIND] & RXK_NEW_LOCK) != 0)
+        m17Locks++;
+    if (len > RXS_SYMBOLS)
+        m17Quality = payload[RXS_QUALITY];
+
+    if (next == m17Tail) {
+        m17RxDrops++;
+        return;
+    }
+
+    m17Rx[m17Head].len = len;
+    memcpy(m17Rx[m17Head].data, payload, len);
+    m17Head = next;
 }
 
 /**
@@ -259,7 +452,7 @@ static void rxParse(uint8_t b)
         case 0:         /* expecting LEN */
             if (b == 0xFF)
                 return; /* idle filler */
-            if ((b < 1) || (b > 0xA6)) {
+            if ((b < 1) || (b > (ortx ? ORTX_MAX_LEN : STOCK_MAX_LEN))) {
                 resyncs++;
                 rxSync = false;
                 return;
@@ -285,10 +478,83 @@ static void rxParse(uint8_t b)
             return;
     }
 
-    /* A complete frame: the two opcodes this stage consumes. */
-    if ((rxLen == 0x16) && (rxBuf[0] == 0x00)) {
-        /* the hello reply: 20 bytes, stock's DSP-ready flag 0x14159 */
+    /* A complete frame: the two opcodes this stage consumes, and with the
+     * id5100-dsp firmware its M17 messages. */
+    if ((rxLen == HELLO_REPLY_LEN) && (rxBuf[0] == OP_HELLO)) {
+        /* the hello reply: 20 bytes, stock's DSP-ready flag 0x14159; ours
+         * starts with its magic */
+        ortx = (memcmp(&rxBuf[1], HELLO_MAGIC, 8) == 0);
+        ortxProto = ortx ? (uint16_t)((rxBuf[HELLO_PROTO] << 8)
+                                      | rxBuf[HELLO_PROTO + 1]) :
+                           0;
+        for (unsigned i = 0; i < sizeof(helloText); i++)
+            helloText[i] = rxBuf[1 + i];
         ready = true;
+        rxFrames++;
+    } else if ((rxLen == UPD_REPLY_LEN)
+               && ((rxBuf[0] == DSPUPD_ACK_ENTER)
+                   || (rxBuf[0] == DSPUPD_ACK_CF))) {
+        /* Image A's update replies (dsp_update.h) */
+        updAckOp = rxBuf[0];
+        updAcks++;
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_RX_SYMBOLS)) {
+        m17RxIn(&rxBuf[1], (uint8_t)(rxLen - 2));
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_STATUS)) {
+        /* A later protocol's longer status: the fields we know lead it
+         * (0.5's main dropped 0.6's whole status, and with it dspfw's check
+         * of the flash CRC) */
+        uint8_t n = (uint8_t)(rxLen - 2);
+        if (n > sizeof(ortxStatus))
+            n = sizeof(ortxStatus);
+        memcpy(ortxStatus, &rxBuf[1], n);
+        ortxStatusLen = n;
+        ortxStatusCount++;
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_CAPTURE) && (rxLen >= 7)) {
+        /* [seq le16][src][nch][samples le16...] */
+        const uint8_t *s = &rxBuf[5];
+        uint8_t n = (uint8_t)((rxLen - 6) / 2);
+        for (uint8_t i = 0; (i < n) && (capGot < capWant); i++)
+            capBuf[capGot++] = (int16_t)(s[2 * i] | (s[2 * i + 1] << 8));
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_SELFTEST_REPLY) && sltWant) {
+        uint8_t n = (uint8_t)(rxLen - 2);
+        if (n > sltSize)
+            n = sltSize;
+        memcpy(sltBuf, &rxBuf[1], n);
+        sltLen = n;
+        sltWant = false;
+        rxFrames++;
+    } else if ((rxLen == MIC_FRAME_LEN) && (rxBuf[0] == OP_PCM_OUT)) {
+        /* [flags][id][seq be16][80 x s16 le]: the mic, while it is on */
+        int16_t pcm[PCM_SAMPLES];
+        uint16_t seq = 0;
+        (void)dspPcm_parseMic(&rxBuf[1], (uint8_t)(rxLen - 2), pcm, &seq);
+        if (micSeqValid && (seq != (uint16_t)(micSeq + 1u)))
+            micGaps++;
+        micSeq = seq;
+        micSeqValid = true;
+        micFrames++;
+        rxFrames++;
+        const uint16_t used = (uint16_t)((micHead - micTail) % MIC_FIFO);
+        if (!micOn || (MIC_FIFO - 1u - used < PCM_SAMPLES)) {
+            micDrops++;
+        } else {
+            uint16_t h = micHead;
+            for (unsigned i = 0; i < PCM_SAMPLES; i++) {
+                micBuf[h] = pcm[i];
+                h = (uint16_t)((h + 1u) % MIC_FIFO);
+            }
+            micHead = h;
+        }
+    } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)) {
+        naks++;
+        nakOp = rxBuf[1];
+        nakReason = rxBuf[2];
+        if (rxBuf[1] == OP_TX_SYMBOLS)
+            m17TxNaks++;
         rxFrames++;
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
@@ -330,12 +596,25 @@ void dspHost_rxIsr(uint8_t c)
     sci_writeSync(DSP_SCI, wire(next));
 }
 
-/** DSP_REQ (IRQ3, vector 67): stock FUN_fff68875 is exactly this. */
+/**
+ * DSP_REQ (IRQ3, vector 67). Stock FUN_fff68875 only latches it for its
+ * scheduler; here an idle link starts the filler burst at once, as the
+ * mic's 0x18 frames (100 a second) and the M17 symbols could not wait for
+ * the 10 ms poll. A busy link takes the frame in its own burst's tail.
+ */
 __attribute__((interrupt)) void isr_vector_67(void)
 {
     ICU_IR(VECT_IRQ(3)) = (uint8_t)~1u;
-    dspReqSeen = true;
     reqEdges++;
+    if (!linkActive) {
+        linkActive = true;
+        dspReqSeen = false;
+        txLen = 0;
+        txIdx = 0;
+        burstStartIsr(0xFF);
+    } else {
+        dspReqSeen = true;
+    }
 }
 
 /**
@@ -384,6 +663,9 @@ bool dspHost_start(void)
 {
     started = true;
     ready = false;
+    ortx = false;
+    ortxProto = 0;
+    m17On = false; /* a reset leaves the DSP idle: the poll restores M17 */
     statusByte = 0;
     lastStatus[0] = lastStatus[1] = lastStatus[2] = lastStatus[3] = 0;
     rxState = 0;
@@ -392,6 +674,7 @@ bool dspHost_start(void)
     linkActive = false;
     txLen = 0;
     pcmState = PCM_IDLE; /* a reset supersedes any sound in flight */
+    micOn = false;       /* and the DSP forgot its mic */
     evTail = evHead;
     anchorValid = false;
     txFrames = rxFrames = rxOther = resyncs = 0;
@@ -436,7 +719,8 @@ bool dspHost_start(void)
 static void sendInits(void)
 {
     /* Whether the DSP needs them before audio is open, but stock always
-     * sends them before a beep. */
+     * sends them before a beep. The id5100-dsp firmware has no use for
+     * them. */
     static const uint8_t init30[] = {
         0x12, 0x30, 0x60, 0x00, 0x00, 0x00, 0x2A, 0xF8, 0x00, 0x0A,
         0x00, 0x50, 0x00, 0x50, 0x00, 0x00, 0x00, 0x01, 0xFF,
@@ -445,8 +729,10 @@ static void sendInits(void)
         0x0C, 0x31, 0x02, 0x78, 0x00, 0x01, 0x00,
         0x03, 0x00, 0x05, 0x00, 0x02, 0xFF,
     };
-    sendWait(init30, sizeof(init30));
-    sendWait(init31, sizeof(init31));
+    if (!ortx) {
+        sendWait(init30, sizeof(init30));
+        sendWait(init31, sizeof(init31));
+    }
     initsSent = true;
 }
 
@@ -517,21 +803,30 @@ static void popEvent(void)
     unlockEvents(psw);
 }
 
+/** Voice samples waiting in the FIFO. */
+static uint16_t voiceFill(void)
+{
+    return (uint16_t)((voiceHead - voiceTail) % VOICE_FIFO);
+}
+
+/** The DSP takes another 0x17 frame: stock's P47, or id5100-dsp's
+ *  DSP_DEMP (P46), which M17 transmit leaves alone. */
+static bool pcmRoom(void)
+{
+    return (PORT_PORT(4) & (ortx ? P46_FLOW : P47_FLOW)) != 0;
+}
+
 /**
  * One 0x17 frame of the stream: 80 samples of 8 kHz little-endian s16
  * (dsp-beep-playback.md 5.5), each the tone of the events due by its time,
- * a sine from the phase accumulator.
+ * a sine from the phase accumulator, plus the voice FIFO's next sample.
  */
 static void sendPcm(void)
 {
     uint8_t f[PCM_FRAME_LEN];
+    int16_t pcm[PCM_SAMPLES];
     struct toneEvent ev;
 
-    f[0] = 0xA5;
-    f[1] = 0x17;
-    f[2] = 0x00;
-    f[3] = (uint8_t)(pcmSeq >> 8);
-    f[4] = (uint8_t)pcmSeq;
     for (unsigned i = 0; i < PCM_SAMPLES; i++) {
         const long long t = streamStart + (long long)(genSamples / PCM_SPMS);
         while (peekEvent(&ev) && (ev.at <= t)) {
@@ -545,11 +840,25 @@ static void sendPcm(void)
         tonePhase = (curHz != 0) ? (tonePhase + step) : 0;
         int32_t v = ((int32_t)toneSine[tonePhase >> 26] * PCM_TONE_PEAK)
                   / TONE_SINE_PEAK;
-        f[5 + 2 * i] = (uint8_t)v;
-        f[6 + 2 * i] = (uint8_t)((uint16_t)v >> 8);
+
+        /* Voice over the tone, saturating; the tail of silence follows the
+         * voice as it follows a tone */
+        if (voiceTail != voiceHead) {
+            v += voiceBuf[voiceTail];
+            voiceTail = (uint16_t)((voiceTail + 1u) % VOICE_FIFO);
+            silentFrom = t;
+        } else if (voiceWanted) {
+            voiceGaps++;
+        }
+        if (v > INT16_MAX)
+            v = INT16_MAX;
+        else if (v < INT16_MIN)
+            v = INT16_MIN;
+
+        pcm[i] = (int16_t)v;
         genSamples++;
     }
-    f[PCM_FRAME_LEN - 1] = 0xFF;
+    dspPcm_build(f, pcmSeq, pcm);
 
     if (!sendWait(f, sizeof(f)))
         pcmUnderruns++; /* a frame lost: the link stayed busy */
@@ -557,12 +866,19 @@ static void sendPcm(void)
     pcmFrames++;
 }
 
+/** The player's flag frame: on, on the stream's band, and maybe start. */
+static void sendPlay(bool start)
+{
+    sendFlags((uint8_t)(PCM_C9_PLAY | (pcmBand ? PCM_C9_CHAN_B : 0u)),
+              start ? PCM_CA_START : 0x00);
+}
+
 /**
  * One poll step of the player: from a stream's start time, generate its
  * samples a little ahead of the time they play, renew the start with every
  * refill (the DSP stops whenever its ring runs empty), and after the last
- * tone some silence, then let it drain before handing the speaker back
- * (dsp-beep-playback.md 5.6 B).
+ * tone or voice some silence, then let it drain before handing the speaker
+ * back (dsp-beep-playback.md 5.6 B).
  */
 static void pcmStep(void)
 {
@@ -570,21 +886,29 @@ static void pcmStep(void)
     struct toneEvent ev;
 
     if (pcmState == PCM_IDLE) {
-        if (!peekEvent(&ev) || !ready)
+        const bool tone = peekEvent(&ev);
+        const bool voice = voiceWanted && (voiceFill() >= VOICE_PREROLL);
+        if (!ready || (!tone && !voice))
             return;
 
         /* The ring clears when C9.3 rises: the player goes on a little
          * before the first frame, so none is cleared with it */
-        if (now < (ev.at - PCM_ARM_MS))
+        long long at = tone ? ev.at : (now + PCM_ARM_MS);
+        if (voice && (at > now + PCM_ARM_MS))
+            at = now + PCM_ARM_MS;
+        if (now < (at - PCM_ARM_MS))
             return;
 
-        sendFlags(PCM_C9_PLAY, 0x00);
-        streamStart = ev.at;
-        silentFrom = ev.at;
+        /* The speaker of the receiver the rtx drives (stock: the main
+         * band's side, FUN_fff0f3df), for the whole stream */
+        pcmBand = m17WantBand;
+        streamStart = at;
+        silentFrom = at;
         genSamples = 0;
         curHz = 0;
         tonePhase = 0;
         pcmSeq = 0;
+        sendPlay(false);
         armedAt = now;
         pcmState = PCM_ARMED;
         return;
@@ -596,8 +920,8 @@ static void pcmStep(void)
         pcmState = PCM_PLAY;
     }
 
-    if ((pcmState == PCM_DRAIN) && peekEvent(&ev))
-        pcmState = PCM_PLAY; /* another tone: the stream goes on */
+    if ((pcmState == PCM_DRAIN) && (peekEvent(&ev) || (voiceFill() != 0)))
+        pcmState = PCM_PLAY; /* another tone or voice: the stream goes on */
 
     if (pcmState == PCM_PLAY) {
         /* How far ahead the stream is known: an open tone a little ahead of
@@ -612,19 +936,26 @@ static void pcmStep(void)
             horizon = now + PCM_AHEAD_MS;
 
         const long long target = (horizon - streamStart) * (long long)PCM_SPMS;
-        while (((long long)genSamples + PCM_SAMPLES <= target)
-               && ((PORT_PORT(4) & P47_FLOW) != 0))
+        while (((long long)genSamples + PCM_SAMPLES <= target) && pcmRoom()) {
+            /* Voice: a frame waits for its samples, unless it is due soon
+             * and the DSP would otherwise run dry */
+            const long long genAt = streamStart + genSamples / PCM_SPMS;
+            if (voiceWanted && (voiceFill() < PCM_SAMPLES)
+                && (genAt >= now + VOICE_MIN_MS))
+                break;
             sendPcm();
+        }
 
         if (pcmSeq >= PCM_MIN_FRAMES) {
             if (playStart < armedAt)
                 playStart = now;
-            sendFlags(PCM_C9_PLAY, PCM_CA_START);
+            sendPlay(true);
         }
 
         /* Silent, nothing queued, the tail and the shortest stream sent */
         const long long genAt = streamStart + genSamples / PCM_SPMS;
-        if ((curHz == 0) && !peekEvent(&ev) && (pcmSeq >= PCM_MIN_FRAMES)
+        if ((curHz == 0) && !peekEvent(&ev) && !voiceWanted
+            && (voiceFill() == 0) && (pcmSeq >= PCM_MIN_FRAMES)
             && (genAt >= (silentFrom + PCM_TAIL_MS))) {
             const long long played = playStart + genSamples / PCM_SPMS;
             pcmEndAt = ((played > now) ? played : now) + PCM_DRAIN_MS;
@@ -641,6 +972,109 @@ static void pcmStep(void)
         unlockEvents(psw);
         pcmState = PCM_IDLE;
     }
+}
+
+/** The player runs on Icom's firmware, and on ours from protocol 0.6. */
+static bool pcmAvailable(void)
+{
+    return ready
+        && (!ortx
+            || (((ortxProto >> 8) == PROTO_MAJOR)
+                && ((ortxProto & 0xFFu) >= PCM_PROTO_MINOR)));
+}
+
+bool dspHost_voiceAvailable(void)
+{
+    return pcmAvailable();
+}
+
+void dspHost_voiceOpen(void)
+{
+    voiceWanted = true;
+}
+
+void dspHost_voiceClose(void)
+{
+    voiceWanted = false;
+}
+
+int dspHost_voiceWrite(const int16_t *samples, size_t n)
+{
+    size_t done = 0;
+
+    while (done < n) {
+        if (!voiceWanted)
+            return -EPIPE;
+
+        /* No player: keep the writer at the sample rate, the samples lost */
+        if (!pcmAvailable()) {
+            sleepFor(0, (unsigned)((n - done) / PCM_SPMS));
+            return (int)n;
+        }
+
+        const uint16_t room = (uint16_t)(VOICE_FIFO - 1u - voiceFill());
+        if (room == 0) {
+            sleepFor(0, 2);
+            continue;
+        }
+
+        uint16_t h = voiceHead;
+        for (uint16_t i = 0; (i < room) && (done < n); i++) {
+            voiceBuf[h] = samples[done++];
+            h = (uint16_t)((h + 1u) % VOICE_FIFO);
+        }
+        voiceHead = h;
+    }
+
+    return (int)n;
+}
+
+int dspHost_micStart(void)
+{
+    if (!ready || !ortx || ((ortxProto >> 8) != PROTO_MAJOR)
+        || ((ortxProto & 0xFFu) < PCM_PROTO_MINOR))
+        return -ENODEV;
+
+    micTail = micHead;
+    micSeqValid = false;
+    micOn = true;
+    if (setParam(PARAM_MIC, MIC_ON) != 0) {
+        micOn = false;
+        return -EIO;
+    }
+
+    return 0;
+}
+
+void dspHost_micStop(void)
+{
+    if (!micOn)
+        return;
+
+    micOn = false;
+    if (ready && ortx)
+        (void)setParam(PARAM_MIC, 0);
+}
+
+int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs)
+{
+    const long long end = getTick() + timeoutMs;
+
+    while (((uint16_t)((micHead - micTail) % MIC_FIFO) < n) && micOn) {
+        if (getTick() >= end)
+            return -ETIMEDOUT;
+        sleepFor(0, 2);
+    }
+    if (!micOn)
+        return -EPIPE;
+
+    uint16_t t = micTail;
+    for (size_t i = 0; i < n; i++) {
+        samples[i] = micBuf[t];
+        t = (uint16_t)((t + 1u) % MIC_FIFO);
+    }
+    micTail = t;
+    return (int)n;
 }
 
 void dspHost_toneStart(uint16_t hz)
@@ -666,6 +1100,162 @@ bool dspHost_speakerWanted(void)
     return pcmState != PCM_IDLE;
 }
 
+uint8_t dspHost_speakerBand(void)
+{
+    return pcmBand;
+}
+
+/** The DSP's protocol, major and minor. */
+static uint8_t protoMajor(void)
+{
+    return (uint8_t)(ortxProto >> 8);
+}
+
+static uint8_t protoMinor(void)
+{
+    return (uint8_t)(ortxProto & 0xFFu);
+}
+
+/**
+ * Set an id5100-dsp parameter. In M17 mode it restarts the mode.
+ *
+ * @return zero on success, -EIO if the link stayed busy.
+ */
+static int setParam(uint8_t param, uint16_t value)
+{
+    const uint8_t f[] = {
+        0x05,
+        OP_SET_PARAM,
+        param,
+        (uint8_t)(value & 0xFFu),
+        (uint8_t)(value >> 8),
+        0xFF,
+    };
+
+    return sendWait(f, sizeof(f)) ? 0 : -EIO;
+}
+
+/**
+ * Point the DSP's M17 demodulation at the rtx's receiver, with the
+ * polarity wanted. m17Mutex held.
+ *
+ * @return zero on success, -EIO if the link stayed busy.
+ */
+static int m17Configure(void)
+{
+    const uint8_t band = m17WantBand;
+    int ret = 0;
+
+    if (protoMinor() >= POL_PROTO_MINOR)
+        ret = setParam(PARAM_M17_POL, m17Pol);
+    if ((ret == 0) && (m17Level != M17_LEVEL_DEFAULT))
+        ret = setParam(PARAM_M17_LEVEL, m17Level);
+    if (ret == 0)
+        ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
+    if (ret != 0)
+        return ret;
+
+    /* The sequence numbers are the band's own */
+    m17Band = band;
+    m17RxSeqValid = false;
+    return 0;
+}
+
+/**
+ * Put the DSP in its M17 mode on the rtx's receiver: the parameters first,
+ * as setting one restarts the mode. m17Mutex held.
+ *
+ * @return zero on success, -EIO if the link stayed busy.
+ */
+static int m17Enter(void)
+{
+    static const uint8_t mode[] = { 0x03, OP_SET_MODE, MODE_M17, 0xFF };
+
+    m17Tail = m17Head;
+    m17TxSeq = 0;
+    m17TxEndAt = 0;
+    int ret = m17Configure();
+    if ((ret == 0) && !sendWait(mode, sizeof(mode)))
+        ret = -EIO;
+    if (ret == 0)
+        m17On = true;
+
+    return ret;
+}
+
+int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n)
+{
+    static const uint8_t capture[] = { 0x03, OP_SET_MODE, MODE_CAPTURE, 0xFF };
+    static const uint8_t m17[] = { 0x03, OP_SET_MODE, MODE_M17, 0xFF };
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
+    if (!ortx)
+        return -ENODEV;
+
+    pthread_mutex_lock(&m17Mutex);
+    capWant = 0;
+    capGot = 0;
+    capBuf = buf;
+    int ret = setParam(PARAM_CAP_SRC, src);
+    if (ret == 0)
+        ret = setParam(PARAM_CAP_RATE, CAP_RATE_24K);
+    if (ret == 0)
+        ret = setParam(PARAM_CAP_DEST, 0);
+    capWant = n;
+    if ((ret == 0) && !sendWait(capture, sizeof(capture)))
+        ret = -EIO;
+
+    /* The frames need the MAIN's clocks: pump the requests meanwhile */
+    long long end = getTick() + 2000;
+    while ((ret == 0) && (capGot < n) && (getTick() < end)) {
+        pumpReq();
+        sleepFor(0, 1);
+    }
+    capWant = 0;
+
+    /* Back to what ran before: M17 keeps its bands and polarity */
+    if (!sendWait(m17On ? m17 : idle, m17On ? sizeof(m17) : sizeof(idle))
+        && (ret == 0))
+        ret = -EIO;
+    pthread_mutex_unlock(&m17Mutex);
+
+    return (ret == 0) ? capGot : ret;
+}
+
+int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size)
+{
+    const uint8_t f[] = { 0x03, OP_SELFTEST, flags, 0xFF };
+
+    if (!ready || !ortx)
+        return -ENODEV;
+    if ((protoMajor() != PROTO_MAJOR) || (protoMinor() < SELFTEST_PROTO_MINOR))
+        return -ENOTSUP;
+
+    pthread_mutex_lock(&m17Mutex);
+    const uint16_t nakMark = naks;
+    sltBuf = buf;
+    sltSize = size;
+    sltLen = 0;
+    sltWant = true;
+    int ret = sendWait(f, sizeof(f)) ? 0 : -EIO;
+
+    /* The run takes the DSP's main loop for tens of ms; the reply needs
+     * the MAIN's clocks: pump the requests meanwhile */
+    long long end = getTick() + 3000;
+    while ((ret == 0) && sltWant && (getTick() < end)) {
+        if ((naks != nakMark) && (nakOp == OP_SELFTEST))
+            ret = -EINVAL;
+        pumpReq();
+        sleepFor(0, 1);
+    }
+    if ((ret == 0) && sltWant)
+        ret = -ETIMEDOUT;
+    sltWant = false;
+    pthread_mutex_unlock(&m17Mutex);
+
+    return (ret == 0) ? sltLen : ret;
+}
+
 void dspHost_poll(void)
 {
     if (resetReq) {
@@ -675,10 +1265,202 @@ void dspHost_poll(void)
     }
 
     pumpReq();
+    /* A boot-flash update owns the link: nothing else of ours goes out */
+    if (updating)
+        return;
+
     if (ready && !initsSent && !linkActive)
         sendInits();
-    if (initsSent)
+    /* The player speaks Icom's PCM frames, which ours takes from 0.6 */
+    if (initsSent && pcmAvailable())
         pcmStep();
+
+    /* A bring-up left the DSP idle under a running M17 mode, or the rtx
+     * moved to the other receiver */
+    const bool restore = m17Wanted && !m17On && m17modem_available();
+    const bool moved = m17On && (m17Band != m17WantBand);
+    if (restore || moved) {
+        pthread_mutex_lock(&m17Mutex);
+        if (m17Wanted && !m17On && m17modem_available())
+            m17Enter();
+        else if (m17On && (m17Band != m17WantBand))
+            m17Configure();
+        pthread_mutex_unlock(&m17Mutex);
+    }
+}
+
+void dspHost_setRxBand(uint8_t band)
+{
+    m17WantBand = band & 1u;
+}
+
+int dspHost_setM17Polarity(uint8_t pol)
+{
+    if (!m17modem_available())
+        return -ENODEV;
+    if (protoMinor() < POL_PROTO_MINOR)
+        return -ENOTSUP;
+
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
+    m17Pol = pol & (POL_RX_A | POL_RX_B | POL_TX);
+    if (m17On)
+        ret = setParam(PARAM_M17_POL, m17Pol);
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+int dspHost_setM17Level(uint16_t level)
+{
+    if (!m17modem_available())
+        return -ENODEV;
+
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
+    m17Level = (level > 32767u) ? 32767u : level;
+    if (m17On)
+        ret = setParam(PARAM_M17_LEVEL, m17Level);
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+int dspHost_requestStatus(void)
+{
+    static const uint8_t get[] = { 0x02, OP_GET_STATUS, 0xFF };
+
+    if (!ready || !ortx)
+        return -ENODEV;
+
+    return sendWait(get, sizeof(get)) ? 0 : -EIO;
+}
+
+int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count)
+{
+    uint8_t buf[ST_LEN];
+    uint8_t len;
+
+    /* One copy, not torn by the RXI3 interrupt */
+    __asm volatile("clrpsw i" ::: "memory");
+    len = ortxStatusLen;
+    memcpy(buf, ortxStatus, len);
+    *count = ortxStatusCount;
+    __asm volatile("setpsw i" ::: "memory");
+
+    return dspM17_parseStatus(buf, len, st);
+}
+
+bool m17modem_available(void)
+{
+    /* A major version change is a protocol we do not speak */
+    return ready && ortx && (protoMajor() == PROTO_MAJOR)
+        && (protoMinor() >= M17_PROTO_MINOR);
+}
+
+int m17modem_start(void)
+{
+    if (!m17modem_available())
+        return -ENODEV;
+
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
+    m17Wanted = true;
+    if (!m17On)
+        ret = m17Enter();
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+void m17modem_stop(void)
+{
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
+    pthread_mutex_lock(&m17Mutex);
+    m17Wanted = false;
+    if (m17On) {
+        m17On = false;
+        sendWait(idle, sizeof(idle));
+    }
+    pthread_mutex_unlock(&m17Mutex);
+}
+
+int m17modem_receive(struct m17ModemFrame *frame)
+{
+    if (!m17On)
+        return -ENODEV;
+
+    while (m17Tail != m17Head) {
+        const struct m17RxSlot *slot = &m17Rx[m17Tail];
+        uint8_t band, seq;
+        int ret = dspM17_parseRx(slot->data, slot->len, frame, &band, &seq);
+        m17Tail = (uint8_t)((m17Tail + 1u) % M17_RX_SLOTS);
+        if ((ret != 0) || (band != m17Band))
+            continue;
+
+        /* A gap in the numbers is a message lost on the link or dropped */
+        if (m17RxSeqValid && (seq != (uint8_t)(m17RxSeq + 1u)))
+            m17RxGaps++;
+        m17RxSeq = seq;
+        m17RxSeqValid = true;
+        m17RxFrames++;
+        return 0;
+    }
+
+    return -EAGAIN;
+}
+
+int m17modem_send(const uint8_t *dibits, size_t nsym)
+{
+    uint8_t f[DSPM17_TX_FRAME_MAX];
+
+    if (!m17On)
+        return -ENODEV;
+
+    /* Only builds with the DV transmit path (CONFIG_ID5100_M17_TX:
+     * radio_enableTx() keys MAIN_DASEL and the DV deviation) give the DSP
+     * symbols to modulate */
+    if (!M17_TX_PATH)
+        return -EPERM;
+
+    /* A transmission starts once the last one's symbols are on air: the
+     * DSP's refusals count from here */
+    const long long start = getTick();
+    if (start > m17TxEndAt + M17_DRAIN_MS)
+        m17TxNakMark = m17TxNaks;
+
+    /* The DSP refused symbols of this transmission (no TX rate, not in
+     * M17 mode, queue full): it has a hole, end it */
+    if (m17TxNaks != m17TxNakMark)
+        return -EIO;
+
+    /* DSP_REMP low: the DSP holds two frames already */
+    if ((PORT_PORT(4) & P47_FLOW) == 0)
+        return -EAGAIN;
+
+    const size_t n = dspM17_buildTx(f, m17TxSeq, dibits, nsym);
+    if (n == 0)
+        return -EINVAL;
+    if (!sendFrame(f, (uint8_t)n))
+        return -EAGAIN;
+
+    /* The DSP shapes symbols as they come, at the symbol rate */
+    const long long now = getTick();
+    if (m17TxEndAt < now)
+        m17TxEndAt = now;
+    m17TxEndAt += (long long)((nsym * 1000u) / M17_SYMBOL_RATE);
+    m17TxSeq++;
+    m17TxFrames++;
+    return 0;
+}
+
+void m17modem_drain(void)
+{
+    const long long end = m17TxEndAt + M17_DRAIN_MS;
+
+    while (getTick() < end)
+        sleepFor(0, 5);
 }
 
 bool dspHost_clock(uint8_t n)
@@ -750,8 +1532,115 @@ void dspHost_diag(struct dspDiag *out)
     out->resyncs = resyncs;
     out->pcmFrames = pcmFrames;
     out->pcmUnderruns = pcmUnderruns;
+    out->voiceGaps = voiceGaps;
+    out->micFrames = micFrames;
+    out->micDrops = micDrops;
+    out->micGaps = micGaps;
+    out->pcmBand = pcmBand;
+    out->voiceOn = voiceWanted;
+    out->micOn = micOn;
     out->resets = resets;
     out->reqEdges = reqEdges;
     out->rxBytes = rxBytes;
     out->bootMs = bootMs;
+    out->ortx = ortx;
+    out->m17On = m17On;
+    out->ortxProto = ortxProto;
+    out->m17RxFrames = m17RxFrames;
+    out->m17RxGaps = m17RxGaps;
+    out->m17RxDrops = m17RxDrops;
+    out->m17TxFrames = m17TxFrames;
+    out->m17TxNaks = m17TxNaks;
+    for (unsigned i = 0; i < M17_KINDS; i++)
+        out->m17Kinds[i] = m17Kinds[i];
+    out->m17Locks = m17Locks;
+    out->m17Quality = m17Quality;
+    out->m17Band = m17Band;
+    out->m17WantBand = m17WantBand;
+    out->m17Pol = m17Pol;
+    out->m17Level = m17Level;
+    out->naks = naks;
+    out->nakOp = nakOp;
+    out->nakReason = nakReason;
+}
+
+enum dspFirmware dspHost_firmware(char *version, size_t size)
+{
+    char text[17];
+    enum dspFirmware fw;
+    unsigned from = 0;
+
+    if (!ready) {
+        fw = DSP_FW_NONE;
+    } else if (ortx) {
+        from = 8; /* after the magic */
+        fw = ((protoMajor() == PROTO_MAJOR)
+              && (protoMinor() >= UPDATE_PROTO_MINOR)) ?
+                 DSP_FW_ORTX :
+                 DSP_FW_ORTX_OLD;
+    } else if ((helloText[0] == '0') && (helloText[1] == '.')) {
+        /* Image A's own hello is "0.01-000" (words 0x79B8, 1.11 and
+         * 1.14); Icom's applications are 1.xx */
+        fw = DSP_FW_LOADER;
+    } else {
+        fw = DSP_FW_ICOM;
+    }
+
+    /* The 8-character version, printable and without trailing blanks */
+    unsigned n = 0;
+    for (unsigned i = 0; (fw != DSP_FW_NONE) && (i < 8); i++) {
+        const char c = (char)helloText[from + i];
+        text[n++] = ((c > 0x20) && (c < 0x7F)) ? c : '_';
+    }
+    while ((n > 0) && (text[n - 1] == '_'))
+        n--;
+    text[n] = '\0';
+    if ((version != NULL) && (size > 0)) {
+        strncpy(version, (n > 0) ? text : "-", size - 1);
+        version[size - 1] = '\0';
+    }
+
+    return fw;
+}
+
+int dspHost_setUpdating(bool on)
+{
+    if (on && (m17Wanted || m17On))
+        return -EBUSY;
+
+    updating = on;
+    return 0;
+}
+
+int dspHost_updateSend(const uint8_t *frame, size_t len)
+{
+    if (!updating || (len > sizeof(txFrame)))
+        return -EPERM;
+
+    updMark = updAcks;
+    return sendWait(frame, (uint8_t)len) ? 0 : -EIO;
+}
+
+bool dspHost_updateAcked(uint8_t op)
+{
+    pumpReq();
+    return (updAcks != updMark) && (updAckOp == op);
+}
+
+int dspHost_updateCf(void *ctx, const uint8_t *frame, size_t len)
+{
+    (void)ctx;
+    int ret = dspHost_updateSend(frame, len);
+    if (ret != 0)
+        return ret;
+
+    /* Image A answers once the frame is parsed, after a page program
+     * when the frame completed one: a millisecond or so */
+    for (unsigned i = 0; i < UPD_CF_POLLS; i++) {
+        if (dspHost_updateAcked(DSPUPD_ACK_CF))
+            return 0;
+        delayUs(UPD_CF_POLL_US);
+    }
+
+    return -ETIMEDOUT;
 }
