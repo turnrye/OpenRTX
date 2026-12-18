@@ -39,11 +39,13 @@
  *                           tools/m17selftest.py
  *     dsp voc [st]         the DSP's vocoder: overlay state, codec, frames,
  *                           cycles (id5100-dsp docs/vocoder.md)
- *     dsp voc on [raw] | off  set its AMBE codec up (raw: 6-byte frames)
+ *     dsp voc on [raw] | imbe | off  set its AMBE codec up (raw: 6-byte
+ *                           frames), or IMBE
  *     dsp voc selftest [n]  its self-test, the report in hex for
  *                           id5100-dsp's tools/vocselftest.py
- *     dsp voc loop [n]      n frames of a 500 Hz tone through encode and
- *                           decode over the link, with the times
+ *     dsp voc loop [imbe] [n]  n frames of a 500 Hz tone through encode
+ *                           and decode over the link (AMBE, or IMBE), with
+ *                           the times
  *     dspfw check          what runs on the DSP, and whether it can be updated
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
@@ -1111,22 +1113,37 @@ static void dspVocSelftest(const char *args)
         (f & VSLTF_FEC_OK) != 0, vle32(&rep[VSLT_ENC_CYCLES]),
         vle32(&rep[VSLT_DEC_CYCLES]));
     puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc selftest imbe %u tone %u (%u/1000) hash %08lX "
+                  "%08lX cycles enc %lu dec %lu\r\n",
+                  (f & VSLTF_IMBE_RAN) != 0, (f & VSLTF_IMBE_TONE_OK) != 0,
+                  vle16(&rep[VSLT_IMBE_TONE]), vle32(&rep[VSLT_IMBE_ENC_HASH]),
+                  vle32(&rep[VSLT_IMBE_DEC_HASH]),
+                  vle32(&rep[VSLT_IMBE_ENC_CYCLES]),
+                  vle32(&rep[VSLT_IMBE_DEC_CYCLES]));
+    puts5(out);
 }
 
 /**
- * dsp voc loop [n]: a 500 Hz tone through dsp_vocoder_ambe's encode and
+ * dsp voc loop [imbe] [n]: a 500 Hz tone through dsp_vocoder_ambe's (or
+ * dsp_vocoder_imbe's) encode and
  * decode, n frames (50), with the time of each way over the link: what
  * the codec thread would see.
  */
 static void dspVocLoop(const char *args)
 {
+    const struct vocoder_ops *ops = &dsp_vocoder_ambe;
+    if (std::strncmp(args, "imbe", 4) == 0) {
+        ops = &dsp_vocoder_imbe;
+        args += (args[4] == ' ') ? 5 : 4;
+    }
     static int16_t pcm[160], back[160];
     char out[128];
     unsigned n = (args[0] != '\0') ? std::strtoul(args, nullptr, 0) : 50;
     long long encMs = 0, decMs = 0;
     long tone = 0, all = 0;
     unsigned ph = 0;
-    int ret = dsp_vocoder_ambe.init();
+    int ret = ops->init();
 
     for (unsigned k = 0; (ret == 0) && (k < n); k++) {
         uint8_t frame[VOCODER_MAX_FRAME_BYTES];
@@ -1139,12 +1156,12 @@ static void dspVocLoop(const char *args)
             pcm[i] = sine[ph & 15];
         }
         long long t = getTick();
-        ret = dsp_vocoder_ambe.encode(pcm, frame);
+        ret = ops->encode(pcm, frame);
         encMs += getTick() - t;
         if (ret != 0)
             break;
         t = getTick();
-        ret = dsp_vocoder_ambe.decode(frame, back);
+        ret = ops->decode(frame, back);
         decMs += getTick() - t;
         if ((ret != 0) || (k < 4))
             continue;
@@ -1164,7 +1181,7 @@ static void dspVocLoop(const char *args)
             all += e;
         }
     }
-    dsp_vocoder_ambe.terminate();
+    ops->terminate();
     std::snprintf(out, sizeof(out),
                   "dsp voc loop %d frames %u enc %lu ms dec %lu ms "
                   "500 Hz share %ld/1000\r\n",
@@ -1189,6 +1206,9 @@ static void dspVocCmd(const char *args)
         const uint8_t flags = (std::strcmp(args, "on raw") == 0) ? VOC_CF_RAW :
                                                                    0;
         ret = dspVoc_config(VOC_CODEC_AMBE, flags, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strcmp(args, "imbe") == 0) {
+        ret = dspVoc_config(VOC_CODEC_IMBE, 0, vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strcmp(args, "off") == 0) {
         ret = dspVoc_config(VOC_CODEC_OFF, 0, vst);

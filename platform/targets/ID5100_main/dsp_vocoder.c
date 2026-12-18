@@ -19,6 +19,7 @@
 #define FRAME_SAMPLES 160
 #define AMBE_BYTES 9
 #define AMBE_RAW_BYTES 6
+#define IMBE_BYTES 11
 /** A reply is due within the DSP's codec time plus two frames on the
  *  link (about 4 ms); this leaves room for its main loop. */
 #define REPLY_MS 60
@@ -166,7 +167,7 @@ int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len)
 {
     static uint8_t seq;
     uint8_t f[5 + 2 * HALF];
-    uint8_t bits[3 + AMBE_BYTES];
+    uint8_t bits[3 + IMBE_BYTES];
 
     if (!dspHost_ortxReady())
         return -ENODEV;
@@ -203,9 +204,9 @@ int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len)
 int dspVoc_decode(const uint8_t *frame, uint8_t len, int16_t *pcm)
 {
     static uint8_t seq;
-    uint8_t p[1 + AMBE_BYTES];
+    uint8_t p[1 + IMBE_BYTES];
 
-    if ((len == 0) || (len > AMBE_BYTES))
+    if ((len == 0) || (len > IMBE_BYTES))
         return -EINVAL;
     p[0] = seq++;
     memcpy(&p[1], frame, len);
@@ -257,6 +258,42 @@ static void ambeReset(void)
     /* CFG resets both directions; the codec thread runs one at a time */
     (void)dspVoc_config(VOC_CODEC_AMBE, 0, NULL);
 }
+
+/* IMBE: no overlay needed */
+
+static int imbeInit(void)
+{
+    return dspVoc_config(VOC_CODEC_IMBE, 0, NULL);
+}
+
+static int imbeEncode(const int16_t *pcm, uint8_t *frame)
+{
+    uint8_t len;
+    int ret = dspVoc_encode(pcm, frame, &len);
+
+    return ((ret == 0) && (len != IMBE_BYTES)) ? -EIO : ret;
+}
+
+static int imbeDecode(const uint8_t *frame, int16_t *pcm)
+{
+    return dspVoc_decode(frame, IMBE_BYTES, pcm);
+}
+
+static void imbeReset(void)
+{
+    (void)dspVoc_config(VOC_CODEC_IMBE, 0, NULL);
+}
+
+const struct vocoder_ops dsp_vocoder_imbe = {
+    .name = "IMBE (DSP)",
+    .init = imbeInit,
+    .terminate = ambeTerminate,
+    .encode = imbeEncode,
+    .decode = imbeDecode,
+    .frameBytes = IMBE_BYTES,
+    .pcmSamples = FRAME_SAMPLES,
+    .reset = imbeReset,
+};
 
 const struct vocoder_ops dsp_vocoder_ambe = {
     .name = "AMBE (DSP)",
