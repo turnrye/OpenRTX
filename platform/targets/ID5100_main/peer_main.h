@@ -30,6 +30,12 @@ int peerMain_init(pthread_mutex_t *rtxMutex);
 void peerMain_configure();
 
 /**
+ * @return how many times the rtx was reconfigured since boot (each copies a
+ * new status in: an M17 call's LSF fields with it, not its counters).
+ */
+uint16_t peerMain_configures();
+
+/**
  * Get a band's [SQL] knob as the head last sent it (diagnostics).
  *
  * @param band: 0 band A, 1 band B.

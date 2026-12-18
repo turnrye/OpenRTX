@@ -45,6 +45,7 @@ struct dspDiag {
     uint16_t voiceGaps;    /* voice samples the stream lacked */
     uint16_t voiceFill;    /* voice samples waiting */
     uint16_t voiceWaits;   /* polls a voice frame waited for its samples */
+    uint16_t voicePeak;    /* loudest voice sample since the stream opened */
     uint16_t flowHigh;     /* polls with a frame due and the flow line high */
     uint16_t flowLow;      /* and with it low: the DSP had no room */
     uint16_t micFrames;    /* 0x18 frames received */
@@ -243,6 +244,25 @@ uint8_t dspHost_status(void);
  * @param c: the byte SCI3 received.
  */
 void dspHost_rxIsr(uint8_t c);
+
+/**
+ * Tests: take the link as the id5100-dsp firmware's, with no DSP behind it
+ * (QEMU), so the M17 mode runs and dspHost_injectRx() can feed it. Frames
+ * sent go nowhere.
+ *
+ * @param on: true to fake the DSP, false for none again.
+ */
+void dspHost_fakeOrtx(bool on);
+
+/**
+ * Tests: hand an OP_RX_SYMBOLS payload to the M17 receiver as if the DSP had
+ * sent it, waiting up to 500 ms for a free slot.
+ *
+ * @param payload: the payload, after the opcode.
+ * @param len: its length.
+ * @return zero, -ENODEV outside the M17 mode, -EAGAIN with no slot free.
+ */
+int dspHost_injectRx(const uint8_t *payload, uint8_t len);
 
 /**
  * Set the receiver M17 runs on: the one the rtx drives. A running M17 mode

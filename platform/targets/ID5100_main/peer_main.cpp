@@ -393,8 +393,16 @@ static void configureReceivers()
     mon.setAudio(false);
 }
 
+static uint16_t configures; /* rtx reconfigurations, for the console */
+
+uint16_t peerMain_configures()
+{
+    return configures;
+}
+
 void peerMain_configure()
 {
+    configures++;
     pthread_mutex_lock(rtxMutex);
     configureReceivers();
     state_rtxConfig(&cfg);

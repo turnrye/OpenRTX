@@ -90,6 +90,18 @@ adds the polarity parameter and the longer status:
   `dsp` also shows the flow line's state when frames were due, voice FIFO
   waits, the audio streams' starts and the free heap; `dsp m17` the rtx's
   CAN check and callsign.
+- **A received call** (`dsp m17`, the `m17 rtx call` line, kept from a lock
+  until the next): `frames` decoded, valid `lsfs`, `streams`, of those the
+  `lich` decoded and the payload accepted (`ok`), the last accepted `fn`,
+  Codec 2 frames handed to the decoder (`voice`), the voice path (`audio`:
+  0 not yet, 1 CAN or destination gated, 2 speaker refused, 3 no decoder,
+  4 decoding), the rtx state (`op`: 1 RX) and its reconfigurations (`cfg`).
+  `dsp`'s `peak` is the loudest sample the decoder wrote since the speaker
+  stream opened: silence or speech. Tests: `dsp m17 fake [off]` takes the
+  link as the id5100-dsp's with no DSP behind it (QEMU), `J <hex>` queues
+  an `OP_RX_SYMBOLS` payload and `J go` hands the queue to the receiver a
+  frame every 40 ms (`tests/integration/data/id5100_m17_call.txt`, from
+  id5100-dsp's `make m17-voice-loop`).
 
 `-Did5100_m17=true` builds the M17 mode (`CONFIG_M17`,
 `CONFIG_M17_REMOTE_MODEM`); voice needs `-Did5100_voice=true`
@@ -147,7 +159,10 @@ M17 frame code assumed a little-endian one, so this main sent LSFs with the
 wrong CRC, type and callsigns and decoded none (the bench's `lsf=0` with
 every frame delivered, 2026-12-18). `m17bits` encodes a fixed transmission
 and decodes it back: its CRC-32 equals the little-endian host's
-(`tests/unit/id5100_m17_bits.cpp`, checked in QEMU).
+(`tests/unit/id5100_m17_bits.cpp`, checked in QEMU); `m17bits soft` the
+same frames as graded soft symbols, as the DSP sends them. A call of the
+DSP's own symbols decodes in QEMU (2026-12-18): LSF, 24 stream frames with
+LICH and payload, the decoder started.
 
 The deviation is the SC-1445's DV gain times the DSP's TX DAC level of a
 +3 symbol (`dsp m17 level`, 16384 from this main). Stock's DV calibration

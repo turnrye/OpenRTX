@@ -136,7 +136,7 @@ constexpr size_t LINE_DATA = 64;     // eerestore bytes per line
 uint32_t window; // last three bytes, for the updater sequence
 // 34 84 02 seen: the main loop relays [DATA] to the head
 volatile bool relayAsked;
-char line[160];
+char line[400]; // "J" lines carry a 188-byte frame in hex
 size_t lineLen;
 
 // eedump in progress, sent a chunk per console_poll()
@@ -904,6 +904,20 @@ static void m17RtxLine()
     std::snprintf(out, sizeof(out), "m17 rtx can=%u canrx=%u me=%.9s\r\n",
                   rtx->m17_can, rtx->canRxEn, rtx->source_address);
     puts5(out);
+    // This call, kept after it ends until the next lock: frames decoded,
+    // valid LSFs, stream frames, their LICH decoded, their payload accepted,
+    // the last accepted frame number, Codec 2 frames to the decoder, and the
+    // voice path (0 none yet, 1 CAN or call gated, 2 no speaker, 3 no
+    // decoder, 4 decoding); the rtx state, and its reconfigurations
+    char call[128];
+    std::snprintf(call, sizeof(call),
+                  "m17 rtx call frames=%u lsfs=%u streams=%u lich=%u ok=%u "
+                  "fn=%u voice=%u audio=%u op=%u cfg=%u\r\n",
+                  rtx->M17_rx.frames, rtx->M17_rx.lsfs, rtx->M17_rx.streams,
+                  rtx->M17_rx.lichOk, rtx->M17_rx.streamsOk, rtx->M17_rx.fn,
+                  rtx->M17_rx.voice, rtx->M17_rx.audio, rtx->opStatus,
+                  peerMain_configures());
+    puts5(call);
 }
 
 /**
@@ -1248,6 +1262,15 @@ static void dspM17Cmd(const char *args)
         return;
     }
 
+    if (std::strncmp(args, "fake", 4) == 0) {
+        // Tests: the M17 mode on a link with no DSP behind it, for "J";
+        // "fake off" ends it
+        const bool on = std::strcmp(args + 4, " off") != 0;
+        dspHost_fakeOrtx(on);
+        puts5(on ? "dsp m17 fake on\r\n" : "dsp m17 fake off\r\n");
+        return;
+    }
+
     if (std::strncmp(args, "devcal", 6) == 0) {
         dspM17DevCal(args[6] == ' ' ? args + 7 : args + 6);
         return;
@@ -1416,8 +1439,8 @@ void dspCmd(char *args)
     // While a stream plays: the polls with a frame due and the flow line
     // (P46 on our DSP, P47 on Icom's) high or low, the polls voice waited
     std::snprintf(out, sizeof(out),
-                  "flow hi=%u lo=%u voice fill=%u waits=%u P47=%u\r\n",
-                  d.flowHigh, d.flowLow, d.voiceFill, d.voiceWaits,
+                  "flow hi=%u lo=%u voice fill=%u waits=%u peak=%u P47=%u\r\n",
+                  d.flowHigh, d.flowLow, d.voiceFill, d.voiceWaits, d.voicePeak,
                   (PORT_PORT(4) >> 7) & 1);
     puts5(out);
     struct audioId5100Diag a;
@@ -1495,6 +1518,59 @@ void voiceCmd(char *args)
 }
 
 #ifdef CONFIG_M17
+/*
+ * Tests: "J <hex>" queues an OP_RX_SYMBOLS payload as the DSP sends it (the
+ * id5100-dsp "make m17-voice-loop" writes a call's), "J go" hands the queue
+ * to the M17 receiver a frame every 40 ms, as the DSP does, then empties it.
+ * Queued first: the console's serial line is slower than the frames.
+ */
+static void injectCmd(const char *arg)
+{
+    static constexpr size_t MSG_LEN = 188;
+    static constexpr size_t MAX_MSGS = 80;
+    static uint8_t *queue;
+    static uint8_t lens[MAX_MSGS];
+    static size_t queued;
+    char out[48];
+
+    if (std::strcmp(arg, "go") == 0) {
+        size_t errors = 0;
+        long long due = getTick();
+        for (size_t i = 0; i < queued; i++) {
+            while (getTick() < due)
+                sleepFor(0, 1);
+            due += 40;
+            if (dspHost_injectRx(&queue[i * MSG_LEN], lens[i]) != 0)
+                errors++;
+        }
+        std::snprintf(out, sizeof(out), "J played %u errors %u\r\n",
+                      static_cast<unsigned>(queued),
+                      static_cast<unsigned>(errors));
+        puts5(out);
+        std::free(queue);
+        queue = nullptr;
+        queued = 0;
+        return;
+    }
+
+    if (queue == nullptr)
+        queue = static_cast<uint8_t *>(std::malloc(MSG_LEN * MAX_MSGS));
+    if ((queue == nullptr) || (queued >= MAX_MSGS)) {
+        puts5("J full\r\n");
+        return;
+    }
+
+    uint8_t *msg = &queue[queued * MSG_LEN];
+    size_t n = 0;
+    for (const char *p = arg; p[0] && p[1] && (n < MSG_LEN); p += 2) {
+        const char hx[3] = { p[0], p[1], 0 };
+        msg[n++] = static_cast<uint8_t>(std::strtoul(hx, nullptr, 16));
+    }
+    lens[queued++] = static_cast<uint8_t>(n);
+    std::snprintf(out, sizeof(out), "J %u\r\n", static_cast<unsigned>(queued));
+    puts5(out);
+}
+
 /**
  * m17bits: encode a fixed M17 transmission and decode it back on this
  * big-endian CPU; the CRC must equal a little-endian host's (m17_bits.h).
@@ -1509,6 +1585,9 @@ void m17bitsCmd()
                   "eos %u lich %u\r\n",
                   static_cast<unsigned long>(r.crc), r.type, r.lsfOk, r.gnssOk,
                   r.streamsOk, M17_BITS_STREAMS, r.eosOk, r.lichOk);
+    puts5(out);
+    std::snprintf(out, sizeof(out), "m17bits soft lsf %u streams %u/%u\r\n",
+                  r.softLsfOk, r.softStreamsOk, M17_BITS_STREAMS);
     puts5(out);
     int k = std::snprintf(out, sizeof(out), "m17bits lsf");
     for (uint8_t b : r.lsf)
@@ -1784,6 +1863,11 @@ void run(char *cmd)
 #ifdef CONFIG_M17
     if (std::strcmp(cmd, "m17bits") == 0) {
         m17bitsCmd();
+        return;
+    }
+
+    if ((cmd[0] == 'J') && (cmd[1] == ' ')) {
+        injectCmd(cmd + 2);
         return;
     }
 #endif
