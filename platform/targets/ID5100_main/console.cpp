@@ -93,6 +93,13 @@
  *                           gives the DSP back to the operating mode
  *     call                 the last call the operating mode heard, as the
  *                           head is told it
+ *     dmr dump on|off       keep the DMR calls' AMBE+2 frames (72 bits on
+ *                           air) and print them as they come, as "F <index>
+ *                           <18 hex digits>" lines, until off. For a vocoder
+ *                           on the PC. on takes 2.3 KB of heap until off:
+ *                           M17's Codec 2 has no room for it, so off first
+ *     dmr dump [st]         while on, the last call's frames, up to 256
+ *                           (5 s), then DMRDUMP END; st counts them
  *     ids                  the digital modes' identities in the settings
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
@@ -141,6 +148,9 @@ extern "C" {
 #include "rtx/rtx.h"
 #include "M24M02.h"
 #include "adc_rx610.h"
+#ifdef CONFIG_DMR_DUMP
+#include "core/dmr_dump.h"
+#endif
 
 /**
  * The startup.S recovery hook: set to "LOAD" and reset to enter Icom's
@@ -3386,6 +3396,96 @@ void idsSetCmd(char *args)
     idsCmd();
 }
 
+#ifdef CONFIG_DMR_DUMP
+/** dmr dump on: the index of the next frame to print */
+static bool dmrDumpLive;
+static uint32_t dmrDumpNext;
+
+/**
+ * Print one frame of the dump: "F <index> <18 hex digits>".
+ *
+ * @param index: the frame's index (dmr_dump.h).
+ * @return false if the ring no longer holds it.
+ */
+static bool dmrDumpLine(uint32_t index)
+{
+    uint8_t f[DMR_VOICE_FRAME_LENGTH];
+    if (!dmrDump_read(index, f))
+        return false;
+
+    char out[40];
+    int n = std::snprintf(out, sizeof(out), "F %lu ",
+                          static_cast<unsigned long>(index));
+    for (size_t i = 0; i < DMR_VOICE_FRAME_LENGTH; i++)
+        n += std::snprintf(out + n, sizeof(out) - n, "%02X", f[i]);
+    std::snprintf(out + n, sizeof(out) - n, "\r\n");
+    puts5(out);
+    return true;
+}
+
+/**
+ * dmr dump live: print the frames kept since the last poll, a few at a time
+ * so that the console keeps reading lines.
+ */
+static void dmrDumpPoll()
+{
+    const uint32_t count = dmrDump_count();
+    for (int i = 0; (i < 6) && (dmrDumpNext != count); i++) {
+        if (!dmrDumpLine(dmrDumpNext)) {
+            // Fell behind by a whole ring: go on from the oldest kept
+            putsf("DMRDUMP LOST %lu\r\n", count - dmrDumpNext);
+            dmrDumpNext = (count > DMR_DUMP_FRAMES) ? count - DMR_DUMP_FRAMES :
+                                                      0;
+            continue;
+        }
+        dmrDumpNext++;
+    }
+}
+
+/**
+ * dmr dump [on|off|st]: keep and print the AMBE+2 frames of DMR calls
+ * (dmr_dump.h).
+ *
+ * @param args: the arguments, after "dmr dump".
+ */
+static void dmrDumpCmd(const char *args)
+{
+    const uint32_t count = dmrDump_count();
+    const uint32_t first = dmrDump_callFirst();
+
+    if (std::strcmp(args, "on") == 0) {
+        if (!dmrDump_start()) {
+            puts5("DMRDUMP ERR nomem\r\n");
+            return;
+        }
+        dmrDumpNext = count;
+        dmrDumpLive = true;
+        puts5("DMRDUMP ON\r\n");
+    } else if (std::strcmp(args, "off") == 0) {
+        dmrDumpLive = false;
+        dmrDump_stop();
+        puts5("DMRDUMP OFF\r\n");
+    } else if (std::strcmp(args, "st") == 0) {
+        putsf("DMRDUMP frames %lu call %lu kept %lu\r\n", count, count - first,
+              dmrDump_started() ? 1 : 0);
+    } else if (args[0] != '\0') {
+        puts5("DMRDUMP ERR args\r\n");
+    } else if (!dmrDump_started()) {
+        puts5("DMRDUMP ERR off\r\n");
+    } else {
+        uint32_t from = first;
+        if ((count - from) > DMR_DUMP_FRAMES)
+            from = count - DMR_DUMP_FRAMES;
+        putsf("DMRDUMP %lu from %lu\r\n", count - from, from);
+        uint32_t lost = 0;
+        for (uint32_t i = from; i != count; i++)
+            if (!dmrDumpLine(i))
+                lost++;
+        putsf("DMRDUMP END lost %lu\r\n", lost);
+    }
+}
+#endif
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -3513,6 +3613,13 @@ void run(char *cmd)
         callCmd();
         return;
     }
+
+#ifdef CONFIG_DMR_DUMP
+    if (isCmd(cmd, "dmr dump")) {
+        dmrDumpCmd(cmd[8] == ' ' ? cmd + 9 : cmd + 8);
+        return;
+    }
+#endif
 
     if (std::strcmp(cmd, "ids") == 0) {
         idsCmd();
@@ -4026,4 +4133,9 @@ void console_poll()
     char end[64];
     if (fsk_takeEnd(end, sizeof(end)))
         puts5(end);
+
+#ifdef CONFIG_DMR_DUMP
+    if (dmrDumpLive)
+        dmrDumpPoll();
+#endif
 }

@@ -1020,6 +1020,10 @@ if id5100_digital
   id5100_main_src += p25_src + p25_src_com + p25_modem_src
   id5100_main_src += dstar_src + dstar_modem_src + dstar_rtx_src
   id5100_main_src += dmr_src + dmr_soft_src + dmr_symbols_src
+  # The console's dmr dump: the AMBE+2 frames of a call, for a vocoder
+  # elsewhere (this radio has none for DMR)
+  id5100_main_def += {'CONFIG_DMR_DUMP': ''}
+  id5100_main_src += ['openrtx/src/core/dmr_dump.c']
   id5100_main_src += ['openrtx/src/core/rtttl.c',
                       'openrtx/src/core/tones.c',
                       'openrtx/src/core/call_session.c']
