@@ -84,6 +84,18 @@ openrtx_src = ['openrtx/src/core/state.c',
 m17_remote_src = ['openrtx/src/protocols/M17/RemoteDemodulator.cpp',
                   'openrtx/src/protocols/M17/RemoteModulator.cpp']
 
+# The shared modem engine (protocols/modem): the physical layer the digital
+# modes run on, for the targets building one of them
+modem_src = ['openrtx/src/core/dsp_kernels.c',
+             'openrtx/src/core/baseband_capture.c',
+             'openrtx/src/protocols/modem/BasebandInput.cpp',
+             'openrtx/src/protocols/modem/BasebandOutput.cpp',
+             'openrtx/src/protocols/modem/ClockRecovery.cpp',
+             'openrtx/src/protocols/modem/Correlator.cpp',
+             'openrtx/src/protocols/modem/Demodulator.cpp',
+             'openrtx/src/protocols/modem/GardnerTed.cpp',
+             'openrtx/src/protocols/modem/Synchronizer.cpp']
+
 openrtx_inc = ['openrtx/include', 'platform', 'openrtx/src/ui']
 
 ##
@@ -508,7 +520,7 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
-linux_src  += openrtx_src
+linux_src  += openrtx_src + modem_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
@@ -1905,6 +1917,10 @@ dsp_agc_test = executable('dsp_agc_test',
                           sources : unit_test_src + ['tests/unit/dsp_agc.cpp'],
                           kwargs  : unit_test_opts)
 
+modem_gardner_test = executable('modem_gardner_test',
+                                sources : unit_test_src + ['tests/unit/Modem_gardner.cpp'],
+                                kwargs  : unit_test_opts)
+
 dsp_dcblock_test = executable('dsp_dcblock_test',
                               sources : unit_test_src + ['tests/unit/dsp_dcblock.cpp'],
                               kwargs  : unit_test_opts)
@@ -2161,6 +2177,7 @@ test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
 test('DSP Low Pass Interpolator Test', dsp_interpolator_test)
 test('DSP AGC Test',         dsp_agc_test)
+test('Modem Gardner TED Test', modem_gardner_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('GFX Band Test',        gfx_band_test)
