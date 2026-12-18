@@ -574,6 +574,13 @@ static void dspM17Status()
                   "dsp st ringdrops %u rxsdrops %u txsgaps %u pol %u\r\n",
                   st.linkDrops, st.rxsDrops, st.txsGaps, st.pol);
     puts5(out);
+    // The codecs' frame counts since the DSP booted: PCM3008 (the
+    // discriminators, what the M17 demodulators read) and SC-1445
+    std::snprintf(out, sizeof(out),
+                  "dsp st codecs pcm3008 %lu sc1445 %lu capdrops %u\r\n",
+                  static_cast<unsigned long>(st.mcbspFrames),
+                  static_cast<unsigned long>(st.i2s2Frames), st.capDrops);
+    puts5(out);
     for (size_t b = 0; b < 2; b++) {
         std::snprintf(out, sizeof(out),
                       "dsp st %c locks %u verified %u held-dropped %u\r\n",
