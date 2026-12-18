@@ -2508,7 +2508,9 @@ void phyAutoCmd(const char *args)
 void callCmd()
 {
     static struct peerCall c;
-    peer_callFromStatus(rtx_getStatus(), rtx_rxSquelchOpen(), &c);
+    peer_callFromStatus(rtx_getStatus(), rtx_rxSquelchOpen(),
+                        (Radio::instance().activeBand() == Band::B) ? 1 : 0,
+                        &c);
 
     char out[200];
     std::snprintf(out, sizeof(out),

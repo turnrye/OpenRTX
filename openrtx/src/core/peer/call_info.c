@@ -21,12 +21,13 @@ static void copyText(char *dst, size_t room, const char *src, size_t srcLen)
 #define COPY(dst, src) copyText((dst), sizeof(dst), (src), sizeof(src))
 
 void peer_callFromStatus(const rtxStatus_t *status, bool active,
-                         struct peerCall *call)
+                         uint8_t receiver, struct peerCall *call)
 {
     struct peerCall c;
 
     memset(&c, 0, sizeof(c));
     c.mode = status->opMode;
+    c.receiver = receiver;
     if (active)
         c.flags |= PEER_CALL_ACTIVE;
 
@@ -81,6 +82,7 @@ void peer_callFromStatus(const rtxStatus_t *status, bool active,
     const bool started = ((c.flags & PEER_CALL_ACTIVE) != 0)
                       && ((call->flags & PEER_CALL_ACTIVE) == 0);
     const bool other = (c.mode != call->mode) || (c.srcId != call->srcId)
+                    || (c.receiver != call->receiver)
                     || (strcmp(c.src, call->src) != 0);
     c.seq = call->seq;
     if (started || ((c.flags & PEER_CALL_ACTIVE) && other))
@@ -92,6 +94,8 @@ void peer_callFromStatus(const rtxStatus_t *status, bool active,
 void peer_callToStatus(const struct peerCall *call, rtxStatus_t *status)
 {
     const bool active = (call->flags & PEER_CALL_ACTIVE) != 0;
+
+    status->rxReceiver = call->receiver;
 
     switch (call->mode) {
         case OPMODE_M17:

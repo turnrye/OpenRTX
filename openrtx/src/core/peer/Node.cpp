@@ -235,6 +235,8 @@ static void putCall(CallInfo &msg, const struct peerCall &c)
     putText(msg.rpt1, msg.has_rpt1, c.rpt1);
     putText(msg.rpt2, msg.has_rpt2, c.rpt2);
     putText(msg.text, msg.has_text, c.text);
+    msg.has_receiver = true;
+    msg.receiver = c.receiver;
 }
 
 static struct peerCall getCall(const CallInfo &msg)
@@ -261,6 +263,7 @@ static struct peerCall getCall(const CallInfo &msg)
     getText(c.rpt1, msg.rpt1);
     getText(c.rpt2, msg.rpt2);
     getText(c.text, msg.text);
+    c.receiver = static_cast<uint8_t>(msg.receiver);
 
     return c;
 }

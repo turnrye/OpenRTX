@@ -317,6 +317,8 @@ typedef struct _CallInfo {
     char rpt2[9]; /* D-STAR: RPT2 */
     bool has_text;
     char text[54]; /* D-STAR message, M17 meta text */
+    bool has_receiver;
+    uint32_t receiver; /* Receiver that heard it, 0 or 1 */
 } CallInfo;
 
 typedef struct _Values {
@@ -476,7 +478,7 @@ extern "C" {
 #define Versions_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_default                    {false, _StateKind_MIN, 0, {Tuning_init_default}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_default                        {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define CallInfo_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, ""}
+#define CallInfo_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, "", false, 0}
 #define Values_init_default                      {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_default, false, CallInfo_init_default, false, 0}
 #define KeyState_init_default                    {false, 0, false, 0}
 #define StoreMsg_init_default                    {0, {StoreReq_init_default}}
@@ -493,7 +495,7 @@ extern "C" {
 #define Versions_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define StateMsg_init_zero                       {false, _StateKind_MIN, 0, {Tuning_init_zero}, false, 0, false, 0, false, 0, false, 0}
 #define Time_init_zero                           {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
-#define CallInfo_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, ""}
+#define CallInfo_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, "", false, "", false, "", false, "", false, "", false, 0}
 #define Values_init_zero                         {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, 0, false, "", false, "", false, "", false, "", false, "", false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, Time_init_zero, false, CallInfo_init_zero, false, 0}
 #define KeyState_init_zero                       {false, 0, false, 0}
 #define StoreMsg_init_zero                       {0, {StoreReq_init_zero}}
@@ -625,6 +627,7 @@ extern "C" {
 #define CallInfo_rpt1_tag                        13
 #define CallInfo_rpt2_tag                        14
 #define CallInfo_text_tag                        15
+#define CallInfo_receiver_tag                    16
 #define Values_rssi_tag                          1
 #define Values_op_status_tag                     2
 #define Values_squelch_tag                       3
@@ -841,7 +844,8 @@ X(a, STATIC,   OPTIONAL, STRING,   src_ext,          11) \
 X(a, STATIC,   OPTIONAL, STRING,   dst,              12) \
 X(a, STATIC,   OPTIONAL, STRING,   rpt1,             13) \
 X(a, STATIC,   OPTIONAL, STRING,   rpt2,             14) \
-X(a, STATIC,   OPTIONAL, STRING,   text,             15)
+X(a, STATIC,   OPTIONAL, STRING,   text,             15) \
+X(a, STATIC,   OPTIONAL, UINT32,   receiver,         16)
 #define CallInfo_CALLBACK NULL
 #define CallInfo_DEFAULT NULL
 
@@ -954,7 +958,7 @@ extern const pb_msgdesc_t StoreState_msg;
 #define StoreState_fields &StoreState_msg
 
 /* Maximum encoded size of messages (where known) */
-#define CallInfo_size                            153
+#define CallInfo_size                            160
 #define Channel_size                             301
 #define HelloAck_size                            28
 #define Hello_size                               20
@@ -970,7 +974,7 @@ extern const pb_msgdesc_t StoreState_msg;
 #define StoreState_size                          12
 #define Time_size                                42
 #define Tuning_size                              40
-#define Values_size                              436
+#define Values_size                              443
 #define Versions_size                            42
 
 #ifdef __cplusplus

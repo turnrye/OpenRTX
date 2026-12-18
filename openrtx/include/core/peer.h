@@ -226,18 +226,20 @@ void peer_setTime(const datetime_t *t);
  * shows of a digital call. Texts are terminated, empty when unknown.
  */
 struct peerCall {
-    uint8_t mode;    ///< enum opmode of the call, OPMODE_NONE for none
-    uint8_t flags;   ///< PEER_CALL_*
-    uint16_t seq;    ///< Bumped for each new call
-    uint32_t srcId;  ///< DMR, P25: the caller's ID
-    uint32_t dstId;  ///< DMR, P25: the talkgroup or unit called
-    uint16_t access; ///< P25 NAC, DMR color code
-    char src[21];    ///< M17, D-STAR: callsign; DMR: talker alias
-    char srcExt[5];  ///< D-STAR: suffix
-    char dst[11];    ///< M17: destination; D-STAR: UR
-    char rpt1[9];    ///< D-STAR: RPT1
-    char rpt2[9];    ///< D-STAR: RPT2
-    char text[54];   ///< D-STAR message, M17 meta text
+    uint8_t mode;     ///< enum opmode of the call, OPMODE_NONE for none
+    uint8_t flags;    ///< PEER_CALL_*
+    uint16_t seq;     ///< Bumped for each new call
+    uint32_t srcId;   ///< DMR, P25: the caller's ID
+    uint32_t dstId;   ///< DMR, P25: the talkgroup or unit called
+    uint16_t access;  ///< P25 NAC, DMR color code
+    char src[21];     ///< M17, D-STAR: callsign; DMR: talker alias
+    char srcExt[5];   ///< D-STAR: suffix
+    char dst[11];     ///< M17: destination; D-STAR: UR
+    char rpt1[9];     ///< D-STAR: RPT1
+    char rpt2[9];     ///< D-STAR: RPT2
+    char text[54];    ///< D-STAR message, M17 meta text
+    uint8_t receiver; ///< The receiver that heard it, as state.selected
+                      ///< numbers them; 0 on a radio with one
 };
 
 /**
@@ -246,10 +248,12 @@ struct peerCall {
  *
  * @param status: the rtx status.
  * @param active: the call is being received (the squelch is open).
+ * @param receiver: the receiver the rtx runs on, as state.selected numbers
+ * them; 0 on a radio with one.
  * @param call: the call published last, updated.
  */
 void peer_callFromStatus(const rtxStatus_t *status, bool active,
-                         struct peerCall *call);
+                         uint8_t receiver, struct peerCall *call);
 
 /**
  * UI: put the last call the radio heard in the fields of the rtx status its

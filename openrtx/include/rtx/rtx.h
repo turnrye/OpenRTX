@@ -109,6 +109,8 @@ typedef struct {
     char destination_address[10]; /**< M17 call routing address   */
     bool invertRxPhase;           /**< M17 RX phase inversion     */
     bool lsfOk;                   /**  M17 LSF is valid           */
+    uint8_t rxReceiver;           /**  Receiver of the call heard, as
+                                   *   state.selected numbers them */
     char M17_dst[10];             /**  M17 LSF destination        */
     char M17_src[10];             /**  M17 LSF source             */
     char M17_link[10];            /**  M17 LSF traffic originator */

@@ -674,6 +674,37 @@ TEST_CASE("Peer values cross both ways", "[peer]")
     REQUIRE(got.year == 26);
 }
 
+TEST_CASE("Peer call crosses with the receiver that heard it", "[peer]")
+{
+    Rig r;
+    r.run(500);
+
+    struct peerCall c;
+    std::memset(&c, 0, sizeof(c));
+    c.mode = OPMODE_P25;
+    c.flags = PEER_CALL_ACTIVE | PEER_CALL_GROUP;
+    c.seq = 3;
+    c.srcId = 1234567;
+    c.dstId = 10100;
+    c.access = 0x293;
+    c.receiver = 1;
+    r.radio->setCall(c);
+    r.run(300);
+
+    struct peerCall got;
+    REQUIRE(r.u1->call(got));
+    REQUIRE(got.mode == OPMODE_P25);
+    REQUIRE(got.srcId == 1234567);
+    REQUIRE(got.access == 0x293);
+    REQUIRE(got.receiver == 1);
+
+    rtxStatus_t st;
+    std::memset(&st, 0, sizeof(st));
+    peer_callToStatus(&got, &st);
+    REQUIRE(st.rxReceiver == 1);
+    REQUIRE(st.P25_SrcId == 1234567);
+}
+
 TEST_CASE("Peer key events go to the front UI only", "[peer]")
 {
     Rig r;

@@ -225,9 +225,11 @@ static void poll(long long now)
         peer_setValue(PEER_VOLUME, state.volume);
         peer_setValue(PEER_MODES, static_cast<int32_t>(rtx_modes()));
 
-        // The last call heard, as the operating mode keeps it
+        // The last call heard, as the operating mode keeps it, on the
+        // receiver the rtx drives
         static struct peerCall call;
-        peer_callFromStatus(st, rtx_rxSquelchOpen(), &call);
+        const uint8_t rx = (Radio::instance().activeBand() == Band::B) ? 1 : 0;
+        peer_callFromStatus(st, rtx_rxSquelchOpen(), rx, &call);
         peer_setCall(&call);
 
         Radio &radio = Radio::instance();

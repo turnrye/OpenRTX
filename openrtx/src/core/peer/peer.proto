@@ -196,6 +196,7 @@ message CallInfo {
     optional string rpt1      = 13; // D-STAR: RPT1
     optional string rpt2      = 14; // D-STAR: RPT2
     optional string text      = 15; // D-STAR message, M17 meta text
+    optional uint32 receiver  = 16; // Receiver that heard it, 0 or 1
 }
 
 message Values {
