@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# codeplug: dst.rtxc
+
+# The destination picker on the ID-5100 head's screen. dst.rtxc holds two
+# M17 contacts, two DMR talkgroups and a DMR private contact. Pin a strong
+# signal so the saturated S-meter is deterministic (see tuner_tune).
+rssi 0
+wait_stable 5000 3
+# MONI+5 switches the selected tuner from FM to M17; # opens the picker: an
+# empty field over the broadcast and service addresses, then the contacts.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync m17_open.bmp
+# DOWN selects the rows below the field.
+key DOWN DOWN
+wait_stable
+screenshot_sync m17_scrolled.bmp
+# Typing drops the selection and keeps what starts with the text: 9 types
+# W, which only W1AW starts with.
+key 9
+wait_stable
+screenshot_sync m17_typed.bmp
+# DOWN selects it, ENTER takes it: the card shows @W1AW.
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync m17_picked.bmp
+# MONI+5 switches to DMR: the talkgroup set, the default one, the all call,
+# then the talkgroup contacts.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync dmr_open.bmp
+# # switches to a private call: the private contacts.
+key HASH
+wait_stable
+screenshot_sync dmr_private.bmp
+# The contact picked is called privately: the card shows its ID.
+key DOWN
+wait_stable
+key ENTER
+wait_stable
+screenshot_sync dmr_picked.bmp
+# MONI+5 switches to P25: the talkgroup set and the all call. ESC leaves it
+# unchanged.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync p25_open.bmp
+key ESC
+wait_stable
+# MONI+5 switches to D-STAR: UR, CQCQCQ and the gateway's commands.
+keycombo MONI 5
+wait_stable
+key HASH
+wait_stable
+screenshot_sync dstar_open.bmp
+key ESC
+wait_stable
+screenshot_sync dstar_cancelled.bmp
+quit
