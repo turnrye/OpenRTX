@@ -22,6 +22,34 @@ extern "C" {
  */
 void radioId5100_select(uint8_t band);
 
+/** M17's outer deviation, Hz. */
+#define RADIO_ID5100_M17_OUTER_HZ 2400u
+
+/**
+ * The DSP's M17 TX level that gives M17's outer deviation at a frequency:
+ * from the DV deviation calibration in the EEPROM (store_dvCalRead(): the
+ * outer deviation at level 16384 and reg 6 = 255, per band), or the bench's
+ * UHF value of 2026-12-18 (1971 Hz) without one, and the reg 6 a key-up
+ * writes there (Radio::dvRegs()). At most 21000, where M17's symbol peaks
+ * (1.46 times the level) stay under the DAC's 32767.
+ *
+ * @param hz: TX frequency.
+ * @return the level, 16384 without a DV calibration in the cal block.
+ */
+uint16_t radioId5100_m17Level(uint32_t hz);
+
+/**
+ * Store a measured outer deviation for the band of the last DV key-up,
+ * scaled to level 16384 and reg 6 = 255 with the level and reg 6 it used.
+ *
+ * @param measuredHz: the outer deviation measured.
+ * @param level: the DSP's TX level then.
+ * @param stored: set to the value stored.
+ * @return 0, -EINVAL without a DV key-up, or the store's error.
+ */
+int radioId5100_m17DevCal(uint16_t measuredHz, uint16_t level,
+                          uint16_t *stored);
+
 #ifdef __cplusplus
 }
 #endif

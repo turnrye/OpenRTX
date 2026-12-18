@@ -237,6 +237,7 @@ static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
 static uint8_t m17Band;              /* the band the DSP was set to */
 static volatile uint8_t m17Pol;      /* PARAM_M17_POL wanted */
 static volatile uint16_t m17Level = M17_LEVEL_MAIN; /* PARAM_M17_LEVEL */
+static volatile bool m17LevelSet; /* set by hand: key-ups leave it alone */
 static uint8_t m17TxSeq, m17RxSeq;
 static bool m17RxSeqValid;
 static long long m17TxEndAt; /* when the symbols sent are all on air, ms */
@@ -1425,9 +1426,29 @@ int dspHost_setM17Level(uint16_t level)
 
     int ret = 0;
     pthread_mutex_lock(&m17Mutex);
-    m17Level = (level > 32767u) ? 32767u : level;
-    if (m17On)
-        ret = setParam(PARAM_M17_LEVEL, m17Level);
+    m17LevelSet = (level != 0);
+    if (level != 0) {
+        m17Level = (level > 32767u) ? 32767u : level;
+        if (m17On)
+            ret = setParam(PARAM_M17_LEVEL, m17Level);
+    }
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+int dspHost_keyM17Level(uint16_t level)
+{
+    if (!m17modem_available())
+        return -ENODEV;
+
+    int ret = 0;
+    pthread_mutex_lock(&m17Mutex);
+    if (!m17LevelSet && (level != 0) && (level != m17Level)) {
+        m17Level = (level > 32767u) ? 32767u : level;
+        if (m17On)
+            ret = setParam(PARAM_M17_LEVEL, m17Level);
+    }
     pthread_mutex_unlock(&m17Mutex);
 
     return ret;
@@ -1928,6 +1949,7 @@ void dspHost_diag(struct dspDiag *out)
     out->m17WantBand = m17WantBand;
     out->m17Pol = m17Pol;
     out->m17Level = m17Level;
+    out->m17LevelSet = m17LevelSet;
     out->naks = naks;
     out->nakOp = nakOp;
     out->nakReason = nakReason;

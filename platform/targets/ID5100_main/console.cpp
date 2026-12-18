@@ -98,6 +98,7 @@ extern "C" {
 }
 #include "Id5100Radio.hpp"
 #include "Id5100Sub.hpp"
+#include "radio_ID5100.h"
 #include "audio_ID5100.h"
 #include "util/util.h"
 #include "Id5100Bus.hpp"
@@ -1059,8 +1060,45 @@ static void dspM17Level(const char *args)
 
     struct dspDiag d;
     dspHost_diag(&d);
-    char out[48];
+    char out[96];
     std::snprintf(out, sizeof(out), "m17 level=%u %d\r\n", d.m17Level, ret);
+    puts5(out);
+    const uint32_t hz = rtx_getStatus()->txFrequency;
+    std::snprintf(out, sizeof(out),
+                  "m17 level %s, at %lu Hz a key-up wants %u\r\n",
+                  d.m17LevelSet ? "set by hand (0: back to the key-ups)" :
+                                  "from the key-ups",
+                  static_cast<unsigned long>(hz), radioId5100_m17Level(hz));
+    puts5(out);
+}
+
+/**
+ * dsp m17 devcal <hz>: the outer deviation measured on the last DV key-up
+ * (dsp m17 txtest, m17_tx_check.py): stored for its band in the EEPROM,
+ * scaled to level 16384 and reg 6 = 255, for the key-ups' levels
+ * (radioId5100_m17Level()).
+ */
+static void dspM17DevCal(const char *args)
+{
+    const unsigned long measured = std::strtoul(args, nullptr, 0);
+    struct dspDiag d;
+    dspHost_diag(&d);
+    char out[96];
+    if ((measured == 0) || (measured > 10000)) {
+        puts5("?\r\n");
+        return;
+    }
+
+    uint16_t stored = 0;
+    const int ret = radioId5100_m17DevCal(static_cast<uint16_t>(measured),
+                                          d.m17Level, &stored);
+    const uint32_t hz = Radio::instance().lastTx().hz;
+    std::snprintf(
+        out, sizeof(out),
+        "m17 devcal %s %lu Hz at level %u reg6 %u: %u Hz at 16384/255, "
+        "now level %u %d\r\n",
+        (hz >= 300000000) ? "uhf" : "vhf", measured, d.m17Level,
+        Radio::instance().lastTx().reg6, stored, radioId5100_m17Level(hz), ret);
     puts5(out);
 }
 
@@ -1110,6 +1148,8 @@ static void dspM17TxTest(const char *args)
 
     const bool wasOn = (rtx_getStatus()->opMode == OPMODE_M17);
     int err = m17modem_start();
+    if (err == 0)
+        dspHost_keyM17Level(radioId5100_m17Level(hz));
     id5100::Radio &radio = id5100::Radio::instance();
     if ((err == 0) && !radio.transmit(hz, true))
         err = -EIO;
@@ -1478,6 +1518,11 @@ static void dspM17Cmd(const char *args)
 
     if (std::strncmp(args, "level", 5) == 0) {
         dspM17Level(args[5] == ' ' ? args + 6 : args + 5);
+        return;
+    }
+
+    if (std::strncmp(args, "devcal", 6) == 0) {
+        dspM17DevCal(args[6] == ' ' ? args + 7 : args + 6);
         return;
     }
 

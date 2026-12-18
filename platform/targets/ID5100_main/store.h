@@ -30,6 +30,7 @@ extern "C" {
  * |-----------------|-------------------------------------------------|
  * | 0x00000/0x00100 | header, two slots                               |
  * | 0x000FF         | power state: 0 after a power-off by the key     |
+ * | 0x001F0-0x001F7 | DV deviation record (store_dvCalRead())         |
  * | 0x00200-0x003FF | the head's settings area, 512 B                 |
  * | 0x00400-0x283FF | 1024 channels, 160-byte slots (158 used)        |
  * | 0x28400-0x2ABFF | 256 contacts, 40-byte slots (39 used)           |
@@ -136,6 +137,25 @@ void store_setPowerOn(bool on);
  * @return 0 on success, negative errno code on failure.
  */
 int store_format();
+
+/**
+ * The M17 DV deviation calibration: the outer deviation, Hz, measured at the
+ * DSP's TX level 16384 with SC-1445 reg 6 = 255, VHF then UHF ("DV", two
+ * u16, CRC-16/CCITT-FALSE; in the second header page, after its slot).
+ *
+ * @param hz: filled with the two values.
+ * @return 0, -ENODATA if there is none (or no OpenRTX store), or a read
+ * error.
+ */
+int store_dvCalRead(uint16_t hz[2]);
+
+/**
+ * Store the M17 DV deviation calibration (store_dvCalRead()).
+ *
+ * @param hz: VHF and UHF.
+ * @return 0, -EPERM without an OpenRTX store, or a write error.
+ */
+int store_dvCalWrite(const uint16_t hz[2]);
 
 /**
  * Read the head's settings area.
