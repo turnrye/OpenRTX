@@ -89,6 +89,49 @@ struct vocoder_ops {
      * frame of an earlier stream. NULL for a codec without that memory.
      */
     void (*reset)(void);
+
+    /**
+     * The hooks below are for a codec that plays and records by itself, as
+     * a coprocessor wired to the speaker and the microphone does: while
+     * routeStart() holds, the codec thread opens no audio stream and runs
+     * neither encode() nor decode(), it hands the codec the frames to play,
+     * or takes the frames it recorded. NULL for a codec on samples only;
+     * either routeStart() and routeStop() or none.
+     */
+
+    /**
+     * Route a direction to the codec's own audio, the path being open.
+     *
+     * @param path: the audio path the codec thread was started on.
+     * @param encode: true to record from the microphone, false to play.
+     * @return 0 when routed; -ENOTSUP when the codec cannot route now (the
+     * thread then runs encode() or decode() on the path's stream); another
+     * negative error code ends the thread.
+     */
+    int (*routeStart)(pathId path, bool encode);
+
+    /**
+     * Play a frame, routed for playing; the codec paces the speaker.
+     *
+     * @param frame: frameBytes bytes of coded speech.
+     * @param gainPercent: as vocoder_pushFrame() takes it, at the codec's
+     * discretion.
+     * @return 0 on success, a negative error code otherwise.
+     */
+    int (*routePlay)(const uint8_t *frame, uint8_t gainPercent);
+
+    /**
+     * Take the next frame recorded, routed for recording, without waiting.
+     *
+     * @param frame: frameBytes bytes of coded speech.
+     * @return 0 on success, -EAGAIN if none is ready yet.
+     */
+    int (*routeRecord)(uint8_t *frame);
+
+    /**
+     * End a route routeStart() set up.
+     */
+    void (*routeStop)(void);
 };
 
 /**

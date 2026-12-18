@@ -696,3 +696,173 @@ TEST_CASE("A codec the target does not name has no provider, and runs mute",
     REQUIRE(vocoder_popFrame(out, false) == -EPERM);
     vocoder_terminate();
 }
+
+/**
+ * A codec that plays and records by itself: it counts what the codec thread
+ * hands it, and records the frames it is given to record.
+ */
+static struct {
+    std::vector<std::array<uint8_t, 9>> played;
+    std::vector<std::array<uint8_t, 9>> toRecord;
+    int startRet = 0;
+    int starts = 0;
+    int stops = 0;
+    bool lastEncode = false;
+    int sampleCalls = 0;
+} routed;
+
+static int routedInit(void)
+{
+    return 0;
+}
+
+static void routedTerminate(void)
+{
+}
+
+static int routedEncode(const int16_t *pcm, uint8_t *frame)
+{
+    (void)pcm;
+    (void)frame;
+    routed.sampleCalls++;
+    return 0;
+}
+
+static int routedDecode(const uint8_t *frame, int16_t *pcm)
+{
+    (void)frame;
+    (void)pcm;
+    routed.sampleCalls++;
+    return 0;
+}
+
+static int routedStart(pathId path, bool encode)
+{
+    (void)path;
+    routed.starts++;
+    routed.lastEncode = encode;
+    return routed.startRet;
+}
+
+static int routedPlay(const uint8_t *frame, uint8_t gainPercent)
+{
+    (void)gainPercent;
+    std::array<uint8_t, 9> f;
+    std::copy(frame, frame + 9, f.begin());
+    routed.played.push_back(f);
+    return 0;
+}
+
+static int routedRecord(uint8_t *frame)
+{
+    if (routed.toRecord.empty())
+        return -EAGAIN;
+    std::copy(routed.toRecord.front().begin(), routed.toRecord.front().end(),
+              frame);
+    routed.toRecord.erase(routed.toRecord.begin());
+    return 0;
+}
+
+static void routedStop(void)
+{
+    routed.stops++;
+}
+
+static struct vocoder_ops makeRoutedOps()
+{
+    struct vocoder_ops ops = {};
+    ops.name = "routed";
+    ops.init = routedInit;
+    ops.terminate = routedTerminate;
+    ops.encode = routedEncode;
+    ops.decode = routedDecode;
+    ops.frameBytes = 9;
+    ops.pcmSamples = VOCODER_FRAME_SAMPLES;
+    ops.routeStart = routedStart;
+    ops.routePlay = routedPlay;
+    ops.routeRecord = routedRecord;
+    ops.routeStop = routedStop;
+    return ops;
+}
+
+static const struct vocoder_ops routedOps = makeRoutedOps();
+
+template <typename F>
+static bool within2s(F done)
+{
+    for (int i = 0; i < 2000; i++) {
+        if (done())
+            return true;
+        usleep(1000);
+    }
+    return false;
+}
+
+TEST_CASE("A codec that plays and records by itself gets the frames",
+          "[vocoder]")
+{
+    routed = {};
+    REQUIRE(vocoder_init(&routedOps) == 0);
+
+    // Playing: the frames in their order, no stream, no decode()
+    pathId spk = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+    REQUIRE(spk > 0);
+    REQUIRE(vocoder_startDecode(spk) == 0);
+    for (uint8_t k = 0; k < 3; k++) {
+        const uint8_t frame[VOCODER_MAX_FRAME_BYTES] = { k, 1, 2, 3, 4,
+                                                         5, 6, 7, k };
+        REQUIRE(vocoder_pushFrame(frame, true, 100) == 0);
+    }
+    REQUIRE(within2s([] { return routed.played.size() == 3; }));
+    REQUIRE(routed.starts == 1);
+    REQUIRE(routed.lastEncode == false);
+    for (uint8_t k = 0; k < 3; k++) {
+        REQUIRE(routed.played[k][0] == k);
+        REQUIRE(routed.played[k][8] == k);
+    }
+    vocoder_stop(spk);
+    REQUIRE(routed.stops == 1);
+    REQUIRE(vocoder_running() == false);
+    audioPath_release(spk);
+
+    // Recording: the codec's frames come out of the queue
+    routed.toRecord = { { 9, 8, 7, 6, 5, 4, 3, 2, 1 },
+                        { 1, 2, 3, 4, 5, 6, 7, 8, 9 } };
+    pathId mic = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
+    REQUIRE(mic > 0);
+    REQUIRE(vocoder_startEncode(mic) == 0);
+    uint8_t out[VOCODER_MAX_FRAME_BYTES];
+    REQUIRE(vocoder_popFrame(out, true) == 0);
+    REQUIRE(out[0] == 9);
+    REQUIRE(vocoder_popFrame(out, true) == 0);
+    REQUIRE(out[0] == 1);
+    REQUIRE(routed.lastEncode == true);
+    vocoder_stop(mic);
+    REQUIRE(routed.stops == 2);
+    audioPath_release(mic);
+
+    // Closing the path ends the route too
+    spk = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+    REQUIRE(vocoder_startDecode(spk) == 0);
+    audioPath_release(spk);
+    REQUIRE(within2s([] { return routed.stops == 3; }));
+
+    REQUIRE(routed.sampleCalls == 0);
+    vocoder_terminate();
+}
+
+TEST_CASE("A codec whose route fails ends the codec thread", "[vocoder]")
+{
+    routed = {};
+    REQUIRE(vocoder_init(&routedOps) == 0);
+
+    // Another error ends the thread: nothing runs, nothing is stopped
+    routed.startRet = -EIO;
+    pathId spk = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+    REQUIRE(vocoder_startDecode(spk) == 0);
+    REQUIRE(within2s([] { return vocoder_running() == false; }));
+    REQUIRE(routed.starts == 1);
+    REQUIRE(routed.stops == 0);
+    audioPath_release(spk);
+    vocoder_terminate();
+}

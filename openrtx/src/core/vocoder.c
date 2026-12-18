@@ -8,6 +8,7 @@
 #include "core/audio_stream.h"
 #include "core/threads.h"
 #include "core/mic_frame.h"
+#include "interfaces/delays.h"
 #include "hwconfig.h"
 #include <pthread.h>
 #include <stdlib.h>
@@ -43,6 +44,53 @@ static size_t writePos;
 static size_t numElements;
 static struct vocoderStats stats;
 static struct queuedFrame queue[VOCODER_QUEUE_DEPTH];
+
+/**
+ * Take the oldest frame of the queue.
+ *
+ * @return true if there was one.
+ */
+static bool takeFrame(struct queuedFrame *frame)
+{
+    bool got = false;
+
+    pthread_mutex_lock(&data_mutex);
+    if (numElements != 0) {
+        *frame = queue[readPos];
+        readPos = (readPos + 1) % VOCODER_QUEUE_DEPTH;
+        if (numElements >= VOCODER_QUEUE_DEPTH)
+            pthread_cond_signal(&wakeup_cond);
+
+        numElements -= 1;
+        got = true;
+    }
+    pthread_mutex_unlock(&data_mutex);
+
+    return got;
+}
+
+/**
+ * Queue an encoded frame; if the queue is full, the oldest is dropped.
+ */
+static void putFrame(const struct queuedFrame *frame)
+{
+    pthread_mutex_lock(&data_mutex);
+    if (numElements >= VOCODER_QUEUE_DEPTH) {
+        readPos = (readPos + 1) % VOCODER_QUEUE_DEPTH;
+        stats.overruns += 1;
+    }
+
+    queue[writePos] = *frame;
+    writePos = (writePos + 1) % VOCODER_QUEUE_DEPTH;
+
+    if (numElements == 0)
+        pthread_cond_signal(&wakeup_cond);
+
+    if (numElements < VOCODER_QUEUE_DEPTH)
+        numElements += 1;
+
+    pthread_mutex_unlock(&data_mutex);
+}
 
 static void *encodeFunc(void *arg)
 {
@@ -87,25 +135,7 @@ static void *encodeFunc(void *arg)
         codec->encode(audio.data, frame.bytes);
         frame.gainPercent = 100;
         stats.encoded += 1;
-
-        pthread_mutex_lock(&data_mutex);
-
-        // If the queue is full discard the oldest frame
-        if (numElements >= VOCODER_QUEUE_DEPTH) {
-            readPos = (readPos + 1) % VOCODER_QUEUE_DEPTH;
-            stats.overruns += 1;
-        }
-
-        queue[writePos] = frame;
-        writePos = (writePos + 1) % VOCODER_QUEUE_DEPTH;
-
-        if (numElements == 0)
-            pthread_cond_signal(&wakeup_cond);
-
-        if (numElements < VOCODER_QUEUE_DEPTH)
-            numElements += 1;
-
-        pthread_mutex_unlock(&data_mutex);
+        putFrame(&frame);
     }
 
     audioStream_terminate(iStream);
@@ -165,21 +195,7 @@ static void *decodeFunc(void *arg)
         }
 
         struct queuedFrame frame;
-        bool newData = false;
-
-        pthread_mutex_lock(&data_mutex);
-
-        if (numElements != 0) {
-            frame = queue[readPos];
-            readPos = (readPos + 1) % VOCODER_QUEUE_DEPTH;
-            if (numElements >= VOCODER_QUEUE_DEPTH)
-                pthread_cond_signal(&wakeup_cond);
-
-            numElements -= 1;
-            newData = true;
-        }
-
-        pthread_mutex_unlock(&data_mutex);
+        const bool newData = takeFrame(&frame);
 
         stream_sample_t *outBuf = outputStream_getIdleBuffer(oStream);
         if (outBuf == NULL) {
@@ -210,6 +226,75 @@ static void *decodeFunc(void *arg)
 
     isRunning = false;
     return NULL;
+}
+
+/*
+ * A codec that plays and records by itself (vocoder_ops.routeStart()):
+ * frames pass between the queue and the codec, polled at a few times the
+ * frame rate, while the path stays open.
+ */
+#define ROUTE_POLL_MS 5u
+
+static void *routeFunc(void *arg, const bool encode)
+{
+    pathId path = *((pathId *)arg);
+
+    const int ret = codec->routeStart(path, encode);
+    if (ret == -ENOTSUP)
+        return encode ? encodeFunc(arg) : decodeFunc(arg);
+
+    if (ret < 0) {
+        pthread_detach(pthread_self());
+        isRunning = false;
+        return NULL;
+    }
+
+    if (encode == false)
+        stats.starts += 1;
+
+    while (reqStop == false) {
+        if (audioPath_getStatus(path) != PATH_OPEN) {
+            if (encode == false)
+                stats.exitPath += 1;
+            break;
+        }
+
+        struct queuedFrame frame;
+        bool busy = false;
+        if (encode) {
+            if (codec->routeRecord(frame.bytes) == 0) {
+                frame.gainPercent = 100;
+                stats.encoded += 1;
+                putFrame(&frame);
+                busy = true;
+            }
+        } else if (takeFrame(&frame)) {
+            stats.played += 1;
+            codec->routePlay(frame.bytes, frame.gainPercent);
+            busy = true;
+        }
+
+        if (busy == false)
+            sleepFor(0u, ROUTE_POLL_MS);
+    }
+
+    codec->routeStop();
+
+    if (reqStop == false)
+        pthread_detach(pthread_self());
+
+    isRunning = false;
+    return NULL;
+}
+
+static void *routeEncodeFunc(void *arg)
+{
+    return routeFunc(arg, true);
+}
+
+static void *routeDecodeFunc(void *arg)
+{
+    return routeFunc(arg, false);
 }
 
 static void stopThread(void)
@@ -255,7 +340,8 @@ static int startThread(const pathId path, void *(*func)(void *))
     }
 
     // A new stream to decode, the thread stopped
-    if ((func == decodeFunc) && (codec->reset != NULL))
+    if (((func == decodeFunc) || (func == routeDecodeFunc))
+        && (codec->reset != NULL))
         codec->reset();
 
     isRunning = true;
@@ -350,7 +436,8 @@ int vocoder_startEncode(const pathId path)
     if ((codec == NULL) || (codec->encode == NULL))
         return -ENOTSUP;
 
-    return startThread(path, encodeFunc);
+    return startThread(path, (codec->routeStart != NULL) ? routeEncodeFunc :
+                                                           encodeFunc);
 }
 
 int vocoder_startDecode(const pathId path)
@@ -358,7 +445,8 @@ int vocoder_startDecode(const pathId path)
     if (codec == NULL)
         return -ENOTSUP;
 
-    return startThread(path, decodeFunc);
+    return startThread(path, (codec->routeStart != NULL) ? routeDecodeFunc :
+                                                           decodeFunc);
 }
 
 void vocoder_stop(const pathId path)
