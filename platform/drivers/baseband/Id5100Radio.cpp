@@ -762,8 +762,8 @@ bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));
             dtmf_setLevel(cal.dtmfLevel(hz, narrow));
             subTxKey(true);
-            r2a20169Write(11, 0xFF);
-            paOn = true;
+            r2a20169Write(11, keyPaOff ? 0x00 : 0xFF);
+            paOn = !keyPaOff;
             apcStep = 0;
             apcOut = -1;
             apcOn = true;

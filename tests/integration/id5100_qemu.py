@@ -1536,6 +1536,13 @@ def digital_checks(console, gdb):
             note(f"main pa gate: {r}")
             check("pa gate answers in digital TX builds",
                   r.startswith("pa gate") or r == "?")
+            # DMR's DSP-timed bursts: the timing set, no DSP to report
+            r = console.cmd("dmr tx offset -48 hold 40", 2.0)
+            note(f"main dmr tx: {r}")
+            check("dmr tx takes the offset and hold (digital TX builds)",
+                  ("offset -48 hold 40 reports 0" in r and "pa armed 0" in r)
+                  or r == "?")
+            console.cmd("dmr tx offset -50 hold 10", 2.0)
 
     # dmr dump: nothing kept before on; no DMR call heard here (no DSP), so
     # an empty dump; on and off; bad arguments refused

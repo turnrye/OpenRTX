@@ -41,6 +41,10 @@
 #include "dsp_proto.h"
 #include "dsp_update.h"
 #include "dsp_vocoder.h"
+#ifdef CONFIG_RADIO_PA_KEYING
+#include "pa_keyer.h"
+#include "radio_ID5100.h"
+#endif
 #ifdef CONFIG_ID5100_DIGIMODES
 #include "dsp_fsk.h"
 #endif
@@ -278,6 +282,16 @@ static struct dspPhyRx phyRx;
 static volatile bool phyOn;        /* the DSP was put in a PHY mode */
 static volatile uint8_t phyWanted; /* MODE_* started, 0 none: restored */
 static uint8_t phyBand;            /* the band the DSP was set to */
+/* DMR's bursts timed by the DSP (protocol 0.9, PHT_SLOT): the sink's slot
+ * mode, the schedule's parameters, the last OP_PHY_TX_BURST */
+#define DMR_TX_PROTO_MINOR 9u
+/* An OP_PHY_TX_BURST's time on the link, us: 16 bytes at 768 kbit/s */
+#define TXB_LINK_US 200u
+static volatile bool phySlotMode;
+static int16_t dmrTxOffset = -50;
+static uint16_t dmrTxHold = 10;
+static volatile uint32_t txbCount;
+static volatile uint8_t txbLast[TXB_LEN_ALL];
 static volatile bool phyRefused;   /* the DSP NAKed the mode */
 static uint8_t phyTxSeq;
 static long long phyTxEndAt; /* when the symbols sent are all on air, ms */
@@ -584,6 +598,27 @@ static void rxParse(uint8_t b)
         phyTraceIn(&rxBuf[1], (size_t)(rxLen - 2));
         if (phyOn)
             dspPhy_rxPush(&phyRx, &rxBuf[1], (size_t)(rxLen - 2));
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_PHY_TX_BURST)
+               && (rxLen - 2 >= TXB_LEN_ALL)) {
+        /* Where a DMR burst goes out: key the PA around it, now that the
+         * message is in (its time on the link taken off) */
+        const uint32_t in = (uint32_t)(rxBuf[1 + TXB_IN]
+                                       | (rxBuf[2 + TXB_IN] << 8));
+        const uint32_t len = (uint32_t)(rxBuf[1 + TXB_LEN]
+                                        | (rxBuf[2 + TXB_LEN] << 8));
+        uint32_t inUs = (in * 125u) / 6u; /* 48 kHz frames */
+        inUs = (inUs > TXB_LINK_US) ? inUs - TXB_LINK_US : 0;
+#ifdef CONFIG_RADIO_PA_KEYING
+        if (phySlotMode)
+            paKeyer_burst(inUs, (len * 125u) / 6u);
+#else
+        (void)inUs;
+        (void)len;
+#endif
+        for (unsigned i = 0; i < TXB_LEN_ALL; i++)
+            txbLast[i] = rxBuf[1 + i];
+        txbCount++;
         rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_STATUS)) {
         /* A later protocol's longer status: the fields we know lead it
@@ -2138,12 +2173,14 @@ static int phySinkStart(void *priv, struct symbolFormat *format)
     return 0;
 }
 
-static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
-                        uint32_t waitMs)
+/* What a sink write sends: symbols, carrier, or a DMR burst at its slot */
+enum phyTxKind { PHY_TX_SYMBOLS, PHY_TX_CARRIER, PHY_TX_SLOT };
+
+static int phySinkSend(enum phyTxKind kind, const uint8_t *bits, size_t count,
+                       uint32_t waitMs)
 {
     uint8_t f[DSPPHY_TX_FRAME_MAX];
 
-    (void)priv;
     if (!phyOn)
         return -ENODEV;
 
@@ -2151,10 +2188,13 @@ static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
     if (phyTxNaks != phyTxNakMark)
         return -EPERM;
 
-    const size_t n = (bits != NULL) ?
-                         dspPhy_buildTx(f, phyTxMode, phyTxSeq, bits, count,
-                                        phyTxLevels) :
-                         dspPhy_buildCarrier(f, phyTxMode, phyTxSeq, count);
+    size_t n = 0;
+    if (kind == PHY_TX_SYMBOLS)
+        n = dspPhy_buildTx(f, phyTxMode, phyTxSeq, bits, count, phyTxLevels);
+    else if (kind == PHY_TX_CARRIER)
+        n = dspPhy_buildCarrier(f, phyTxMode, phyTxSeq, count);
+    else
+        n = dspPhy_buildSlot(f, phyTxMode, phyTxSeq, bits, count);
     if (n == 0)
         return -EINVAL;
 
@@ -2166,20 +2206,81 @@ static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
         sleepFor(0, 1);
     }
 
-    /* The DSP shapes symbols as they come, at the symbol rate */
+    /* The DSP shapes symbols as they come, at the symbol rate; a DMR burst
+     * takes its 60 ms frame */
     const long long now = getTick();
     if (phyTxEndAt < now)
         phyTxEndAt = now;
-    phyTxEndAt += (long long)((count * 1000u) / M17_SYMBOL_RATE);
+    phyTxEndAt += (kind == PHY_TX_SLOT) ?
+                      60 :
+                      (long long)((count * 1000u) / M17_SYMBOL_RATE);
     phyTxSeq++;
     phyTxFrames++;
     return 0;
 }
 
+static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
+                        uint32_t waitMs)
+{
+    (void)priv;
+    return phySinkSend(PHY_TX_SYMBOLS, bits, count, waitMs);
+}
+
 /* Carrier: an OP_PHY_TX of PHT_CARRIER, as write() sends symbols */
 static int phySinkCarrier(void *priv, size_t count, uint32_t waitMs)
 {
-    return phySinkWrite(priv, NULL, count, waitMs);
+    (void)priv;
+    return phySinkSend(PHY_TX_CARRIER, NULL, count, waitMs);
+}
+
+/*
+ * DMR's bursts timed by the DSP (protocol 0.9): its schedule on our own
+ * timing or on the band's received timeslot, and the PA keyed around each
+ * burst at the times it gives (pa_keyer.h). The TX builds with PA keying
+ * only.
+ */
+static int phySinkSlotTiming(void *priv, uint8_t timeslot)
+{
+    (void)priv;
+#ifdef CONFIG_RADIO_PA_KEYING
+    if (!phyOn || (phyTxMode != MODE_DMR)
+        || (protoMinor() < DMR_TX_PROTO_MINOR) || (timeslot > 2))
+        return -ENOTSUP;
+
+    const uint16_t slot = (timeslot == 0) ?
+                              0 :
+                              (uint16_t)(0x10u | (phyBand << 1)
+                                         | (timeslot - 1u));
+    pthread_mutex_lock(&m17Mutex);
+    int ret = setParam(PARAM_DMR_TX_SLOT, slot);
+    if (ret == 0)
+        ret = setParam(PARAM_DMR_TX_OFFSET, (uint16_t)dmrTxOffset);
+    if (ret == 0)
+        ret = setParam(PARAM_DMR_TX_HOLD, dmrTxHold);
+    pthread_mutex_unlock(&m17Mutex);
+    if (ret != 0)
+        return -EIO;
+
+    uint8_t steps = 4;
+    uint16_t us = 600;
+    radioId5100_paRamp(&steps, &us);
+    if (!paKeyer_arm(steps, us))
+        return -ENOMEM;
+    phySlotMode = true;
+    return 0;
+#else
+    (void)timeslot;
+    return -ENOTSUP;
+#endif
+}
+
+static int phySinkBurst(void *priv, const uint8_t *bits, size_t count,
+                        uint32_t waitMs)
+{
+    (void)priv;
+    if (!phySlotMode)
+        return -EINVAL;
+    return phySinkSend(PHY_TX_SLOT, bits, count, waitMs);
 }
 
 static void phySinkDrain(void *priv)
@@ -2196,6 +2297,20 @@ static void phySinkStop(void *priv)
     static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
 
     (void)priv;
+#ifdef CONFIG_RADIO_PA_KEYING
+    if (phySlotMode) {
+        /* The last burst's ramp down, at most 100 ms on */
+        struct paKeyerStats st;
+        for (int i = 0; i < 20; i++) {
+            paKeyer_stats(&st);
+            if (st.pending == 0)
+                break;
+            sleepFor(0, 5);
+        }
+        paKeyer_disarm();
+    }
+#endif
+    phySlotMode = false;
     /* Entered for the transmission alone: idle again, as the receiver's
      * stop had left it, unless the receiver wants the mode back already */
     pthread_mutex_lock(&m17Mutex);
@@ -2214,6 +2329,8 @@ static const struct symbol_sink_ops phySink = {
     .drain = phySinkDrain,
     .stop = phySinkStop,
     .carrier = phySinkCarrier,
+    .slotTiming = phySinkSlotTiming,
+    .burst = phySinkBurst,
 };
 
 const struct symbolModem *symbolModem_get(void)
@@ -2494,4 +2611,32 @@ int dspHost_updateCf(void *ctx, const uint8_t *frame, size_t len)
     }
 
     return -ETIMEDOUT;
+}
+
+void dspHost_dmrTxDiag(struct dspDmrTxDiag *out)
+{
+    uint8_t b[TXB_LEN_ALL];
+
+    __asm volatile("clrpsw i" ::: "memory");
+    for (unsigned i = 0; i < TXB_LEN_ALL; i++)
+        b[i] = txbLast[i];
+    out->reports = txbCount;
+    __asm volatile("setpsw i" ::: "memory");
+
+    out->slotMode = phySlotMode ? 1u : 0u;
+    out->offset = dmrTxOffset;
+    out->hold = dmrTxHold;
+    out->flags = b[TXB_FLAGS];
+    out->in = (uint16_t)(b[TXB_IN] | (b[TXB_IN + 1] << 8));
+    out->len = (uint16_t)(b[TXB_LEN] | (b[TXB_LEN + 1] << 8));
+    out->placed = (uint16_t)(b[TXB_PLACED] | (b[TXB_PLACED + 1] << 8));
+    out->late = (uint16_t)(b[TXB_LATE_N] | (b[TXB_LATE_N + 1] << 8));
+    out->drift = (uint16_t)(b[TXB_DRIFT] | (b[TXB_DRIFT + 1] << 8));
+    out->ageMs = (uint16_t)(b[TXB_AGE] | (b[TXB_AGE + 1] << 8));
+}
+
+void dspHost_setDmrTxTiming(int16_t offset, uint16_t hold)
+{
+    dmrTxOffset = offset;
+    dmrTxHold = (hold > 600u) ? 600u : hold;
 }

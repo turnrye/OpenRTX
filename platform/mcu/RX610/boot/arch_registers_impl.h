@@ -50,6 +50,13 @@
 #define CMCR_CMIE (1u << 6)
 #define CMCR_CKS_PCLK8 0u
 #define VECT_CMT0_CMI0 28
+/* CMT unit 0, channel 1 */
+#define CMSTR_STR1 (1u << 1)
+#define CMT1_CMCR REG16(0x00088008u)
+#define CMT1_CMCNT REG16(0x0008800Au)
+#define CMT1_CMCOR REG16(0x0008800Cu)
+#define ICU_IPR_CMT1 ICU_IPR(0x05)
+#define VECT_CMT1_CMI1 29
 
 /* Watchdog: keyed 16-bit writes */
 #define WDT_WTCSR REG16(0x00088028u)

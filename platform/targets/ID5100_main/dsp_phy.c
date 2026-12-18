@@ -207,6 +207,16 @@ size_t dspPhy_buildTx(uint8_t *out, uint8_t mode, uint8_t seq,
     return payload + 3u;
 }
 
+size_t dspPhy_buildSlot(uint8_t *out, uint8_t mode, uint8_t seq,
+                        const uint8_t *bits, size_t count)
+{
+    const size_t n = dspPhy_buildTx(out, mode, seq, bits, count, 4);
+
+    if (n != 0)
+        out[2 + PHT_FLAGS] = PHT_SLOT;
+    return n;
+}
+
 size_t dspPhy_buildCarrier(uint8_t *out, uint8_t mode, uint8_t seq,
                            size_t count)
 {

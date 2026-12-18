@@ -173,6 +173,34 @@ struct symbol_sink_ops {
      * @return as write().
      */
     int (*carrier)(void *priv, size_t count, uint32_t waitMs);
+
+    /**
+     * Have the transport time a TDMA mode's bursts itself, from now to
+     * stop(): each burst() goes at the next slot of its schedule, carrier
+     * between, the PA keyed around each burst (and off until the first).
+     * Optional: NULL when the transport cannot, the mode then writes its
+     * own carrier and cannot follow a repeater.
+     *
+     * @param priv: transport private data.
+     * @param timeslot: 0 on the transport's own timing (direct mode); 1 or
+     * 2 on that timeslot of the repeater the transport's source receives.
+     * @return zero on success, -ENOTSUP if the transport cannot (an older
+     * coprocessor) or another negative error code.
+     */
+    int (*slotTiming)(void *priv, uint8_t timeslot);
+
+    /**
+     * Queue a burst at the next slot, after slotTiming(): its symbols, as
+     * write() takes them.
+     *
+     * @param priv: transport private data.
+     * @param bits: the symbols' bits.
+     * @param count: symbols, at most format->chunk.
+     * @param waitMs: longest wait for room, in ms.
+     * @return as write().
+     */
+    int (*burst)(void *priv, const uint8_t *bits, size_t count,
+                 uint32_t waitMs);
 };
 
 /**

@@ -162,6 +162,11 @@ void radio_enableTx()
         dspHost_keyM17Level(level);
     }
 
+#ifdef CONFIG_RADIO_PA_KEYING
+    // DMR keys up with the PA off: its baseband switches it on per burst
+    // (radio_setPa(), or the DSP-timed keyer of dsp_host.c)
+    Radio::instance().setKeyPaOff(config->opMode == OPMODE_DMR);
+#endif
     if (Radio::instance().transmit(config->txFrequency, dv))
         status = TX;
     else if (keptDvScale != 0) {
@@ -171,6 +176,11 @@ void radio_enableTx()
 }
 
 #ifdef CONFIG_RADIO_PA_KEYING
+void radioId5100_paRamp(uint8_t *steps, uint16_t *us)
+{
+    Radio::instance().paRamp(*steps, *us);
+}
+
 void radio_setPa(bool enable)
 {
     // TX_MUTE, ramped (Radio::setPa()): DMR's bursts on the DV path

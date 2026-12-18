@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 9b03e31,
- * branch codec2-dsp on dmr-vocoder, protocol 0.8 with codecs 3 and 4), the
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 4fc4a83,
+ * branch dmr-tx on codec2-dsp 9906be0, protocol 0.9: DMR's TX slots), the
  * other end of the link: update it from there, never by hand.
  */
 /**
@@ -22,7 +22,7 @@
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 8
+#define PROTO_MINOR 9
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -53,6 +53,7 @@
 #define OP_SELFTEST_REPLY 0x76 /**< SLT_* layout below (0.5) */
 #define OP_PHY_RX 0x77         /**< (0.6) PHR_* layout below */
 #define OP_TX_DONE 0x78        /**< (0.8) AFSK TX ended: TXD_* below */
+#define OP_PHY_TX_BURST 0x7A   /**< (0.9) a DMR burst placed: TXB_* below */
 #define OP_NAK 0x7F            /**< [op][reason] */
 #define OP_PCM_OUT 0x18 /**< stock: [flags][id][seq be16][80 x s16 le] (0.6) */
 
@@ -330,6 +331,23 @@
 #define PARAM_AFSK_TXTAIL 75  /**< TX: flags after the last, 10 ms; dflt 2 */
 #define PARAM_AFSK_COUNT 10   /**< 70..79; 76-79 unused (NAK 3) */
 #define PARAM_AFSK_USED 6
+
+/*
+ * DMR's TX schedule (0.9), for OP_PHY_TX's PHT_SLOT bursts. Setting them
+ * does not restart the mode (the received slots are kept).
+ */
+#define PARAM_DMR_TX_FIRST 80
+#define PARAM_DMR_TX_SLOT \
+    80 /**< 0 free-running (direct mode, default); 0x10 | band << 1 |
+            (timeslot - 1): on that band's received timeslot (repeater) */
+#define PARAM_DMR_TX_OFFSET \
+    81 /**< int16: 48 kHz frames from the received slot's end to the
+            burst's first DAC sample; default -50 (bench-calibrated) */
+#define PARAM_DMR_TX_HOLD \
+    82 /**< 100 ms: a transmission starts aligned on slots received this
+            long ago at most (default 10); a call goes on from them */
+#define PARAM_DMR_TX_COUNT 10 /**< 80..89; 83-89 unused (NAK 3) */
+#define PARAM_DMR_TX_USED 3
 
 #define AFSK_MAX_FRAME 330 /**< AX.25 bytes without the FCS, either way */
 
@@ -645,6 +663,35 @@
 #define PHT_COUNT 3
 #define PHT_BITS 4
 #define PHT_CARRIER 0x01
+/**
+ * (0.9) PHT_SLOT, DMR: these symbols start a burst, at the next slot of
+ * the TX schedule (PARAM_DMR_TX_*): the DSP puts carrier up to it, so the
+ * MAIN sends no carrier between bursts. Each such frame gets an
+ * OP_PHY_TX_BURST when its first sample goes into the DAC's queue.
+ */
+#define PHT_SLOT 0x02
+
+/*
+ * OP_PHY_TX_BURST (0.9), DSP to MAIN: where a PHT_SLOT burst goes out, sent
+ * as its first sample goes into the DAC's queue, for the MAIN to key the PA
+ * around it. in: DAC frames from this message's sending to the burst's
+ * start on air (its first symbol's centre less half a symbol, the shaper's
+ * delay after its first sample); len: its 132 symbols' DAC frames (27.5
+ * ms). The counters run since the mode started.
+ */
+#define TXB_SEQ 0        /**< u8 the PHT_SLOT frame's seq */
+#define TXB_FLAGS 1      /**< u8 TXB_ALIGNED, TXB_LATE, TXB_LAPSED, TXB_FIRST */
+#define TXB_IN 2         /**< le16 DAC frames to its start on air */
+#define TXB_LEN 4        /**< le16 its frames on air, 132 symbols */
+#define TXB_PLACED 6     /**< le16 bursts placed */
+#define TXB_LATE_N 8     /**< le16 of those, late */
+#define TXB_DRIFT 10     /**< le16 frames the aligned schedule moved, summed */
+#define TXB_AGE 12       /**< le16 anchor's age, ms (0xFFFF none or older) */
+#define TXB_LEN_ALL 14
+#define TXB_ALIGNED 0x01 /**< on a received timeslot's timing */
+#define TXB_LATE 0x02    /**< its slot had passed: a frame later */
+#define TXB_LAPSED 0x04  /**< aligned wanted, no anchor: free-running */
+#define TXB_FIRST 0x08   /**< the first burst of a transmission */
 
 /* OP_RX_SYMBOLS payload offsets: one message per received frame. */
 #define RXS_BAND 0         /**< 0 band A, 1 band B */

@@ -44,6 +44,9 @@
  *                           thread's counters
  *     dv txtest [mode] <ms>  key the selected tuner's digital mode (M17, P25,
  *                           D-STAR, DMR) up to 3 s, as its PTT would, then txd
+ *     dmr tx [offset n] [hold n]  DMR's DSP-timed bursts: the offset from
+ *                           a received slot to the uplink (48 kHz frames),
+ *                           the hold (100 ms), the last report, the PA keyer
  *     pa gate [ms] [steps] [us]  key a DV carrier (Low) and gate the PA as
  *                           DMR's bursts: 27.5 ms on in 60, TX_MUTE ramped
  *                           in steps over us (the setting); for the bench
@@ -190,6 +193,10 @@ extern "C" {
 #include "ctcss_ID5100.h"
 #include "dtmf_ID5100.h"
 #include "dsp_host.h"
+#if defined(CONFIG_DMR) && defined(CONFIG_RADIO_PA_KEYING)
+#include "dmr_symbols.h"
+#include "pa_keyer.h"
+#endif
 #include "dsp_proto.h"
 #include "core/peer.h"
 #include "dsp_m17.h"
@@ -405,6 +412,7 @@ static void paGate(const char *a1, const char *a2, const char *a3)
 
     char out[96];
     const uint32_t hz = rtx_getStatus()->txFrequency;
+    radio.setKeyPaOff(false);
     if (!id5100::txAllowed(hz) || (rtx_getStatus()->opStatus == TX)
         || !radio.transmit(hz, true)) {
         std::snprintf(out, sizeof(out), "pa gate refused: %lu Hz\r\n",
@@ -414,7 +422,7 @@ static void paGate(const char *a1, const char *a2, const char *a3)
     }
 
     // The PA from off, then a burst every 60 ms: on at 0, off at 27.5 (the
-    // tick's ms: 27 or 28)
+    // tick's ms: 27 or 28). (transmit() keyed it on: setKeyPaOff(false))
     const uint32_t edges = radio.paEdges();
     radio.setPa(false);
     const long long start = getTick() + 10;
@@ -3709,6 +3717,59 @@ static void dmrDumpCmd(const char *args)
 }
 #endif
 
+#if defined(CONFIG_DMR) && defined(CONFIG_RADIO_PA_KEYING)
+/**
+ * dmr tx [offset <frames>] [hold <100 ms>]: DMR's bursts timed by the DSP
+ * (protocol 0.9): set the offset from a received slot's end to an uplink
+ * burst, in 48 kHz frames, and the hold (how old the downlink may be for a
+ * transmission to start on its timing: the bench's test with the downlink
+ * stopped before the key-up; 10 = 1 s, the default); then the state: the
+ * DSP's last burst report (TXB_*: 1 aligned, 2 late, 4 lapsed, 8 first),
+ * its counters, and the PA keyer's.
+ */
+static void dmrTxCmd(const char *args)
+{
+    struct dspDmrTxDiag d;
+    dspHost_dmrTxDiag(&d);
+
+    int16_t offset = d.offset;
+    uint16_t hold = d.hold;
+    char word[8];
+    long v = 0;
+    int used = 0;
+    while (std::sscanf(args, "%7s %ld%n", word, &v, &used) == 2) {
+        if (std::strcmp(word, "offset") == 0)
+            offset = static_cast<int16_t>(v);
+        else if (std::strcmp(word, "hold") == 0)
+            hold = static_cast<uint16_t>((v < 0) ? 0 : ((v > 600) ? 600 : v));
+        else
+            break;
+        args += used;
+        while (*args == ' ')
+            args++;
+    }
+    dspHost_setDmrTxTiming(offset, hold);
+    dmrSymbols_setDownlinkHold(static_cast<uint32_t>(hold) * 100u);
+    dspHost_dmrTxDiag(&d);
+
+    struct paKeyerStats k;
+    paKeyer_stats(&k);
+    char out[200];
+    std::snprintf(out, sizeof(out),
+                  "dmr tx slot %u offset %d hold %u reports %lu flags %02X in "
+                  "%u len %u placed %u late %u drift %u age %u | pa armed %u "
+                  "bursts %lu edges %lu late %lu dropped %lu\r\n",
+                  d.slotMode, d.offset, d.hold,
+                  static_cast<unsigned long>(d.reports), d.flags, d.in, d.len,
+                  d.placed, d.late, d.drift, d.ageMs, k.armed ? 1u : 0u,
+                  static_cast<unsigned long>(k.bursts),
+                  static_cast<unsigned long>(k.edges),
+                  static_cast<unsigned long>(k.late),
+                  static_cast<unsigned long>(k.dropped));
+    puts5(out);
+}
+#endif
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -3841,6 +3902,13 @@ void run(char *cmd)
         callCmd();
         return;
     }
+
+#if defined(CONFIG_DMR) && defined(CONFIG_RADIO_PA_KEYING)
+    if (isCmd(cmd, "dmr tx")) {
+        dmrTxCmd(cmd[6] == ' ' ? cmd + 7 : cmd + 6);
+        return;
+    }
+#endif
 
 #ifdef CONFIG_DMR_DUMP
     if (isCmd(cmd, "dmr dump")) {
