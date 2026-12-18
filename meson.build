@@ -1911,13 +1911,25 @@ endif
 ## ----------------------------------- Unit Tests ------------------------------
 ##
 
-unit_test_opts = {'c_args'             : linux_c_args,
-                  'cpp_args'           : linux_cpp_args,
-                  'include_directories': linux_inc,
-                  'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep, catch2_dep],
-                  'link_args'          : linux_l_args}
+unit_test_lean_opts = {'c_args'             : linux_c_args,
+                       'cpp_args'           : linux_cpp_args,
+                       'include_directories': linux_inc,
+                       'dependencies'       : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep, catch2_dep],
+                       'link_args'          : linux_l_args}
 
-unit_test_src = linux_src + ui_src
+# The emulator's sources, compiled once for the tests that build them with
+# the flags of unit_test_lean_opts: those take them as objects through
+# unit_test_opts; a test compiling them with flags of its own lists
+# unit_test_full_src
+unit_test_full_src = linux_src + ui_src
+unit_test_lib = static_library('unit_test_linux', unit_test_full_src,
+                               c_args              : linux_c_args,
+                               cpp_args            : linux_cpp_args,
+                               include_directories : linux_inc,
+                               dependencies        : [sdl_dep, threads_dep, codec2_dep, imbe_vocoder_dep, mbelib_fx_dep],
+                               build_by_default    : false)
+unit_test_opts = unit_test_lean_opts + {'objects' : unit_test_lib.extract_all_objects(recursive : false)}
+unit_test_src = []
 
 m17_golay_test = executable('m17_golay_test',
                             sources : unit_test_src + ['tests/unit/M17_golay.cpp'],
@@ -2027,8 +2039,8 @@ ui_settings_test = executable('ui_settings_test',
                               kwargs  : unit_test_opts)
 # Built as the RT-950 Pro emulator, the target with several tuners
 ui_tuners_test = executable('ui_tuners_test',
-                            sources : unit_test_src + ['tests/unit/ui_tuners.cpp'],
-                            kwargs  : unit_test_opts + {
+                            sources : unit_test_full_src + ['tests/unit/ui_tuners.cpp'],
+                            kwargs  : unit_test_lean_opts + {
                               'c_args'   : linux_rt950pro_c_args,
                               'cpp_args' : linux_rt950pro_cpp_args})
 
@@ -2090,13 +2102,13 @@ gfx_band_src = ['openrtx/src/core/graphics.c',
 gfx_band_def = ['-UCONFIG_GFX_BAND_ROWS', '-DCONFIG_GFX_BAND_ROWS=16']
 gfx_band_test = executable('gfx_band_test',
                            sources : gfx_band_src,
-                           kwargs  : unit_test_opts + {
+                           kwargs  : unit_test_lean_opts + {
                              'c_args'   : linux_c_args + gfx_band_def,
                              'cpp_args' : linux_cpp_args + gfx_band_def})
 gfx_frame_def = ['-UCONFIG_GFX_BAND_ROWS']
 gfx_frame_test = executable('gfx_frame_test',
                             sources : gfx_band_src,
-                            kwargs  : unit_test_opts + {
+                            kwargs  : unit_test_lean_opts + {
                               'c_args'   : linux_c_args + gfx_frame_def,
                               'cpp_args' : linux_cpp_args + gfx_frame_def})
 
@@ -2108,7 +2120,7 @@ gfx_fill_src = ['openrtx/src/core/graphics.c',
                 'openrtx/src/core/fontData.c',
                 'openrtx/src/ui/render/DrawCtx.cpp',
                 'tests/unit/gfx_fill.cpp']
-gfx_fill_opts = unit_test_opts + {'include_directories' : linux_inc + ['openrtx/src/ui']}
+gfx_fill_opts = unit_test_lean_opts + {'include_directories' : linux_inc + ['openrtx/src/ui']}
 gfx_fill_variants = {
   'gfx_fill_test'      : gfx_frame_def,
   'gfx_fill_band_test' : gfx_band_def,
@@ -2135,7 +2147,7 @@ audio_codec_test = executable('audio_codec_test',
 m17_replay_src = ['tests/platform/M17Replay.cpp']
 m17_replay_inc = linux_inc + ['tests/platform']
 m17_replay_tool = executable('m17_replay_tool',
-                             sources             : unit_test_src + m17_replay_src + ['tests/platform/m17_replay_tool.cpp'],
+                             sources             : unit_test_full_src + m17_replay_src + ['tests/platform/m17_replay_tool.cpp'],
                              c_args              : linux_c_args,
                              cpp_args            : linux_cpp_args,
                              include_directories : m17_replay_inc,
@@ -2248,39 +2260,39 @@ p25_sms_packet_test = executable('p25_sms_packet_test',
 # D-STAR
 viterbi_test = executable('viterbi_test',
                           sources : ['tests/unit/viterbi.cpp'],
-                          kwargs  : unit_test_opts)
+                          kwargs  : unit_test_lean_opts)
 
 gmsk_test = executable('gmsk_test',
                        sources : ['tests/unit/gmsk.cpp'],
-                       kwargs  : unit_test_opts)
+                       kwargs  : unit_test_lean_opts)
 
 dstar_header_test = executable('dstar_header_test',
                                sources : ['openrtx/src/core/crc.c',
                                           'openrtx/src/core/golay.c',
                                           'tests/unit/DSTAR_header.cpp']
                                          + dstar_src,
-                               kwargs  : unit_test_opts)
+                               kwargs  : unit_test_lean_opts)
 
 dstar_slowdata_test = executable('dstar_slowdata_test',
                                  sources : ['openrtx/src/core/crc.c',
                                             'openrtx/src/core/golay.c',
                                             'tests/unit/DSTAR_slowdata.cpp']
                                            + dstar_src,
-                                 kwargs  : unit_test_opts)
+                                 kwargs  : unit_test_lean_opts)
 
 dstar_frame_test = executable('dstar_frame_test',
                               sources : ['openrtx/src/core/crc.c',
                                          'openrtx/src/core/golay.c',
                                          'tests/unit/DSTAR_frame.cpp']
                                         + dstar_src,
-                              kwargs  : unit_test_opts)
+                              kwargs  : unit_test_lean_opts)
 
 dstar_voice_test = executable('dstar_voice_test',
                               sources : ['openrtx/src/core/crc.c',
                                          'openrtx/src/core/golay.c',
                                          'tests/unit/DSTAR_voice.cpp']
                                         + dstar_src,
-                              kwargs  : unit_test_opts)
+                              kwargs  : unit_test_lean_opts)
 
 dstar_modem_test = executable('dstar_modem_test',
                               sources : unit_test_src
@@ -2502,12 +2514,12 @@ dmr_text_test = executable('dmr_text_test',
                                       'tests/unit/rtx_packet_stub.cpp',
                                       'openrtx/src/protocols/DMR/MessageSource.c',
                                       'tests/unit/DMR_messageSource.cpp'],
-                           kwargs  : unit_test_opts)
+                           kwargs  : unit_test_lean_opts)
 
 call_session_test = executable('call_session_test',
                                sources : ['tests/unit/call_session.cpp',
                                           'openrtx/src/core/call_session.c'],
-                               kwargs  : unit_test_opts)
+                               kwargs  : unit_test_lean_opts)
 
 tx_timeout_test = executable('tx_timeout_test',
                              sources : unit_test_src + ['tests/unit/TxTimeout.cpp'],
@@ -2516,39 +2528,39 @@ tx_timeout_test = executable('tx_timeout_test',
 golay_test = executable('golay_test',
                         sources : ['tests/unit/golay.cpp',
                                    'openrtx/src/core/golay.c'],
-                        kwargs  : unit_test_opts)
+                        kwargs  : unit_test_lean_opts)
 
 hamming_test = executable('hamming_test',
                           sources : ['tests/unit/hamming.cpp',
                                      'openrtx/src/core/hamming.c'],
-                          kwargs  : unit_test_opts)
+                          kwargs  : unit_test_lean_opts)
 
 crc_test = executable('crc_test',
                       sources : ['tests/unit/crc.cpp',
                                  'openrtx/src/core/crc.c'],
-                      kwargs  : unit_test_opts)
+                      kwargs  : unit_test_lean_opts)
 
 bch_test = executable('bch_test',
                       sources : ['tests/unit/bch.cpp'],
-                      kwargs  : unit_test_opts)
+                      kwargs  : unit_test_lean_opts)
 
 reed_solomon_test = executable('reed_solomon_test',
                                sources : ['tests/unit/reed_solomon.cpp'],
-                               kwargs  : unit_test_opts)
+                               kwargs  : unit_test_lean_opts)
 
 trellis_test = executable('trellis_test',
                           sources : ['tests/unit/trellis.cpp'],
-                          kwargs  : unit_test_opts)
+                          kwargs  : unit_test_lean_opts)
 
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
-                          kwargs  : unit_test_opts)
+                          kwargs  : unit_test_lean_opts)
 
 # Built from input.c alone, to stub keyboard and system tick
 input_repeat_test = executable('input_repeat_test',
                                 sources : ['openrtx/src/core/input.c',
                                            'tests/unit/input_repeat.cpp'],
-                                kwargs  : unit_test_opts)
+                                kwargs  : unit_test_lean_opts)
 
 rtx_tx_disable_test = executable('rtx_tx_disable_test',
                                   sources : unit_test_src + ['tests/unit/rtx_tx_disable.cpp'],
@@ -2582,7 +2594,7 @@ messages_test = executable('messages_test',
                            sources : ['openrtx/src/core/messages.c',
                                       'tests/unit/rtx_packet_stub.cpp',
                                       'tests/unit/messages.cpp'],
-                           kwargs  : unit_test_opts + {
+                           kwargs  : unit_test_lean_opts + {
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
@@ -2592,7 +2604,7 @@ m17_sms_test = executable('m17_sms_test',
                                      'openrtx/src/protocols/M17/MessageSource.cpp',
                                      'openrtx/src/protocols/M17/SmsPacket.cpp',
                                      'tests/unit/m17_sms.cpp'],
-                          kwargs  : unit_test_opts)
+                          kwargs  : unit_test_lean_opts)
 
 m17_ip_frame_test = executable('m17_ip_frame_test',
                                sources : unit_test_src + ['tests/unit/M17_ip_frame.cpp'],
@@ -2617,10 +2629,10 @@ m17_reflector_link_test = executable('m17_reflector_link_test',
 
 
 peer_test = executable('peer_test',
-                       sources : unit_test_src + peer_core_src +
+                       sources : unit_test_full_src + peer_core_src +
                                  ['tests/unit/peer.cpp',
                                   'tests/unit/chardev_loopback.cpp'],
-                       kwargs  : unit_test_opts +
+                       kwargs  : unit_test_lean_opts +
                                  {'c_args' : linux_c_args + peer_args,
                                   'cpp_args' : linux_cpp_args + peer_args,
                                   'include_directories' : linux_inc + peer_inc})
@@ -2635,7 +2647,7 @@ id5100_fsk_test = executable('id5100_fsk_test',
                              sources : ['tests/unit/id5100_fsk.cpp',
                                         'platform/drivers/baseband/Id5100Fsk.cpp',
                                         'openrtx/src/core/crc.c'],
-                             kwargs  : unit_test_opts +
+                             kwargs  : unit_test_lean_opts +
                                        {'include_directories' :
                                         ['platform/drivers/baseband',
                                          'openrtx/include']})
@@ -2644,28 +2656,28 @@ id5100_tuner_store_test = executable('id5100_tuner_store_test',
                                      sources : ['tests/unit/id5100_tuner_store.cpp',
                                                 'platform/targets/ID5100_main/tuner_store.c',
                                                 'openrtx/src/core/crc.c'],
-                                     kwargs  : unit_test_opts)
+                                     kwargs  : unit_test_lean_opts)
 
 # The DSP boot-flash update relay against a model of Icom's Image A
 id5100_dsp_update_test = executable('id5100_dsp_update_test',
                                     sources : ['tests/unit/id5100_dsp_update.cpp',
                                                'platform/targets/ID5100_main/dsp_update.c'],
-                                    kwargs  : unit_test_opts)
+                                    kwargs  : unit_test_lean_opts)
 
 # The voice prompts' link messages and the DSP's PCM frames
 id5100_voice_test = executable('id5100_voice_test',
                                sources : ['tests/unit/id5100_voice.cpp',
                                           'platform/targets/ID5100_main/dsp_m17.c'],
-                               kwargs  : unit_test_opts)
+                               kwargs  : unit_test_lean_opts)
 
 # OpMode_M17 on a remote modem: the test stands in for the modem and speaks
 # the ID-5100 DSP's messages
 m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
 m17_remote_modem_test = executable('m17_remote_modem_test',
-                                   sources : unit_test_src + m17_remote_src +
+                                   sources : unit_test_full_src + m17_remote_src +
                                              ['platform/targets/ID5100_main/dsp_m17.c',
                                               'tests/unit/M17_remote_modem.cpp'],
-                                   kwargs  : unit_test_opts +
+                                   kwargs  : unit_test_lean_opts +
                                              {'c_args' : linux_c_args + m17_remote_def,
                                               'cpp_args' : linux_cpp_args + m17_remote_def})
 
