@@ -234,5 +234,91 @@ const stringsTable_t englishStrings =
     // i18n: display settings row, both tuners of a two-receiver radio on
     // the screen and receiving, or the selected one alone
     .dualRx            = N_("Dual RX"),
+    .p25               = N_("P25"),
+    // i18n: DMR and P25 talkgroup, prefixes its number; keep it short
+    .talkgroupShort    = N_("TG"),
+    // i18n: DMR and P25 radio ID, prefixes its number; keep it short
+    .idShort           = N_("ID"),
+    // i18n: DMR timeslot, keep it short
+    .timeslotShort     = N_("TS"),
+    // i18n: DMR colour code, keep it short
+    .colorCodeShort    = N_("CC"),
+    // i18n: P25 network access code
+    .NAC               = N_("NAC"),
+    // i18n: this radio's own DMR or P25 ID
+    .radioId           = N_("Radio ID"),
+    .talkgroup         = N_("Talkgroup"),
+    // i18n: DMR colour code
+    .colorCode         = N_("Color Code"),
+    // i18n: DMR timeslot
+    .timeslot          = N_("Timeslot"),
+    // i18n: DMR call to a talkgroup or to one radio
+    .callType          = N_("Call Type"),
+    // i18n: a DMR call to a talkgroup
+    .groupCall         = N_("Group"),
+    // i18n: a DMR call to one radio
+    .privateCall       = N_("Private"),
+    // i18n: receive calls to any talkgroup, not only ours
+    .allCalls          = N_("All Calls"),
+    // i18n: play only P25 calls to our talkgroup or ID
+    .tgRxCheck         = N_("TG RX Check"),
+    // i18n: a P25 call is encrypted, shown before its algorithm ID; keep
+    // it short
+    .encryptedShort    = N_("ENC"),
+    // i18n: send our callsign to DMR receivers as the talker alias
+    .talkerAlias       = N_("Talker Alias"),
+    // i18n: a P25 emergency call, shown before its addresses; keep it
+    // short
+    .emergencyShort    = N_("EMRG"),
+    // i18n: P25 emergency state: our calls go out as emergency calls
+    .emergency         = N_("Emergency"),
+    // i18n: P25 trunking: off, watch the control channel, or follow calls
+    .trunking          = N_("Trunking"),
+    // i18n: P25 trunking: show the control channel, follow no calls
+    .trunkWatch        = N_("Watch"),
+    // i18n: P25 trunking: retune to the calls granted on the control channel
+    .trunkFollow       = N_("Follow"),
+    // i18n: set the clock from the time a P25 trunking system broadcasts
+    .networkTime       = N_("Network Time"),
+    // i18n: P25 receive modulation, C4FM or CQPSK
+    .modulation        = N_("Modulation"),
+    // i18n: P25 modulation name, constant envelope 4-level FM; usually
+    // kept as is
+    .c4fm              = N_("C4FM"),
+    // i18n: P25 modulation name, used by simulcast (LSM) systems; usually
+    // kept as is
+    .cqpsk             = N_("CQPSK"),
+    // i18n: the D-STAR digital mode, as JARL names it
+    .dstar             = N_("D-STAR"),
+    // i18n: tag of a channel worked directly, no repeater, on the main
+    // screen; keep it short
+    .simplexShort      = N_("DIR"),
+    // i18n: D-STAR settings row, the letters sent after the callsign
+    .suffix            = N_("Suffix"),
+    // i18n: D-STAR: this radio's callsign and suffix, "my callsign"
+    .dstarMy           = N_("MY"),
+    // i18n: D-STAR: the station or command called, "your callsign"
+    .dstarUr           = N_("UR"),
+    // i18n: D-STAR: the repeater reached, "repeater 1"
+    .dstarRpt1         = N_("RPT1"),
+    // i18n: D-STAR: the gateway of the repeater, "repeater 2"
+    .dstarRpt2         = N_("RPT2"),
+    // i18n: D-STAR, DMR and P25 settings row: direct to stations, or
+    // through a repeater
+    .route             = N_("Route"),
+    // i18n: D-STAR route and DMR/P25 access: straight to the other station
+    .direct            = N_("Direct"),
+    // i18n: D-STAR route and DMR/P25 access: through a repeater
+    .repeater          = N_("Repeater"),
+    // i18n: tag of a channel worked through a repeater; keep it short
+    .repeaterShort     = N_("RPT"),
+    // i18n: menu entry and title: the stations heard, newest first
+    .lastHeard         = N_("Last Heard"),
+    // i18n: the list of stations heard is empty
+    .nothingHeard      = N_("Nothing heard"),
+    // i18n: D-STAR UR command: unlink the repeater from its reflector
+    .unlink            = N_("Unlink"),
+    // i18n: D-STAR UR command: the echo test, the repeater plays us back
+    .echo              = N_("Echo"),
 };
 #endif  // ENGLISHSTRINGS_H
