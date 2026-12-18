@@ -759,6 +759,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
 
 id5100_main_inc = ['platform/targets/ID5100_main',
                    'platform/drivers/baseband',
+                   'platform/drivers/audio',
                    'platform/drivers/NVM',
                    'platform/drivers/chardev'] + peer_inc
 id5100_main_def = {'PLATFORM_ID5100_MAIN': '', 'CONFIG_PEER_RADIO': '',
