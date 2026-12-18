@@ -33,6 +33,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include "dsp_host.h"
 #include "dsp_m17.h"
@@ -346,7 +347,9 @@ static uint16_t voicePeak; /* silence or speech: what the decoder wrote */
 
 /* The mic, from 0x18 frames: the RXI3 interrupt writes, a reader thread
  * takes */
-static int16_t micBuf[MIC_FIFO];
+/* On the heap while the mic runs: 4 KB an M17 call's Codec 2 decoder needs
+ * more (the static RAM budget, linker_script.ld) */
+static int16_t *volatile micBuf;
 static volatile uint16_t micHead, micTail;
 static volatile bool micOn;
 static volatile uint16_t micFrames, micDrops, micGaps;
@@ -609,7 +612,8 @@ static void rxParse(uint8_t b)
         micFrames++;
         rxFrames++;
         const uint16_t used = dspPcm_ringUsed(micHead, micTail, MIC_FIFO);
-        if (!micOn || (MIC_FIFO - 1u - used < PCM_SAMPLES)) {
+        if (!micOn || (micBuf == NULL)
+            || (MIC_FIFO - 1u - used < PCM_SAMPLES)) {
             micDrops++;
         } else {
             uint16_t h = micHead;
@@ -1152,6 +1156,11 @@ int dspHost_micStart(void)
         || ((ortxProto & 0xFFu) < PCM_PROTO_MINOR))
         return -ENODEV;
 
+    if (micBuf == NULL)
+        micBuf = (int16_t *)malloc(MIC_FIFO * sizeof(int16_t));
+    if (micBuf == NULL)
+        return -ENOMEM;
+
     micTail = micHead;
     micSeqValid = false;
     micOn = true;
@@ -1171,6 +1180,14 @@ void dspHost_micStop(void)
     micOn = false;
     if (ready && ortx)
         (void)setParam(PARAM_MIC, 0);
+
+    /* The ring back to the heap; the interrupt checks it under micOn, and
+     * the reader is the stream that stops it */
+    __asm volatile("clrpsw i" ::: "memory");
+    int16_t *buf = micBuf;
+    micBuf = NULL;
+    __asm volatile("setpsw i" ::: "memory");
+    free(buf);
 }
 
 int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs)
@@ -1182,7 +1199,7 @@ int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs)
             return -ETIMEDOUT;
         sleepFor(0, 2);
     }
-    if (!micOn)
+    if (!micOn || (micBuf == NULL))
         return -EPIPE;
 
     uint16_t t = micTail;
