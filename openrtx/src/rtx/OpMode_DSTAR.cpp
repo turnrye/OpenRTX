@@ -107,6 +107,7 @@ void OpMode_DSTAR::enable()
     // Without its decoder the mode still receives, mute
     voice = (vocoder_init(vocoder_provider(VOCODER_AMBE_DSTAR)) == 0);
 #endif
+    symbols.attach(demodulator, modulator, DStar::Demodulator::profile());
     modulator.init();
     demodulator.init();
     decoder.reset();
@@ -122,6 +123,7 @@ void OpMode_DSTAR::disable()
     radio_disableRtx();
     modulator.terminate();
     demodulator.terminate();
+    symbols.detach(modulator);
 
 #ifdef CONFIG_DSTAR_VOICE
     stopVoice();

@@ -163,6 +163,25 @@ struct symbol_sink_ops {
     void (*stop)(void *priv);
 };
 
+/**
+ * A radio's symbol modem: the transport its modes of the modem engine take
+ * their symbols from, and send theirs to, in place of the baseband.
+ */
+struct symbolModem {
+    const struct symbol_source_ops *source; ///< Received symbols
+    void *sourcePriv;                       ///< Private data of source
+    const struct symbol_sink_ops *sink;     ///< Symbols to transmit
+    void *sinkPriv;                         ///< Private data of sink
+};
+
+/**
+ * Get the radio's symbol modem. Provided by the targets defining
+ * CONFIG_SYMBOL_MODEM, whose modes of the modem engine then run on it.
+ *
+ * @return the symbol modem, or NULL to run the modes on the baseband.
+ */
+const struct symbolModem *symbolModem_get(void);
+
 #ifdef __cplusplus
 }
 #endif

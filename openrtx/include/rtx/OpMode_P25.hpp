@@ -21,6 +21,7 @@
 #include "core/ringbuf.hpp"
 #include "rtx/P25Squelch.hpp"
 #include "OpMode.hpp"
+#include "rtx/SymbolModem.hpp"
 #include <atomic>
 #include <vector>
 
@@ -498,6 +499,7 @@ private:
 
     P25::Modulator modulator;        ///< C4FM modulator.
     P25::Demodulator demodulator;    ///< C4FM and CQPSK demodulator.
+    RadioSymbols symbols;            ///< The radio's symbol modem, if any.
     CP25Data rxData;                 ///< Link control of the received call.
     CP25Data txData;                 ///< Link control of our call.
     CP25Audio audio;                 ///< IMBE frame placement and FEC.

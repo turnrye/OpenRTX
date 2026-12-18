@@ -20,6 +20,7 @@
 #include "protocols/DSTAR/VoiceGate.hpp"
 #include "core/audio_path.h"
 #include "rtx/OpMode.hpp"
+#include "rtx/SymbolModem.hpp"
 #include <cstdint>
 
 /**
@@ -282,6 +283,7 @@ private:
 
     DStar::Modulator modulator;     ///< GMSK modulator.
     DStar::Demodulator demodulator; ///< GMSK demodulator.
+    RadioSymbols symbols;           ///< The radio's symbol modem, if any.
     DStar::FrameEncoder encoder;    ///< Layer 2 encoder.
     DStar::FrameDecoder decoder;    ///< Layer 2 decoder.
     DStar::VoiceGate voiceGate;     ///< Plays the voice of a signal only.

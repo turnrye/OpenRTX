@@ -179,6 +179,7 @@ void OpMode_P25::enable()
 {
     // Without an IMBE codec the mode runs mute: calls, IDs and data only
     vocoder_init(vocoder_provider(VOCODER_IMBE));
+    symbols.attach(demodulator, modulator, P25::Demodulator::profile());
     modulator.init();
     demodulator.init();
 
@@ -220,6 +221,7 @@ void OpMode_P25::disable()
 
     modulator.terminate();
     demodulator.terminate();
+    symbols.detach(modulator);
     vocoder_terminate();
 
     platform_ledOff(GREEN);
