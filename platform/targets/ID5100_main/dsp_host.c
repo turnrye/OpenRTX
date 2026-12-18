@@ -218,6 +218,7 @@ static int phyEnter(uint8_t mode);
 static bool afskAvailable(void);
 static int afskEnter(void);
 static uint8_t afskBandsOf(uint8_t receivers);
+static bool afskDspFree(void);
 static volatile uint16_t reqEdges, rxBytes;
 static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
 static volatile uint8_t rawRxN;
@@ -292,6 +293,7 @@ static uint16_t phyTxNakMark;
 static struct dspAfskRx afskRx;
 static volatile bool afskOn;          /* the DSP was put in MODE_AFSK */
 static volatile uint8_t afskWantedRx; /* FRAME_RX_* started, 0 none */
+static volatile uint8_t afskBgRx;     /* FRAME_RX_* of the data band */
 static uint8_t afskBands;             /* the bands the DSP was set to */
 static volatile bool afskRefused;     /* the DSP NAKed the mode */
 static volatile uint16_t afskTxNaks;  /* NAKs of OP_TX_FRAME */
@@ -299,13 +301,13 @@ static volatile uint16_t afskTxDones; /* OP_TX_DONE messages */
 static volatile uint8_t afskTxEnd;    /* the last one's TXE_* */
 static volatile uint8_t afskTxEndFrames;
 static uint16_t afskTxNakMark, afskTxDoneMark;
-static uint16_t afskTxFrames;         /* frames handed to the DSP */
+static uint16_t afskTxFrames;              /* frames handed to the DSP */
 static uint8_t afskLastTx[AFSK_MAX_FRAME]; /* the console's: the last frame */
 static uint16_t afskLastTxLen;
-static uint16_t afskLevel;            /* PARAM_AFSK_LEVEL of the last key-up */
-static uint8_t afskStatusAt;          /* ortxStatusCount at the last DCD read */
-static long long afskStatusTick;      /* when that status came */
-static uint8_t afskDcd;               /* its DCD bits */
+static uint16_t afskLevel;       /* PARAM_AFSK_LEVEL of the last key-up */
+static uint8_t afskStatusAt;     /* ortxStatusCount at the last DCD read */
+static long long afskStatusTick; /* when that status came */
+static uint8_t afskDcd;          /* its DCD bits */
 
 /* dspHost_capture(): OP_CAPTURE samples go to capBuf while capWant > capGot */
 static int16_t *volatile capBuf;
@@ -1373,6 +1375,7 @@ static int m17Enter(void)
     if (ret == 0) {
         m17On = true;
         m17Enters++;
+        afskOn = false; /* the DSP runs one mode */
     }
 
     return ret;
@@ -1535,7 +1538,7 @@ void dspHost_giveBack(void)
             (void)m17Enter();
         else if ((phyWanted != 0) && phyAvailable())
             (void)phyEnter(phyWanted);
-        else if ((afskWantedRx != 0) && afskAvailable())
+        else if (((afskWantedRx | afskBgRx) != 0) && afskAvailable())
             (void)afskEnter();
         else if (ready && ortx)
             (void)sendWait(idle, sizeof(idle));
@@ -1609,15 +1612,27 @@ void dspHost_poll(void)
         pthread_mutex_unlock(&m17Mutex);
     }
 
-    /* And the AFSK packet modem, whose bands follow the rtx's receiver */
-    const bool afskRestore = !borrowed && (afskWantedRx != 0) && !afskOn
-                          && !afskRefused && afskAvailable();
-    const bool afskMoved = afskOn && (afskBands != afskBandsOf(afskWantedRx));
-    if (afskRestore || afskMoved) {
+    /* And the AFSK packet modem, whose bands follow the rtx's receiver: for
+     * the rtx's APRS mode, and for the data band while the DSP is free */
+    const uint8_t want = afskWantedRx | (afskDspFree() ? afskBgRx : 0);
+    const bool afskRestore = !borrowed && (want != 0) && !afskOn && !afskRefused
+                          && afskAvailable();
+    const bool afskMoved = afskOn && (want != 0)
+                        && (afskBands != afskBandsOf(want));
+    const bool afskDone = afskOn && (want == 0);
+    if (afskRestore || afskMoved || afskDone) {
+        static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
         pthread_mutex_lock(&m17Mutex);
-        if (!borrowed && (afskWantedRx != 0) && afskAvailable()
-            && (!afskOn || (afskBands != afskBandsOf(afskWantedRx))))
+        const uint8_t w = afskWantedRx | (afskDspFree() ? afskBgRx : 0);
+        if (!borrowed && (w != 0) && afskAvailable()
+            && (!afskOn || (afskBands != afskBandsOf(w)))) {
             afskEnter();
+        } else if (afskOn && (w == 0)) {
+            afskOn = false;
+            dspAfsk_rxReset(&afskRx, 0);
+            (void)setParam(PARAM_STATUS_MS, 0);
+            sendWait(idle, sizeof(idle));
+        }
         pthread_mutex_unlock(&m17Mutex);
     }
 }
@@ -1654,8 +1669,8 @@ static void reapply(void)
     }
 
     pthread_mutex_lock(&m17Mutex);
-    m17On = false; /* the poll enters it again while it is wanted */
-    phyOn = false; /* and the digital modes' PHY */
+    m17On = false;  /* the poll enters it again while it is wanted */
+    phyOn = false;  /* and the digital modes' PHY */
     afskOn = false; /* and the AFSK packet modem */
     afskRefused = false;
     pthread_mutex_unlock(&m17Mutex);
@@ -1969,6 +1984,7 @@ static int phyEnter(uint8_t mode)
         return -EIO;
 
     phyOn = true;
+    afskOn = false; /* the DSP runs one mode */
     return 0;
 }
 
@@ -2135,6 +2151,12 @@ const struct symbolModem *symbolModem_get(void)
 }
 #endif
 
+/** The DSP runs no other mode for the rtx: the data band may have it. */
+static bool afskDspFree(void)
+{
+    return !m17Wanted && (phyWanted == 0);
+}
+
 /** The DSP's bands, bit per band, of FRAME_RX_* receivers. */
 static uint8_t afskBandsOf(uint8_t receivers)
 {
@@ -2165,7 +2187,7 @@ static int afskEnter(void)
 {
     modeEpoch++;
     static const uint8_t f[] = { 0x03, OP_SET_MODE, MODE_AFSK, 0xFF };
-    const uint8_t bands = afskBandsOf(afskWantedRx);
+    const uint8_t bands = afskBandsOf(afskWantedRx | afskBgRx);
 
     afskOn = false;
     afskRefused = false;
@@ -2236,6 +2258,20 @@ void dspHost_afskDiag(struct dspAfskDiag *out)
     out->level = afskLevel;
 }
 
+void dspHost_afskBackground(bool on)
+{
+    afskBgRx = on ? FRAME_RX_OTHER : 0;
+}
+
+int dspHost_afskTake(uint8_t *buf, size_t size, uint8_t *band)
+{
+    /* The rtx's APRS mode reads them itself */
+    if ((afskWantedRx != 0) || !afskOn)
+        return 0;
+
+    return dspAfsk_rxTake(&afskRx, buf, size, band, NULL);
+}
+
 size_t dspHost_afskLastTx(uint8_t *buf, size_t size)
 {
     size_t n = afskLastTxLen;
@@ -2264,7 +2300,7 @@ static int afskStart(void *priv, const struct frameFormat *format)
     if (afskAvailable() && !borrowed)
         ret = afskEnter();
     else
-        dspAfsk_rxReset(&afskRx, afskBandsOf(afskWantedRx));
+        dspAfsk_rxReset(&afskRx, afskBandsOf(afskWantedRx | afskBgRx));
     pthread_mutex_unlock(&m17Mutex);
 
     /* A link busy now is retried by the poll */
@@ -2279,10 +2315,12 @@ static void afskStop(void *priv)
     (void)priv;
     pthread_mutex_lock(&m17Mutex);
     afskWantedRx = 0;
-    dspAfsk_rxReset(&afskRx, 0);
-    if (afskOn) {
-        afskOn = false;
+    if (afskOn)
         sendWait(abort, sizeof(abort));
+    /* The data band keeps the mode, on its band only (the poll) */
+    if (afskOn && (afskBgRx == 0)) {
+        afskOn = false;
+        dspAfsk_rxReset(&afskRx, 0);
         (void)setParam(PARAM_STATUS_MS, 0);
         sendWait(idle, sizeof(idle));
     }
@@ -2304,7 +2342,7 @@ static int afskRead(void *priv, uint8_t *frame, size_t size,
         if (n != 0) {
             if (info != NULL) {
                 info->receiver = (band == (m17WantBand & 1u)) ? FRAME_RX_RTX :
-                                                                 FRAME_RX_OTHER;
+                                                                FRAME_RX_OTHER;
                 info->level = level;
             }
             return n;

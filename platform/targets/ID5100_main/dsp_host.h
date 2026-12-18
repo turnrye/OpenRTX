@@ -162,6 +162,25 @@ int dspHost_injectFrame(const uint8_t *payload, uint8_t len);
 void dspHost_injectTxDone(uint8_t reason);
 
 /**
+ * The data band: the AFSK packet modem on the receiver the rtx does not
+ * drive, in the background, while the rtx runs no mode of the DSP's.
+ * Housekeeping poll context.
+ *
+ * @param on: true to listen there.
+ */
+void dspHost_afskBackground(bool on);
+
+/**
+ * A frame the data band heard, while the rtx runs no APRS mode of its own.
+ *
+ * @param buf: where it goes.
+ * @param size: room in buf.
+ * @param band: set to the band that heard it, 0 A, 1 B.
+ * @return its length, zero if none, -EMSGSIZE if it did not fit.
+ */
+int dspHost_afskTake(uint8_t *buf, size_t size, uint8_t *band);
+
+/**
  * The last AX.25 frame handed to the DSP to send.
  *
  * @param buf: where it goes.

@@ -14,6 +14,7 @@
 #include "chardev_rx610.h"
 #include "console.h"
 #include "dsp_host.h"
+#include "dsp_proto.h"
 #include "hwconfig.h"
 #include "id5100_ports.h"
 #include "mic_keys.h"
@@ -185,9 +186,35 @@ static void runMonitorSquelch()
 
     if (open != monOpen) {
         monOpen = open;
-        mon.setAudio(open);
+        // A data band's packets are for the modem, not the speaker
+        mon.setAudio(open && (state.alt.channel.mode != OPMODE_APRS));
     }
 }
+
+#ifdef CONFIG_APRS
+/**
+ * The data band: the other tuner set to APRS is heard by the DSP's packet
+ * modem in the background, while the rtx runs a mode that leaves the DSP
+ * free (FM); its frames go to the head as the rtx's APRS mode would send
+ * them. Transmitting stays the selected tuner's, in APRS mode.
+ */
+static void aprsDataBand()
+{
+    static uint8_t frame[AFSK_MAX_FRAME];
+
+    const bool on = state.dualRx && (state.alt.channel.mode == OPMODE_APRS)
+                 && (rtx_getStatus()->opMode != OPMODE_APRS);
+    dspHost_afskBackground(on);
+    if (!on)
+        return;
+
+    uint8_t band = 0;
+    const int n = dspHost_afskTake(frame, sizeof(frame), &band);
+    if (n > 0)
+        (void)peer_packetForward(OPMODE_APRS, band, frame,
+                                 static_cast<size_t>(n));
+}
+#endif
 
 /**
  * Every tick of the peer thread: publish the radio's readings, the time and
@@ -199,6 +226,9 @@ static void poll(long long now)
 
     applySqlKnob();
     runMonitorSquelch();
+#ifdef CONFIG_APRS
+    aprsDataBand();
+#endif
 
     const bool keyed = Radio::instance().transmitting();
 #ifdef CONFIG_ID5100_VOICE
