@@ -282,7 +282,14 @@ void Radio::apply()
                                && (r->hwSql ? r->sqlOpen : r->audioOn));
         sub.setAudio(r->band, dsp || (r->enabled() && r->audioOn));
     }
-    sub.setTrim(cal.refTrim(Band::A), cal.refTrim(Band::B));
+    // The reference trims, or a data carrier's override (setRefTrim())
+    const uint8_t trimA = (trimForce[0] >= 0) ?
+                              static_cast<uint8_t>(trimForce[0]) :
+                              cal.refTrim(Band::A);
+    const uint8_t trimB = (trimForce[1] >= 0) ?
+                              static_cast<uint8_t>(trimForce[1]) :
+                              cal.refTrim(Band::B);
+    sub.setTrim(trimA, trimB);
 
     uint8_t frame[SUB_FRAME_MAX];
     size_t n;
@@ -335,6 +342,14 @@ void Radio::apply()
     }
 
     applyVolume();
+}
+
+void Radio::setRefTrim(Band band, int value)
+{
+    lock();
+    trimForce[static_cast<unsigned>(band)] = value;
+    apply(); // only the trim register changed: one short SUB frame
+    unlock();
 }
 
 void Radio::forceVco(Band band, int e)
@@ -512,8 +527,23 @@ void Radio::micMuteBitPoke(uint8_t bit)
 
 bool Radio::transmit(uint32_t hz)
 {
+    return key(hz, false, -1);
+}
+
+bool Radio::transmitData(uint32_t hz, int deviation)
+{
+    if (hz == 0)
+        return false;
+
+    return key(hz, true, deviation);
+}
+
+bool Radio::key(uint32_t hz, bool data, int deviation)
+{
 #ifndef CONFIG_ID5100_TX
     (void)hz;
+    (void)data;
+    (void)deviation;
     return false;
 #else
     if (hz != 0 && !txAllowed(hz))
@@ -525,8 +555,13 @@ bool Radio::transmit(uint32_t hz)
         // Key: TX PLL pre-tune, TX rows on the expander, wait for lock,
         // then the SUB raises the PA rails; TX_MUTE released last.
         txFreq = hz;
+        dataTx = data;
         sub.setTx(hz);
         sub.setTxMode(true);
+        // A data carrier takes the mic off the modulator (MICMUTE clear,
+        // as stock's DTMF does, tone-encode.md 5.3)
+        if (data)
+            sub.setMicMuteBit(0);
         apply();
         uint8_t unlk = (hz < 400000000) ? P8_L_UNLK : P8_R_UNLK;
         unsigned waited = TX_LOCK_MS;
@@ -550,18 +585,22 @@ bool Radio::transmit(uint32_t hz)
             // 7.4 table) -- reg 2 on, reg 0x14's TX value, and the FM
             // deviation and balance for this frequency and width, from the
             // cal block (calibration.md 4.1); the width is the rtx
-            // receiver's
-            const bool narrow = receiver(active).narrow;
+            // receiver's, a data carrier's always FM-wide
+            const bool narrow = !data && receiver(active).narrow;
             const uint8_t temp = adc8(AN_TEMP);
             fanTemp = temp;
             fanTempAt = getTick();
             sc1445Write(0x02, 0x36);
             sc1445Write(0x14, 0x44);
-            sc1445Write(0x06, cal.modulation(6, hz, narrow, temp));
+            const uint8_t dev = (data && (deviation >= 0)) ?
+                                    static_cast<uint8_t>(deviation) :
+                                    cal.modulation(6, hz, narrow, temp);
+            sc1445Write(0x06, dev);
             sc1445Write(0x07, cal.modulation(7, hz, narrow, temp));
-            // The power level, Low while the fan is at its top level
-            apcLevel = fan.overTemp() ? 2 : powerLevel(txPowerMw);
-            if (txToneDeci != 0)
+            // The power level, Low while the fan is at its top level, and
+            // always for a data carrier
+            apcLevel = (data || fan.overTemp()) ? 2 : powerLevel(txPowerMw);
+            if ((txToneDeci != 0) && !data)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));
             dtmf_setLevel(cal.dtmfLevel(hz, narrow));
             subTxKey(true);
@@ -590,6 +629,9 @@ bool Radio::transmit(uint32_t hz)
         sleepFor(0, 15);
         txFreq = 0;
         sub.setTxMode(false);
+        if (dataTx)
+            sub.setMicMuteBit(1); // stock's value, in receive as in TX
+        dataTx = false;
         apply();
     }
 
