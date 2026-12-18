@@ -35,7 +35,7 @@ WSJT = ("ft8", "q65", "jt65")
 # The modes digimodes/modes.py added, decoded by analyze_fast(): periodic
 # ones on the UTC schedule, the others in a --seconds window
 FAST_PERIODIC = ("ft4", "msk144", "fsk441", "wspr")
-FAST_NOW = ("pocsag", "g3ruh", "psk31", "bpsk31")
+FAST_NOW = ("pocsag", "g3ruh", "psk31", "bpsk31", "aprs", "afsk1200")
 MAX_LNA, MAX_VGA = 16, 20     # while the radio keys into the pad
 
 
@@ -62,6 +62,9 @@ def table_for(args, message=None):
     f = family(args.mode)
     if f in ("qrss", "dfcw"):
         kw.update(dit_s=args.dit, shift_hz=args.shift)
+    if f in ("aprs", "afsk1200") and ">" not in msg.split(":", 1)[0]:
+        # rx needs the mode's timing only; tx a whole "SRC>APRS,PATH:info"
+        msg = "N0CALL>APRS:" + msg
     t = dm.make_table(args.mode, msg, **kw)
     if getattr(args, "repeat_table", None):
         t.repeat = args.repeat_table
@@ -239,12 +242,15 @@ def analyze_fast(bb, fs, args, out_dir, tag, table):
     POCSAG and 9600 bd, then the decoders (digimodes/decoders.py)."""
     f = family(args.mode)
     rep = {"tag": tag, "mode": args.mode}
-    if f in ("pocsag", "g3ruh"):
+    if f in ("pocsag", "g3ruh", "aprs", "afsk1200"):
         # The channel centre sits on the dial (the table's mean)
         dev = 4500.0 if f == "pocsag" else 3000.0
-        baud = 1.0 / table.unit_s
+        afsk = f in ("aprs", "afsk1200")
+        baud = 1200.0 if afsk else 1.0 / table.unit_s
         rate = decoders.MULTIMON_RATE if f == "pocsag" else 48000
-        tr, mag = dm.freq_trace(bb, fs, 0.0, bw_hz=min(rate / 2 - 100, dev + 1.5 * baud),
+        # Carson: AFSK's 2200 Hz tone on top of the deviation
+        tr, mag = dm.freq_trace(bb, fs, 0.0, bw_hz=min(rate / 2 - 100,
+                                                       dev + (2500 if afsk else 1.5 * baud)),
                                 out_rate=rate, magnitude=True)
         on = np.nonzero(dm.present(mag, rate))[0]
         # The burst alone, by its envelope (a median over what present()
@@ -261,6 +267,10 @@ def analyze_fast(bb, fs, args, out_dir, tag, table):
         if f == "pocsag":
             rep["decodes"] = [list(p) for p in
                               decoders.pocsag_decode(disc, rate, baud=int(round(baud)))]
+        elif afsk:
+            # Bell 202 AFSK: the discriminator's audio is the modem's tones
+            rep["decodes"] = (decoders.ax25_decode(disc, rate, baud=1200)
+                              or decoders.afsk1200_multimon(disc, rate))
         else:
             rep["decodes"] = decoders.ax25_decode(disc, rate) or decoders.g3ruh_decode(disc, rate)
         np.save(os.path.join(out_dir, f"{tag}_disc.npy"), tr.astype(np.float32))
