@@ -58,7 +58,7 @@ RadioNode::RadioNode(const struct peerLink *links, const size_t nLinks,
     Node(Role_ROLE_RADIO, links, nLinks, target), inbox(), published(),
     fieldVer(), version(), sync(), staged(), stageBuf(), out(), reply(), tmp(),
     st(st), stMutex(stMutex), storeStateAt(0), inboxLen(0), lastGen(0),
-    lastStoreState(0xFF), primed(false)
+    lastStoreState(0xFF), primed(false), held(), heldLen(0), heldLink(0)
 #ifdef CONFIG_DUAL_RX
     ,
     swapped(false)
@@ -91,6 +91,7 @@ void RadioNode::task(const long long now)
     pthread_mutex_lock(&mutex);
     flushStaged();
     scheduleResync(now);
+    retryReply();
     storeStateTask(now);
     pump(now);
     pthread_mutex_unlock(&mutex);
@@ -404,7 +405,27 @@ void RadioNode::onStore(LinkState &l, const StoreMsg &msg)
 
     r.has_status = true;
     r.status = storeStatus(err);
-    queueBulk(l, reply);
+
+    // A UI waits for every answer: one the queue has no room for now goes
+    // once it has (retryReply()), ahead of any later one
+    if ((heldLen == 0) && queueBulk(l, reply))
+        return;
+
+    const int len = encode(StoreMsg_fields, &reply, held.data());
+    if (len > 0) {
+        heldLen = static_cast<size_t>(len);
+        heldLink = l.index;
+    }
+}
+
+void RadioNode::retryReply()
+{
+    if (heldLen == 0)
+        return;
+
+    LinkState &l = lnk[heldLink];
+    if (!l.up || l.bulk.push(PEER_PORT_STORE, held.data(), heldLen))
+        heldLen = 0;
 }
 
 void RadioNode::onLinkUp(LinkState &l, const HelloAck *ack)

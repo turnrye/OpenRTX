@@ -89,6 +89,7 @@ private:
     void flushStaged();
     void scheduleResync(const long long now);
     void storeStateTask(const long long now);
+    void retryReply();
 
     static constexpr size_t INBOX = 8;           ///< Proposals per tick
     static constexpr long long RESYNC_MS = 1250; ///< One group per period
@@ -121,6 +122,10 @@ private:
     uint16_t lastGen;                      ///< Codeplug generation last sent
     uint8_t lastStoreState;                ///< Storage state last sent
     bool primed;                           ///< Published holds the state
+    std::array<uint8_t, PAYLOAD> held;     ///< A storage answer, encoded,
+                                           ///< its link's queue full
+    size_t heldLen;                        ///< Its length, 0 for none
+    uint8_t heldLink;                      ///< Its link
 #ifdef CONFIG_DUAL_RX
     bool swapped; ///< A proposal swapped the tuners: send them whole
 #endif
