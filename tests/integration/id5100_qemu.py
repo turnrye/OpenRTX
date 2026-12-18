@@ -1112,6 +1112,13 @@ def m17_call_checks(console):
         console.cmd(line, 0.4)
     go = console.cmd("J go", 6.0)
     note("main J go: " + go)
+    # The heap Codec 2's decoder left: the static RAM budget's margin
+    # (linker_script.ld), so a shortfall names its cause
+    mem = console.cmd("mem", 2.0)
+    note("main mem after the call's decoder start: " + mem)
+    m = re.search(r"mem heap free (\d+) low (\d+)", mem)
+    check("M17 call: the heap's low-water mark stays above 6 KB with the decoder running",
+          m is not None and int(m.group(2)) >= 6144)
     check(f"J go: the {len(call)} frames handed over",
           f"J played {len(call)} errors 0" in go)
     m17 = console.cmd("dsp m17", 2.0)

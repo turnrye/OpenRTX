@@ -101,6 +101,8 @@
  *     dmr dump [st]         while on, the last call's frames, up to 256
  *                           (5 s), then DMRDUMP END; st counts them
  *     ids                  the digital modes' identities in the settings
+ *     mem                  the heap free now, its low-water mark since
+ *                           boot, its size
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
@@ -3623,6 +3625,19 @@ void run(char *cmd)
 
     if (std::strcmp(cmd, "ids") == 0) {
         idsCmd();
+        return;
+    }
+
+    if (std::strcmp(cmd, "mem") == 0) {
+        // The heap now and its low-water mark since boot, and the static
+        // RAM: Codec 2's M17 decoder needs about 49 KB of the heap
+        char out[112];
+        std::snprintf(out, sizeof(out),
+                      "mem heap free %u low %u size %u\r\n",
+                      miosix::MemoryProfiling::getCurrentFreeHeap(),
+                      miosix::MemoryProfiling::getAbsoluteFreeHeap(),
+                      miosix::MemoryProfiling::getHeapSize());
+        puts5(out);
         return;
     }
 
