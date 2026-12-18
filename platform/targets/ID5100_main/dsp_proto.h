@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 58d846a),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at e4013a2),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -238,9 +238,9 @@
 
 #define VOC_CODEC_OFF 0
 #define VOC_CODEC_AMBE 1  /**< D-STAR AMBE 3600x2400: the Icom overlay */
-#define VOC_CODEC_IMBE 2  /**< P25 IMBE 4400 (not in this build: NAK 3) */
+#define VOC_CODEC_IMBE 2  /**< P25 IMBE 4400: imbe_embedded, 11-byte frames */
 #define VOC_CODEC_AMBE2 3 /**< DMR AMBE+2 3600x2450: not in Icom's library */
-#define VOC_CF_RAW 0x01   /**< 48-bit frames, 6 bytes, without the FEC */
+#define VOC_CF_RAW 0x01   /**< AMBE: 48-bit frames, 6 bytes, without the FEC */
 
 #define VOC_OVL_WAIT 0    /**< not read yet (the boot flash CRC runs first) */
 #define VOC_OVL_LOADING 1 /**< being copied to RAM */
@@ -280,37 +280,48 @@
 #define VFL_SPI 3     /**< controller timeout */
 
 /*
- * OP_VOC_SELFTEST: decodes the D-STAR null frame and mbelib-fx's 500 Hz
- * frames (link/voc.h), and encodes a 500 Hz tone made on the DSP then
- * decodes it again, all with the overlay; the AMBE codec in force is reset
- * after. Holds the main loop for the run.
+ * OP_VOC_SELFTEST: with the overlay, decodes the D-STAR null frame and
+ * mbelib-fx's 500 Hz frames (link/voc.h), and encodes a 500 Hz tone made
+ * on the DSP then decodes it again; on any unit, the same tone through
+ * IMBE, whose hashes the host computes (make imbe-ref). The codec in force
+ * is reset after. Holds the main loop for the run.
  */
-#define VSLT_FLAGS 0       /**< le16 VSLTF_* */
-#define VSLT_FRAMES 2      /**< le16 frames per test */
-#define VSLT_NULL_ENERGY 4 /**< le32 decoded null frames, sum (x/16)^2 */
-#define VSLT_NULL_PEAK 8   /**< le16 their largest |x| */
-#define VSLT_NULL_ST 10    /**< le16 x 9: the library's FEC status words */
-#define VSLT_VEC_TONE 28   /**< le16 permille of 500 Hz, vectors decoded */
-#define VSLT_VEC_ENERGY 30 /**< le32 their energy, (x/16)^2, frames 4 on */
-#define VSLT_LOOP_TONE 34  /**< le16 permille of 500 Hz, encoded+decoded */
-#define VSLT_LOOP_IN 36    /**< le32 input energy, frames 4 on */
-#define VSLT_LOOP_OUT 40   /**< le32 output energy, frames 4 on */
-#define VSLT_LOOP_FEC 44   /**< le16 encoded frames our FEC model matches */
-#define VSLT_LOOP_HASH 46  /**< le32 FNV-1a of the encoded frames */
-#define VSLT_ENC_CYCLES 50 /**< le32 mean cycles per 20 ms frame */
-#define VSLT_DEC_CYCLES 54 /**< le32 */
-#define VSLT_ENC_MAX 58    /**< le32 */
-#define VSLT_DEC_MAX 62    /**< le32 */
-#define VSLT_TICKS 66      /**< le32 PCM3008 frames the run took */
-#define VSLT_TIMER 70      /**< le32 timer cycles the run took */
-#define VSLT_ST0 74        /**< le16 x 4 ST0_55..ST3_55 after the run */
-#define VSLT_FIRST 82      /**< 4 x 9 bytes: the first encoded frames */
-#define VSLT_LEN 118
-#define VSLTF_READY 0x01   /**< the overlay was loaded: the tests ran */
-#define VSLTF_NULL_OK 0x02 /**< null frames decoded to near silence */
-#define VSLTF_VEC_OK 0x04  /**< vectors decoded to the tone (> 50 %) */
-#define VSLTF_LOOP_OK 0x08 /**< the loop kept the tone (> 50 %) */
-#define VSLTF_FEC_OK 0x10  /**< every encoded frame matched our model */
-#define VSLTF_TIMER 0x20   /**< cycles from timer 0 (else PCM3008 frames) */
+#define VSLT_FLAGS 0           /**< le16 VSLTF_* */
+#define VSLT_FRAMES 2          /**< le16 frames per test */
+#define VSLT_NULL_ENERGY 4     /**< le32 decoded null frames, sum (x/16)^2 */
+#define VSLT_NULL_PEAK 8       /**< le16 their largest |x| */
+#define VSLT_NULL_ST 10        /**< le16 x 9: the library's FEC status words */
+#define VSLT_VEC_TONE 28       /**< le16 permille of 500 Hz, vectors decoded */
+#define VSLT_VEC_ENERGY 30     /**< le32 their energy, (x/16)^2, frames 4 on */
+#define VSLT_LOOP_TONE 34      /**< le16 permille of 500 Hz, encoded+decoded */
+#define VSLT_LOOP_IN 36        /**< le32 input energy, frames 4 on */
+#define VSLT_LOOP_OUT 40       /**< le32 output energy, frames 4 on */
+#define VSLT_LOOP_FEC 44       /**< le16 encoded frames our FEC model matches */
+#define VSLT_LOOP_HASH 46      /**< le32 FNV-1a of the encoded frames */
+#define VSLT_ENC_CYCLES 50     /**< le32 mean cycles per 20 ms frame */
+#define VSLT_DEC_CYCLES 54     /**< le32 */
+#define VSLT_ENC_MAX 58        /**< le32 */
+#define VSLT_DEC_MAX 62        /**< le32 */
+#define VSLT_TICKS 66          /**< le32 PCM3008 frames the run took */
+#define VSLT_TIMER 70          /**< le32 timer cycles the run took */
+#define VSLT_ST0 74            /**< le16 x 4 ST0_55..ST3_55 after the run */
+#define VSLT_FIRST 82          /**< 4 x 9 bytes: the first encoded frames */
+#define VSLT_IMBE_ENC_HASH 118 /**< le32 FNV-1a of the IMBE frames */
+#define VSLT_IMBE_DEC_HASH 122 /**< le32 FNV-1a of the decoded PCM, le16 */
+#define VSLT_IMBE_TONE 126     /**< le16 permille of 500 Hz, frames 4 on */
+#define VSLT_IMBE_ENC_CYCLES 128 /**< le32 mean cycles per 20 ms frame */
+#define VSLT_IMBE_DEC_CYCLES 132 /**< le32 */
+#define VSLT_IMBE_ENC_MAX 136    /**< le32 */
+#define VSLT_IMBE_DEC_MAX 140    /**< le32 */
+#define VSLT_IMBE_FIRST 144      /**< 11 bytes: the first IMBE frame */
+#define VSLT_LEN 155
+#define VSLTF_READY 0x01    /**< the overlay was loaded: the AMBE tests ran */
+#define VSLTF_NULL_OK 0x02  /**< null frames decoded to near silence */
+#define VSLTF_VEC_OK 0x04   /**< vectors decoded to the tone (> 50 %) */
+#define VSLTF_LOOP_OK 0x08  /**< the loop kept the tone (> 50 %) */
+#define VSLTF_FEC_OK 0x10   /**< every encoded frame matched our model */
+#define VSLTF_TIMER 0x20    /**< cycles from timer 0 (else PCM3008 frames) */
+#define VSLTF_IMBE_RAN 0x40 /**< the IMBE test ran */
+#define VSLTF_IMBE_TONE_OK 0x80 /**< IMBE kept the tone (> 50 %) */
 
 #endif
