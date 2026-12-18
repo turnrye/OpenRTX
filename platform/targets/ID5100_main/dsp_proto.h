@@ -4,10 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at ffd77e8),
- * with the vocoder opcodes of the same file at d09e5bd (branch vocoder),
- * until the firmware stacking both (protocol 0.7) brings them as one;
- * the other end of the link: update it from there, never by hand.
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at ff3bb40,
+ * branch dsp-next, protocol 0.7), the other end of the link: update it from
+ * there, never by hand.
  */
 /**
  * @file proto.h
@@ -15,14 +14,15 @@
  *
  * Stock framing (frame.h). Multi-byte fields are little-endian. 0x00 is the
  * stock hello and 0xC1 the stock update request; 0x60-0x6F go MAIN to DSP
- * and 0x70-0x7F DSP to MAIN, a range the stock firmware does not use.
+ * and 0x70-0x7F DSP to MAIN, a range the stock firmware does not use, and
+ * 0x90-0x97 belong to the FSK feature (both ways).
  * docs/protocol.md has the details.
  */
 #ifndef LINK_PROTO_H
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 6
+#define PROTO_MINOR 7
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -41,6 +41,7 @@
 #define OP_PCM_IN 0x17     /**< stock: [id][seq be16][80 x s16 le] (0.6) */
 #define OP_SELFTEST 0x66   /**< [flags] (0.5): M17 self-test, SLT_* below */
 #define OP_UPDATE 0xC1     /**< [34][84] (stock, 0.4): to Image A, below */
+#define OP_PHY_TX 0x67     /**< (0.6) [mode][seq][flags][count][symbols] */
 
 /* DSP to MAIN. */
 #define OP_STATUS 0x70         /**< status_t layout below */
@@ -50,6 +51,7 @@
 #define OP_CAPTURE 0x74        /**< [seq le16][src][nch][samples le16...] */
 #define OP_LOG 0x75            /**< text (debug UART once it is framed) */
 #define OP_SELFTEST_REPLY 0x76 /**< SLT_* layout below (0.5) */
+#define OP_PHY_RX 0x77         /**< (0.6) PHR_* layout below */
 #define OP_NAK 0x7F            /**< [op][reason] */
 #define OP_PCM_OUT 0x18 /**< stock: [flags][id][seq be16][80 x s16 le] (0.6) */
 
@@ -59,7 +61,13 @@
 #define MODE_LOOPBACK 2 /**< route one input to one output */
 #define MODE_CAPTURE 3  /**< stream raw samples */
 #define MODE_M17 4      /**< M17 physical layer: OP_RX_SYMBOLS, OP_TX_SYMBOLS */
-#define MODE_COUNT 5
+#define MODE_DMR 5      /**< (0.6) DMR 4FSK: OP_PHY_RX, OP_PHY_TX */
+#define MODE_P25 6      /**< (0.6) P25 Phase 1 C4FM: OP_PHY_RX, OP_PHY_TX */
+#define MODE_DSTAR 7    /**< (0.6) D-STAR GMSK: OP_PHY_RX, OP_PHY_TX */
+#define MODE_AUTO 8     /**< (0.6) find M17, DMR, P25, D-STAR per band */
+#define MODE_COUNT 9
+#define MODE_FSK_TX 12  /**< FSK: play the symbol table on the TX DAC */
+#define MODE_FSK_RX 13  /**< FSK: narrowband discriminator, OP_FSK_RX */
 
 /* Parameters (OP_SET_PARAM). */
 #define PARAM_TONE_HZ 0    /**< tone frequency, Hz */
@@ -76,7 +84,24 @@
 #define PARAM_M17_POL 11   /**< M17 polarity, POL_* bits (0.3) */
 #define PARAM_MIC 12       /**< MIC_* bits: 0x18 frames from the mic (0.6) */
 #define PARAM_PCM_START 13 /**< 0x17 frames that start the player (0.6) */
-#define PARAM_COUNT 14
+
+/* 14-19 unused; 20-39 the digital modes (0.6) */
+#define PARAM_PHY_POL_AUTO \
+    20                           /**< bit 0 band A, bit 1 band B: polarity
+                                    from the syncwords; POL_* the start */
+#define PARAM_PHY_LEVEL_DMR \
+    21                           /**< TX level of an outer symbol, Q15; 0 =
+                                    M17_LEVEL scaled by 1944 / 2400 */
+#define PARAM_PHY_LEVEL_P25 22   /**< the same, 0 = M17_LEVEL * 1800 / 2400 */
+#define PARAM_PHY_LEVEL_DSTAR 23 /**< the same, 0 = M17_LEVEL * 1200 / 2400 */
+#define PARAM_PHY_AUTO_MODES 24  /**< MODE_AUTO looks for: AUTO_* bits */
+#define PARAM_FIRST_PHY 20
+#define PARAM_COUNT 25
+
+#define AUTO_M17 0x01 /**< PARAM_PHY_AUTO_MODES bits */
+#define AUTO_DMR 0x02
+#define AUTO_P25 0x04
+#define AUTO_DSTAR 0x08
 
 #define MIC_ON 0x01          /**< send the SC-1445 TX ADC as 0x18 frames */
 #define MIC_RIGHT 0x02       /**< its right slot, not the left */
@@ -132,7 +157,7 @@
 #define ST_PCM_GAPS 58      /**< le16 0x17 sequence gaps */
 #define ST_MIC_FRAMES 60    /**< le32 0x18 frames sent */
 #define ST_MIC_DROPS 64     /**< le16 0x18 frames the link had no room for */
-#define ST_LEN 66
+#define ST_LEN_0_6V 66      /**< status length with the voice fields */
 
 #define PCMS_ON 0x01        /**< C9.3: the player is on */
 #define PCMS_PLAYING 0x02   /**< it plays from its ring */
@@ -140,11 +165,133 @@
 #define PCMS_CHAN_B 0x08    /**< C9.0: the right DAC channel */
 #define PCMS_MIC 0x10       /**< 0x18 frames flow */
 
+/*
+ * 0.7: from ST_SECTIONS on, sections [id][len][len bytes], in this order.
+ * A MAIN finds a section by its id and reads within its len, so a section
+ * may grow at its end without moving what follows it for an older MAIN.
+ * The voice fields above stay where 0.6 had them.
+ */
+#define ST_SECTIONS 66
+#define ST_SEC_ID 0          /**< u8 STS_* */
+#define ST_SEC_LEN 1         /**< u8 bytes after the header */
+#define ST_SEC_HDR 2
+#define STS_PHY 2            /**< the digital modes (dsp/phy.h) */
+#define STS_VOC 3            /**< the vocoder (docs/vocoder.md) */
+#define STS_FSK 4            /**< FSK, modes 12-13 (OP_FSK_STATE has more) */
+
+#define ST_PHY_SEC 66        /**< STS_PHY, ST_PHY_LEN */
+#define ST_PHY_LEN 20
+#define ST_PHY_MODE 68       /**< u8 per band: mode running, MODE_* or 0 */
+#define ST_PHY_HEARD 70      /**< u8 per band: last mode MODE_AUTO heard */
+#define ST_PHY_KIND 72       /**< u8 per band: last syncword found, PHK_* */
+#define ST_PHY_POL 74        /**< u8: POL_RX_A/B in use (found or set) */
+#define ST_PHY_POL_FOUND 75  /**< u8: POL_RX_A/B bits found from syncwords */
+#define ST_PHY_LOCKS 76      /**< le16 per band: locks whose chunks went out */
+#define ST_PHY_DETECTS 80    /**< le16 per band: MODE_AUTO detections */
+#define ST_PHY_DROPS 84      /**< le16 OP_PHY_RX not sent, link full */
+#define ST_PHY_TX_MODE 86    /**< u8 TX profile, MODE_* or 0 */
+#define ST_PHY_FLIPS 87      /**< u8 polarity changes found, both bands */
+
+#define ST_VOC_SEC 88        /**< STS_VOC, ST_VOC_LEN */
+#define ST_VOC_LEN 26
+#define ST_VOC_OVERLAY 90    /**< u8 VOC_OVL_* */
+#define ST_VOC_CODEC 91      /**< u8 VOC_CODEC_* in force */
+#define ST_VOC_FLAGS 92      /**< u8 VOC_CF_* in force */
+#define ST_VOC_CHAN 93       /**< u8 1: decoded speech on the right channel */
+#define ST_VOC_ENCODED 94    /**< le32 frames encoded since the CFG */
+#define ST_VOC_DECODED 98    /**< le32 frames decoded since the CFG */
+#define ST_VOC_ENC_MAX 102   /**< le32 most cycles of an encode since then */
+#define ST_VOC_DEC_MAX 106   /**< le32 and of a decode */
+#define ST_VOC_TX_FRAMES 110 /**< le16 frames framed into D-STAR TX */
+#define ST_VOC_TX_DROPS 112  /**< le16 of those the TX queue had no room for */
+#define ST_VOC_SLOW 114      /**< u8 slow-data fields queued (OP_VOC_SLOW) */
+#define ST_VOC_SPK_DROPS 115 /**< u8 decoded frames the player dropped, wraps */
+
+#define ST_FSK_SEC 116       /**< STS_FSK, ST_FSK_LEN */
+#define ST_FSK_LEN 12
+#define ST_FSK_STATE 118     /**< u8 FSK_IDLE, FSK_PLAYING */
+#define ST_FSK_REASON 119    /**< u8 FSK_END_* of the last play */
+#define ST_FSK_PLAYED 120    /**< le32 symbols played, repeats included */
+#define ST_FSK_LOADED 124    /**< le16 symbol table length */
+#define ST_FSK_UNDERRUNS 126 /**< le16 TX DAC underruns in the last play */
+#define ST_FSK_RX_DROPS 128  /**< le16 OP_FSK_RX not sent */
+#define ST_LEN 130
+
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
 #define STF_WOKE 0x04       /**< first status after a DSP_PD wake */
 #define STF_FLASH_CRC 0x08  /**< ST_FLASH_CRC holds the finished CRC (0.4) */
 #define STF_FLASH_ERR 0x10  /**< the boot flash could not be read (0.4) */
+
+/*
+ * FSK (modes 12-13): found with OP_FSK_INFO, not the protocol version. The
+ * MAIN loads a level table and a symbol table, then OP_FSK_GO plays it on
+ * the TX DAC; mode 13 streams one band's discriminator, decimated.
+ */
+#define OP_FSK_INFO 0x90   /**< []; reply OP_FSK_STATE, any mode */
+#define OP_FSK_LEVELS 0x91 /**< [n][int16 le x n], n = 1..FSK_MAX_LEVELS */
+#define OP_FSK_LOAD 0x92   /**< [offset le16][count le16][4-bit symbols] */
+#define OP_FSK_GO 0x93     /**< [flags][count le16][repeat le16] */
+#define OP_FSK_STATE 0x94  /**< DSP to MAIN: FS_* layout below */
+#define OP_FSK_RX 0x95     /**< DSP to MAIN: [band][seq le16][n][int16 x n] */
+
+/* Parameters (OP_SET_PARAM), apart from the PARAM_COUNT block. */
+#define PARAM_FSK_FIRST 60
+#define PARAM_FSK_TX_HZ 60       /**< TX DAC rate, 0 = the measured one */
+#define PARAM_FSK_PERIOD 61      /**< symbol period, 1/48000 s, 1..65535 */
+#define PARAM_FSK_PERIOD_FRAC 62 /**< symbol period, fraction, Q16 */
+#define PARAM_FSK_RAMP 63        /**< transition, 1/48000 s, 0 = step */
+#define PARAM_FSK_TAU_MS 64      /**< AC-coupling pre-compensation, 0 = off */
+#define PARAM_FSK_RX_BAND 65     /**< mode 13: 0 band A, 1 band B */
+#define PARAM_FSK_RX_DECIM 66    /**< mode 13: decimation from 24 kHz */
+#define PARAM_FSK_RX_INVERT 67   /**< mode 13: 1 negates the samples */
+#define PARAM_FSK_MAX_MS 68      /**< longest play, ms, 100..65535 */
+#define PARAM_FSK_COUNT 10       /**< 60..69; 69 is reserved (NAK 3) */
+
+#define FSK_FEATURE 1
+#define FSK_MAX_SYMBOLS 16384U /**< symbol table, 4 bits each: 8 KB */
+#define FSK_MAX_LEVELS 16
+
+#define FSL_N 0         /**< OP_FSK_LEVELS: level count */
+#define FSL_LEVELS 1    /**< int16 le each, -32767..32767 */
+#define FSD_OFFSET 0    /**< OP_FSK_LOAD: le16 first symbol index */
+#define FSD_COUNT 2     /**< le16 symbols; offset 0 count 0 clears the table */
+#define FSD_DATA 4      /**< ceil(count / 2) bytes, first symbol in bits 7-4 */
+#define FSG_FLAGS 0     /**< OP_FSK_GO: FSG_STOP */
+#define FSG_COUNT 1     /**< le16 symbols 0..count-1 of the table */
+#define FSG_REPEAT 3    /**< le16 times in a row, 0 taken as 1 */
+#define FSG_LEN 5
+#define FSG_STOP 0x01   /**< abort the play: ramp down, then silence */
+
+#define FS_FEATURE 0    /**< FSK_FEATURE */
+#define FS_STATE 1      /**< FSK_IDLE, FSK_PLAYING */
+#define FS_REASON 2     /**< FSK_END_*: why the last play ended */
+#define FS_NLEVELS 3    /**< levels loaded */
+#define FS_PLAYED 4     /**< le32 symbols played, repeats included */
+#define FS_LOADED 8     /**< le16 symbol table length */
+#define FS_CRC 10       /**< le16 CRC-16/CCITT-FALSE of the packed table */
+#define FS_TX_HZ 12     /**< le16 TX DAC rate in use, 0 = none */
+#define FS_CAPACITY 14  /**< le16 FSK_MAX_SYMBOLS */
+#define FS_RX_RATE 16   /**< le16 mode 13 output rate, S/s, 0 otherwise */
+#define FS_RX_DROPS 18  /**< le16 OP_FSK_RX not sent */
+#define FS_CLAMPS 20    /**< le16 samples the tau pre-compensation clamped */
+#define FS_UNDERRUNS 22 /**< le16 TX DAC underruns in the last play */
+#define FS_LEN 24
+
+#define FSK_IDLE 0
+#define FSK_PLAYING 1
+#define FSK_END_NONE 0    /**< no play has ended yet */
+#define FSK_END_DONE 1    /**< every symbol played */
+#define FSK_END_STOPPED 2 /**< OP_FSK_GO with FSG_STOP */
+#define FSK_END_MAXTIME 3 /**< PARAM_FSK_MAX_MS reached */
+#define FSK_END_MODE 4    /**< the mode changed under it */
+#define FSK_END_NORATE 5  /**< the TX DAC rate vanished or changed */
+
+#define FSR_BAND 0        /**< OP_FSK_RX: 0 band A, 1 band B */
+#define FSR_SEQ 1         /**< le16, +1 per frame, wraps */
+#define FSR_N 3           /**< samples */
+#define FSR_SAMPLES 4     /**< int16 le each */
+#define FSR_MAX 96        /**< most samples in one frame */
 
 /* OP_UPDATE (0.4): the stock request. Image A erases 0x10000-0x3FFFF, then
  * takes 0A CF <8 bytes> FF frames written from FLASH_IMAGE_B up, one 02 CE
@@ -201,6 +348,102 @@
 #define SLT_OVERRUNS 238 /**< le16 input overruns before the run */
 #define SLT_LEN 240
 
+/*
+ * OP_SELFTEST with bit 7 of the flags (0.6): the PHY self-test of a mode,
+ * PST_* in the flags (dsp/phy_selftest.h): a signal the DSP synthesises
+ * from its own symbols through its TX shaper, a fixed-point RC ladder and
+ * noise, run through a phy_rx (or the MODE_AUTO detector); OP_SELFTEST_REPLY
+ * carries PSR_*. The core (PSR_CORE_LEN) is bit for bit the host's.
+ */
+#define SELFTEST_PHY 0x80
+#define PSR_FLAGS 0        /**< le16 flags run */
+#define PSR_N 2            /**< le16 samples run */
+#define PSR_IN_HASH 4      /**< le32 FNV-1a of the samples synthesised */
+#define PSR_SYMS 8         /**< le16 symbols sent (known) */
+#define PSR_OUT 10         /**< le16 symbols out (messages' nsym summed) */
+#define PSR_ERRORS 12      /**< le16 hard symbol errors against the sent */
+#define PSR_COMPARED 14    /**< le16 symbols compared */
+#define PSR_MSGS 16        /**< le16 messages out */
+#define PSR_SYNCS 18       /**< le16 syncwords found while locked */
+#define PSR_ACQUIRED 20    /**< le16 locks started */
+#define PSR_ACCEPTED 22    /**< le16 locks that went out */
+#define PSR_PEAKS 24       /**< le16 correlation peaks */
+#define PSR_FITTED 26      /**< le16 of those fitted */
+#define PSR_FLIPS 28       /**< le16 polarity changes */
+#define PSR_INVERTED 30    /**< le16 polarity at the end */
+#define PSR_QSUM 32        /**< le32 quality summed over messages */
+#define PSR_OUT_HASH 36    /**< le32 FNV-1a of the soft symbols out */
+#define PSR_DETECT 40      /**< le16 MODE_AUTO: mode heard, 0 none */
+#define PSR_DETECT_AT 42   /**< le16 sample it was heard at */
+#define PSR_DETECT_KIND 44 /**< le16 its PHK_* and PHF_INVERTED */
+#define PSR_FIRST 46       /**< le16 sample of the first message, 0xFFFF */
+#define PSR_KINDS 48       /**< le16 x 8: syncwords by PHK_* 0..7 */
+#define PSR_CORE_LEN 64
+#define PSR_ELAPSED 64     /**< le32 PCM3008 frames: synthesis and receive */
+#define PSR_ELAPSED_SYN 68 /**< le32 PCM3008 frames: synthesis alone */
+#define PSR_ST0 72         /**< le16 x 4: ST0_55..ST3_55 */
+#define PSR_MODE 80        /**< le16 the mode running */
+#define PSR_OVERRUNS 82    /**< le16 input overruns before the run */
+#define PSR_LEN 84
+
+/*
+ * OP_PHY_RX (0.6): a run of soft symbols of a band, MODE_DMR, MODE_P25,
+ * MODE_DSTAR (and MODE_AUTO for those). Symbols fill chunks of the
+ * profile's length (DMR 144 = one slot, CACH first; P25 144; D-STAR 96 =
+ * one frame; M17 192); a syncword found out of place closes the chunk and
+ * the next starts where the frame puts it. A message with PHF_DETECT and
+ * no symbols reports a mode heard (MODE_AUTO).
+ */
+#define PHR_MODE 0    /**< MODE_* of the profile */
+#define PHR_BAND 1    /**< 0 band A, 1 band B */
+#define PHR_SEQ 2     /**< +1 per OP_PHY_RX message of the band, wraps */
+#define PHR_FLAGS 3   /**< PHF_* and the PHK_* syncword in the low nibble */
+#define PHR_START 4   /**< chunk index of the first symbol */
+#define PHR_SYNC_AT 5 /**< chunk index after the syncword found, 0xFF none */
+#define PHR_QUALITY 6 /**< mean distance from the nearest level */
+#define PHR_INFO 7    /**< DMR: bit 0 slot parity since the lock */
+#define PHR_NSYM 8    /**< symbols */
+#define PHR_SYMBOLS 9 /**< int8, outer at +-RX_SOFT_OUTER */
+#define PHR_MAX_SYMBOLS 192
+
+#define PHF_KIND 0x0F     /**< syncword found in these symbols, PHK_* */
+#define PHF_DETECT 0x10   /**< MODE_AUTO heard this mode, no symbols */
+#define PHF_INVERTED 0x20 /**< the band's polarity is inverted */
+#define PHF_END 0x40      /**< the lock ended after these symbols */
+#define PHF_BREAK 0x80    /**< first message of a lock: the stream broke */
+
+/* PHK_*: syncword kinds, per mode; 0 none. */
+#define PHK_NONE 0
+#define PHK_M17_LSF 1 /**< M17: as RXK_* */
+#define PHK_M17_STREAM 2
+#define PHK_M17_PACKET 3
+#define PHK_M17_BERT 4
+#define PHK_M17_EOT 5
+#define PHK_DMR_BS_VOICE 1 /**< DMR, ETSI TS 102 361-1 table 9.2 */
+#define PHK_DMR_BS_DATA 2
+#define PHK_DMR_MS_VOICE 3
+#define PHK_DMR_MS_DATA 4
+#define PHK_P25_FS 1      /**< P25 frame sync, TIA-102.BAAA */
+#define PHK_DSTAR_FRAME 1 /**< D-STAR bit sync and frame sync: a header */
+#define PHK_DSTAR_DATA 2  /**< D-STAR data sync, superframe start */
+#define PHK_DSTAR_END 3   /**< D-STAR end pattern */
+
+/*
+ * OP_PHY_TX (0.6), MAIN to DSP: symbols for the TX shaper of MODE_M17,
+ * MODE_DMR, MODE_P25, MODE_DSTAR (MODE_AUTO: the mode byte picks the
+ * profile while the shaper is idle). Four levels: two bits a symbol, 01
+ * +3, 00 +1, 10 -1, 11 -3; two levels (D-STAR): one bit, 1 the negative
+ * level; most significant first. PHT_CARRIER: count symbols of no
+ * deviation, no bits. The queue, flow control (DSP_REMP) and refusals are
+ * OP_TX_SYMBOLS's.
+ */
+#define PHT_MODE 0
+#define PHT_SEQ 1
+#define PHT_FLAGS 2
+#define PHT_COUNT 3
+#define PHT_BITS 4
+#define PHT_CARRIER 0x01
+
 /* OP_RX_SYMBOLS payload offsets: one message per received frame. */
 #define RXS_BAND 0         /**< 0 band A, 1 band B */
 #define RXS_SEQ 1          /**< +1 per message of the band, wraps */
@@ -250,6 +493,9 @@
 #define OP_VOC_LOAD \
     0x85                       /**< []: read the overlay from flash again;
                                     OP_VOC_STATUS once loaded */
+#define OP_VOC_SLOW \
+    0x87                       /**< (0.7) [flags][3 x k bytes]: D-STAR slow
+                                    data for VOC_CF_TX, VSL_* below */
 #define OP_VOC_FLASH \
     0x86                       /**< [cmd][addr le24][bytes]: the overlay's
                                     half of the boot flash only, VFL_* below */
@@ -261,35 +507,56 @@
 #define OP_VOC_FLASH_REPLY 0x8C /**< [cmd][addr le24][result][SR][crc le32] */
 
 #define VOC_CODEC_OFF 0
-#define VOC_CODEC_AMBE 1  /**< D-STAR AMBE 3600x2400: the Icom overlay */
-#define VOC_CODEC_IMBE 2  /**< P25 IMBE 4400: imbe_embedded, 11-byte frames */
-#define VOC_CODEC_AMBE2 3 /**< DMR AMBE+2 3600x2450: not in Icom's library */
-#define VOC_CF_RAW 0x01   /**< AMBE: 48-bit frames, 6 bytes, without the FEC */
+#define VOC_CODEC_AMBE 1   /**< D-STAR AMBE 3600x2400: the Icom overlay */
+#define VOC_CODEC_IMBE 2   /**< P25 IMBE 4400: imbe_embedded, 11-byte frames */
+#define VOC_CODEC_AMBE2 3  /**< DMR AMBE+2 3600x2450: not in Icom's library */
+#define VOC_CF_RAW 0x01    /**< AMBE: 48-bit frames, 6 bytes, without the FEC */
+#define VOC_CF_SPEAKER \
+    0x02                   /**< (0.7) decoded speech to the 0x17 player, no
+                               OP_VOC_PCM (as vocoder-voice f26123b) */
+#define VOC_CF_MIC \
+    0x04                   /**< (0.7) encode the mic, OP_VOC_BITS as a stream
+                               the way the CFG came */
+#define VOC_CF_CHAN_B 0x08 /**< (0.7) with VOC_CF_SPEAKER: the right channel */
+#define VOC_CF_TX \
+    0x10                   /**< (0.7) AMBE with FEC: each encoded frame goes
+                               into the D-STAR TX queue, framed, slow data
+                               from OP_VOC_SLOW */
 
-#define VOC_OVL_WAIT 0    /**< not read yet (the boot flash CRC runs first) */
-#define VOC_OVL_LOADING 1 /**< being copied to RAM */
-#define VOC_OVL_READY 2   /**< loaded, checked, callable */
-#define VOC_OVL_NONE 3    /**< flash 0x40000 is erased: no overlay */
-#define VOC_OVL_BAD 4     /**< not an overlay, or its header CRC fails */
-#define VOC_OVL_LIBRARY 5 /**< another library, or other addresses */
-#define VOC_OVL_CRC 6     /**< the body's CRC fails */
-#define VOC_OVL_FLASH 7   /**< the flash could not be read */
-#define VOC_OVL_PATCH 8   /**< a patch site is not a CALL */
+#define VOC_OVL_WAIT 0     /**< not read yet (the boot flash CRC runs first) */
+#define VOC_OVL_LOADING 1  /**< being copied to RAM */
+#define VOC_OVL_READY 2    /**< loaded, checked, callable */
+#define VOC_OVL_NONE 3     /**< flash 0x40000 is erased: no overlay */
+#define VOC_OVL_BAD 4      /**< not an overlay, or its header CRC fails */
+#define VOC_OVL_LIBRARY 5  /**< another library, or other addresses */
+#define VOC_OVL_CRC 6      /**< the body's CRC fails */
+#define VOC_OVL_FLASH 7    /**< the flash could not be read */
+#define VOC_OVL_PATCH 8    /**< a patch site is not a CALL */
 
-#define VST_IFACE 0       /**< interface version, 1 */
-#define VST_OVERLAY 1     /**< VOC_OVL_* */
-#define VST_CODEC 2       /**< VOC_CODEC_* in force */
-#define VST_FLAGS 3       /**< VOC_CF_* in force */
-#define VST_SRC 4         /**< le16 Icom version of the overlay, 0x0111 */
-#define VST_LIB 6         /**< le32 its library ID (VOC_LIB_ID) */
-#define VST_ENCODED 10    /**< le32 frames encoded since the CFG */
-#define VST_DECODED 14    /**< le32 frames decoded since the CFG */
-#define VST_ENC_CYCLES 18 /**< le32 CPU cycles of the last frame's encode */
-#define VST_DEC_CYCLES 22 /**< le32 and decode (0: no timer) */
-#define VST_ENC_MAX 26    /**< le32 the most since the CFG */
-#define VST_DEC_MAX 30    /**< le32 */
-#define VST_ORDER 34      /**< le16 OP_VOC_ENC halves out of order */
+#define VST_IFACE 0        /**< interface version, 1 */
+#define VST_OVERLAY 1      /**< VOC_OVL_* */
+#define VST_CODEC 2        /**< VOC_CODEC_* in force */
+#define VST_FLAGS 3        /**< VOC_CF_* in force */
+#define VST_SRC 4          /**< le16 Icom version of the overlay, 0x0111 */
+#define VST_LIB 6          /**< le32 its library ID (VOC_LIB_ID) */
+#define VST_ENCODED 10     /**< le32 frames encoded since the CFG */
+#define VST_DECODED 14     /**< le32 frames decoded since the CFG */
+#define VST_ENC_CYCLES 18  /**< le32 CPU cycles of the last frame's encode */
+#define VST_DEC_CYCLES 22  /**< le32 and decode (0: no timer) */
+#define VST_ENC_MAX 26     /**< le32 the most since the CFG */
+#define VST_DEC_MAX 30     /**< le32 */
+#define VST_ORDER 34       /**< le16 OP_VOC_ENC halves out of order */
 #define VST_LEN 36
+
+/* OP_VOC_SLOW (0.7): each 3 bytes are one frame's slow data, scrambled by
+ * the MAIN, sent in order; with none queued the DSP sends the idle filler
+ * (0x66 x 3 scrambled: 16 29 F5). Frame 0 of each superframe carries the
+ * data sync, which the DSP puts there itself. */
+#define VSL_RESTART 0x01 /**< the next frame is frame 0 of a superframe */
+#define VSL_FIELDS 32    /**< fields the DSP holds */
+#define VSL_FILLER0 0x16
+#define VSL_FILLER1 0x29
+#define VSL_FILLER2 0xF5
 
 /* OP_VOC_BITS / OP_VOC_PCM info: the library's return value, low byte. */
 

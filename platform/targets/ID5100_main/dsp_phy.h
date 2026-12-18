@@ -6,7 +6,7 @@
  * The DSP as the symbol modem of the modes of the modem engine (DMR, P25,
  * D-STAR): its OP_PHY_RX messages as the received symbols of
  * interfaces/symbolmodem.h, and the symbols to transmit as OP_PHY_TX
- * frames (dsp_phy_proto.h). Message contents and the receive queue only,
+ * frames (dsp_proto.h). Message contents and the receive queue only,
  * no I/O: dsp_host.c moves them, so the host tests run this as it is.
  */
 #ifndef ID5100_DSP_PHY_H
@@ -16,7 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "interfaces/symbolmodem.h"
-#include "dsp_phy_proto.h"
+#include "dsp_proto.h"
 
 #ifdef __cplusplus
 extern "C" {

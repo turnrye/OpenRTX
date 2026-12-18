@@ -660,7 +660,7 @@ TEST_CASE("M17 remote modem: the DSP's status, NAK and guess messages",
     p[ST_PCM_GAPS] = 5;
     p[ST_MIC_FRAMES + 3] = 1; // 1 << 24
     p[ST_MIC_DROPS + 1] = 1;  // 256
-    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN, &st) == 0);
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN_0_6V, &st) == 0);
     CHECK(st.pcm);
     CHECK(st.flashCrc == 0x30B3CE4Au);
     CHECK(st.pcmState == (PCMS_ON | PCMS_PLAYING | PCMS_ROOM));

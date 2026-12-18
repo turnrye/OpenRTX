@@ -171,8 +171,8 @@ preamble, a 2.4 kHz tone of sqrt(2) times the outer deviation (M17:
 
 ## DMR, P25 and D-STAR: the symbol modem of the modem engine
 
-With the multimode firmware (id5100-dsp e1977ec, `dsp_phy_proto.h`) the DSP runs the physical
-layers of DMR (mode 5), P25 (6) and D-STAR (7): it filters, times and slices the band's
+With the multimode firmware (id5100-dsp e1977ec on, and `dsp-next`'s protocol 0.7) the DSP runs
+the physical layers of DMR (mode 5), P25 (6) and D-STAR (7): it filters, times and slices the band's
 discriminator and sends every symbol as int8 soft values (outer at +-96) in `77` messages, a DMR
 slot, 144 P25 symbols or a D-STAR frame each, with the syncword found, a break at a new lock and
 an end when it goes. `dsp_phy.c` queues them for the rtx thread and turns them into the

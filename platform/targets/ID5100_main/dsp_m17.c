@@ -107,7 +107,7 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
 
     st->flash = true;
     st->flashCrc = le32(&payload[ST_FLASH_CRC]);
-    if (len < ST_LEN)
+    if (len < ST_LEN_0_6V)
         return 0;
 
     st->pcm = true;
