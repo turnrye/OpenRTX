@@ -410,7 +410,9 @@ private:
     int apcOut = -1;          ///< APC last written, -1 none
     long long apcAt = 0;      ///< Last APC pass, ms
     bool apcOn = false;       ///< Keyed: the APC is live
-    bool dspAudio = false;    ///< The DSP's DAC on band A's speaker
+    bool dspAudio = false;    ///< The DSP's DAC on a band's speaker
+    Band dspBand = Band::A;   ///< That band
+    bool txDv = false;        ///< The key-up took the DV path
     Band active = Band::A;    ///< The receiver the rtx drives
     Fan fan;                  ///< The cooling fan's rule
     long long fanTempAt = -1; ///< Last temperature read for the fan, ms

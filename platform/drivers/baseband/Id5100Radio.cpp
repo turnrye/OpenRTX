@@ -273,9 +273,10 @@ void Radio::apply()
         // In TX mode the SUB itself moves the TX band's PLL to f_TX
         sub.setRx(r->band, r->freq);
 
-        // The DSP's audio on band A's speaker: the DAC through DASEL, the
-        // receiver muted, the speaker on, as stock's announcer does
-        const bool dsp = dspAudio && (r->band == Band::A);
+        // The DSP's audio on its band's speaker: the DAC through DASEL, the
+        // receiver muted, the speaker on, as stock's announcer does. The
+        // other band's receiver plays on: IC111 sums both into the M61545
+        const bool dsp = dspAudio && (r->band == dspBand);
         sub.setDspAudio(r->band, dsp);
         sub.setSquelchOpen(r->band,
                            !dsp && r->enabled()
@@ -366,8 +367,10 @@ uint8_t Radio::lockVoltage(Band band) const
 
 void Radio::applyVolume()
 {
-    uint8_t a = (dspAudio || (rxA.enabled() && rxA.audioOn)) ? rxA.volume : 127;
-    uint8_t b = (rxB.enabled() && rxB.audioOn) ? rxB.volume : 127;
+    const bool dspA = dspAudio && (dspBand == Band::A);
+    const bool dspB = dspAudio && (dspBand == Band::B);
+    uint8_t a = (dspA || (rxA.enabled() && rxA.audioOn)) ? rxA.volume : 127;
+    uint8_t b = (dspB || (rxB.enabled() && rxB.audioOn)) ? rxB.volume : 127;
     int v = (a << 8) | b;
     if (v != volReg) {
         m61545Write(a, b);
@@ -380,10 +383,13 @@ void Radio::poll()
     micKeys_poll();
     dspHost_poll(); // the DSP link: REQ filler bursts and the PCM player
 
-    // The DSP's audio on band A's speaker while it plays (the console's
-    // tone, OpenRTX's beeps)
-    if (dspHost_speakerWanted() != dspAudio) {
-        dspAudio = !dspAudio;
+    // The DSP's audio on its band's speaker while it plays (beeps, voice
+    // prompts, M17 voice)
+    const Band band = (dspHost_speakerBand() != 0) ? Band::B : Band::A;
+    if ((dspHost_speakerWanted() != dspAudio)
+        || (dspAudio && (band != dspBand))) {
+        dspAudio = dspHost_speakerWanted();
+        dspBand = band;
         apply();
     }
 
