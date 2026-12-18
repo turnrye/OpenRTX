@@ -54,6 +54,10 @@ Checked, in OUT/report.txt:
     The DSP path (fsk dload / dgo / drx) refuses with no DSP and keys nothing.
     MAIN_TX=1/0 says which main this is; unset, the main's answer to fsk cal is
     taken.
+  - the SUB link's bench tools (sub console command): pins show the SUB released and
+    idle, hello reads the stand-in's version, a raw frame reaches the SUB and shows in
+    the trace, raw refuses the loader entry and TX mode, sync sends the whole image
+    again, rate changes the pace and a frame still lands, rate 0 restores it.
 QEMU does not model software standby: the main waits in WAIT for the key's IRQ0.
 Screenshots (PNG) and logs go to OUT.
 
@@ -1824,6 +1828,67 @@ def fsk_dsp_checks(console, tx):
     console.cmd("fsk par a h 0", wait=0.5)
 
 
+def sub_log_lines():
+    path = os.path.join(OUT, "main_sub.log")
+    return [l.strip() for l in open(path)] if os.path.exists(path) else []
+
+
+def sub_diag_checks(console):
+    """The `sub` console command against QEMU's SUB stand-in (bench kit M0)."""
+    out = console.cmd("sub pins")
+    note("main sub pins: " + out.replace("\r\n", " | "))
+    check("sub pins: SUB released (PH7 input, high), SCACK high, SCRXD high",
+          "SCRES(PH7)i=1" in out and "SCACK(PH6)i=1" in out and "SCRXD(PH1)i=1" in out)
+    out = console.cmd("sub hello", wait=2.0)
+    note("main sub hello: " + out.replace("\r\n", " | "))
+    check("sub hello: the stand-in's version read back (SCRXD request, grant)",
+          "version 3.01-E00 / 1.00-E00" in out and "matches the e7" in out)
+    check("sub hello: the stand-in logged a whole reply",
+          any("SUB>MAIN" in l and "hello reply" in l and "cut short" not in l
+              for l in sub_log_lines()))
+    n0 = len(sub_log_lines())
+    out = console.cmd("sub raw FC 1A 09 FE")
+    time.sleep(0.3)
+    new = sub_log_lines()[n0:]
+    check("sub raw: the frame reaches the SUB as sent",
+          "sub raw: ok" in out and any("MAIN>SUB FC 1A 09 FE" in l for l in new))
+    out = console.cmd("sub trace 3")
+    note("main sub trace: " + out.replace("\r\n", " | "))
+    check("sub trace: the raw frame is the latest, acknowledged",
+          any(l.rstrip().endswith("ok  4: FC 1A 09 FE") for l in out.splitlines()))
+    n0 = len(sub_log_lines())
+    r1 = console.cmd("sub raw FB 02 FE")
+    r2 = console.cmd("sub raw FC 1E 01 FE")
+    r3 = console.cmd("sub raw FC 1D 80 FF 01 FE")   # escaped F1 lands in 0x1E
+    time.sleep(0.3)
+    new = sub_log_lines()[n0:]
+    check("sub raw: refuses the loader entry and TX mode, sends nothing",
+          "FB 02 enters" in r1 and "sets TX mode" in r2 and "sets TX mode" in r3
+          and not any("MAIN>SUB" in l for l in new))
+    n0 = len(sub_log_lines())
+    out = console.cmd("sub sync")
+    time.sleep(0.5)
+    new = sub_log_lines()[n0:]
+    check("sub sync: the whole register image goes again (FC 00 .. 31 registers)",
+          "sub sync" in out and any("MAIN>SUB FC 00 " in l and "regs 0x00..0x1E" in l
+                                    for l in new))
+    out0 = console.cmd("sub rate", wait=3.0)
+    out1 = console.cmd("sub rate 100", wait=3.0)
+    note("main sub rate: " + out0 + " || " + out1)
+    pace = re.search(r"pace (\d+)", out1)
+    n0 = len(sub_log_lines())
+    raw = console.cmd("sub raw FC 1A 01 FE", wait=1.5)
+    time.sleep(0.3)
+    slow_ok = "sub raw: ok" in raw and any("MAIN>SUB FC 1A 01 FE" in l
+                                           for l in sub_log_lines()[n0:])
+    out2 = console.cmd("sub rate 0", wait=3.0)
+    check("sub rate: default pace shown, 100 kbit/s slows the loop and a frame "
+          "still lands, 0 restores the default",
+          "(default)" in out0 and pace is not None and int(pace.group(1)) > 8
+          and slow_ok and "(default)" in out2)
+    console.cmd("sub sync")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
@@ -1838,6 +1903,7 @@ def main():
         note(f"head link up: {gdb.link_up()}")
         gdb.screenshot("01_boot")
         radio_checks(run, console, gdb)
+        sub_diag_checks(console)
         dual_checks(console, gdb)
         dsp_update_checks(console)
         voice_checks(console)
