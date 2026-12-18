@@ -180,8 +180,10 @@ TEST_CASE("ID-5100 DSP status: a later firmware's section is skipped",
 TEST_CASE("ID-5100 DSP status: the speaker meter (0.9)", "[id5100][dsp]")
 {
     STATIC_REQUIRE((STS_SPK == 8) && (ST_SPK_SEC == 180) && (ST_SPK_LEN == 18));
-    STATIC_REQUIRE((ST_SPK_MS == 182) && (ST_SPK_STARTS == 198)
-                   && (ST_LEN == 200));
+    STATIC_REQUIRE((ST_SPK_MS == 182) && (ST_SPK_STARTS == 198));
+    STATIC_REQUIRE((STS_DAC == 9) && (ST_DAC_SEC == 200) && (ST_DAC_LEN == 8)
+                   && (ST_DAC_L == 202) && (ST_DAC_R == 206)
+                   && (ST_LEN == 210));
 
     std::vector<uint8_t> p = status07();
     p[1] = 9;
@@ -196,8 +198,16 @@ TEST_CASE("ID-5100 DSP status: the speaker meter (0.9)", "[id5100][dsp]")
     put32(p, 190, 600);
     put32(p, 194, 7);
     put16(p, 198, 2);
+    p.resize(210, 0);
+    p[200] = STS_DAC;
+    p[201] = 8;
+    put32(p, 202, 131072); // a full-scale sine on the left
+    put32(p, 206, 0);
     struct dspStatus st;
     REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
+    REQUIRE(st.hasDac);
+    CHECK(st.spk.dacL == 131072);
+    CHECK(st.spk.dacR == 0);
     REQUIRE(st.hasSpk);
     CHECK(st.spk.ms == 1311);
     CHECK(st.spk.peak == 4100);
@@ -212,6 +222,7 @@ TEST_CASE("ID-5100 DSP status: the speaker meter (0.9)", "[id5100][dsp]")
     p.resize(130);
     REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
     CHECK(!st.hasSpk);
+    CHECK(!st.hasDac);
     CHECK(st.spk.ms == 0);
 }
 

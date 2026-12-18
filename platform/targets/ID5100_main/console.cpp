@@ -1351,6 +1351,16 @@ static void dspM17Status()
                       static_cast<unsigned long>(st.spk.main), st.spk.starts);
         puts5(out);
     }
+    if (st.hasDac) {
+        // What went to the PCM3008 DAC, left (band A's side) and right,
+        // with the speaker meter's reference
+        std::snprintf(out, sizeof(out),
+                      "dsp st dac dacL %d dBFS dacR %d dBFS (ms %lu %lu)\r\n",
+                      spkDbfs(st.spk.dacL), spkDbfs(st.spk.dacR),
+                      static_cast<unsigned long>(st.spk.dacL),
+                      static_cast<unsigned long>(st.spk.dacR));
+        puts5(out);
+    }
 }
 
 /**

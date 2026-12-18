@@ -191,6 +191,12 @@ static int parseSections(const uint8_t *payload, size_t len,
                 parseSpk(&s, &st->spk);
                 st->hasSpk = true;
                 break;
+            case STS_DAC:
+                s.base = ST_DAC_SEC;
+                st->spk.dacL = s32(&s, ST_DAC_L);
+                st->spk.dacR = s32(&s, ST_DAC_R);
+                st->hasDac = true;
+                break;
             default:
                 break;
         }

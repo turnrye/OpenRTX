@@ -71,6 +71,8 @@ struct dspStatusSpk {
     uint16_t peak;    ///< Largest |x| in that window
     uint16_t windows; ///< Windows closed, one a second
     uint16_t starts;  ///< Times the player started
+    uint32_t dacL;    ///< STS_DAC: mean of (x >> 6)^2 sent to the DAC, left
+    uint32_t dacR;    ///< The same, right (band B's side)
 };
 
 /**
@@ -79,7 +81,7 @@ struct dspStatusSpk {
  * 0.4 (flash false before), the PCM fields with 0.6 (pcm). From 0.7 the
  * sections after them are found by their id and read within their length:
  * a section the DSP did not send, or a field past a section's end, reads
- * zero, and hasPhy, hasVoc, hasFsk, hasSpk tell which sections came.
+ * zero, and hasPhy, hasVoc, hasFsk, hasSpk, hasDac tell which sections came.
  */
 struct dspStatus {
     uint32_t mcbspFrames;  ///< PCM3008 frames since boot
@@ -117,6 +119,7 @@ struct dspStatus {
     bool hasVoc;           ///< An STS_VOC section came
     bool hasFsk;           ///< An STS_FSK section came
     bool hasSpk;           ///< An STS_SPK section came
+    bool hasDac;           ///< An STS_DAC section came (in spk)
     struct dspStatusPhy phy;
     struct dspStatusVoc voc;
     struct dspStatusFsk fsk;

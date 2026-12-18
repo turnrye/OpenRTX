@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 473ec1e
- * on codec2-dsp, protocol 0.9: DMR's TX slots, the speaker meter), the
- * other end of the link: update it from there, never by hand.
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 7bd5479
+ * on codec2-dsp, protocol 0.9: DMR's TX slots, the speaker and DAC
+ * meters), the other end of the link: update it from there, never by hand.
  */
 /**
  * @file proto.h
@@ -198,6 +198,7 @@
 #define STS_AFSK 6      /**< (0.8) AFSK1200 packet, mode 14 and MODE_AUTO */
 #define STS_DIAG 7      /**< (0.8) which output underran, the MAIN's reading */
 #define STS_SPK 8       /**< (0.9) the speaker player: level and sources */
+#define STS_DAC 9       /**< (0.9) what went to the PCM3008 DAC, per channel */
 
 #define ST_PHY_SEC 66   /**< STS_PHY, ST_PHY_LEN */
 #define ST_PHY_LEN 20
@@ -288,7 +289,18 @@
 #define ST_SPK_VOC 190     /**< le32 frames from the DSP's vocoder route */
 #define ST_SPK_MAIN 194    /**< le32 frames from the MAIN (0x17) */
 #define ST_SPK_STARTS 198  /**< le16 times the player started */
-#define ST_LEN 200
+#define ST_LEN_0_9A 200    /**< status length before STS_DAC */
+
+#define ST_DAC_SEC \
+    200 /**< STS_DAC, ST_DAC_LEN (0.9): a section of its own,
+                          so a MAIN that keeps 200 bytes drops it whole */
+#define ST_DAC_LEN 8
+#define ST_DAC_L \
+    202 /**< le32 what went to the PCM3008 DAC, left (channel 0, band A's
+           side): mean of (x >> 6)^2 over the last ~1 s, every 6th frame;
+           the player's output plus what the mode plays, as sent */
+#define ST_DAC_R 206 /**< le32 the same, right (band B's side) */
+#define ST_LEN 210
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
