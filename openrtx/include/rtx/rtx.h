@@ -27,6 +27,11 @@
 extern "C" {
 #endif
 
+#ifndef DMR_TA_TEXT_SIZE
+/** Bytes of a DMR talker alias, with the NUL. */
+#define DMR_TA_TEXT_SIZE 55
+#endif
+
 typedef struct {
     uint8_t opMode;         /**< Operating mode (FM, DMR, ...) */
 
@@ -67,6 +72,36 @@ typedef struct {
     uint8_t reflLink;             /**< An enum reflLinkState      */
     char reflModule;              /**< M17 reflector module       */
     char reflHost[40];            /**< M17 reflector, empty: none */
+#endif
+
+    uint32_t dmrRxSrcId;        /**< DMR last heard source ID   */
+    uint32_t dmrRxDstId;        /**< DMR last heard destination */
+
+    uint8_t dmrRxColorCode : 4; /**< DMR color code of last LC  */
+    uint8_t dmrRxGroupCall : 1; /**< Last LC is a group call    */
+    uint8_t dmrLcValid     : 1; /**< DMR link control is valid  */
+    uint8_t                : 2;
+
+#ifdef CONFIG_DMR
+    char dmrRxAlias[DMR_TA_TEXT_SIZE]; /**< Last heard alias, UTF-8 */
+#endif
+
+    uint32_t P25_SrcId;         /**< P25 received call source ID    */
+    uint32_t P25_DstId;         /**< P25 received call destination  */
+    uint16_t p25RxNac;          /**< P25 received call NAC          */
+    uint8_t p25RxEncrypted : 1; /**< P25 received call encrypted */
+    uint8_t p25RxGroupCall : 1; /**< P25 received call to a group */
+    uint8_t p25RxEmergency : 1; /**< P25 received emergency call */
+    uint8_t                : 5;
+    uint8_t p25RxAlgId;         /**< P25 received call ALGID        */
+
+#ifdef CONFIG_DSTAR
+    char dstarRxMy[9];     /**< D-STAR received MY             */
+    char dstarRxSuffix[5]; /**< D-STAR received MY suffix      */
+    char dstarRxUr[9];     /**< D-STAR received UR             */
+    char dstarRxRpt1[9];   /**< D-STAR received RPT1           */
+    char dstarRxRpt2[9];   /**< D-STAR received RPT2           */
+    char dstarRxText[21];  /**< D-STAR received text message   */
 #endif
 } rtxStatus_t;
 
