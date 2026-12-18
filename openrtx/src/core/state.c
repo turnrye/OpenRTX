@@ -412,6 +412,15 @@ void state_rtxConfig(rtxStatus_t *cfg)
     strncpy(cfg->source_address, state.settings.callsign, 10);
     strncpy(cfg->destination_address, state.channel.m17_dest, 10);
 
+    // DMR identity and channel
+    cfg->dmrId = state.settings.dmr_id;
+    cfg->dmrTalkgroup = state.settings.dmr_talkgroup;
+    cfg->dmrColorCode = state.settings.dmr_colorcode;
+    cfg->dmrTimeslot = state.settings.dmr_timeslot;
+    cfg->dmrRxPromisc = state.settings.dmr_rx_promisc;
+    cfg->dmrPrivateCall = state.settings.dmr_private_call;
+    cfg->dmrTalkerAlias = !state.settings.dmr_alias_off;
+
     // P25 NAC, IDs and options
     cfg->p25Nac = state.settings.p25_nac;
     cfg->p25SrcId = state.settings.p25_srcId;

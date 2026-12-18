@@ -45,6 +45,9 @@ enum Mod17Flags {
  * radio: see README.md */
 #define CONFIG_M17_REFLECTOR
 
+/* Device supports DMR mode */
+#define CONFIG_DMR
+
 /* Device supports D-STAR mode, on the modem engine */
 #define CONFIG_DSTAR
 

@@ -111,6 +111,45 @@ vocoder_src = ['openrtx/src/core/vocoder.c',
                'openrtx/src/core/mic_frame.c']
 
 ##
+## DMR (ETSI TS 102 361) sources: layers 2 and 3, and the operating mode
+## on the burst-level baseband of interfaces/dmr.h, which a target provides
+##
+dmr_src = ['openrtx/src/core/dmr_debug.c',
+           'openrtx/src/core/dmr_audio.c',
+           'openrtx/src/rtx/OpMode_DMR.cpp',
+           'openrtx/src/protocols/DMR/LinkControl.c',
+           'openrtx/src/protocols/DMR/Csbk.c',
+           'openrtx/src/protocols/DMR/CsbkControl.c',
+           'openrtx/src/protocols/DMR/CsbkService.c',
+           'openrtx/src/protocols/DMR/ChannelAccess.c',
+           'openrtx/src/protocols/DMR/TalkerAlias.c',
+           'openrtx/src/protocols/DMR/LcRotation.c',
+           'openrtx/src/protocols/DMR/VoiceFrame.c',
+           'openrtx/src/protocols/DMR/CallControl.c',
+           'openrtx/src/protocols/DMR/Receiver.c',
+           'openrtx/src/protocols/DMR/RepeaterSlot.c',
+           'openrtx/src/protocols/DMR/VoiceSequence.c',
+           'openrtx/src/protocols/DMR/DataHeader.c',
+           'openrtx/src/protocols/DMR/DataPacket.c',
+           'openrtx/src/protocols/DMR/IpDatagram.c',
+           'openrtx/src/protocols/DMR/TextMessage.c',
+           'openrtx/src/protocols/DMR/Location.c',
+           'openrtx/src/protocols/DMR/Mnis.c',
+           'openrtx/src/protocols/DMR/DataControl.c',
+           'openrtx/src/protocols/DMR/MessageSource.c']
+
+# The DMR layer 1 in software: the 4FSK modem, burst coding and FEC, under
+# the TDMA timing of a software baseband (interfaces/dmr.h)
+dmr_soft_src = ['openrtx/src/protocols/DMR/Bits.cpp',
+                'openrtx/src/protocols/DMR/BlockCoding.cpp',
+                'openrtx/src/protocols/DMR/BurstDecoder.cpp',
+                'openrtx/src/protocols/DMR/BurstFields.cpp',
+                'openrtx/src/protocols/DMR/Demodulator.cpp',
+                'openrtx/src/protocols/DMR/Fec.cpp',
+                'openrtx/src/protocols/DMR/Modulator.cpp',
+                'openrtx/src/protocols/DMR/Trellis.cpp']
+
+##
 ## P25 (TIA-102 Phase 1) sources
 ##
 
@@ -622,6 +661,7 @@ threads_dep = dependency('threads',  required: false)
 linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
 linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
 linux_src  += dstar_src + dstar_modem_src + dstar_rtx_src + dstar_voice_src
+linux_src  += dmr_src + ['platform/drivers/baseband/dmr_linux.c']
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''}
 linux_def  += dstar_voice_def + dstar_voice_tx_def
@@ -2251,6 +2291,219 @@ vocoder_test = executable('vocoder_test',
                           sources : unit_test_src + ['tests/unit/vocoder.cpp'],
                           kwargs  : unit_test_opts)
 
+# DMR
+dmr_soft_test_opts = {'c_args'             : linux_c_args,
+                      'cpp_args'           : linux_cpp_args +
+      ['-DASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"'],
+                      'include_directories': ['openrtx/include',
+                                              'platform/targets/linux'],
+                      'dependencies'       : [catch2_dep],
+                      'link_args'          : linux_l_args}
+
+dmr_csbk_test = executable('dmr_csbk_test',
+                           sources : unit_test_src + ['tests/unit/DMR_csbk.cpp'],
+                           kwargs  : unit_test_opts)
+
+dmr_csbk_control_test = executable('dmr_csbk_control_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_csbkControl.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_csbk_service_test = executable('dmr_csbk_service_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_csbkService.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_channel_access_test = executable('dmr_channel_access_test',
+                                     sources : unit_test_src + ['tests/unit/DMR_channelAccess.cpp'],
+                                     kwargs  : unit_test_opts)
+
+dmr_ta_test = executable('dmr_ta_test',
+                         sources : unit_test_src + ['tests/unit/DMR_talkerAlias.cpp'],
+                         kwargs  : unit_test_opts)
+
+dmr_data_header_test = executable('dmr_data_header_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataHeader.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_data_packet_test = executable('dmr_data_packet_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_dataPacket.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_ip_datagram_test = executable('dmr_ip_datagram_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_ipDatagram.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_text_message_test = executable('dmr_text_message_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_textMessage.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_location_test = executable('dmr_location_test',
+                               sources : unit_test_src + ['tests/unit/DMR_location.cpp'],
+                               kwargs  : unit_test_opts)
+
+dmr_mnis_test = executable('dmr_mnis_test',
+                           sources : unit_test_src + ['tests/unit/DMR_mnis.cpp'],
+                           kwargs  : unit_test_opts)
+
+dmr_data_control_test = executable('dmr_data_control_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_dataControl.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_lc_rotation_test = executable('dmr_lc_rotation_test',
+                                  sources : unit_test_src + ['tests/unit/DMR_lcRotation.cpp'],
+                                  kwargs  : unit_test_opts)
+
+dmr_call_test = executable('dmr_call_test',
+                           sources : unit_test_src + ['tests/unit/DMR_callControl.cpp'],
+                           kwargs  : unit_test_opts)
+
+dmr_receiver_test = executable('dmr_receiver_test',
+                               sources : unit_test_src + ['tests/unit/DMR_receiver.cpp'],
+                               kwargs  : unit_test_opts)
+
+dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
+                                   sources : unit_test_src + ['tests/unit/DMR_repeaterSlot.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dmr_voice_sequence_test = executable('dmr_voice_sequence_test',
+                                     sources : unit_test_src + ['tests/unit/DMR_voiceSequence.cpp'],
+                                     kwargs  : unit_test_opts)
+
+dmr_soft_coding_test = executable('dmr_soft_coding_test',
+                                  sources : dmr_soft_src + ['tests/unit/DMR_softCoding.cpp',
+                                                            'openrtx/src/core/crc.c',
+                                                            'openrtx/src/core/golay.c',
+                                                            'openrtx/src/core/hamming.c'],
+                                  kwargs  : dmr_soft_test_opts)
+
+dmr_soft_modem_test = executable('dmr_soft_modem_test',
+                                 sources : unit_test_src + dmr_soft_src + ['tests/unit/DMR_softModem.cpp'],
+                                 kwargs  : unit_test_opts)
+
+dmr_soft_seam_test = executable('dmr_soft_seam_test',
+                                sources : dmr_soft_src + ['tests/unit/DMR_softBaseband.cpp',
+                                          'platform/drivers/baseband/dmr_soft.cpp',
+                                          'openrtx/src/protocols/modem/BasebandInput.cpp',
+                                          'openrtx/src/core/baseband_capture.c',
+                                          'openrtx/src/protocols/modem/BasebandOutput.cpp',
+                                          'openrtx/src/protocols/modem/SymbolSink.cpp',
+                                          'openrtx/src/protocols/DMR/LinkControl.c',
+                                          'openrtx/src/protocols/DMR/Csbk.c',
+                                          'openrtx/src/protocols/DMR/DataHeader.c',
+                                          'openrtx/src/protocols/DMR/DataPacket.c',
+                                          'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                          'openrtx/src/protocols/DMR/LcRotation.c',
+                                          'openrtx/src/protocols/DMR/VoiceFrame.c',
+                                          'openrtx/src/protocols/DMR/VoiceSequence.c',
+                                          'openrtx/src/core/crc.c',
+                                          'openrtx/src/core/golay.c',
+                                          'openrtx/src/core/hamming.c'],
+                                # The baseband streams of a radio, faked: not
+                                # the emulator's, which has no transmitter
+                                c_args  : linux_c_args + ['-UPLATFORM_LINUX'],
+                                cpp_args: linux_cpp_args + ['-UPLATFORM_LINUX'],
+                                include_directories: ['tests/harness/dmr_soft',
+                                                      'openrtx/include'],
+                                dependencies: [threads_dep, catch2_dep],
+                                link_args: linux_l_args)
+
+opmode_dmr_test = executable('opmode_dmr_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
+                                        'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
+                                        'openrtx/src/protocols/DMR/ChannelAccess.c',
+                                        'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                        'openrtx/src/protocols/DMR/LcRotation.c',
+                                        'openrtx/src/protocols/DMR/DataControl.c',
+                                        'openrtx/src/protocols/DMR/DataHeader.c',
+                                        'openrtx/src/protocols/DMR/DataPacket.c',
+                                        'openrtx/src/protocols/DMR/IpDatagram.c',
+                                        'openrtx/src/protocols/DMR/TextMessage.c',
+                                        'openrtx/src/protocols/DMR/Location.c',
+                                        'openrtx/src/protocols/DMR/Mnis.c',
+                                        'openrtx/src/core/crc.c'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
+opmode_dmr_novoice_test = executable('opmode_dmr_novoice_test',
+                             sources : ['tests/unit/OpMode_DMR.cpp',
+                                        'openrtx/src/rtx/OpMode_DMR.cpp',
+                                        'openrtx/src/protocols/DMR/Receiver.c',
+                                        'openrtx/src/protocols/DMR/CallControl.c',
+                                        'openrtx/src/protocols/DMR/LinkControl.c',
+                                        'openrtx/src/protocols/DMR/Csbk.c',
+                                        'openrtx/src/protocols/DMR/CsbkControl.c',
+                                        'openrtx/src/protocols/DMR/CsbkService.c',
+                                        'openrtx/src/protocols/DMR/ChannelAccess.c',
+                                        'openrtx/src/protocols/DMR/TalkerAlias.c',
+                                        'openrtx/src/protocols/DMR/LcRotation.c',
+                                        'openrtx/src/protocols/DMR/DataControl.c',
+                                        'openrtx/src/protocols/DMR/DataHeader.c',
+                                        'openrtx/src/protocols/DMR/DataPacket.c',
+                                        'openrtx/src/protocols/DMR/IpDatagram.c',
+                                        'openrtx/src/protocols/DMR/TextMessage.c',
+                                        'openrtx/src/protocols/DMR/Location.c',
+                                        'openrtx/src/protocols/DMR/Mnis.c',
+                                        'openrtx/src/core/crc.c'],
+                             c_args  : linux_c_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             cpp_args: linux_cpp_args + ['-DCONFIG_DMR_DEBUG', '-DCONFIG_DMR_NO_VOICE'],
+                             include_directories: ['openrtx/include',
+                                                   'platform/targets/linux'],
+                             dependencies: [catch2_dep],
+                             link_args: linux_l_args)
+
+dmr_audio_test = executable('dmr_audio_test',
+                            sources : ['tests/unit/dmr_audio.cpp',
+                                       'openrtx/src/core/dmr_audio.c',
+                                       'openrtx/src/core/mic_frame.c',
+                                       'openrtx/src/core/dsp.cpp',
+                                       'openrtx/src/protocols/DMR/VoiceFrame.c'],
+                            c_args  : linux_c_args,
+                            cpp_args: linux_cpp_args,
+                            include_directories: ['tests/harness/dmr_audio',
+                                                  'openrtx/include'],
+                            dependencies: [threads_dep, catch2_dep],
+                            link_args: linux_l_args)
+
+dmr_audio_level_test = executable('dmr_audio_level_test',
+                                  sources : ['tests/unit/dmr_audio_level.cpp',
+                                             'openrtx/src/core/dmr_audio.c',
+                                             'openrtx/src/core/mic_frame.c',
+                                             'openrtx/src/core/dsp.cpp',
+                                             'openrtx/src/protocols/DMR/VoiceFrame.c'],
+                                  c_args  : linux_c_args,
+                                  cpp_args: linux_cpp_args,
+                                  include_directories: ['tests/harness/dmr_audio_level',
+                                                        'openrtx/include'],
+                                  dependencies: [threads_dep, catch2_dep],
+                                  link_args: linux_l_args)
+
+dmr_debug_test = executable('dmr_debug_test',
+                            sources : ['tests/unit/dmr_debug.cpp',
+                                       'openrtx/src/core/dmr_debug.c'],
+                            c_args  : ['-std=gnu17', '-Dsniprintf=snprintf',
+                                       '-Dvsniprintf=vsnprintf'],
+                            cpp_args: ['-std=c++14'],
+                            include_directories: ['tests/harness/dmr_debug',
+                                                  'openrtx/include',
+                                                  'platform/mcu/STM32F4xx'],
+                            dependencies: [threads_dep, catch2_dep])
+
+dmr_text_test = executable('dmr_text_test',
+                           sources : ['openrtx/src/core/messages.c',
+                                      'tests/unit/rtx_packet_stub.cpp',
+                                      'openrtx/src/protocols/DMR/MessageSource.c',
+                                      'tests/unit/DMR_messageSource.cpp'],
+                           kwargs  : unit_test_opts)
+
 call_session_test = executable('call_session_test',
                                sources : ['tests/unit/call_session.cpp',
                                           'openrtx/src/core/call_session.c'],
@@ -2471,6 +2724,31 @@ test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI w
 test('Ring Buffer Test', ringbuf_test)
 test('TX Timeout Test', tx_timeout_test)
 test('Call Session Test', call_session_test)
+test('DMR CSBK Test', dmr_csbk_test)
+test('DMR CSBK Control Test', dmr_csbk_control_test)
+test('DMR CSBK Service Test', dmr_csbk_service_test)
+test('DMR Channel Access Test', dmr_channel_access_test)
+test('DMR Talker Alias Test', dmr_ta_test)
+test('DMR Data Header Test', dmr_data_header_test)
+test('DMR Data Packet Test', dmr_data_packet_test)
+test('DMR IP Datagram Test', dmr_ip_datagram_test)
+test('DMR Text Message Test', dmr_text_message_test)
+test('DMR Location Test', dmr_location_test)
+test('DMR MNIS Test', dmr_mnis_test)
+test('DMR Data Control Test', dmr_data_control_test)
+test('DMR Link Control Rotation Test', dmr_lc_rotation_test)
+test('DMR Call Control Test', dmr_call_test)
+test('DMR Receiver Test', dmr_receiver_test)
+test('DMR Repeater Slot Test', dmr_repeater_slot_test)
+test('DMR Voice Sequence Test', dmr_voice_sequence_test)
+test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
+test('DMR Software Baseband Modem Test', dmr_soft_modem_test)
+test('DMR Software Baseband Seam Test', dmr_soft_seam_test)
+test('DMR Operating Mode Test', opmode_dmr_test)
+test('DMR Voice Pipeline Test', dmr_audio_test)
+test('DMR Encode Level Test', dmr_audio_level_test)
+test('DMR Debug Tap Test', dmr_debug_test)
+test('DMR Text Message Source Test', dmr_text_test)
 test('Viterbi Unit Test', viterbi_test)
 test('GMSK Unit Test', gmsk_test)
 test('D-STAR Header Unit Test', dstar_header_test)

@@ -11,6 +11,9 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
 #include "rtx/TxTimeout.hpp"
+#ifdef CONFIG_DMR
+#include "rtx/OpMode_DMR.hpp"
+#endif
 #ifdef CONFIG_P25
 #include "rtx/OpMode_P25.hpp"
 #endif
@@ -31,6 +34,9 @@ static OpMode noMode;             // Empty opMode handler for opmode::NONE
 static OpMode_FM fmMode;          // FM mode handler
 #ifdef CONFIG_M17
 static OpMode_M17 m17Mode;        // M17 mode handler
+#endif
+#ifdef CONFIG_DMR
+static OpMode_DMR dmrMode; // DMR mode handler
 #endif
 #ifdef CONFIG_P25
 static OpMode_P25 p25Mode; // P25 mode handler
@@ -196,6 +202,11 @@ void rtx_task()
 #ifdef CONFIG_M17
                 case OPMODE_M17:
                     newMode = &m17Mode;
+                    break;
+#endif
+#ifdef CONFIG_DMR
+                case OPMODE_DMR:
+                    newMode = &dmrMode;
                     break;
 #endif
 #ifdef CONFIG_P25

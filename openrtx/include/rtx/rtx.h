@@ -16,6 +16,9 @@
 #include <pthread.h>
 #include <sys/types.h>
 #include "hwconfig.h"
+#ifdef CONFIG_DMR
+#include "protocols/DMR/TalkerAlias.h"
+#endif
 
 /**
  * TX powers the radio offers, in mW and rising, for the UI and a remote
@@ -94,6 +97,47 @@ typedef struct {
     uint8_t reflLink;             /**< An enum reflLinkState      */
     char reflModule;              /**< M17 reflector module       */
     char reflHost[40];            /**< M17 reflector, empty: none */
+#endif
+
+    uint32_t dmrId;             /**< DMR radio ID               */
+    uint32_t dmrTalkgroup;      /**< DMR TX destination ID      */
+
+    uint8_t dmrColorCode   : 4; /**< DMR color code             */
+    uint8_t dmrTimeslot    : 1; /**< DMR timeslot, 0=TS1 1=TS2  */
+    uint8_t dmrRxPromisc   : 1; /**< Accept any TG on RX        */
+    uint8_t dmrPrivateCall : 1; /**< TX private, not group call */
+    uint8_t dmrTalkerAlias : 1; /**< TX the callsign as alias   */
+
+    uint32_t dmrRxSrcId;        /**< DMR last heard source ID   */
+    uint32_t dmrRxDstId;        /**< DMR last heard destination */
+
+    uint8_t dmrRxColorCode : 4; /**< DMR color code of last LC  */
+    uint8_t dmrRxGroupCall : 1; /**< Last LC is a group call    */
+    uint8_t dmrLcValid     : 1; /**< DMR link control is valid  */
+    uint8_t                : 2;
+
+#ifdef CONFIG_DMR
+    uint8_t dmrRxPosError   : 3; /**< Last heard position accuracy   */
+    uint8_t dmrRxGpsValid   : 1; /**< Last heard position is valid   */
+    uint8_t dmrRxAliasDone  : 1; /**< Last heard alias is complete   */
+    uint8_t dmrDataPosValid : 1; /**< A position report came         */
+    uint8_t _reserved       : 2;
+
+    char dmrRxAlias[DMR_TA_TEXT_SIZE]; /**< Last heard alias, UTF-8 */
+    int32_t dmrRxLatitude;      /**< Last heard latitude, microdegrees    */
+    int32_t dmrRxLongitude;     /**< Last heard longitude, microdegrees   */
+    int32_t dmrDataLatitude;    /**< Last reported latitude, microdegrees */
+    int32_t dmrDataLongitude;   /**< Last reported longitude, microdegrees */
+    uint32_t dmrDataSrcId;      /**< Station that reported it             */
+
+    uint32_t dmrSvcRxSrcId;     /**< Last alert or alarm, its sender      */
+    uint32_t dmrSvcRxDstId;     /**< Last alert or alarm, its target      */
+    uint32_t dmrSvcTxDstId;     /**< Last service sent, its target        */
+    uint8_t dmrSvcRxSeq;        /**< Bumped per alert or alarm, 0=none    */
+    uint8_t dmrSvcRxKind   : 2; /**< Last heard, enum dmrService          */
+    uint8_t dmrSvcTxKind   : 2; /**< Last sent, enum dmrService           */
+    uint8_t dmrSvcTxResult : 3; /**< enum dmrServiceResult                */
+    uint8_t                : 1;
 #endif
 
     uint32_t P25_SrcId;         /**< P25 received call source ID    */

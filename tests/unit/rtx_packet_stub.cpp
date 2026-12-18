@@ -13,6 +13,7 @@ static struct pktDesc *rxDesc = nullptr;
 static struct pktDesc *txDesc = nullptr;
 static size_t rxSubmissions = 0;
 static size_t txSubmissions = 0;
+static rtxStatus_t stubStatus = {};
 
 /* Mirror the descriptor checks and state changes done by rtx.cpp. */
 static int submit(struct pktDesc *packet, int result, struct pktDesc **last,
@@ -75,6 +76,11 @@ size_t rtxStub_txSubmissions()
     return txSubmissions;
 }
 
+void rtxStub_setOwnId(uint32_t id)
+{
+    stubStatus.p25SrcId = id;
+}
+
 extern "C" {
 
 int rtx_addPacketRx(struct pktDesc *packet)
@@ -85,6 +91,11 @@ int rtx_addPacketRx(struct pktDesc *packet)
 int rtx_addPacketTx(struct pktDesc *packet)
 {
     return submit(packet, txResult, &txDesc, &txSubmissions);
+}
+
+const rtxStatus_t *rtx_getStatus()
+{
+    return &stubStatus;
 }
 
 } /* extern "C" */
