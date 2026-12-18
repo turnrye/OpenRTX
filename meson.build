@@ -885,6 +885,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/targets/ID5100_main/mic_keys.c',
                    'platform/targets/ID5100_main/dsp_host.c',
                    'platform/targets/ID5100_main/dsp_m17.c',
+                   'platform/targets/ID5100_main/dsp_phy.c',
                    'platform/targets/ID5100_main/dsp_update.c',
                    'platform/targets/ID5100_main/store.c',
                    'platform/targets/ID5100_main/power.cpp',
@@ -2672,6 +2673,14 @@ id5100_voice_test = executable('id5100_voice_test',
                                           'platform/targets/ID5100_main/dsp_m17.c'],
                                kwargs  : unit_test_lean_opts)
 
+# The DSP as the symbol modem of P25 and D-STAR: their frames through the
+# DSP's physical layer messages
+id5100_dsp_phy_test = executable('id5100_dsp_phy_test',
+                                 sources : unit_test_src +
+                                           ['tests/unit/id5100_dsp_phy.cpp',
+                                            'platform/targets/ID5100_main/dsp_phy.c'],
+                                 kwargs  : unit_test_opts)
+
 # OpMode_M17 on a remote modem: the test stands in for the modem and speaks
 # the ID-5100 DSP's messages
 m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
@@ -2705,6 +2714,7 @@ test('ID-5100 DSP Update Test', id5100_dsp_update_test)
 test('ID-5100 Voice Test', id5100_voice_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 test('ID-5100 FSK Test', id5100_fsk_test)
+test('ID-5100 DSP PHY Test', id5100_dsp_phy_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)

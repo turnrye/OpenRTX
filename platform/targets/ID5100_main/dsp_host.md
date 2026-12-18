@@ -154,6 +154,28 @@ the reg 6 / 7 of the last key-up. The bench sets the product:
 `dsp m17 txtest [ms]` keys the DV path on the tuner's TX frequency with M17
 preamble, a 2.4 kHz tone of sqrt(2) times the outer deviation (M17:
 2400 Hz outer, a 3394 Hz tone).
+## DMR, P25 and D-STAR: the symbol modem of the modem engine
+
+With the multimode firmware (id5100-dsp e1977ec, `dsp_phy_proto.h`) the DSP runs the physical
+layers of DMR (mode 5), P25 (6) and D-STAR (7): it filters, times and slices the band's
+discriminator and sends every symbol as int8 soft values (outer at +-96) in `77` messages, a DMR
+slot, 144 P25 symbols or a D-STAR frame each, with the syncword found, a break at a new lock and
+an end when it goes. `dsp_phy.c` queues them for the rtx thread and turns them into the
+`softSymbol`s of `interfaces/symbolmodem.h`; `symbolModem_get()` hands that source, and a sink of
+`67` frames, to the modes of the modem engine (P25, D-STAR) and to DMR's symbol baseband
+(`dmr_symbols.cpp`). The frame layers (sync search, NID and unit lengths, slots, FEC) stay on the
+main, as on the CS7000-PLUS line.
+
+- The physical layer is picked by the stream the mode states (`dspPhy_modeOf()`): 4800 symbols/s,
+  4 levels at 1944 Hz (DMR) or 1800 Hz (P25), 2 Gaussian levels (D-STAR). M17 keeps `71`/`62`.
+- It demodulates the rtx's receiver (`dspHost_setRxBand()`), with the polarity found from the
+  syncwords (param 20 = 3), and comes back after a DSP reset, as M17 does.
+- A DSP without it (the voice firmware's 0.6, stock) NAKs the mode: `phy` shows `refused 1` and
+  the mode hears nothing. No DSP: `avail 0`.
+- Transmit only with `-Did5100_digital_tx` (the DV path, amateur bands, Low): `67` frames of up
+  to 192 symbols, flow on DSP_REMP as `62`; a refused frame ends the transmission.
+- The console's `phy` shows the state, `call` the last call heard as the head gets it.
+
 ## The DSP's boot flash
 
 `dspfw` writes a new id5100-dsp Image B through Icom's Image A, over this

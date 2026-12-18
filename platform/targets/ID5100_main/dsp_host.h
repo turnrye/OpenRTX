@@ -78,6 +78,30 @@ struct dspDiag {
     uint16_t m17Kinds[DSP_M17_KINDS];
 };
 
+/** The PHY modes' state, for the console. */
+struct dspPhyDiag {
+    uint8_t wanted;    /* MODE_* started by a mode of the engine, 0 none */
+    uint8_t on;        /* the DSP was put in it */
+    uint8_t refused;   /* the DSP NAKed it: no PHY of that mode */
+    uint8_t available; /* the DSP speaks protocol 0.6 */
+    uint8_t band;      /* the band it demodulates: 0 A, 1 B */
+    uint8_t kind;      /* PHK_* of the last syncword received */
+    uint8_t quality;   /* the last message's quality, 0 clean */
+    uint16_t messages; /* OP_PHY_RX messages read */
+    uint16_t locks;    /* locks started */
+    uint16_t gaps;     /* messages lost on the link */
+    uint16_t drops;    /* messages dropped, the queue full */
+    uint16_t txFrames; /* OP_PHY_TX frames sent */
+    uint16_t txNaks;   /* of those, refused */
+};
+
+/**
+ * Read the PHY modes' state.
+ *
+ * @param out: filled with it.
+ */
+void dspHost_phyDiag(struct dspPhyDiag *out);
+
 /**
  * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
  * reset assert, IRQ3 enable, reset release, 410 ms of C5517 self-boot,

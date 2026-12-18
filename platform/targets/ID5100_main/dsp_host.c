@@ -36,6 +36,7 @@
 #include <string.h>
 #include "dsp_host.h"
 #include "dsp_m17.h"
+#include "dsp_phy.h"
 #include "dsp_proto.h"
 #include "dsp_update.h"
 #include "interfaces/m17modem.h"
@@ -129,6 +130,19 @@
 #define M17_TX_PATH 0   /* see m17modem_send() */
 #endif
 #define M17_DRAIN_MS 15 /* the DAC lead and the shaper's tail, rounded up */
+
+/* The modes of the modem engine (dsp_phy.h): OP_PHY_RX and OP_PHY_TX came
+ * with protocol 0.6 of the multimode firmware. A DSP of that protocol
+ * without them NAKs the mode, and the modes then hear nothing. They key
+ * the DV path only in the builds with its transmit (CONFIG_ID5100_DIGITAL_TX,
+ * radio_enableTx()). */
+#define PHY_PROTO_MINOR 6u
+#define PHY_POLL_MS 2u
+#ifdef CONFIG_ID5100_DIGITAL_TX
+#define PHY_TX_PATH 1
+#else
+#define PHY_TX_PATH 0
+#endif
 #define M17_LEVEL_DEFAULT 8192u /* the firmware's PARAM_M17_LEVEL default */
 /* Ours: twice it. The DAC holds 32767, and M17's shaped symbols peak at
  * 1.46 times the +3 level (1.41 for the preamble): 16384 leaves 3.3 dB,
@@ -187,6 +201,8 @@ static volatile bool resetReq;
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
 static int setParam(uint8_t param, uint16_t value);
+static bool phyAvailable(void);
+static int phyEnter(uint8_t mode);
 static volatile uint16_t reqEdges, rxBytes;
 static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
 static volatile uint8_t rawRxN;
@@ -226,6 +242,20 @@ static volatile uint8_t m17Quality;           /* the latest with symbols */
 /* Starting, stopping and setting the M17 mode up: the rtx thread, the
  * housekeeping poll and the console all do, each a few frames in a row. */
 static pthread_mutex_t m17Mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* The modes of the modem engine: their symbols in from the RXI3 interrupt,
+ * out to the rtx thread, through dsp_phy.c's queue; the mode follows the
+ * rtx's receiver as M17's does (m17WantBand), set up under m17Mutex */
+static struct dspPhyRx phyRx;
+static volatile bool phyOn;        /* the DSP was put in a PHY mode */
+static volatile uint8_t phyWanted; /* MODE_* started, 0 none: restored */
+static uint8_t phyBand;            /* the band the DSP was set to */
+static volatile bool phyRefused;   /* the DSP NAKed the mode */
+static uint8_t phyTxSeq;
+static uint8_t phyTxMode, phyTxLevels;
+static long long phyTxEndAt; /* when the symbols sent are all on air, ms */
+static volatile uint16_t phyTxFrames, phyTxNaks;
+static uint16_t phyTxNakMark;
 
 /* dspHost_capture(): OP_CAPTURE samples go to capBuf while capWant > capGot */
 static int16_t *volatile capBuf;
@@ -508,6 +538,10 @@ static void rxParse(uint8_t b)
     } else if (ortx && (rxBuf[0] == OP_RX_SYMBOLS)) {
         m17RxIn(&rxBuf[1], (uint8_t)(rxLen - 2));
         rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_PHY_RX)) {
+        if (phyOn)
+            dspPhy_rxPush(&phyRx, &rxBuf[1], (size_t)(rxLen - 2));
+        rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_STATUS)) {
         /* A later protocol's longer status: the fields we know lead it
          * (0.5's main dropped 0.6's whole status, and with it dspfw's check
@@ -562,6 +596,10 @@ static void rxParse(uint8_t b)
         nakReason = rxBuf[2];
         if (rxBuf[1] == OP_TX_SYMBOLS)
             m17TxNaks++;
+        if (rxBuf[1] == OP_PHY_TX)
+            phyTxNaks++;
+        if ((rxBuf[1] == OP_SET_MODE) && phyOn)
+            phyRefused = true;
         rxFrames++;
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
@@ -1228,9 +1266,15 @@ int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n)
     }
     capWant = 0;
 
-    /* Back to what ran before: M17 keeps its bands and polarity */
-    if (!sendWait(m17On ? m17 : idle, m17On ? sizeof(m17) : sizeof(idle))
-        && (ret == 0))
+    /* Back to what ran before: M17 and the PHY modes keep their bands */
+    const uint8_t phy[] = { 0x03, OP_SET_MODE, phyRx.mode, 0xFF };
+    bool restored;
+    if (phyOn)
+        restored = sendWait(phy, sizeof(phy));
+    else
+        restored = sendWait(m17On ? m17 : idle,
+                            m17On ? sizeof(m17) : sizeof(idle));
+    if (!restored && (ret == 0))
         ret = -EIO;
     pthread_mutex_unlock(&m17Mutex);
 
@@ -1300,6 +1344,17 @@ void dspHost_poll(void)
             m17Enter();
         else if (m17On && (m17Band != m17WantBand))
             m17Configure();
+        pthread_mutex_unlock(&m17Mutex);
+    }
+
+    /* The same for the PHY modes */
+    const bool phyRestore = (phyWanted != 0) && !phyOn && phyAvailable();
+    const bool phyMoved = phyOn && (phyBand != m17WantBand);
+    if (phyRestore || phyMoved) {
+        pthread_mutex_lock(&m17Mutex);
+        if ((phyWanted != 0) && (!phyOn || (phyBand != m17WantBand))
+            && phyAvailable())
+            phyEnter(phyWanted);
         pthread_mutex_unlock(&m17Mutex);
     }
 }
@@ -1476,6 +1531,225 @@ void m17modem_drain(void)
 
     while (getTick() < end)
         sleepFor(0, 5);
+}
+
+/** The DSP speaks the protocol of the PHY modes. */
+static bool phyAvailable(void)
+{
+    return ready && ortx && (protoMajor() == PROTO_MAJOR)
+        && (protoMinor() >= PHY_PROTO_MINOR);
+}
+
+/**
+ * Put the DSP in a PHY mode on the rtx's receiver, the polarity found from
+ * the syncwords: the parameters first, as setting one restarts the mode.
+ * m17Mutex held.
+ *
+ * @return zero on success, -EIO if the link stayed busy.
+ */
+static int phyEnter(uint8_t mode)
+{
+    const uint8_t f[] = { 0x03, OP_SET_MODE, mode, 0xFF };
+    const uint8_t band = m17WantBand;
+
+    phyOn = false;
+    phyRefused = false;
+    int ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
+    if (ret == 0)
+        ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
+    if (ret != 0)
+        return ret;
+
+    /* The sequence numbers are the band's own */
+    dspPhy_rxReset(&phyRx, mode, band);
+    phyBand = band;
+    phyTxSeq = 0;
+    phyTxEndAt = 0;
+    if (!sendWait(f, sizeof(f)))
+        return -EIO;
+
+    phyOn = true;
+    return 0;
+}
+
+#ifdef CONFIG_SYMBOL_MODEM
+/**
+ * The symbol source of interfaces/symbolmodem.h: start a PHY mode. A DSP
+ * not ready yet gets it once it is (dspHost_poll()).
+ */
+static int phySourceStart(void *priv, struct symbolFormat *format)
+{
+    (void)priv;
+
+    const uint8_t mode = dspPhy_modeOf(format);
+    if (mode == 0)
+        return -ENOTSUP;
+
+    dspPhy_sourceFormat(format);
+    pthread_mutex_lock(&m17Mutex);
+    phyWanted = mode;
+    int ret = 0;
+    if (phyAvailable())
+        ret = phyEnter(mode);
+    else
+        dspPhy_rxReset(&phyRx, mode, m17WantBand);
+    pthread_mutex_unlock(&m17Mutex);
+
+    /* A link busy now is retried by the poll */
+    return (ret == -EIO) ? 0 : ret;
+}
+
+static void phySourceStop(void *priv)
+{
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
+    (void)priv;
+    pthread_mutex_lock(&m17Mutex);
+    phyWanted = 0;
+    dspPhy_rxReset(&phyRx, 0, 0);
+    if (phyOn) {
+        phyOn = false;
+        sendWait(idle, sizeof(idle));
+    }
+    pthread_mutex_unlock(&m17Mutex);
+}
+
+static int phySourceRead(void *priv, struct softSymbol *symbols, size_t max,
+                         uint32_t waitMs)
+{
+    (void)priv;
+
+    if (phyWanted == 0)
+        return -ENODEV;
+
+    long long end = getTick() + waitMs;
+    for (;;) {
+        const size_t n = dspPhy_rxTake(&phyRx, symbols, max);
+        if (n > 0)
+            return (int)n;
+        if (getTick() >= end)
+            return 0;
+        sleepFor(0, PHY_POLL_MS);
+    }
+}
+
+static const struct symbol_source_ops phySource = {
+    .start = phySourceStart,
+    .stop = phySourceStop,
+    .read = phySourceRead,
+};
+
+/**
+ * The symbol sink: symbols for the DSP's TX shaper, in the PHY mode the
+ * receiver runs. Only the builds with the DV transmit path send them.
+ */
+static int phySinkStart(void *priv, struct symbolFormat *format)
+{
+    (void)priv;
+
+    if (!PHY_TX_PATH)
+        return -EPERM;
+
+    const uint8_t mode = dspPhy_modeOf(format);
+    if (mode == 0)
+        return -ENOTSUP;
+    if (!phyOn || (phyRx.mode != mode) || phyRefused)
+        return -ENODEV;
+
+    phyTxMode = mode;
+    phyTxLevels = format->levels;
+    format->chunk = DSPPHY_TX_CHUNK;
+
+    /* The DSP's refusals count from this transmission on */
+    phyTxNakMark = phyTxNaks;
+    return 0;
+}
+
+static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
+                        uint32_t waitMs)
+{
+    uint8_t f[DSPPHY_TX_FRAME_MAX];
+
+    (void)priv;
+    if (!phyOn)
+        return -ENODEV;
+
+    /* The DSP refused symbols of this transmission: it has a hole */
+    if (phyTxNaks != phyTxNakMark)
+        return -EPERM;
+
+    const size_t n = dspPhy_buildTx(f, phyTxMode, phyTxSeq, bits, count,
+                                    phyTxLevels);
+    if (n == 0)
+        return -EINVAL;
+
+    /* DSP_REMP low: the DSP's queue is full */
+    long long end = getTick() + waitMs;
+    while (((PORT_PORT(4) & P47_FLOW) == 0) || !sendFrame(f, (uint8_t)n)) {
+        if (getTick() >= end)
+            return -EAGAIN;
+        sleepFor(0, 1);
+    }
+
+    /* The DSP shapes symbols as they come, at the symbol rate */
+    const long long now = getTick();
+    if (phyTxEndAt < now)
+        phyTxEndAt = now;
+    phyTxEndAt += (long long)((count * 1000u) / M17_SYMBOL_RATE);
+    phyTxSeq++;
+    phyTxFrames++;
+    return 0;
+}
+
+static void phySinkDrain(void *priv)
+{
+    (void)priv;
+    const long long end = phyTxEndAt + M17_DRAIN_MS;
+
+    while (getTick() < end)
+        sleepFor(0, 5);
+}
+
+static void phySinkStop(void *priv)
+{
+    (void)priv;
+}
+
+static const struct symbol_sink_ops phySink = {
+    .start = phySinkStart,
+    .write = phySinkWrite,
+    .drain = phySinkDrain,
+    .stop = phySinkStop,
+};
+
+const struct symbolModem *symbolModem_get(void)
+{
+    static const struct symbolModem modem = {
+        .source = &phySource,
+        .sourcePriv = NULL,
+        .sink = &phySink,
+        .sinkPriv = NULL,
+    };
+
+    return &modem;
+}
+#endif
+
+void dspHost_phyDiag(struct dspPhyDiag *out)
+{
+    out->wanted = phyWanted;
+    out->on = phyOn;
+    out->refused = phyRefused;
+    out->band = phyBand;
+    out->messages = phyRx.messages;
+    out->locks = phyRx.locks;
+    out->gaps = phyRx.gaps;
+    out->drops = phyRx.drops;
+    out->kind = phyRx.lastKind;
+    out->quality = phyRx.lastQuality;
+    out->txFrames = phyTxFrames;
+    out->txNaks = phyTxNaks;
+    out->available = phyAvailable();
 }
 
 bool dspHost_clock(uint8_t n)
