@@ -1171,6 +1171,13 @@ def m17_call_checks(console):
           after["enters"] == enters0 + 1
           and " on=1 " in console.cmd("dsp m17", 2.0))
 
+    # The PTT held from the console in M17: the encoder starts and stops,
+    # the main keeps running (it rebooted on the bench)
+    tx = console.cmd("dv txtest m17 600", 6.0)
+    note("main dv txtest m17: " + tx)
+    check("dv txtest in M17 keys or is refused, and the main runs on",
+          ("dv txtest mode 3 " in tx or "dv txtest ERR refused" in tx)
+          and "OpenRTX radio" not in tx)
     check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
     check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
     dsp = console.cmd("dsp", 2.0)
@@ -1430,6 +1437,12 @@ def digital_settings(sys_, console, gdb):
     gdb.wait_polls(80)
     ids = console.cmd("ids")
     note(f"main ids: {ids}")
+    # The console sets them too, as the head's screens do, and refuses 0
+    set_ids = console.cmd("ids p25 1234567 1234")
+    check("ids p25 sets the P25 unit ID and talkgroup on the main",
+          "p25 1234567 1234 " in set_ids)
+    check("ids p25 0 is refused", "ids ERR value" in console.cmd("ids p25 0"))
+    console.cmd("ids p25 0x2A 10100")  # back to what the checks below set
     check("digital identities set on the head reach the main",
           "ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids
           and ids.endswith("tot 4"))

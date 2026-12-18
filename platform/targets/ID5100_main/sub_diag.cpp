@@ -12,6 +12,8 @@
 #include "Id5100Radio.hpp"
 #include "interfaces/arch_registers.h"
 #include "interfaces/delays.h"
+#include <memory>
+#include <new>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -131,8 +133,8 @@ void helloCmd()
 
     // FC 00, then "301E00" and "100E00": 3.01-E00 / 1.00-E00 in stock e7
     char a[12], b[12];
-    std::snprintf(a, sizeof(a), "%c.%c%c-%c%c%c", v[2], v[3], v[4], v[5],
-                  v[6], v[7]);
+    std::snprintf(a, sizeof(a), "%c.%c%c-%c%c%c", v[2], v[3], v[4], v[5], v[6],
+                  v[7]);
     std::snprintf(b, sizeof(b), "%c.%c%c-%c%c%c", v[8], v[9], v[10], v[11],
                   v[12], v[13]);
     bool e7 = (std::strcmp(a, "3.01-E00") == 0)
@@ -225,9 +227,16 @@ void traceCmd(const char *args)
     if ((want == 0) || (want > TRACE_LEN))
         want = TRACE_LEN;
 
-    static TraceEntry copy[TRACE_LEN];
+    // The copy on the heap while it prints: 1.9 kB
+    std::unique_ptr<TraceEntry[]> held(new (std::nothrow)
+                                           TraceEntry[TRACE_LEN]);
+    TraceEntry *copy = held.get();
+    if (copy == nullptr) {
+        printf1("sub trace: no memory\r\n");
+        return;
+    }
     subLock();
-    std::memcpy(copy, trace, sizeof(trace));
+    std::memcpy(copy, trace, sizeof(TraceEntry) * TRACE_LEN);
     size_t next = traceNext;
     unsigned long count = traceCount;
     subUnlock();
@@ -235,8 +244,9 @@ void traceCmd(const char *args)
     size_t have = (count < TRACE_LEN) ? count : TRACE_LEN;
     if (want > have)
         want = have;
-    printf1("sub trace: %lu frames sent since boot, last %u (t ms, ok, bytes)\r\n",
-            count, (unsigned)want);
+    printf1(
+        "sub trace: %lu frames sent since boot, last %u (t ms, ok, bytes)\r\n",
+        count, (unsigned)want);
     for (size_t k = 0; k < want; k++) {
         const TraceEntry &e = copy[(next + TRACE_LEN - want + k) % TRACE_LEN];
         char lead[40];
@@ -286,7 +296,8 @@ void rateCmd(const char *args)
             subSetPace(static_cast<int>(loops));
             if (want < static_cast<long>(t1))
                 printf1("sub rate: %ld kbit/s is past the loop's fastest "
-                        "(%lu ns a bit at pace 1)\r\n", kbit, t1);
+                        "(%lu ns a bit at pace 1)\r\n",
+                        kbit, t1);
         }
     }
 

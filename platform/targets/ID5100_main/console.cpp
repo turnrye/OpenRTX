@@ -310,6 +310,9 @@ void txDiag()
  * power rules (amateur bands, Low), its header, voice from the mic route
  * (the mic's input as it is: no test tone) and its terminator. Then txd.
  */
+static void dspM17Cmd(const char *args);
+void phyCmd();
+
 void dvTxtest(const char *arg)
 {
     const uint8_t mode = rtx_getStatus()->opMode;
@@ -321,6 +324,16 @@ void dvTxtest(const char *arg)
     unsigned long ms = arg ? std::strtoul(arg, nullptr, 0) : 0;
     if ((ms == 0) || (ms > 3000))
         ms = 1000;
+
+    // P25 refuses a key-up without its own unit ID (OpMode_P25::refuseTx(),
+    // the talk reject tone): say so rather than key nothing
+    if ((mode == OPMODE_P25)
+        && ((rtx_getStatus()->p25SrcId == 0)
+            || (rtx_getStatus()->p25DstId == 0))) {
+        puts5("dv txtest ERR p25 ids (unit ID and talkgroup: set them in "
+              "Settings > P25)\r\n");
+        return;
+    }
 
     const long long start = getTick();
     if (rtx_holdPtt(start + static_cast<long long>(ms)) != 0) {
@@ -342,6 +355,12 @@ void dvTxtest(const char *arg)
                   mode, ms, keyed ? 1u : 0u);
     puts5(out);
     txDiag();
+    // What went to the DSP: the PHY's TX frames and refusals (P25, D-STAR),
+    // M17's symbols, the vocoder's route
+    if (mode == OPMODE_M17)
+        dspM17Cmd("");
+    else
+        phyCmd();
 }
 
 void status()
@@ -3416,6 +3435,63 @@ void idsCmd()
     puts5(out);
 }
 
+/**
+ * ids p25 <unit> [tg] | ids dmr <id> [tg] | ids call <callsign>: set the
+ * digital modes' identities as the head's settings screens do. The rtx
+ * takes them at once, the head through the link, its settings area keeps
+ * them.
+ */
+void idsSetCmd(char *args)
+{
+    char *save = nullptr;
+    const char *what = strtok_r(args, " ", &save);
+    const char *a = strtok_r(nullptr, " ", &save);
+    const char *b = strtok_r(nullptr, " ", &save);
+    if ((what == nullptr) || (a == nullptr)) {
+        puts5("ids ERR args\r\n");
+        return;
+    }
+
+    const unsigned long x = std::strtoul(a, nullptr, 0);
+    const unsigned long y = b ? std::strtoul(b, nullptr, 0) : 0;
+    bool ok = true;
+    pthread_mutex_lock(&state_mutex);
+    if (std::strcmp(what, "p25") == 0) {
+        ok = (x != 0) && (x <= P25_UNIT_ID_MAX)
+          && ((b == nullptr) || ((y != 0) && (y <= P25_TALKGROUP_MAX)));
+        if (ok) {
+            state.settings.p25_srcId = static_cast<uint32_t>(x);
+            if (b != nullptr)
+                state.settings.p25_dstId = static_cast<uint32_t>(y);
+        }
+    } else if (std::strcmp(what, "dmr") == 0) {
+        ok = (x != 0) && (x <= 16777215UL) && ((b == nullptr) || (y != 0));
+        if (ok) {
+            state.settings.dmr_id = static_cast<uint32_t>(x);
+            if (b != nullptr)
+                state.settings.dmr_talkgroup = static_cast<uint32_t>(y);
+        }
+    } else if (std::strcmp(what, "call") == 0) {
+        ok = (std::strlen(a) > 0)
+          && (std::strlen(a) < sizeof(state.settings.callsign));
+        if (ok) {
+            std::memset(state.settings.callsign, 0,
+                        sizeof(state.settings.callsign));
+            std::memcpy(state.settings.callsign, a, std::strlen(a));
+        }
+    } else {
+        ok = false;
+    }
+    pthread_mutex_unlock(&state_mutex);
+
+    if (!ok) {
+        puts5("ids ERR value\r\n");
+        return;
+    }
+    peerMain_configure();
+    idsCmd();
+}
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -3546,6 +3622,11 @@ void run(char *cmd)
 
     if (std::strcmp(cmd, "ids") == 0) {
         idsCmd();
+        return;
+    }
+
+    if (std::strncmp(cmd, "ids ", 4) == 0) {
+        idsSetCmd(cmd + 4);
         return;
     }
 
