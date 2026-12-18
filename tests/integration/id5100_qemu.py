@@ -1344,8 +1344,9 @@ def fsk_dsp_checks(console):
     console.cmd("fsk par a v -1", wait=0.5)
     n0 = len(sub_frames())
     out = {c: console.cmd(c, wait=0.8) for c in (
-        "fsk dsp", "fsk dload t 500000 0 4", "fsk dsym 0123", "fsk dlev 0 1000 -1000",
-        "fsk dgo 144175000 0", "fsk drx a", "fsk drel")}
+        "fsk dsp", "fsk dload t 500000 0 4", "fsk dload q 300000000 0 85 319 8",
+        "fsk dsym 0123", "fsk dlev 0 1000 -1000", "fsk dlev @3 1500 -1500",
+        "fsk dlev @9 1", "fsk dgo 144175000 0", "fsk drx a", "fsk drel")}
     note("fsk dsp path without a DSP: " + "; ".join(v.strip() for v in out.values()))
     check("fsk: with no DSP, fsk dsp / dload / drx answer nodsp",
           all("fsk ERR nodsp" in out[c] for c in ("fsk dsp", "fsk dload t 500000 0 4",
@@ -1353,8 +1354,12 @@ def fsk_dsp_checks(console):
     check("fsk: fsk dsym and fsk dgo refuse without a loaded DSP table",
           "fsk ERR incomplete" in out["fsk dsym 0123"]
           and ("fsk ERR incomplete" if tx else "fsk ERR notx") in out["fsk dgo 144175000 0"])
-    check("fsk: fsk dlev takes the levels, fsk drel answers",
-          "fsk dlev ok 3" in out["fsk dlev 0 1000 -1000"] and "fsk drel ok" in out["fsk drel"])
+    check("fsk: fsk dlev takes the levels, continues them with @N, refuses a gap; drel answers",
+          "fsk dlev ok 3" in out["fsk dlev 0 1000 -1000"]
+          and "fsk dlev ok 5" in out["fsk dlev @3 1500 -1500"]
+          and "fsk ERR inval" in out["fsk dlev @9 1"] and "fsk drel ok" in out["fsk drel"])
+    check("fsk: an 8-bit DSP table without a DSP: nodsp",
+          "fsk ERR nodsp" in out["fsk dload q 300000000 0 85 319 8"])
     time.sleep(0.5)
     check("fsk: the DSP path keyed nothing", not keyed_spans(sub_frames()[n0:]))
     console.cmd("fsk par a h 0", wait=0.5)

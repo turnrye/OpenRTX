@@ -144,7 +144,7 @@ TEST_CASE("DSP FSK: setup sends the parameters, then the mode, then a clear",
           "[id5100]")
 {
     sent.clear();
-    REQUIRE(dspFsk_txSetup(500000, 100000, 900, 31000) == 0);
+    REQUIRE(dspFsk_txSetup(500000, 100000, 900, 31000, false) == 0);
     REQUIRE(borrowed);
     REQUIRE(sent.size() == 8);
     const uint8_t params[] = { 60, 61, 62, 63, 64, 68 };
@@ -161,7 +161,7 @@ TEST_CASE("DSP FSK: setup sends the parameters, then the mode, then a clear",
     REQUIRE(sent[7][4] == 0);
 
     // A ramp longer than a sample count fits, a period under a sample not
-    REQUIRE(dspFsk_txSetup(20000, 0, 0, 1000) == -EINVAL);
+    REQUIRE(dspFsk_txSetup(20000, 0, 0, 1000, false) == -EINVAL);
     dspFsk_release();
     REQUIRE(!borrowed);
 }
@@ -188,7 +188,7 @@ TEST_CASE("DSP FSK: levels and go frames", "[id5100]")
                              0xA0, 0x0F, 0x60, 0xF0, 0xFF };
     REQUIRE(sent[0] == std::vector<uint8_t>(want, want + sizeof(want)));
     REQUIRE(dspFsk_levels(lv, 0) == -EINVAL);
-    REQUIRE(dspFsk_levels(lv, 17) == -EINVAL);
+    REQUIRE(dspFsk_levels(lv, 129) == -EINVAL); // 17-128: feature 2
 
     REQUIRE(dspFsk_go(144, 208) == 0);
     const uint8_t go[] = { 0x07, 0x93, 0x00, 144, 0, 208, 0, 0xFF };
@@ -223,5 +223,63 @@ TEST_CASE("DSP FSK: the narrow stream, its gaps and NAKs", "[id5100]")
     dspFsk_rxIsr(0x7F, ours, 2);
     REQUIRE(dspFsk_naks(&reason) == naks + 1);
     REQUIRE(reason == 4);
+    dspFsk_release();
+}
+
+TEST_CASE("DSP FSK feature 2: 8-bit symbols, levels in chunks, a long ceiling",
+          "[id5100]")
+{
+    uint8_t f[7 + DSPFSK_LOAD8_MAX];
+    const uint8_t syms[] = { 0, 64, 127 };
+    REQUIRE(dspFsk_buildLoad8(f, 85, syms, 3) == 10);
+    const uint8_t want[] = { 0x09, 0x97, 85, 0, 3, 0, 0, 64, 127, 0xFF };
+    REQUIRE(std::memcmp(f, want, sizeof(want)) == 0);
+    const uint8_t bad[] = { 128 };
+    REQUIRE(dspFsk_buildLoad8(f, 0, bad, 1) == 0);
+    REQUIRE(dspFsk_buildLoad8(f, 0, syms, DSPFSK_LOAD8_MAX + 1) == 0);
+
+    // 65 levels: OP_FSK_LEVELS_AT from level 0 (it sets the count); 16 or
+    // fewer still go as feature 1's OP_FSK_LEVELS
+    int16_t lv[130];
+    for (int i = 0; i < 130; i++)
+        lv[i] = static_cast<int16_t>(100 * i - 6000);
+    sent.clear();
+    REQUIRE(dspFsk_levels(lv, 65) == 0);
+    REQUIRE(sent.size() == 1);
+    REQUIRE(sent[0][1] == OP_FSK_LEVELS_AT);
+    REQUIRE(sent[0][2] == 0);
+    REQUIRE(sent[0][3] == 65);
+    REQUIRE(sent[0][0] == 4 + 2 * 65); // OP, first, n, levels, 0xFF
+    REQUIRE(sent[0].size() == 5u + 2u * 65u);
+    REQUIRE(sent[0][4 + 2 * 64] == static_cast<uint8_t>(lv[64] & 0xFF));
+    sent.clear();
+    REQUIRE(dspFsk_levels(lv, 128) == 0);
+    REQUIRE(sent.size() == 2); // 120, then 8 from level 120
+    REQUIRE(sent[1][2] == 120);
+    REQUIRE(sent[1][3] == 8);
+    REQUIRE(dspFsk_levels(lv, 129) == -EINVAL);
+    sent.clear();
+    REQUIRE(dspFsk_levels(lv, 16) == 0);
+    REQUIRE(sent[0][1] == OP_FSK_LEVELS);
+
+    // Feature 2: the high half always, before the low (a 121 s ceiling,
+    // then a 31 s one clears it); feature 1: never, and 65.5 s at most
+    sent.clear();
+    REQUIRE(dspFsk_txSetup(682666667, 50000000, 312, 121000, true) == 0);
+    REQUIRE(sent[0][2] == PARAM_FSK_MAX_MS_HI);
+    REQUIRE(sent[0][3] == (121000 >> 16));
+    REQUIRE(sent[6][2] == PARAM_FSK_MAX_MS);
+    REQUIRE((sent[6][3] | (sent[6][4] << 8)) == (121000 & 0xFFFF));
+    dspFsk_release();
+    sent.clear();
+    REQUIRE(dspFsk_txSetup(500000, 0, 0, 31000, true) == 0);
+    REQUIRE(sent[0][2] == PARAM_FSK_MAX_MS_HI);
+    REQUIRE(sent[0][3] == 0);
+    dspFsk_release();
+    sent.clear();
+    REQUIRE(dspFsk_txSetup(500000, 0, 0, 31000, false) == 0);
+    for (const auto &f : sent)
+        REQUIRE(!((f[1] == 0x61) && (f[2] == PARAM_FSK_MAX_MS_HI)));
+    REQUIRE(dspFsk_txSetup(500000, 0, 0, 121000, false) == -EINVAL);
     dspFsk_release();
 }
