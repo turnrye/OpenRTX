@@ -457,6 +457,25 @@ static void retryAwaiting(long long now, uint8_t mode)
 
 /**
  * \internal
+ * Keep a station's comment or status, cut to fit, without control bytes.
+ */
+static void noteText(struct station *s, const char *text, size_t len)
+{
+    size_t n = 0;
+
+    while ((len > 0) && (text[0] == ' ')) {
+        text++;
+        len--;
+    }
+    for (size_t i = 0; (i < len) && (n < (STATION_TEXT_LEN - 1)); i++) {
+        const unsigned char c = (unsigned char)text[i];
+        s->text[n++] = ((c < 0x20) || (c > 0x7E)) ? ' ' : (char)c;
+    }
+    s->text[n] = '\0';
+}
+
+/**
+ * \internal
  * Put what a packet says about its sender, or about the object it places,
  * into the station table.
  */
@@ -481,6 +500,13 @@ static void noteStation(const struct aprsPacket *pkt, const char *sender,
     if ((pkt->type == APRS_TYPE_WEATHER)
         || (hasPos && (pos.name[0] == '\0') && (pos.symbolCode == '_')))
         s->kind = STATION_KIND_WEATHER;
+
+    /* What it says of itself: its status, or its position's comment */
+    if ((pkt->type == APRS_TYPE_STATUS) && (pkt->infoLen > 1))
+        noteText(s, &pkt->info[1], pkt->infoLen - 1u);
+    else if (hasPos && (pos.name[0] == '\0') && (pos.comment != NULL)
+             && (pos.commentLen > 0))
+        noteText(s, pos.comment, pos.commentLen);
 
     /* Kept until another replaces it: a tracker may send it only in its
      * status. */

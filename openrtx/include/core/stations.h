@@ -27,6 +27,9 @@ extern "C" {
 /** Longest callsign or object name, with the NUL. */
 #define STATION_CALL_LEN 10
 
+/** Bytes of a station's last comment or status, with the NUL. */
+#define STATION_TEXT_LEN 24
+
 /** Which fields of a record hold a value. */
 enum stationValid {
     STATION_HAS_POSITION = 1,
@@ -66,7 +69,8 @@ struct station {
     uint8_t kind;       /**< enum stationKind.       */
     char symTable;
     char symCode;
-    struct aprsFreq freq; /**< The last one it announced. */
+    struct aprsFreq freq;        /**< The last one it announced. */
+    char text[STATION_TEXT_LEN]; /**< Its last comment or status, cut. */
 };
 
 /** Empty the table. */

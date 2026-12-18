@@ -1096,3 +1096,24 @@ TEST_CASE("aprs source: stations keep the frequency they announce",
     CHECK(stations_find("N0CALL-9")->freq.freq == 147120000);
     messages_terminate();
 }
+
+TEST_CASE("aprs source: a station's last comment or status is kept",
+          "[aprs][src]")
+{
+    start("K1ABC");
+    aprsTraffic_init();
+    stations_init();
+
+    hear("N2BP-7", "=3509.00N/09003.00W>146.940MHz on the way home");
+    REQUIRE(stations_find("N2BP-7") != nullptr);
+    CHECK(std::string(stations_find("N2BP-7")->text)
+          == "146.940MHz on the way h");
+
+    hear("N2BP-7", ">QRV on 2m\x01");
+    CHECK(std::string(stations_find("N2BP-7")->text) == "QRV on 2m ");
+
+    // A position without a comment leaves the last one
+    hear("N2BP-7", "=3509.00N/09003.00W>");
+    CHECK(std::string(stations_find("N2BP-7")->text) == "QRV on 2m ");
+    messages_terminate();
+}
