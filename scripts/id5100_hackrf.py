@@ -128,6 +128,41 @@ def spur_dbc(bb, fs, f0, span, guard=200.0, reach=10000.0):
     return round(float(10 * np.log10(p[outside].max() / p[inside].max())), 1)
 
 
+def band_low_edge(bb, fs, span, lo=-6000.0, hi=9000.0):
+    """The lower edge of the strongest band about `span` Hz wide: where the
+    spectrum (1 Hz bins, smoothed over 3 Hz) first rises over a tenth of the
+    way from its median to the band's peak. None when nothing stands out."""
+    n = len(bb)
+    if n < fs:
+        return None
+    spec = np.abs(np.fft.fftshift(np.fft.fft(bb[:int(n // fs * fs)].astype(np.complex64))))
+    f = np.fft.fftshift(np.fft.fftfreq(len(spec), 1 / fs))
+    sel = (f >= lo) & (f <= hi)
+    f, p = f[sel], spec[sel] ** 2
+    step = max(1, int(round(1.0 / (f[1] - f[0]))))
+    p = p[:len(p) // step * step].reshape(-1, step).sum(axis=1)
+    f = f[:len(f) // step * step].reshape(-1, step).mean(axis=1)
+    p = np.convolve(p, np.ones(3) / 3, mode="same")
+    med = np.median(p)
+    pk = int(np.argmax(p))
+    if p[pk] < 10 * med:
+        return None
+    thr = med + 0.1 * (p[pk] - med)
+    # From the peak down to where the band ends (a gap over 2 tones' worth)
+    i = pk
+    gap = 0
+    lowest = pk
+    while i > 0 and f[pk] - f[i] < span + 20:
+        i -= 1
+        if p[i] > thr:
+            lowest, gap = i, 0
+        else:
+            gap += 1
+            if gap > 12:
+                break
+    return float(f[lowest])
+
+
 def analyze_wsjt(bb, fs, args, out_dir, tag, expect=None):
     """A WSJT period window (dial at 0 Hz, window starting at the period's
     boundary): auto-centre, USB audio, jt9, residuals."""
@@ -137,17 +172,25 @@ def analyze_wsjt(bb, fs, args, out_dir, tag, expect=None):
     shift = 0.0
     tol = getattr(args, "tol", None) or 100
     if args.auto_center:
-        peak = find_signal(bb, fs)
-        # The strongest tone is somewhere in the span: centre the span
-        shift = peak - (table0.audio_hz + span / 2)
-        tol = max(tol, int(span) + 50)
+        # Tone 0, the band's lower edge (Q65's and JT65's sync tone, in
+        # FT8's Costas arrays), onto the audio frequency asked. Centring the
+        # strongest line on the span put sync-heavy modes half a span high
+        # (bench 2026-12-18: Q65 at 1610 Hz for 1500, JT65 +172 Hz)
+        lo_edge = band_low_edge(bb, fs, span)
+        shift = (lo_edge - table0.audio_hz) if lo_edge is not None else (
+            find_signal(bb, fs) - (table0.audio_hz + span / 2))
+        tol = 50
     t = np.arange(len(bb)) / fs
     bbs = (bb * np.exp(-2j * np.pi * shift * t)).astype(np.complex64)
     audio = dm.usb_audio(bbs, fs)
     wav = os.path.join(out_dir, f"{tag}.wav")
     dm.write_wav(wav, audio)
+    # JT65's search band around the signal only: from 200 to 4000 Hz jt9
+    # reported an alias of the message (-19 dB, 870 Hz) and dropped the real
+    # one (-1 dB, 1439 Hz) as its duplicate
     dec = dm.jt9_decode(wav, f, rx_hz=table0.audio_hz, tol_hz=tol, submode=submode(args.mode),
-                        period=None if f == "ft8" else table0.period_s)
+                        period=None if f == "ft8" else table0.period_s,
+                        band=(table0.audio_hz - tol, table0.audio_hz + span + tol))
     rep = {"tag": tag, "shift_hz": round(shift, 1), "decodes": dec, "wav": wav,
            "spur_dbc": spur_dbc(bbs, fs, table0.audio_hz, span)}
     if dec:

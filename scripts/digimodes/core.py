@@ -597,14 +597,17 @@ def _runs(levels, n_unit, min_units):
 JT9_LINE = re.compile(r"^(\d{4,6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+\S\s+(.*?)\s*(q\d)?\s*$")
 
 
-def jt9_decode(wav_path, mode, depth=3, rx_hz=1500, tol_hz=100, submode="A", period=None):
-    """Run jt9 on a 12 kHz WAV; list of (snr, dt, freq, message)."""
+def jt9_decode(wav_path, mode, depth=3, rx_hz=1500, tol_hz=100, submode="A", period=None,
+               band=None):
+    """Run jt9 on a 12 kHz WAV; list of (snr, dt, freq, message). `band`
+    (lo, hi Hz) limits JT65's search (-L / -H, else 200-4000)."""
     args = {"ft8": ["-8"], "q65": ["-3", "-b", submode], "jt65": ["-6", "-b", submode]}[mode]
     if period:
         args += ["-p", str(int(period))]
     args += ["-d", str(depth), "-f", str(int(rx_hz)), "-F", str(int(tol_hz))]
     if mode == "jt65":
-        args += ["-L", "200", "-H", "4000"]
+        lo, hi = band if band else (200, 4000)
+        args += ["-L", str(int(max(100, lo))), "-H", str(int(min(4900, hi)))]
     with tempfile.TemporaryDirectory() as d:
         name = os.path.join(d, "000000_000000.wav")
         shutil.copy(wav_path, name)
