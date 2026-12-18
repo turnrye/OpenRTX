@@ -52,10 +52,10 @@ Callsign::Callsign(const call_t &encodedCall)
         return;
     }
 
-    // Convert to little endian format
+    // The 48-bit value is big-endian in the frame
     uint64_t encoded = 0;
-    auto p = reinterpret_cast<uint8_t *>(&encoded);
-    std::copy(encodedCall.rbegin(), encodedCall.rend(), p);
+    for (uint8_t b : encodedCall)
+        encoded = (encoded << 8) | b;
 
     size_t pos = 0;
     while (encoded != 0 && pos < MAX_CALLSIGN_CHARS) {
@@ -115,8 +115,10 @@ Callsign::operator call_t() const
     }
 
     // Return encoded callsign in big endian format
-    auto *ptr = reinterpret_cast<uint8_t *>(&tmp);
-    std::copy(ptr, ptr + 6, encoded.rbegin());
+    for (size_t i = 0; i < encoded.size(); i++) {
+        encoded[encoded.size() - 1 - i] = static_cast<uint8_t>(tmp & 0xFF);
+        tmp >>= 8;
+    }
 
     return encoded;
 }

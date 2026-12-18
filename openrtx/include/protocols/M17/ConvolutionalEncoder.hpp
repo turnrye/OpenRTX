@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include "Datatypes.hpp"
 
 namespace M17
 {
@@ -47,7 +48,8 @@ public:
 
         for(size_t i = 0; i < len; i++)
         {
-            dest[i] = convolveByte(src[i]);
+            // Stored as a uint16_t: in big-endian byte order on the air
+            dest[i] = bigEndian16(convolveByte(src[i]));
         }
     }
 
@@ -55,11 +57,12 @@ public:
      * Flush the convolutional encoder, returning the remaining encoded data.
      *
      * \return the convolution encoding of the remaining content of the encoder
-     * memory.
+     * memory: the four bits left give eight coded bits, the first byte on
+     * the air.
      */
-    uint16_t flush()
+    uint8_t flush()
     {
-        return convolveByte(0x00);
+        return static_cast<uint8_t>(convolveByte(0x00) >> 8);
     }
 
     /**
@@ -92,7 +95,7 @@ private:
             value <<= 1;
         }
 
-        return __builtin_bswap16(result);
+        return result;
     }
 
     uint8_t memory = 0;    ///< Convolutional encoder memory.

@@ -52,14 +52,14 @@ streamType_t LinkSetupFrame::getType()
 {
     // NOTE: M17 fields are big-endian, we need to swap bytes
     streamType_t type = data.type;
-    type.value = __builtin_bswap16(type.value);
+    type.value = bigEndian16(type.value);
     return type;
 }
 
 void LinkSetupFrame::setType(streamType_t type)
 {
     // NOTE: M17 fields are big-endian, we need to swap bytes
-    type.value = __builtin_bswap16(type.value);
+    type.value = bigEndian16(type.value);
     data.type  = type;
 }
 
@@ -72,13 +72,13 @@ void LinkSetupFrame::updateCrc()
 {
     // Compute CRC over the first 28 bytes, then store it in big endian format.
     uint16_t crc = crc_m17(&data, 28);
-    data.crc     = __builtin_bswap16(crc);
+    data.crc     = bigEndian16(crc);
 }
 
 bool LinkSetupFrame::valid() const
 {
     uint16_t crc = crc_m17(&data, 28);
-    if(data.crc == __builtin_bswap16(crc)) return true;
+    if(data.crc == bigEndian16(crc)) return true;
 
     return false;
 }
@@ -118,7 +118,7 @@ void LinkSetupFrame::generateLichSegment(lich_t &segment,
     for(size_t i = 0; i < blocks.size(); i++)
     {
         uint32_t encoded = golay24_encode(blocks[i]);
-        encoded          = __builtin_bswap32(encoded << 8);
+        encoded          = bigEndian32(encoded << 8);
         memcpy(&segment[3*i], &encoded, 3);
     }
 }
@@ -152,8 +152,8 @@ void LinkSetupFrame::setGnssData(const gps_t *position,
     int32_t lat_encoded = coordToFixedPoint(position->latitude, 90);
     int32_t lon_encoded = coordToFixedPoint(position->longitude, 180);
     for(uint8_t i = 0; i < 3; i++) {
-        data.meta.gnss_data.latitude_bytes[i] = *((uint8_t*)&lat_encoded + 2 - i);
-        data.meta.gnss_data.longitude_bytes[i] = *((uint8_t*)&lon_encoded + 2 - i);
+        data.meta.gnss_data.latitude_bytes[i] = (lat_encoded >> (16 - 8 * i)) & 0xFF;
+        data.meta.gnss_data.longitude_bytes[i] = (lon_encoded >> (16 - 8 * i)) & 0xFF;
     }
 
     uint16_t speed = (uint16_t)position->speed * 2;
@@ -162,5 +162,5 @@ void LinkSetupFrame::setGnssData(const gps_t *position,
 
     // Structure numeric fields that need offset and steps
     uint16_t alt = (uint16_t)1000 + position->altitude * 2;
-    data.meta.gnss_data.altitude = __builtin_bswap16(alt);
+    data.meta.gnss_data.altitude = bigEndian16(alt);
 }

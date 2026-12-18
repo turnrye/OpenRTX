@@ -56,7 +56,7 @@ public:
     void setFrameNumber(const uint16_t seqNum)
     {
         // NOTE: M17 fields are big-endian, we need to swap bytes
-        frameData.frameNum = __builtin_bswap16(seqNum & FN_MASK);
+        frameData.frameNum = bigEndian16(seqNum & FN_MASK);
     }
 
     /**
@@ -67,7 +67,7 @@ public:
     uint16_t getFrameNumber()
     {
         // NOTE: M17 fields are big-endian, we need to swap bytes
-        return __builtin_bswap16(frameData.frameNum);
+        return bigEndian16(frameData.frameNum);
     }
 
     /**
@@ -76,7 +76,7 @@ public:
      */
     void lastFrame()
     {
-        frameData.frameNum |= EOS_BIT;
+        frameData.frameNum |= bigEndian16(EOS_BIT);
     }
 
     /**
@@ -87,7 +87,7 @@ public:
      */
     bool isLastFrame()
     {
-        return ((frameData.frameNum & EOS_BIT) != 0) ? true : false;
+        return ((frameData.frameNum & bigEndian16(EOS_BIT)) != 0) ? true : false;
     }
 
     /**
@@ -139,7 +139,7 @@ private:
         payload_t  payload;   // Payload data
     } frameData;
                                                    ///< Frame data.
-    static constexpr uint16_t EOS_BIT = 0x0080;    ///< End Of Stream bit.
+    static constexpr uint16_t EOS_BIT = 0x8000;    ///< End Of Stream bit.
     static constexpr uint16_t FN_MASK = 0x7FFF;    ///< Bitmask for frame number.
 
     // Frame encoder and decoder classes needs to access raw frame data
