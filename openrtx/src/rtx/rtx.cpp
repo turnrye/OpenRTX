@@ -102,10 +102,13 @@ void rtx_task()
     bool reconfigure = false;
     if (pthread_mutex_trylock(cfgMutex) == 0) {
         if (newCnf != NULL) {
-            // Copy new configuration and override opStatus flags
+            // Copy new configuration and override opStatus flags; the
+            // counters of the M17 call under way are the rtx's own
             uint8_t tmp = rtxStatus.opStatus;
+            m17RxStats_t m17Rx = rtxStatus.M17_rx;
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
+            rtxStatus.M17_rx = m17Rx;
 
             reconfigure = true;
             newCnf = NULL;

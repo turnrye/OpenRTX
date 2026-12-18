@@ -27,6 +27,27 @@
 extern "C" {
 #endif
 
+/** How a received M17 call's voice got on, for diagnostics. */
+enum M17RxAudio {
+    M17_RX_AUDIO_NONE = 0,   ///< No stream frame asked for it yet
+    M17_RX_AUDIO_GATED,      ///< The CAN or the destination did not match
+    M17_RX_AUDIO_NO_PATH,    ///< The speaker was refused (a higher priority)
+    M17_RX_AUDIO_NO_DECODER, ///< The decoder did not start
+    M17_RX_AUDIO_DECODING,   ///< Frames go to the decoder
+};
+
+/** A received M17 call, from its lock until the next one (diagnostics). */
+typedef struct {
+    uint16_t frames;    /**< Frames decoded            */
+    uint16_t lsfs;      /**< Of those, LSFs valid      */
+    uint16_t streams;   /**< Stream frames             */
+    uint16_t lichOk;    /**< Of those, LICH decoded    */
+    uint16_t streamsOk; /**< Of those, payload accepted */
+    uint16_t fn;        /**< Last accepted frame number */
+    uint16_t voice;     /**< Codec 2 frames to decoder */
+    uint8_t audio;      /**< Voice path: an M17RxAudio */
+} m17RxStats_t;
+
 typedef struct {
     uint8_t opMode;         /**< Operating mode (FM, DMR, ...) */
 
@@ -63,6 +84,7 @@ typedef struct {
     char M17_link[10];            /**  M17 LSF traffic originator */
     char M17_refl[10];            /**  M17 LSF reflector module   */
     char M17_meta_text[53];       /**< M17 Meta Text              */
+    m17RxStats_t M17_rx;          /**< The last call received     */
 #ifdef CONFIG_M17_REFLECTOR
     uint8_t reflLink;             /**< An enum reflLinkState      */
     char reflModule;              /**< M17 reflector module       */
