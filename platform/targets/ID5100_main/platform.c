@@ -133,6 +133,14 @@ void platform_beepStop()
     dspHost_toneStop();
 }
 
+/* The voice prompts run on the head, which sends their beeps as tone
+ * events (dspHost_toneEvent()): the main's own beeper is the tones' alone
+ * (core/tones.h), which ask it here */
+bool vp_beepBusy()
+{
+    return false;
+}
+
 datetime_t platform_getCurrentTime()
 {
     return rtc_getTime();

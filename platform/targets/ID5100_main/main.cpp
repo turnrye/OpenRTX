@@ -100,8 +100,13 @@ int main()
     pthread_attr_t attr;
     pthread_t t;
     pthread_attr_init(&attr);
-    // The radio driver runs in this thread too: more than RTX_THREAD_STKSIZE
+    // The radio driver runs in this thread too: more than RTX_THREAD_STKSIZE,
+    // and the frame layers of the digital modes more again
+#ifdef CONFIG_ID5100_DIGITAL
+    pthread_attr_setstacksize(&attr, 6144);
+#else
     pthread_attr_setstacksize(&attr, 4096);
+#endif
     pthread_create(&t, &attr, rtxThread, nullptr);
 
     bool poweringOff = false;
