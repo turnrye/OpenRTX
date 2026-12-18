@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <algorithm>
 #include <cerrno>
+#include <cmath>
+#include <cstdint>
 #include <new>
 
 #include "core/dsp.h"
@@ -32,6 +35,39 @@ static constexpr std::array<int16_t, 64> LOWPASS8_TAPS = {
 using LowPass6Fir = Fir<int16_t, LOWPASS6_TAPS.size(), int16_t, int32_t>;
 using LowPass8Fir = Fir<int16_t, LOWPASS8_TAPS.size(), int16_t, int32_t>;
 
+// Low pass interpolator taps, Q15, generated with scipy.signal as
+//   h = round(firwin(16 * ratio, 0.5 * fs / ratio, window=('kaiser', 7),
+//                    fs=fs) * ratio * 32768)
+// with fs the output rate, and split into the polyphase filters h[k::ratio],
+// one per output phase k. The sum of products fits an int32 for any input.
+static constexpr size_t INTERP6_RATIO = 6;
+static constexpr std::array<std::array<int16_t, 16>, INTERP6_RATIO>
+    INTERP6_TAPS = { {
+        { -2, 16, -54, 137, -297, 588, -1162, 2820, 32385, -2345, 1032, -526,
+          263, -119, 45, -12 },
+        { -9, 55, -175, 430, -912, 1794, -3591, 9552, 29408, -5440, 2511, -1285,
+          635, -281, 102, -25 },
+        { -18, 93, -282, 672, -1399, 2738, -5583, 16971, 23965, -6406, 3062,
+          -1568, 765, -330, 115, -25 },
+        { -25, 115, -330, 765, -1568, 3062, -6406, 23965, 16971, -5583, 2738,
+          -1399, 672, -282, 93, -18 },
+        { -25, 102, -281, 635, -1285, 2511, -5440, 29408, 9552, -3591, 1794,
+          -912, 430, -175, 55, -9 },
+        { -12, 45, -119, 263, -526, 1032, -2345, 32385, 2820, -1162, 588, -297,
+          137, -54, 16, -2 },
+    } };
+
+using Interp6Fir = Fir<int16_t, INTERP6_TAPS[0].size(), int16_t, int32_t>;
+
+/**
+ * \internal
+ * Polyphase filters of the ratio 6 interpolator, one per output phase, all
+ * fed the same input.
+ */
+struct Interp6 {
+    std::array<Interp6Fir, INTERP6_RATIO> phases; ///< Filter of each phase.
+};
+
 int16_t dsp_dcBlockFilter(struct dcBlock *dcb, int16_t sample)
 {
     /*
@@ -55,7 +91,15 @@ int16_t dsp_dcBlockFilter(struct dcBlock *dcb, int16_t sample)
     dcb->accum -= 164 * dcb->prevOut; // 32768.0 * (1.0 - pole)
     dcb->prevOut = dcb->accum >> 15;
 
-    return static_cast<int16_t>(dcb->prevOut);
+    /*
+     * A high-pass filter can overshoot the input range by up to a factor of
+     * two on a full-scale step: saturate the output, keeping the internal
+     * state unclipped so the filter response is not disturbed.
+     */
+    int32_t out = std::min<int32_t>(dcb->prevOut, INT16_MAX);
+    out = std::max<int32_t>(out, INT16_MIN);
+
+    return static_cast<int16_t>(out);
 }
 
 bool dsp_decimator(struct decimatorState *state, int16_t *sample,
@@ -161,4 +205,308 @@ void dsp_lowPassTerminate(struct lowPassDecimator *state)
 
     state->fir = nullptr;
     state->ratio = 0;
+}
+
+int dsp_lowPassInterpolatorInit(struct lowPassInterpolator *state,
+                                uint16_t ratio)
+{
+    dsp_resetState(*state);
+
+    if (ratio != INTERP6_RATIO)
+        return -ENOTSUP;
+
+    state->fir = new (std::nothrow) Interp6{ {
+        { Interp6Fir(INTERP6_TAPS[0]), Interp6Fir(INTERP6_TAPS[1]),
+          Interp6Fir(INTERP6_TAPS[2]), Interp6Fir(INTERP6_TAPS[3]),
+          Interp6Fir(INTERP6_TAPS[4]), Interp6Fir(INTERP6_TAPS[5]) },
+    } };
+    if (state->fir == nullptr)
+        return -ENOMEM;
+
+    state->ratio = ratio;
+
+    return 0;
+}
+
+int16_t dsp_lowPassInterpolate(struct lowPassInterpolator *state,
+                               int16_t sample)
+{
+    if (state->ratio == 0)
+        return sample;
+
+    auto &phases = static_cast<Interp6 *>(state->fir)->phases;
+
+    // Start settled on the first sample, so a DC level gives no step
+    if (state->initialized == false) {
+        for (auto &fir : phases)
+            fir.reset(sample);
+        state->initialized = true;
+    }
+
+    if (state->phase == 0) {
+        for (auto &fir : phases)
+            fir.sample(sample);
+    }
+
+    const int16_t out = phases[state->phase]();
+    state->phase = (state->phase + 1) % state->ratio;
+
+    return out;
+}
+
+void dsp_lowPassInterpolatorTerminate(struct lowPassInterpolator *state)
+{
+    delete static_cast<Interp6 *>(state->fir);
+    state->fir = nullptr;
+    state->ratio = 0;
+}
+
+// Automatic gain control, per 20 ms block. Range of the gain over the mic
+// gain: down far enough for any input, up enough for a quiet talker.
+static constexpr float AGC_MIN_GAIN_DB = -40.0f;
+static constexpr float AGC_MAX_GAIN_DB = 24.0f;
+// Largest fall per block, about 75 dB/s, and largest rise, about 4 dB/s
+static constexpr float AGC_ATTACK_DB = 1.5f;
+static constexpr float AGC_RELEASE_DB = 0.08f;
+// While acquiring, the gain may rise this many times faster
+static constexpr float AGC_ACQUIRE_SPEEDUP = 10.0f;
+// A block this far over the target aims at the target at once
+static constexpr float AGC_FAST_DOWN_DB = 6.0f;
+// Speech is a block this far over the noise floor
+static constexpr float AGC_GATE_DB = 5.0f;
+static constexpr float AGC_GATE_MIN_DB = -65.0f;
+// Share of the gap by which the speech level rises or falls per block
+static constexpr float AGC_LEVEL_RISE = 0.5f;
+static constexpr float AGC_LEVEL_FALL = 0.05f;
+// Soft limiter knee and ceiling, in samples: -6 and -1 dBFS
+static constexpr int32_t AGC_KNEE = 16423;
+static constexpr int32_t AGC_CEILING = 29205;
+// Gains on the samples are in Q16.16
+static constexpr int32_t GAIN_ONE = 1 << 16;
+// The limiter's curve, tanh's (3,2) Padé approximant t (27 + t^2) /
+// (27 + 9 t^2), at t = 3 i / 64 in Q15: it leaves the knee with slope 1 and
+// reaches 1 with slope 0 at t = 3, where it is held
+static constexpr int32_t LIMIT_CURVE_STEPS = 64;
+static constexpr uint16_t LIMIT_CURVE[LIMIT_CURVE_STEPS + 1] = {
+    0,     1535,  3064,  4581,  6081,  7557,  9006,  10421, 11799, 13136, 14428,
+    15673, 16869, 18013, 19104, 20142, 21127, 22057, 22935, 23759, 24533, 25256,
+    25931, 26559, 27142, 27682, 28180, 28640, 29063, 29451, 29807, 30132, 30427,
+    30696, 30940, 31161, 31360, 31539, 31700, 31844, 31972, 32086, 32187, 32276,
+    32354, 32423, 32482, 32533, 32577, 32615, 32647, 32673, 32696, 32714, 32728,
+    32740, 32749, 32755, 32760, 32764, 32766, 32767, 32768, 32768, 32768,
+};
+// Full scale of a level given in dBFS, in samples
+static constexpr float FULL_SCALE = 32768.0f;
+// Power added before taking a logarithm, -120 dBFS
+static constexpr float AGC_POWER_EPS = 1e-12f;
+// Window length, 400 ms, and speech needed before a rise, 120 ms
+static constexpr uint16_t AGC_WINDOW_BLOCKS = 20;
+static constexpr uint16_t AGC_CONFIRM_BLOCKS = 6;
+// Blocks of speech with a faster rise after initialisation, 1 s
+static constexpr uint16_t AGC_ACQUIRE_BLOCKS = 50;
+
+/**
+ * Convert a level in dB to a linear amplitude ratio.
+ *
+ * @param db: level, in dB.
+ * @return the amplitude ratio.
+ */
+static inline float dbToLin(float db)
+{
+    return powf(10.0f, db / 20.0f);
+}
+
+/**
+ * Soft limiter: linear below the knee, then the curve of LIMIT_CURVE, linearly
+ * interpolated, which flattens onto the ceiling three times the gap between
+ * them past the knee. All 32-bit, one division.
+ *
+ * @param x: sample, before limiting, at the output's scale.
+ * @param knee: magnitude where limiting starts, in samples.
+ * @param ceiling: magnitude the output stays within, above the knee and at
+ * most 32767.
+ * @return the limited sample, within the ceiling.
+ */
+static int16_t softLimit(int32_t x, int32_t knee, int32_t ceiling)
+{
+    const int32_t a = (x < 0) ? -x : x;
+    if (a <= knee)
+        return static_cast<int16_t>(x);
+
+    // Position on the curve, Q8: at most 3 * 32767 * 64 * 256, inside 32 bits
+    const int32_t span = 3 * (ceiling - knee);
+    const int32_t over = std::min<int32_t>(a - knee, span);
+    const int32_t pos = (over * LIMIT_CURVE_STEPS * 256) / span;
+    const int32_t i = pos >> 8;
+
+    int32_t curve = LIMIT_CURVE[LIMIT_CURVE_STEPS];
+    if (i < LIMIT_CURVE_STEPS) {
+        const int32_t rise = LIMIT_CURVE[i + 1] - LIMIT_CURVE[i];
+        curve = LIMIT_CURVE[i] + ((rise * (pos & 255)) >> 8);
+    }
+
+    const int32_t y = knee + (((ceiling - knee) * curve) >> 15);
+    return static_cast<int16_t>((x < 0) ? -y : y);
+}
+
+/**
+ * Update the noise floor with a block's level: the quietest block of the
+ * last windows, as speech leaves gaps within a few hundred ms.
+ *
+ * @param agc: pointer to the AGC state.
+ * @param blkDb: the block's level, in dBFS.
+ */
+static void agcTrackFloor(struct agc *agc, float blkDb)
+{
+    if ((agc->winCount == 0) || (blkDb < agc->winMin[0]))
+        agc->winMin[0] = blkDb;
+
+    float floor = agc->winMin[0];
+    for (size_t i = 1; i < DSP_AGC_WINDOWS; i++)
+        floor = fminf(floor, agc->winMin[i]);
+    agc->floorDb = floor;
+
+    agc->winCount++;
+    if (agc->winCount >= AGC_WINDOW_BLOCKS) {
+        agc->winCount = 0;
+        for (size_t i = DSP_AGC_WINDOWS - 1; i > 0; i--)
+            agc->winMin[i] = agc->winMin[i - 1];
+    }
+}
+
+void dsp_agcInit(struct agc *agc, float targetDb, float baseGain,
+                 float startGainDb)
+{
+    agc->targetDb = targetDb;
+    agc->baseGain = baseGain;
+    agc->gainDb = startGainDb;
+    // The speech level the starting gain brings to the target, so the gain
+    // isn't pulled back to 0 dB before the first speech is measured
+    agc->levelDb = targetDb - startGainDb;
+    agc->acquire = AGC_ACQUIRE_BLOCKS;
+    dsp_agcRestart(agc);
+}
+
+void dsp_agcRestart(struct agc *agc)
+{
+    agc->floorDb = AGC_GATE_MIN_DB;
+    // Above any noise: the first window decides
+    for (size_t i = 0; i < DSP_AGC_WINDOWS; i++)
+        agc->winMin[i] = 0.0f;
+    agc->winCount = 0;
+    agc->run = 0;
+}
+
+/**
+ * Decide the gain for a block from its level: it falls on any speech block
+ * over the target, rises only on confirmed speech, holds in pauses, and
+ * falls on any block far over the target, gated or not, so a loud first
+ * word after a restart is not left at a quiet talker's gain.
+ *
+ * @param agc: pointer to the AGC state.
+ * @param blkDb: the block's level before the AGC, in dBFS.
+ */
+static void agcUpdateGain(struct agc *agc, float blkDb)
+{
+    const float gate = fmaxf(agc->floorDb + AGC_GATE_DB, AGC_GATE_MIN_DB);
+    const bool speech = (blkDb > gate);
+    if (speech == false)
+        agc->run = 0;
+    else if (agc->run < UINT16_MAX)
+        agc->run++;
+
+    // Below the gate the gain holds, so pauses keep their level
+    if (speech) {
+        const bool confirmed = (agc->run >= AGC_CONFIRM_BLOCKS);
+
+        // Speech level: rises fast, falls slowly, so the gain follows
+        // phrases rather than syllables
+        if (confirmed) {
+            float k = AGC_LEVEL_FALL;
+            if (blkDb > agc->levelDb)
+                k = AGC_LEVEL_RISE;
+            agc->levelDb += k * (blkDb - agc->levelDb);
+        }
+
+        float want = agc->targetDb - agc->levelDb;
+        want = fminf(fmaxf(want, AGC_MIN_GAIN_DB), AGC_MAX_GAIN_DB);
+        if ((confirmed == false) && (want > agc->gainDb))
+            want = agc->gainDb;
+
+        // A block far over the target aims the gain at the target at once,
+        // confirmed or not; the fall is still rate limited and the limiter
+        // holds the peaks meanwhile
+        const float over = (blkDb + agc->gainDb) - agc->targetDb;
+        if ((over > AGC_FAST_DOWN_DB) && (want > agc->gainDb - over))
+            want = agc->gainDb - over;
+
+        if (want < agc->gainDb) {
+            agc->gainDb -= fminf(agc->gainDb - want, AGC_ATTACK_DB);
+        } else {
+            float rise = AGC_RELEASE_DB;
+            if (agc->acquire > 0)
+                rise *= AGC_ACQUIRE_SPEEDUP;
+            agc->gainDb += fminf(want - agc->gainDb, rise);
+        }
+
+        if (confirmed && (agc->acquire > 0))
+            agc->acquire--;
+    } else {
+        // Not speech to the gate, but far over the target: lowering the
+        // gain never lifts the noise, so it falls as it would on speech
+        const float over = (blkDb + agc->gainDb) - agc->targetDb;
+        if (over > AGC_FAST_DOWN_DB) {
+            agc->gainDb = fmaxf(agc->gainDb - fminf(over, AGC_ATTACK_DB),
+                                AGC_MIN_GAIN_DB);
+        }
+    }
+}
+
+void dsp_agcProcess(struct agc *agc, int16_t *block, size_t len)
+{
+    uint64_t energy = 0;
+    for (size_t i = 0; i < len; i++)
+        energy += static_cast<uint32_t>(block[i] * block[i]);
+
+    const float power = static_cast<float>(energy) * agc->baseGain
+                      * agc->baseGain / static_cast<float>(len);
+    const float blkDb = 10.0f * log10f(power + AGC_POWER_EPS);
+    agcTrackFloor(agc, blkDb);
+
+    const float prevGainDb = agc->gainDb;
+    agcUpdateGain(agc, blkDb);
+
+    // Ramp the gain across the block, then limit: the result stays under
+    // the ceiling, so it fits the samples without clipping. Gains in Q16.16,
+    // from full scale back to samples, at most 33 236 608 at +24 dB with a
+    // mic gain of 32; one division per block.
+    const float toSamples = agc->baseGain * 32767.0f
+                          * static_cast<float>(GAIN_ONE);
+    const int32_t g0 = lrintf(dbToLin(prevGainDb) * toSamples);
+    const int32_t g1 = lrintf(dbToLin(agc->gainDb) * toSamples);
+    const int32_t step = (g1 - g0) / static_cast<int32_t>(len);
+
+    int32_t g = g0;
+    for (size_t i = 0; i < len; i++) {
+        g = (i + 1 < len) ? (g + step) : g1;
+        const int64_t x = (static_cast<int64_t>(block[i]) * g) / GAIN_ONE;
+        block[i] = softLimit(static_cast<int32_t>(x), AGC_KNEE, AGC_CEILING);
+    }
+}
+
+void dsp_limiterInit(struct limiter *lim, float gainDb, float kneeDb,
+                     float ceilingDb)
+{
+    lim->gain = lrintf(dbToLin(gainDb) * static_cast<float>(GAIN_ONE));
+    lim->knee = lrintf(dbToLin(kneeDb) * FULL_SCALE);
+    lim->ceiling = lrintf(dbToLin(ceilingDb) * FULL_SCALE);
+}
+
+void dsp_limiterProcess(const struct limiter *lim, int16_t *block, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        const int64_t x = (static_cast<int64_t>(block[i]) * lim->gain)
+                        / GAIN_ONE;
+        block[i] = softLimit(static_cast<int32_t>(x), lim->knee, lim->ceiling);
+    }
 }

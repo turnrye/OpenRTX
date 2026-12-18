@@ -21,9 +21,20 @@ static int32_t prev_in_old(int16_t sample)
         static_cast<uint32_t>(static_cast<int32_t>(sample)) << 15);
 }
 
+static int16_t saturate(int32_t value)
+{
+    if (value > std::numeric_limits<int16_t>::max())
+        return std::numeric_limits<int16_t>::max();
+    if (value < std::numeric_limits<int16_t>::min())
+        return std::numeric_limits<int16_t>::min();
+
+    return static_cast<int16_t>(value);
+}
+
 /*
  * Reference DC block filter using the old left-shift scaling form,
- * expressed without signed left-shift UB, primed on its first sample.
+ * expressed without signed left-shift UB, primed on its first sample, with
+ * the output saturated.
  */
 static int16_t dc_block_old(struct dcBlock *dcb, int16_t sample)
 {
@@ -38,7 +49,7 @@ static int16_t dc_block_old(struct dcBlock *dcb, int16_t sample)
     dcb->accum -= 164 * dcb->prevOut;
     dcb->prevOut = dcb->accum >> 15;
 
-    return static_cast<int16_t>(dcb->prevOut);
+    return saturate(dcb->prevOut);
 }
 
 TEST_CASE("DC block prevIn matches two's-complement shift for all int16_t",
@@ -141,4 +152,63 @@ TEST_CASE("DC block primes on its first sample after a reset", "[dsp][dcblock]")
     dsp_resetState(dcb);
     for (int i = 0; i < 1000; i++)
         REQUIRE(dsp_dcBlockFilter(&dcb, -bias) == 0);
+}
+
+TEST_CASE("DC block saturates a full-scale step instead of wrapping",
+          "[dsp][dcblock]")
+{
+    const int16_t min = std::numeric_limits<int16_t>::min();
+    const int16_t max = std::numeric_limits<int16_t>::max();
+    struct dcBlock dcb;
+
+    // From negative to positive full scale: the step overshoots +32767
+    dsp_resetState(dcb);
+    for (int i = 0; i < 4000; i++)
+        (void)dsp_dcBlockFilter(&dcb, min);
+    REQUIRE(dsp_dcBlockFilter(&dcb, max) == max);
+    REQUIRE(dcb.prevOut > max);
+
+    // And back: the step overshoots -32768
+    dsp_resetState(dcb);
+    for (int i = 0; i < 4000; i++)
+        (void)dsp_dcBlockFilter(&dcb, max);
+    REQUIRE(dsp_dcBlockFilter(&dcb, min) == min);
+    REQUIRE(dcb.prevOut < min);
+
+    // A full-scale square wave never flips sign against its input
+    dsp_resetState(dcb);
+    for (int i = 0; i < 4000; i++) {
+        const int16_t in = ((i / 100) % 2) ? max : min;
+        const int16_t out = dsp_dcBlockFilter(&dcb, in);
+
+        if (out != 0)
+            REQUIRE((out > 0) == (in > 0));
+    }
+}
+
+TEST_CASE("DC block passes an in-range step and decays to zero",
+          "[dsp][dcblock]")
+{
+    const int16_t step = 10000;
+    struct dcBlock dcb;
+
+    dsp_resetState(dcb);
+    for (int i = 0; i < 100; i++)
+        REQUIRE(dsp_dcBlockFilter(&dcb, 0) == 0);
+
+    // The edge passes whole, then decays without overshooting zero
+    int16_t prev = dsp_dcBlockFilter(&dcb, step);
+    REQUIRE(prev == step);
+    REQUIRE(dcb.prevOut == step);
+
+    for (int i = 0; i < 4000; i++) {
+        const int16_t out = dsp_dcBlockFilter(&dcb, step);
+
+        REQUIRE(out <= prev);
+        REQUIRE(out >= 0);
+        REQUIRE(out == dcb.prevOut);
+        prev = out;
+    }
+
+    REQUIRE(prev < 50);
 }

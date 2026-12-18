@@ -63,7 +63,7 @@ public:
 
         accNum   += num[0] * (input - accDen);
         hist[pos] = input - accDen;
-        pos       = (pos + 1) % N;
+        pos       = (pos == (N - 1)) ? 0 : (pos + 1);
 
         return accNum;
     }

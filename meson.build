@@ -1897,6 +1897,14 @@ dsp_lowpass_test = executable('dsp_lowpass_test',
                               sources : unit_test_src + ['tests/unit/dsp_lowpass.cpp'],
                               kwargs  : unit_test_opts)
 
+dsp_interpolator_test = executable('dsp_interpolator_test',
+                                   sources : unit_test_src + ['tests/unit/dsp_interpolator.cpp'],
+                                   kwargs  : unit_test_opts)
+
+dsp_agc_test = executable('dsp_agc_test',
+                          sources : unit_test_src + ['tests/unit/dsp_agc.cpp'],
+                          kwargs  : unit_test_opts)
+
 dsp_dcblock_test = executable('dsp_dcblock_test',
                               sources : unit_test_src + ['tests/unit/dsp_dcblock.cpp'],
                               kwargs  : unit_test_opts)
@@ -2151,6 +2159,8 @@ test('M17 Frame Decoder Test', m17_decoder_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
+test('DSP Low Pass Interpolator Test', dsp_interpolator_test)
+test('DSP AGC Test',         dsp_agc_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('GFX Band Test',        gfx_band_test)
