@@ -223,6 +223,12 @@ static void poll(long long now)
         peer_setValue(PEER_MIC_LEVEL, platform_getMicLevel());
         peer_setValue(PEER_PTT, platform_getPttStatus());
         peer_setValue(PEER_VOLUME, state.volume);
+        peer_setValue(PEER_MODES, static_cast<int32_t>(rtx_modes()));
+
+        // The last call heard, as the operating mode keeps it
+        static struct peerCall call;
+        peer_callFromStatus(st, rtx_rxSquelchOpen(), &call);
+        peer_setCall(&call);
 
         Radio &radio = Radio::instance();
         Receiver &mon =
