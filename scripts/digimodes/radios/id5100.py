@@ -197,21 +197,38 @@ class Id5100(FskRadio, Console):
                                  "move the audio frequency so the mean sits on the grid point")
         return refc, levels
 
+    def dsp_feature(self):
+        """The DSP's FSK feature level (fsk dsp: f N), 0 without it."""
+        r = self.cmd("fsk dsp", "fsk dsp")
+        m = re.search(r" f (\d+)", r)
+        return int(m.group(1)) if (m and "ERR" not in r) else 0
+
     def dsp_upload(self, table, tau_ms=0, per_line=128):
-        """Load a table into the DSP (every symbol one period)."""
+        """Load a table into the DSP (every symbol one period): 4-bit
+        symbols, or 8-bit ones (feature 2) for more than 16 tones."""
         t = table.expanded()
-        if max(t.tones) > 15:
-            raise ValueError(f"{t.mode}: the DSP takes 16 levels at most")
+        bits = 8 if max(t.tones) > 15 else 4
+        if max(t.tones) > 127:
+            raise ValueError(f"{t.mode}: the DSP takes 128 levels at most")
+        if bits == 8 and self.dsp_feature() < 2:
+            raise ValueError(f"{t.mode}: {max(t.tones) + 1} tones need the DSP's FSK feature 2 "
+                             "(id5100-dsp digimodes after 7bb1c85); this DSP takes 16")
         period_ns = t.unit_ns or t.unit_us * 1000
         # The DSP ramps within a symbol (a longer ramp is clamped to the
         # period there); the main refuses ramp > period, so send the clamp
         ramp_ns = min(int(round(t.ramp_ms * 1e6)), period_ns)
-        self.check(f"fsk dload {t.mode[:7]} {period_ns} {ramp_ns} {len(t.tones)} {int(tau_ms)}")
-        digits = "".join(f"{x:X}" for x in t.tones)
+        self.check(f"fsk dload {t.mode[:7]} {period_ns} {ramp_ns} {len(t.tones)} {int(tau_ms)}"
+                   + (" 8" if bits == 8 else ""))
+        if bits == 8:
+            digits = "".join(f"{x:02X}" for x in t.tones)
+            packed = bytes(t.tones)
+        else:
+            digits = "".join(f"{x:X}" for x in t.tones)
+            packed = bytes(int(digits[i:i + 2].ljust(2, "0"), 16)
+                           for i in range(0, len(digits), 2))
         for i in range(0, len(digits), per_line):
             self.check(f"fsk dsym {digits[i:i + per_line]}")
         r = self.check("fsk dsum")
-        packed = bytes(int(digits[i:i + 2].ljust(2, "0"), 16) for i in range(0, len(digits), 2))
         want = crc16_ccitt_false(packed)
         m = re.search(r"(\d+)/(\d+) ([0-9A-F]{4}) dsp (\d+) ([0-9A-F]{4})", r)
         if not m or int(m.group(3), 16) != want or int(m.group(5), 16) != want:
@@ -219,8 +236,12 @@ class Id5100(FskRadio, Console):
         self._dsp_table = t
         return t
 
-    def dsp_go(self, carrier_hz, refc, levels_mhz, delay_ms, repeat=1):
-        self.check("fsk dlev " + " ".join(str(int(v)) for v in levels_mhz), "fsk dlev")
+    def dsp_go(self, carrier_hz, refc, levels_mhz, delay_ms, repeat=1, per_line=14):
+        # Within the console's 160 characters: "@N" continues from level N
+        lv = [str(int(v)) for v in levels_mhz]
+        for i in range(0, len(lv), per_line):
+            self.check("fsk dlev " + (f"@{i} " if i else "") + " ".join(lv[i:i + per_line]),
+                       "fsk dlev")
         r = self.cmd(f"fsk dgo {carrier_hz} {refc} {delay_ms} {repeat}", "fsk dgo")
         if "ERR" in r:
             raise RuntimeError(f"fsk dgo: {r}")

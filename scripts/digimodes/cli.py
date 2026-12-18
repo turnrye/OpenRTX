@@ -228,12 +228,12 @@ def cmd_tx(args):
             dm.log(f"{table.mode}: deviation {dev:.0f} Hz, the DAC's reach at "
                    f"{cal['dsp_mhz']} mHz/count (asked {want:.0f})")
         table = table_from(args, deviation_hz=dev)
-    if lever == "fast" and table.duration_s() > 65.0:
+    if lever == "fast" and table.duration_s() > 65.0 and radio.dsp_feature() < 2:
         # The DSP's own ceiling, FSK_MAX_MS, is 16 bits of ms (id5100-dsp
         # digimodes 7bb1c85): a longer play is cut at 65.5 s
-        raise SystemExit(f"{table.mode}: {table.duration_s():.1f} s on the DSP lever, past the "
-                         "DSP's 65.5 s ceiling (FSK_MAX_MS is 16 bits of ms): this needs a DSP "
-                         "and main update; REFC cannot carry it either on this radio")
+        raise SystemExit(f"{table.mode}: {table.duration_s():.1f} s on the DSP lever, past a "
+                         "feature-1 DSP's 65.5 s ceiling (FSK_MAX_MS is 16 bits of ms): flash "
+                         "the id5100-dsp with FSK feature 2 (and its main)")
     if args.max_key and table.duration_s() > args.max_key:
         raise SystemExit(f"{table.mode}: {table.duration_s():.2f} s on air, over --max-key "
                          f"{args.max_key} s (shorter message, or --repeat-table)")
