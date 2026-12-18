@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OpenRTX\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenRTX/OpenRTX/issues\n"
-"POT-Creation-Date: 2026-12-18 00:25-0600\n"
+"POT-Creation-Date: 2026-12-18 06:44-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -948,4 +948,10 @@ msgstr ""
 #. i18n: D-STAR UR command: the echo test, the repeater plays us back
 #: openrtx/include/ui/EnglishStrings.h
 msgid "Echo"
+msgstr ""
+
+#. i18n: destination picker: the DMR or P25 talkgroup of every radio, the
+#. P25 text address of every unit; keep it short
+#: openrtx/include/ui/EnglishStrings.h
+msgid "All"
 msgstr ""

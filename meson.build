@@ -289,6 +289,7 @@ ui_src = ['openrtx/src/ui/app/ui_shim.cpp',
           'openrtx/src/ui/views/DmrView.cpp',
           'openrtx/src/ui/views/P25View.cpp',
           'openrtx/src/ui/views/DstarView.cpp',
+          'openrtx/src/ui/views/DstPicker.cpp',
           'openrtx/src/ui/views/HeardView.cpp',
           'openrtx/src/ui/views/TxTarget.cpp',
           'openrtx/src/ui/views/GpsSettingsView.cpp',
@@ -850,7 +851,8 @@ id5100_head_src += peer_src + peer_ui_src
 # (codec_link.c): it decodes nothing itself
 foreach f : openrtx_src
   if not (f.startswith('openrtx/src/rtx/') or
-          f.startswith('openrtx/src/protocols/M17/') or
+          (f.startswith('openrtx/src/protocols/M17/')
+           and (f != 'openrtx/src/protocols/M17/Callsign.cpp')) or
           f == 'openrtx/src/core/audio_codec.c')
     id5100_head_src += f
   endif

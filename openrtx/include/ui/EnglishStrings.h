@@ -320,5 +320,8 @@ const stringsTable_t englishStrings =
     .unlink            = N_("Unlink"),
     // i18n: D-STAR UR command: the echo test, the repeater plays us back
     .echo              = N_("Echo"),
+    // i18n: destination picker: the DMR or P25 talkgroup of every radio, the
+    // P25 text address of every unit; keep it short
+    .allShort          = N_("All"),
 };
 #endif  // ENGLISHSTRINGS_H

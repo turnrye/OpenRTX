@@ -231,6 +231,7 @@ typedef struct
     const char* nothingHeard;
     const char* unlink;
     const char* echo;
+    const char* allShort;
 }
 stringsTable_t;
 
