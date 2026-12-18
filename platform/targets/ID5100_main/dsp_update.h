@@ -141,8 +141,8 @@ int dspUpd_entered(struct dspUpd *u);
  * the image (both leave the session as it was), -EIO when Image A did not
  * answer (the session has failed).
  */
-int dspUpd_write(struct dspUpd *u, uint32_t addr, const uint8_t *data,
-                 size_t n, const struct dspUpdIo *io);
+int dspUpd_write(struct dspUpd *u, uint32_t addr, const uint8_t *data, size_t n,
+                 const struct dspUpdIo *io);
 
 /**
  * The image is all in: check its length and CRC-32. On a match the

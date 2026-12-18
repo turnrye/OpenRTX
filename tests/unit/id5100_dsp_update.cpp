@@ -38,11 +38,11 @@ public:
     std::vector<uint8_t> flash;
     std::vector<SpiOp> ops;
     std::vector<std::string> violations;
-    bool synced = false;  // 0x2C1A: a hello came, or a warm start
-    unsigned state = 3;   // 0x2CA8: 4 once C1 erased
-    uint32_t addr = 0;    // 0x2C1C: the next page's address
-    unsigned idx = 1;     // 0x2CA4
-    uint8_t page[129];    // 0x2C20: type, then 128 bytes
+    bool synced = false;      // 0x2C1A: a hello came, or a warm start
+    unsigned state = 3;       // 0x2CA8: 4 once C1 erased
+    uint32_t addr = 0;        // 0x2C1C: the next page's address
+    unsigned idx = 1;         // 0x2CA4
+    uint8_t page[129];        // 0x2C20: type, then 128 bytes
     unsigned dropReplyAt = 0; // the nth CF goes unanswered (0: none)
     unsigned cfs = 0;
 
