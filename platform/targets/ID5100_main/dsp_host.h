@@ -55,6 +55,10 @@ struct dspDiag {
     uint8_t voiceOn;       /* a voice stream is open */
     uint8_t micOn;         /* the mic runs */
     uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
+    uint16_t hellos;       /* hello replies: the DSP out of a reset */
+    uint16_t reapplies;    /* the main's setup sent again after one */
+    uint16_t flagFrames;   /* 0x01 flag frames sent */
+    uint16_t m17Enters;    /* the DSP put in its M17 mode */
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
     uint16_t bootMs;       /* the reset-to-hello wait of the last bring-up */
@@ -279,6 +283,12 @@ void dspHost_rxIsr(uint8_t c);
  * @param on: true to fake the DSP, false for none again.
  */
 void dspHost_fakeOrtx(bool on);
+
+/**
+ * Tests: a hello reply from the id5100-dsp firmware (protocol 0.6), as the
+ * DSP sends after a reset of its own, through the link's receive parser.
+ */
+void dspHost_injectHello(void);
 
 /**
  * Tests: hand an OP_RX_SYMBOLS payload to the M17 receiver as if the DSP had

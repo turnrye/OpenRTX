@@ -1621,6 +1621,13 @@ static void dspM17Cmd(const char *args)
         return;
     }
 
+    if (std::strcmp(args, "hello") == 0) {
+        // Tests: the DSP restarted on its own, mid-session
+        dspHost_injectHello();
+        puts5("dsp m17 hello\r\n");
+        return;
+    }
+
     if (std::strncmp(args, "devcal", 6) == 0) {
         dspM17DevCal(args[6] == ' ' ? args + 7 : args + 6);
         return;
@@ -1819,6 +1826,11 @@ void dspCmd(char *args)
     puts5(out);
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
+    puts5(out);
+    // The DSP's resets as hellos, and the setup sent again after each
+    std::snprintf(out, sizeof(out),
+                  "setup hellos=%u reapplied=%u flags=%u m17 enters=%u\r\n",
+                  d.hellos, d.reapplies, d.flagFrames, d.m17Enters);
     puts5(out);
     std::snprintf(out, sizeof(out), "firmware %s proto %u.%u m17=%u\r\n",
                   d.ortx ? "ORTX-DSP" : "stock", d.ortxProto >> 8,
