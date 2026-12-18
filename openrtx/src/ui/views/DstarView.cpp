@@ -6,6 +6,7 @@
 
 #include "views/DstarView.hpp"
 #include "views/TextInputView.hpp"
+#include "views/TxTarget.hpp"
 #include "views/UiMemory.hpp"
 #include "core/beeps.h"
 #include "core/dstar_route.h"
@@ -147,9 +148,11 @@ void DstarView::onAdjust(uint8_t row, int8_t dir)
         copyCall(uiMemory.dstarRepeater, st.dstar_rpt1);
         copyCall(st.dstar_rpt1, DSTAR_DIRECT);
         copyCall(st.dstar_rpt2, DSTAR_DIRECT);
+        setTxDirect(true);
     } else if (!dstarRoute_isDirect(uiMemory.dstarRepeater)) {
         copyCall(st.dstar_rpt1, uiMemory.dstarRepeater);
         dstarRoute_gateway(st.dstar_rpt1, st.dstar_rpt2);
+        setTxDirect(false);
     } else {
         /* No repeater known yet: type one in RPT1. */
         vp_beep(BEEP_REFUSED, LONG_BEEP);
