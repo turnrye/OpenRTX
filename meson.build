@@ -403,6 +403,7 @@ peer_core_src = ['openrtx/src/core/peer/peer.pb.c',
                  'openrtx/src/core/peer/Node.cpp',
                  'openrtx/src/core/peer/RadioNode.cpp',
                  'openrtx/src/core/peer/UiNode.cpp',
+                 'openrtx/src/core/peer/Packets.cpp',
                  'openrtx/src/core/peer/cps_records.c',
                  'openrtx/src/core/peer/call_info.c']
 peer_core_src += nanopb_proj.get_variable('nanopb_src')
@@ -2838,6 +2839,14 @@ peer_test = executable('peer_test',
                                  {'c_args' : linux_c_args + peer_args,
                                   'cpp_args' : linux_cpp_args + peer_args,
                                   'include_directories' : linux_inc + peer_inc})
+peer_packets_test = executable('peer_packets_test',
+                               sources : unit_test_full_src + peer_core_src +
+                                         ['tests/unit/peer_packets.cpp',
+                                          'tests/unit/chardev_loopback.cpp'],
+                               kwargs  : unit_test_lean_opts +
+                                         {'c_args' : linux_c_args + peer_args,
+                                          'cpp_args' : linux_cpp_args + peer_args,
+                                          'include_directories' : linux_inc + peer_inc})
 id5100_store_test = executable('id5100_store_test',
                                sources : unit_test_src +
                                          ['tests/unit/id5100_store.cpp',
@@ -3068,6 +3077,7 @@ test('M17 Reflector Client Test', m17_reflector_client_test)
 test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
+test('Peer Packets Test', peer_packets_test)
 test('ID-5100 Store Test', id5100_store_test)
 test('M17 Remote Modem Test', m17_remote_modem_test)
 test('APRS Packet Test', aprs_packet_test)

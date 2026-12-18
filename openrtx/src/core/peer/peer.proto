@@ -283,3 +283,29 @@ message StoreState {
     optional uint32 state   = 1; // 0 ok, 1 not initialised, 2 unsupported, 3 failed
     optional uint32 cps_gen = 2; // Changes whenever the codeplug changes
 }
+
+// ---------------------------------------------------------------------------
+// Packets (port 0x15): the frames of a packet mode (APRS), between the rtx
+// stage of the radio and a UI's link layer, which submits them as packet
+// descriptors (rtx_addPacketRx(), rtx_addPacketTx())
+
+message PacketFrame {
+    optional uint32 mode     = 1; // enum opmode the frame travels in
+    optional uint32 id       = 2; // tx: the UI's number for it
+    optional bytes  data     = 3; // The frame, as the mode's descriptors hold it
+    optional uint32 receiver = 4; // rx: the receiver that heard it, as
+                                  // state.selected numbers them
+}
+
+message PacketDone {
+    optional uint32 id     = 1; // The tx frame's id
+    optional sint32 result = 2; // Bytes sent, or a negative errno
+}
+
+message PacketMsg {
+    oneof msg {
+        PacketFrame rx   = 1; // Radio: a frame received
+        PacketFrame tx   = 2; // UI: send this frame
+        PacketDone  done = 3; // Radio: how a frame sent went
+    }
+}

@@ -45,6 +45,7 @@ enum peerPort {
     PEER_PORT_VALUES = 0x12, ///< Readings and controls
     PEER_PORT_EVENTS = 0x13, ///< Keys of a processor without a screen
     PEER_PORT_STORE = 0x14,  ///< Codeplug and settings storage
+    PEER_PORT_PACKET = 0x15, ///< Frames of a packet mode
     PEER_PORT_TARGET = 0x20, ///< First of the ports a target uses (to 0x2F)
 };
 
@@ -354,6 +355,50 @@ int peer_store(bool write, uint8_t kind, uint32_t index, uint8_t *data,
  * @return 0 ok, 1 not initialised, 2 unsupported, 3 failed, 0xFF unknown.
  */
 uint8_t peer_storeState(uint16_t *gen);
+
+/**
+ * UI: submit a receive descriptor of a packet mode to the radio's rtx stage,
+ * as rtx_addPacketRx() does on a radio. The descriptor completes from the
+ * peer thread when a frame comes.
+ *
+ * @param packet: the descriptor.
+ * @return zero on success, a negative error code otherwise: -ENOSYS without
+ * the packet port (a UI needs CONFIG_MESSAGES), -EAGAIN if too many wait.
+ */
+int peer_packetRx(struct pktDesc *packet);
+
+/**
+ * UI: send a frame of a packet mode through the radio's rtx stage, as
+ * rtx_addPacketTx() does on a radio. The descriptor completes when the
+ * radio says how it went, or fails after 15 s without an answer.
+ *
+ * @param packet: the descriptor.
+ * @return zero on success, a negative error code otherwise: -EBUSY while
+ * another frame is on its way, -ENOTCONN without the radio.
+ */
+int peer_packetTx(struct pktDesc *packet);
+
+/**
+ * Radio: the packet port's counters, for a console.
+ *
+ * @param out: frames sent to the UIs, lost there for want of room, frames
+ * a UI sent that went out, and that failed.
+ */
+void peer_packetStats(uint16_t out[4]);
+
+/**
+ * Radio: send the UIs a frame heard outside the rtx's operating mode, such
+ * as by the other receiver's packet modem, as if the mode had received it.
+ *
+ * @param mode: the mode it travels in, enum opmode.
+ * @param receiver: the receiver that heard it, as state.selected numbers
+ * them.
+ * @param frame: the frame.
+ * @param len: its length.
+ * @return zero if it was sent, a negative error code otherwise.
+ */
+int peer_packetForward(uint8_t mode, uint8_t receiver, const uint8_t *frame,
+                       size_t len);
 
 #ifdef __cplusplus
 }

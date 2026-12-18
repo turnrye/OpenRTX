@@ -22,7 +22,7 @@ constexpr long long Node::VALUES_MS;
 constexpr long long Node::POWER_OFF_MS;
 
 /// Ports of core/peer itself, from PEER_PORT_LINK
-static constexpr uint8_t PEER_PORTS = 5;
+static constexpr uint8_t PEER_PORTS = 6;
 /// Ports of the target, from PEER_PORT_TARGET
 static constexpr uint8_t TARGET_PORTS = 16;
 
@@ -289,7 +289,8 @@ Node::Node(const Role role, const struct peerLink *links, const size_t nLinks,
     target(target), rxTime(), txTime(), rxCall(), txCall(), powerOffAt(0),
     nLinks(std::min(nLinks, MAX_LINKS)), epoch(0), role(role), txTimeSet(false),
     rxTimeValid(false), txCallSet(false), rxCallValid(false), powerOffRx(false),
-    rxState(), rxStore(), values()
+    rxState(), rxStore(), values(), rxPacket(), packetBuf(), packetFn(nullptr),
+    packetCtx(nullptr)
 {
     pthread_mutex_init(&mutex, nullptr);
 
@@ -431,6 +432,41 @@ uint32_t Node::keys()
     return held;
 }
 
+int Node::sendPacket(const PacketMsg &msg)
+{
+    pthread_mutex_lock(&mutex);
+
+    pb_ostream_t out = pb_ostream_from_buffer(packetBuf.data(),
+                                              packetBuf.size());
+    if (!pb_encode(&out, PacketMsg_fields, &msg)) {
+        pthread_mutex_unlock(&mutex);
+        return -EINVAL;
+    }
+
+    int ret = -ENOTCONN;
+    for (size_t i = 0; i < nLinks; i++) {
+        if (!lnk[i].up)
+            continue;
+        if (ret == -ENOTCONN)
+            ret = 0;
+        if (!lnk[i].urgent.push(PEER_PORT_PACKET, packetBuf.data(),
+                                out.bytes_written))
+            ret = -ENOBUFS;
+    }
+    pthread_mutex_unlock(&mutex);
+
+    return ret;
+}
+
+void Node::setPacketHandler(void (*fn)(void *ctx, const PacketMsg &msg),
+                            void *ctx)
+{
+    pthread_mutex_lock(&mutex);
+    packetFn = fn;
+    packetCtx = ctx;
+    pthread_mutex_unlock(&mutex);
+}
+
 int Node::sendTarget(const uint8_t port, const uint8_t *payload,
                      const size_t len)
 {
@@ -559,7 +595,10 @@ void Node::onPeerFrame(void *ctx, const uint8_t port, const uint8_t *payload,
     // Answer as to a hello, so the UI learns the new boot and resyncs.
     if ((n.role == Role_ROLE_RADIO) && !l.up && (port != PEER_PORT_LINK)) {
         n.accept(l, now);
-        return;
+        // A frame to send survives: the UI, its link up all along, waits for
+        // how it went
+        if (port != PEER_PORT_PACKET)
+            return;
     }
 
     switch (port) {
@@ -596,6 +635,17 @@ void Node::onPeerFrame(void *ctx, const uint8_t port, const uint8_t *payload,
             memset(&n.rxStore, 0, sizeof(n.rxStore));
             if (pb_decode(&in, StoreMsg_fields, &n.rxStore))
                 n.onStore(l, n.rxStore);
+            break;
+        }
+
+        case PEER_PORT_PACKET: {
+            if (!l.up || (n.packetFn == nullptr))
+                break;
+
+            pb_istream_t in = pb_istream_from_buffer(payload, len);
+            memset(&n.rxPacket, 0, sizeof(n.rxPacket));
+            if (pb_decode(&in, PacketMsg_fields, &n.rxPacket))
+                n.packetFn(n.packetCtx, n.rxPacket);
             break;
         }
 

@@ -21,6 +21,12 @@
 #error core/peer needs CONFIG_PEER_RADIO or CONFIG_PEER_UI
 #endif
 
+#if (defined(CONFIG_PEER_RADIO) && defined(CONFIG_APRS)) \
+    || (defined(CONFIG_PEER_UI) && defined(CONFIG_MESSAGES))
+#define PEER_PACKETS
+#include "Packets.hpp"
+#endif
+
 using namespace peer;
 
 /// How long a UI's shutdown waits for its settings to be written back
@@ -55,6 +61,14 @@ static uint32_t bootEpoch()
 static UiNode *node;
 #endif
 
+#ifdef PEER_PACKETS
+#if defined(CONFIG_PEER_RADIO)
+static PacketRelay *packets;
+#else
+static PacketProxy *packets;
+#endif
+#endif
+
 int peer_init(const struct peerLink *links, size_t n,
               const struct peerTarget *target)
 {
@@ -69,7 +83,21 @@ int peer_init(const struct peerLink *links, size_t n,
     node = new (std::nothrow) UiNode(links, n, target, state);
 #endif
 
-    return (node != nullptr) ? 0 : -ENOMEM;
+    if (node == nullptr)
+        return -ENOMEM;
+
+#ifdef PEER_PACKETS
+#if defined(CONFIG_PEER_RADIO)
+    packets = new (std::nothrow)
+        PacketRelay(*node, rtx_addPacketRx, rtx_addPacketTx);
+#else
+    packets = new (std::nothrow) PacketProxy(*node);
+#endif
+    if (packets == nullptr)
+        return -ENOMEM;
+#endif
+
+    return 0;
 }
 
 void peer_task()
@@ -82,6 +110,66 @@ void peer_task()
     node->task(now);
 #if defined(CONFIG_PEER_UI)
     peerStorage_task(now);
+#endif
+
+#if defined(PEER_PACKETS) && defined(CONFIG_PEER_RADIO)
+    uint8_t receiver = 0;
+#ifdef CONFIG_DUAL_RX
+    receiver = state.selected;
+#endif
+    packets->task(now, rtx_getStatus()->opMode, receiver);
+#elif defined(PEER_PACKETS)
+    packets->task(now);
+#endif
+}
+
+int peer_packetRx(struct pktDesc *packet)
+{
+#if defined(PEER_PACKETS) && defined(CONFIG_PEER_UI)
+    return (packets != nullptr) ? packets->addRx(packet) : -ENODEV;
+#else
+    (void)packet;
+    return -ENOSYS;
+#endif
+}
+
+int peer_packetTx(struct pktDesc *packet)
+{
+#if defined(PEER_PACKETS) && defined(CONFIG_PEER_UI)
+    return (packets != nullptr) ? packets->addTx(packet) : -ENODEV;
+#else
+    (void)packet;
+    return -ENOSYS;
+#endif
+}
+
+void peer_packetStats(uint16_t out[4])
+{
+#if defined(PEER_PACKETS) && defined(CONFIG_PEER_RADIO)
+    const PacketRelay::Stats st = (packets != nullptr) ? packets->stats() :
+                                                         PacketRelay::Stats();
+    out[0] = st.rx;
+    out[1] = st.lost;
+    out[2] = st.tx;
+    out[3] = st.txFail;
+#else
+    for (int i = 0; i < 4; i++)
+        out[i] = 0;
+#endif
+}
+
+int peer_packetForward(uint8_t mode, uint8_t receiver, const uint8_t *frame,
+                       size_t len)
+{
+#if defined(PEER_PACKETS) && defined(CONFIG_PEER_RADIO)
+    return (packets != nullptr) ? packets->forward(mode, receiver, frame, len) :
+                                  -ENODEV;
+#else
+    (void)mode;
+    (void)receiver;
+    (void)frame;
+    (void)len;
+    return -ENOSYS;
 #endif
 }
 

@@ -114,14 +114,14 @@ bool rtx_rxSquelchOpenAlt()
 }
 #endif
 
+// A packet mode's frames cross to the radio's rtx stage (core/peer's packet
+// port)
 int rtx_addPacketRx(struct pktDesc *packet)
 {
-    (void)packet;
-    return -ENOSYS;
+    return peer_packetRx(packet);
 }
 
 int rtx_addPacketTx(struct pktDesc *packet)
 {
-    (void)packet;
-    return -ENOSYS;
+    return peer_packetTx(packet);
 }

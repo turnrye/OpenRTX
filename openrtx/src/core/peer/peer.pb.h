@@ -422,6 +422,34 @@ typedef struct _StoreMsg {
     } msg;
 } StoreMsg;
 
+typedef PB_BYTES_ARRAY_T(330) PacketFrame_data_t;
+typedef struct _PacketFrame {
+    bool has_mode;
+    uint32_t mode; /* enum opmode the frame travels in */
+    bool has_id;
+    uint32_t id; /* tx: the UI's number for it */
+    bool has_data;
+    PacketFrame_data_t data; /* The frame, as the mode's descriptors hold it */
+    bool has_receiver;
+    uint32_t receiver; /* rx: the receiver that heard it, as */
+} PacketFrame;
+
+typedef struct _PacketDone {
+    bool has_id;
+    uint32_t id; /* The tx frame's id */
+    bool has_result;
+    int32_t result; /* Bytes sent, or a negative errno */
+} PacketDone;
+
+typedef struct _PacketMsg {
+    pb_size_t which_msg;
+    union {
+        PacketFrame rx; /* Radio: a frame received */
+        PacketFrame tx; /* UI: send this frame */
+        PacketDone done; /* Radio: how a frame sent went */
+    } msg;
+} PacketMsg;
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -467,6 +495,9 @@ extern "C" {
 
 
 
+
+
+
 /* Initializer values for message structs */
 #define Hello_init_default                       {false, 0, false, _Role_MIN, false, 0, false, 0}
 #define HelloAck_init_default                    {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
@@ -485,6 +516,9 @@ extern "C" {
 #define StoreReq_init_default                    {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
 #define StoreReply_init_default                  {false, _StoreStatus_MIN, false, _StoreKind_MIN, false, 0, false, {0, {0}}}
 #define StoreState_init_default                  {false, 0, false, 0}
+#define PacketFrame_init_default                 {false, 0, false, 0, false, {0, {0}}, false, 0}
+#define PacketDone_init_default                  {false, 0, false, 0}
+#define PacketMsg_init_default                   {0, {PacketFrame_init_default}}
 #define Hello_init_zero                          {false, 0, false, _Role_MIN, false, 0, false, 0}
 #define HelloAck_init_zero                       {false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define Pong_init_zero                           {false, 0, false, 0}
@@ -502,6 +536,9 @@ extern "C" {
 #define StoreReq_init_zero                       {false, _StoreKind_MIN, false, 0, false, 0, false, {0, {0}}}
 #define StoreReply_init_zero                     {false, _StoreStatus_MIN, false, _StoreKind_MIN, false, 0, false, {0, {0}}}
 #define StoreState_init_zero                     {false, 0, false, 0}
+#define PacketFrame_init_zero                    {false, 0, false, 0, false, {0, {0}}, false, 0}
+#define PacketDone_init_zero                     {false, 0, false, 0}
+#define PacketMsg_init_zero                      {0, {PacketFrame_init_zero}}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define Hello_proto_version_tag                  1
@@ -668,6 +705,15 @@ extern "C" {
 #define StoreMsg_write_tag                       2
 #define StoreMsg_reply_tag                       3
 #define StoreMsg_state_tag                       4
+#define PacketFrame_mode_tag                     1
+#define PacketFrame_id_tag                       2
+#define PacketFrame_data_tag                     3
+#define PacketFrame_receiver_tag                 4
+#define PacketDone_id_tag                        1
+#define PacketDone_result_tag                    2
+#define PacketMsg_rx_tag                         1
+#define PacketMsg_tx_tag                         2
+#define PacketMsg_done_tag                       3
 
 /* Struct field encoding specification for nanopb */
 #define Hello_FIELDLIST(X, a) \
@@ -920,6 +966,30 @@ X(a, STATIC,   OPTIONAL, UINT32,   cps_gen,           2)
 #define StoreState_CALLBACK NULL
 #define StoreState_DEFAULT NULL
 
+#define PacketFrame_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, UINT32,   mode,              1) \
+X(a, STATIC,   OPTIONAL, UINT32,   id,                2) \
+X(a, STATIC,   OPTIONAL, BYTES,    data,              3) \
+X(a, STATIC,   OPTIONAL, UINT32,   receiver,          4)
+#define PacketFrame_CALLBACK NULL
+#define PacketFrame_DEFAULT NULL
+
+#define PacketDone_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, UINT32,   id,                1) \
+X(a, STATIC,   OPTIONAL, SINT32,   result,            2)
+#define PacketDone_CALLBACK NULL
+#define PacketDone_DEFAULT NULL
+
+#define PacketMsg_FIELDLIST(X, a) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (msg,rx,msg.rx),   1) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (msg,tx,msg.tx),   2) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (msg,done,msg.done),   3)
+#define PacketMsg_CALLBACK NULL
+#define PacketMsg_DEFAULT NULL
+#define PacketMsg_msg_rx_MSGTYPE PacketFrame
+#define PacketMsg_msg_tx_MSGTYPE PacketFrame
+#define PacketMsg_msg_done_MSGTYPE PacketDone
+
 extern const pb_msgdesc_t Hello_msg;
 extern const pb_msgdesc_t HelloAck_msg;
 extern const pb_msgdesc_t Pong_msg;
@@ -937,6 +1007,9 @@ extern const pb_msgdesc_t StoreMsg_msg;
 extern const pb_msgdesc_t StoreReq_msg;
 extern const pb_msgdesc_t StoreReply_msg;
 extern const pb_msgdesc_t StoreState_msg;
+extern const pb_msgdesc_t PacketFrame_msg;
+extern const pb_msgdesc_t PacketDone_msg;
+extern const pb_msgdesc_t PacketMsg_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define Hello_fields &Hello_msg
@@ -956,6 +1029,9 @@ extern const pb_msgdesc_t StoreState_msg;
 #define StoreReq_fields &StoreReq_msg
 #define StoreReply_fields &StoreReply_msg
 #define StoreState_fields &StoreState_msg
+#define PacketFrame_fields &PacketFrame_msg
+#define PacketDone_fields &PacketDone_msg
+#define PacketMsg_fields &PacketMsg_msg
 
 /* Maximum encoded size of messages (where known) */
 #define CallInfo_size                            160
@@ -965,6 +1041,9 @@ extern const pb_msgdesc_t StoreState_msg;
 #define KeyState_size                            12
 #define LinkMsg_size                             30
 #define PEER_PB_H_MAX_SIZE                       StoreMsg_size
+#define PacketDone_size                          12
+#define PacketFrame_size                         351
+#define PacketMsg_size                           354
 #define Pong_size                                12
 #define Settings_size                            191
 #define StateMsg_size                            330

@@ -28,3 +28,4 @@ CallInfo.dst          max_size:11
 CallInfo.rpt1         max_size:9
 CallInfo.rpt2         max_size:9
 CallInfo.text         max_size:54
+PacketFrame.data      max_size:330

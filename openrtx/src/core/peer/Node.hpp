@@ -174,6 +174,25 @@ public:
      */
     bool shutdownSent();
 
+    /**
+     * Send a packet message on every link up.
+     *
+     * @param msg: the message.
+     * @return zero if every link queued it, -ENOBUFS if one had no room,
+     * -ENOTCONN if no link is up, -EINVAL if it does not encode.
+     */
+    int sendPacket(const PacketMsg &msg);
+
+    /**
+     * The function packet messages received go to. It runs in the peer
+     * thread with the node locked: it must not call the node back.
+     *
+     * @param fn: the function, nullptr for none.
+     * @param ctx: its argument.
+     */
+    void setPacketHandler(void (*fn)(void *ctx, const PacketMsg &msg),
+                          void *ctx);
+
     static constexpr size_t KEY_SOURCES = 4; ///< Devices with keys
 
 protected:
@@ -352,9 +371,13 @@ private:
 
     // Messages are kept here, not on the stack: on a UI the peer thread is
     // the rtx thread, whose stack is small
-    StateMsg rxState; ///< A state message received
-    StoreMsg rxStore; ///< A storage message received
-    Values values;    ///< Values received or being sent
+    StateMsg rxState;   ///< A state message received
+    StoreMsg rxStore;   ///< A storage message received
+    Values values;      ///< Values received or being sent
+    PacketMsg rxPacket; ///< A packet message received
+    std::array<uint8_t, PacketMsg_size> packetBuf;     ///< One being sent
+    void (*packetFn)(void *ctx, const PacketMsg &msg); ///< Its handler
+    void *packetCtx;                                   ///< And its argument
 };
 
 } // namespace peer

@@ -57,6 +57,15 @@ PB_BIND(StoreReply, StoreReply, 2)
 PB_BIND(StoreState, StoreState, AUTO)
 
 
+PB_BIND(PacketFrame, PacketFrame, 2)
+
+
+PB_BIND(PacketDone, PacketDone, AUTO)
+
+
+PB_BIND(PacketMsg, PacketMsg, 2)
+
+
 
 
 
