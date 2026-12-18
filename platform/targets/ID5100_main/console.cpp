@@ -38,7 +38,11 @@
  *                           the report in hex for id5100-dsp's
  *                           tools/m17selftest.py
  *     dsp voc [st]         the DSP's vocoder: overlay state, codec, frames,
- *                           cycles (id5100-dsp docs/vocoder.md)
+ *                           cycles (id5100-dsp docs/vocoder.md), its 0.7
+ *                           status section now, the routes and the codec
+ *                           thread's counters
+ *     dsp voc spk 0|1       tests: the speaker switched as for the speech
+ *                           the vocoder plays on the DSP
  *     dsp voc on [raw] | imbe | off  set its AMBE codec up (raw: 6-byte
  *                           frames), or IMBE
  *     dsp voc fl e|w|c ...  its overlay half of the boot flash (0x40000 up):
@@ -964,11 +968,11 @@ static void m17RtxLine()
     char call[128];
     std::snprintf(call, sizeof(call),
                   "m17 rtx call frames=%u lsfs=%u streams=%u lich=%u ok=%u "
-                  "fn=%u voice=%u audio=%u op=%u cfg=%u\r\n",
+                  "fn=%u voice=%u audio=%u stopped=%u op=%u cfg=%u\r\n",
                   rtx->M17_rx.frames, rtx->M17_rx.lsfs, rtx->M17_rx.streams,
                   rtx->M17_rx.lichOk, rtx->M17_rx.streamsOk, rtx->M17_rx.fn,
-                  rtx->M17_rx.voice, rtx->M17_rx.audio, rtx->opStatus,
-                  peerMain_configures());
+                  rtx->M17_rx.voice, rtx->M17_rx.audio, rtx->M17_rx.stopped,
+                  rtx->opStatus, peerMain_configures());
     puts5(call);
 }
 
@@ -1403,6 +1407,21 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   static_cast<unsigned long>(vd.gated[2]),
                   static_cast<unsigned long>(vd.refused));
     puts5(out);
+    // P25's: why its speaker path stopped (at a lock, after an unlock, the
+    // call not for us, not known to be clear, at a terminator)
+    std::snprintf(out, sizeof(out),
+                  "dsp voc p25 locks %lu/%lu stops %lu/%lu/%lu/%lu/%lu "
+                  "played %lu erased %lu\r\n",
+                  static_cast<unsigned long>(vd.p25Locks),
+                  static_cast<unsigned long>(vd.p25Unlocks),
+                  static_cast<unsigned long>(vd.p25Stops[0]),
+                  static_cast<unsigned long>(vd.p25Stops[1]),
+                  static_cast<unsigned long>(vd.p25Stops[2]),
+                  static_cast<unsigned long>(vd.p25Stops[3]),
+                  static_cast<unsigned long>(vd.p25Stops[4]),
+                  static_cast<unsigned long>(vd.p25Played),
+                  static_cast<unsigned long>(vd.p25Erased));
+    puts5(out);
 #endif
 }
 
@@ -1583,6 +1602,39 @@ static void dspVocFlash(const char *args)
 /**
  * dsp voc [st|on [raw]|off|selftest [n]|loop [n]]: the DSP's vocoder.
  */
+/**
+ * The vocoder's state as the 0.7 status's section has it now: the DSP
+ * fills it as it runs, where OP_VOC_STATUS answers between frames.
+ */
+static void dspVocNow()
+{
+    struct dspStatus st;
+    uint16_t before, count;
+
+    dspHost_ortxStatus(&st, &before);
+    int ret = dspHost_requestStatus();
+    for (int i = 0; (ret == 0) && (i < 100); i++) {
+        sleepFor(0, 5);
+        dspHost_ortxStatus(&st, &count);
+        if (count != before)
+            break;
+    }
+    if ((ret != 0) || (dspHost_ortxStatus(&st, &count) != 0)
+        || (count == before) || !st.hasVoc) {
+        puts5("dsp voc now none\r\n");
+        return;
+    }
+
+    char out[112];
+    std::snprintf(out, sizeof(out),
+                  "dsp voc now overlay %u codec %u flags %02X enc %lu dec %lu "
+                  "spkdrops %u\r\n",
+                  st.voc.overlay, st.voc.codec, st.voc.flags,
+                  static_cast<unsigned long>(st.voc.encoded),
+                  static_cast<unsigned long>(st.voc.decoded), st.voc.spkDrops);
+    puts5(out);
+}
+
 static void dspVocCmd(const char *args)
 {
     static uint8_t vst[VST_LEN];
@@ -1591,6 +1643,11 @@ static void dspVocCmd(const char *args)
     if ((args[0] == '\0') || (std::strcmp(args, "st") == 0)) {
         ret = dspVoc_status(vst);
         dspVocStatus(ret, vst);
+        dspVocNow();
+    } else if (std::strncmp(args, "spk ", 4) == 0) {
+        // Tests: the speaker switched as for the vocoder's routed speech
+        dspHost_vocSpeaker(args[4] == '1', dspHost_rxBand());
+        puts5((args[4] == '1') ? "dsp voc spk on\r\n" : "dsp voc spk off\r\n");
     } else if (std::strncmp(args, "on", 2) == 0) {
         const uint8_t flags = (std::strcmp(args, "on raw") == 0) ? VOC_CF_RAW :
                                                                    0;
@@ -1897,6 +1954,13 @@ void dspCmd(char *args)
                       "rmute=%u afmute=%u vol=%u\r\n",
                       (r[1] >> 2) & 1, (r[1] >> 3) & 1, (r[2] >> 3) & 1, v[0],
                       (r[0] >> 4) & 1, (r[1] >> 4) & 1, (r[2] >> 4) & 1, v[1]);
+        puts5(out);
+        // What the radio thread switches them from: the player or the
+        // vocoder wanting a band's speaker, and which
+        std::snprintf(out, sizeof(out), "spk wanted=%u voice=%u band=%c\r\n",
+                      dspHost_speakerWanted() ? 1u : 0u,
+                      dspHost_speakerVoice() ? 1u : 0u,
+                      dspHost_speakerBand() ? 'B' : 'A');
         puts5(out);
     }
     // The DSP's resets as hellos, and the setup sent again after each
