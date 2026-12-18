@@ -1080,6 +1080,15 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   vle32(&v[VST_DEC_CYCLES]), vle32(&v[VST_DEC_MAX]),
                   vle16(&v[VST_ORDER]));
     puts5(out);
+    struct dspVocDiag d;
+    dspVoc_diag(&d);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc link replies %lu unexpected %u bad %u naks %u "
+                  "timeouts %u sendfails %u last %02X/%u\r\n",
+                  static_cast<unsigned long>(d.replies), d.unexpected,
+                  d.badReplies, d.naks, d.timeouts, d.sendFails, d.lastOp,
+                  d.lastLen);
+    puts5(out);
 }
 
 /**
@@ -1146,7 +1155,8 @@ static void dspVocLoop(const char *args)
     char out[128];
     unsigned n = (args[0] != '\0') ? std::strtoul(args, nullptr, 0) : 50;
     long long encMs = 0, decMs = 0;
-    long tone = 0, all = 0;
+    /* floats: 50 frames of energy pass 2^31, and 1000 times that does */
+    float tone = 0.0f, all = 0.0f;
     unsigned ph = 0;
     int ret = ops->init();
 
@@ -1181,9 +1191,9 @@ static void dspVocLoop(const char *args)
             e += (back[i] >> 6) * (back[i] >> 6);
         }
         if (e > 0) {
-            tone += (long)((2.0f * ((float)c * c + (float)s * s)
-                            / (64.0f * 64.0f * 160.0f)));
-            all += e;
+            tone += 2.0f * ((float)c * c + (float)s * s)
+                  / (64.0f * 64.0f * 160.0f);
+            all += (float)e;
         }
     }
     ops->terminate();
@@ -1192,7 +1202,7 @@ static void dspVocLoop(const char *args)
                   "500 Hz share %ld/1000\r\n",
                   ret, n, static_cast<unsigned long>(encMs),
                   static_cast<unsigned long>(decMs),
-                  (all > 0) ? (1000L * tone) / all : 0L);
+                  (all > 0.0f) ? (long)(1000.0f * tone / all + 0.5f) : 0L);
     puts5(out);
 }
 
