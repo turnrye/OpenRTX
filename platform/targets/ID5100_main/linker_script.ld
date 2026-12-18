@@ -109,6 +109,18 @@ SECTIONS
   _heap_end    = __istack_top - __istack_size;
   ASSERT(_end + 0x1000 <= _heap_end, "RAM overflow: no room left for the heap")
 
+  /* The static RAM budget. Codec 2's M17 decoder takes about 49 KB of the
+   * heap when a call starts (its 16 KB thread, its state, the speaker
+   * stream). On the bench (65a4a1366, data + bss about 39.7 KB) 8,368 B of
+   * heap stayed free while it decoded, and static RAM and heap trade one
+   * for one: at 40 KB the decoder keeps about 8 KB spare for a prompt or a
+   * DSP route. A few KB more of static RAM has silently stopped Codec 2's
+   * start three times (the SUB traces, the DMR dump ring, c2bench): take
+   * buffers from the heap while they are used instead of raising this. */
+  __static_ram_budget = DEFINED(__static_ram_budget) ? __static_ram_budget : 40960;
+  ASSERT(_end - ORIGIN(RAM) <= __static_ram_budget,
+         "static RAM over budget: Codec 2's M17 decoder would not start (linker_script.ld)")
+
   .comment 0 : { *(.comment) }
   .debug_info 0 : { *(.debug_info .gnu.linkonce.wi.*) }
   .debug_abbrev 0 : { *(.debug_abbrev) }
