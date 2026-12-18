@@ -898,8 +898,12 @@ static uint16_t voiceFill(void)
 
 /** The DSP takes another 0x17 frame: stock's P47, or id5100-dsp's
  *  DSP_DEMP (P46), which M17 transmit leaves alone. */
+static bool fakeDsp; /* tests: dspHost_fakeOrtx(), a player always with room */
+
 static bool pcmRoom(void)
 {
+    if (fakeDsp)
+        return true;
     return (PORT_PORT(4) & (ortx ? P46_FLOW : P47_FLOW)) != 0;
 }
 
@@ -1597,11 +1601,12 @@ void dspHost_injectHello(void)
     __asm volatile("setpsw i" ::: "memory");
 }
 
-void dspHost_fakeOrtx(bool on)
+void dspHost_fakeOrtx(bool on, uint8_t minor)
 {
     ortx = on;
-    ortxProto = on ? (uint16_t)((PROTO_MAJOR << 8) | PROTO_MINOR) : 0;
+    ortxProto = on ? (uint16_t)((PROTO_MAJOR << 8) | minor) : 0;
     ready = on;
+    fakeDsp = on;
     if (!on)
         pcmState = PCM_IDLE; /* no player: a stream in flight ends */
 }
