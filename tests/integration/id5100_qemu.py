@@ -44,6 +44,16 @@ Checked, in OUT/report.txt:
     (PDV low) drops PCON without POWER_OFF and the radio comes back on with the supply;
   - on an EEPROM left by a power-off with the key, the main stays off at DC connect
     until the key is held;
+  - APRS (a main with -Did5100_aprs, on a faked protocol 0.8 DSP; in the
+    restart phase, on the EEPROM eeinit initialised): Settings > APRS
+    tunes the selected tuner to 144.390 MHz in APRS mode, the main's AFSK modem
+    starts; frames injected as the DSP sends them (console "K") fill the head's
+    station list (position, symbol, comment, distance from the head's GPS); a
+    message to our callsign shows in the inbox and the main sends its ack (the
+    frame handed to the DSP, "aprs tx", decoded here); Beacon Now sends a
+    position report from the fixed position; a message composed on the head goes
+    out numbered and turns Delivered when the station's ack comes; the settings
+    reach the main's EEPROM as an "APRS" record (eedump of the header pages);
   - direct-carrier FSK (fsk console commands): a TX main refuses carriers outside
     144-148 / 420-450 MHz, off the 5 kHz grid, past REFC's range or past its ceiling;
     a table plays with REFC (SUB reg 0x1C) following it symbol by symbol, the mic
@@ -73,6 +83,8 @@ Environment:
               real time. SysTick is retuned to 1 kHz at boot.
   OUT         output directory (default: ./id5100_integration)
   PORT_BASE   first of the five TCP ports the run listens on (default: 5755)
+  APRS_ONLY   1: boot, then only the APRS checks (a main built with
+              -Did5100_aprs=true), for a quick run
   MAIN_ICOUNT main QEMU -icount value (default: shift=4). With sleep=off the
               main's clock races ahead while it idles and floods the head
               with TIME and RTX_STATUS frames, so keep sleep on.
@@ -83,6 +95,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -102,6 +115,7 @@ GDB_ARM = os.environ.get("GDB_ARM", shutil.which("arm-miosix-eabi-gdb")
                        or shutil.which("gdb-multiarch") or "arm-miosix-eabi-gdb")
 HEAD_SYSCLK_HZ = int(os.environ.get("HEAD_SYSCLK_HZ", "120000000"))
 OUT = os.path.abspath(os.environ.get("OUT", "id5100_integration"))
+APRS_ONLY = os.environ.get("APRS_ONLY") == "1"
 MAIN_ICOUNT = os.environ.get("MAIN_ICOUNT", "shift=4")
 
 PORT_BASE = int(os.environ.get("PORT_BASE", "5755"))
@@ -550,6 +564,23 @@ class Gdb:
         """An integer value; gdb prints uint8_t as 37 '%'."""
         return int(self.value(expr).split()[0])
 
+    def free_run(self, until, timeout):
+        """Let the head run freely, its keyboard breakpoint off, until
+        until() is true or the timeout: a head held at the breakpoint
+        between commands goes silent on the link, and the main drops a
+        link silent for 2 s, with the frames the head sent meanwhile."""
+        self.run("disable 1")
+        self.start("continue")
+        end, ok = time.time() + timeout, False
+        while time.time() < end:
+            if until():
+                ok = True
+                break
+        self.p.send_signal(signal.SIGINT)
+        self.wait("continue")
+        self.run("enable 1")
+        return ok
+
     def wait_polls(self, n):
         """Let the head run for n keyboard polls (25ms each)."""
         self.run(f"ignore 1 {n}")
@@ -743,6 +774,13 @@ def channel_names(gdb, tries=10):
             open_channels(gdb)
         gdb.wait_polls(40)
     return names
+
+
+def menu_row_settings(gdb):
+    """Settings' row of the main menu: after Messages and APRS when the main
+    runs APRS (the head shows them then only)."""
+    aprs = gdb.peer_value(PEER_MODES) & (1 << OPMODE_APRS)
+    return MENU_ROW_SETTINGS + (2 if aprs else 0)
 
 
 def open_menu_row(gdb, row):
@@ -1157,6 +1195,7 @@ def m17_call_checks(console):
 
 # enum opmode bits (rtx.h) and what each main build runs
 OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_P25, OPMODE_DSTAR = 1, 2, 3, 4, 5
+OPMODE_APRS = 8
 DIGITAL_MODES = (1 << OPMODE_DMR) | (1 << OPMODE_P25) | (1 << OPMODE_DSTAR)
 
 
@@ -1197,7 +1236,8 @@ def head_call(gdb, mode, flags=0, **fields):
     gdb.wait_polls(20)
 
 
-CYCLE = (OPMODE_FM, OPMODE_M17, OPMODE_DMR, OPMODE_P25, OPMODE_DSTAR)  # UiFormat MODES
+CYCLE = (OPMODE_FM, OPMODE_M17, OPMODE_DMR, OPMODE_P25, OPMODE_DSTAR,
+         OPMODE_APRS)  # UiFormat MODES
 
 
 def offered(gdb):
@@ -1219,7 +1259,7 @@ def open_settings_row(gdb, mode):
     row = 4 + [m for m in CYCLE[1:] if modes & (1 << m)].index(mode)
     gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_SETTINGS_MENU}].selected = 0")
     gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_SETTINGS_MENU}].top = 0")
-    open_menu_row(gdb, MENU_ROW_SETTINGS)
+    open_menu_row(gdb, menu_row_settings(gdb))
     for k in [KEY_DOWN] * row + [KEY_ENTER]:
         gdb.key(k)
     gdb.wait_polls(40)
@@ -1824,6 +1864,274 @@ def fsk_dsp_checks(console, tx):
     console.cmd("fsk par a h 0", wait=0.5)
 
 
+# ---------------------------------------------------------------------------
+# APRS
+
+VIEW_APRS, VIEW_STATIONS, VIEW_STATION_DETAIL, VIEW_APRS_SETTINGS = 28, 29, 30, 31
+VIEW_MESSAGES, VIEW_MESSAGE_DETAIL, VIEW_MESSAGE_COMPOSE = 20, 21, 22
+APRS_MENU_ROW = 6         # main menu: ... GPS, Messages, APRS (MenuView.cpp)
+APRS_SETTINGS_ROW_TUNE = 8
+APRS_HUB_STATIONS, APRS_HUB_MESSAGES, APRS_HUB_BEACON = 0, 1, 2
+MY_CALL, MY_SSID = "W5RYE", 7
+OTHER = "KC5XYZ-9"
+
+
+def ax25_addr(call, last=False):
+    base, _, ssid = call.partition("-")
+    b = bytes((ord(c) << 1) for c in base.upper().ljust(6))
+    return b + bytes([0x60 | (int(ssid or 0) << 1) | (1 if last else 0)])
+
+
+def ax25(src, dst, path, info):
+    """An AX.25 UI frame without its FCS, as the DSP hands one over."""
+    calls = [dst, src] + path
+    f = b"".join(ax25_addr(c, i == len(calls) - 1) for i, c in enumerate(calls))
+    return f + b"\x03\xf0" + info.encode("latin-1")
+
+
+def ax25_parse(raw):
+    """(source, destination, path, info) of a frame the main sent."""
+    calls, i = [], 0
+    while i + 7 <= len(raw):
+        a = raw[i:i + 7]
+        base = bytes(c >> 1 for c in a[:6]).decode("latin-1").strip()
+        ssid = (a[6] >> 1) & 0x0F
+        calls.append(base + (f"-{ssid}" if ssid else ""))
+        i += 7
+        if a[6] & 1:
+            break
+    info = raw[i + 2:].decode("latin-1") if raw[i:i + 2] == b"\x03\xf0" else ""
+    return (calls[1] if len(calls) > 1 else "", calls[0] if calls else "", calls[2:], info)
+
+
+def inject_frame(console, frame, band=0, level=200):
+    """A frame received, as the DSP's OP_RX_FRAME: [band][flags][level][len][bytes]."""
+    payload = bytes([band, 0, level, len(frame)]) + frame
+    return console.cmd("K " + payload.hex().upper(), wait=1.5)
+
+
+def last_tx(console):
+    """The last frame the main handed the DSP, parsed."""
+    out = console.cmd("aprs tx")
+    m = re.search(r"aprs tx ([0-9A-F]*)", out)
+    raw = bytes.fromhex(m.group(1)) if m and m.group(1) else b""
+    return raw, ax25_parse(raw) if raw else None
+
+
+def wait_tx(console, gdb, before, timeout=40):
+    """Wait for the main to hand the DSP a new frame, then end its
+    transmission as the DSP would (OP_TX_DONE). Returns the frame. The head
+    runs freely meanwhile: its UI thread sends what the main transmits."""
+    def sent():
+        m = re.search(r"aprs tx frames (\d+)", console.cmd("aprs", wait=0.3))
+        if m and int(m.group(1)) > before:
+            console.cmd("K done", wait=0.3)
+            return True
+        return False
+
+    if not gdb.free_run(sent, timeout):
+        return None
+    raw, parsed = last_tx(console)
+    return parsed
+
+
+def tx_frames(console):
+    m = re.search(r"aprs tx frames (\d+)", console.cmd("aprs"))
+    return int(m.group(1)) if m else -1
+
+
+def set_str(gdb, expr, text):
+    for i, c in enumerate(text + "\0"):
+        gdb.run(f"set var {expr}[{i}] = {ord(c)}")
+
+
+def to_home(gdb):
+    for _ in range(6):
+        if gdb.num("nav.depth") <= 1:
+            break
+        gdb.key(KEY_ESC)
+
+
+def open_aprs_row(gdb, row):
+    """A row of the APRS screen, from the home screen."""
+    to_home(gdb)
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_APRS}].selected = 0")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_APRS}].top = 0")
+    open_menu_row(gdb, APRS_MENU_ROW)
+    for k in [KEY_DOWN] * row + [KEY_ENTER]:
+        gdb.key(k)
+    gdb.wait_polls(30)
+
+
+def aprs_checks(console, gdb):
+    """APRS end to end through the main's AFSK modem, the DSP faked."""
+    modes = gdb.peer_value(PEER_MODES)
+    if not modes & (1 << OPMODE_APRS):
+        note(f"APRS checks skipped: the main runs no APRS (modes {modes:#x})")
+        return
+    note(f"APRS: modes {modes:#x}")
+
+    # What the phases after this one expect back: the tuner, the callsign
+    kept = {f"{c}.{f}": gdb.num(f"state.{c}.{f}")
+            for c in ("channel", "vfo_channel")
+            for f in ("rx_frequency", "tx_frequency", "mode", "bandwidth")}
+    call = gdb.value("state.settings.callsign").split('"')[1]
+
+    # The DSP of protocol 0.8, faked: the AFSK packet modem's frames come
+    # through the console ("K")
+    note("main: " + console.cmd("dsp m17 fake 8"))
+    set_str(gdb, "state.settings.callsign", MY_CALL)
+    gdb.run(f"set var state.aprs.ssid = {MY_SSID}")
+    gdb.run("set var state.settings.gps_enabled = 1")
+    gdb.settle()
+
+    # Settings > APRS, Tune to APRS: the selected tuner in APRS on 144.390
+    to_home(gdb)
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_APRS_SETTINGS}].selected = 0")
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_APRS_SETTINGS}].top = 0")
+    open_aprs_row(gdb, 3)
+    gdb.screenshot("40_aprs_settings")
+    for k in [KEY_DOWN] * APRS_SETTINGS_ROW_TUNE + [KEY_ENTER]:
+        gdb.key(k)
+    gdb.wait_polls(40)
+    gdb.settle()
+    check("Tune to APRS puts the selected tuner in APRS on 144.390 MHz",
+          head_mode(gdb, OPMODE_APRS) == OPMODE_APRS
+          and gdb.num("state.channel.rx_frequency") == 144390000)
+    check("the APRS mode reaches the main", gdb.applied())
+    gdb.screenshot("41_tuner_aprs")
+    st = ""
+    for _ in range(10):
+        st = console.cmd("aprs")
+        if "on 1" in st:
+            break
+        time.sleep(1)
+    note("main: " + st.replace("\r\n", " | "))
+    check("the main runs the DSP's AFSK modem on the tuner's band",
+          "avail 1 want 1 on 1" in st)
+
+    # Stations heard: a mobile with a position and a comment, a fixed one
+    # with a status, through the DSP's frames
+    mobile = ax25(OTHER, "APDR16", ["WIDE1-1"],
+                  "=3510.00N/08950.00W>090/030/A=000300 mobile in Memphis")
+    home = ax25("N5ABC", "APRS", [], "!3505.00N/09000.00W-PHG2360 home station")
+    status = ax25("N5ABC", "APRS", [], ">QRV 146.940")
+    for f in (mobile, home, status):
+        note("main: " + inject_frame(console, f))
+        gdb.wait_polls(20)
+    gdb.settle()
+    n = gdb.num("'stations.c'::count")
+    note(f"head stations: {n}")
+    check("frames from the DSP fill the head's station list", n >= 2)
+    open_aprs_row(gdb, APRS_HUB_STATIONS)
+    gdb.screenshot("42_aprs_stations")
+    gdb.key(KEY_ENTER)
+    gdb.wait_polls(30)
+    gdb.screenshot("43_aprs_station_detail")
+    shown = gdb.value("(char *)ortxui::shownCall")
+    first = gdb.value("'stations.c'::table[0].call")
+    found = gdb.value("stations_find((char *)ortxui::shownCall)")
+    note(f"station detail: {shown}, table[0] {first}, found {found}")
+    check("the station detail shows the station picked", '"N5ABC"' in shown)
+    to_home(gdb)
+    gdb.run(f"set var ortxui::uiMemory.lists._M_elems[{VIEW_APRS}].selected = 0")
+    open_menu_row(gdb, APRS_MENU_ROW)
+    gdb.screenshot("44_aprs_hub")
+
+    # A message to us: in the inbox, and acknowledged
+    before = tx_frames(console)
+    me = f"{MY_CALL}-{MY_SSID}"
+    msg = ax25(OTHER, "APDR16", ["WIDE1-1"], f":{me:<9}:Hello from the bench{{42")
+    note("main: " + inject_frame(console, msg))
+    ack = wait_tx(console, gdb, before)
+    note(f"main sent: {ack}")
+    if ack is None:
+        for expr in ["'peer.cpp'::packets->txId", "'peer.cpp'::packets->tx",
+                     "'messages.c'::ctx->txSlot.desc",
+                     "'aprs_msg.c'::heard[0]", "getTick()"]:
+            note(f"head: {expr} = {gdb.value(expr)[:240]}")
+    check("a message to our callsign is acknowledged (ack42 handed to the DSP)",
+          ack is not None and ack[0] == f"{MY_CALL}-{MY_SSID}"
+          and ack[3].startswith(f":{OTHER:<9}:ack42"))
+    gdb.settle()
+    count = gdb.num("messages_count()")
+    note(f"head inbox: {count}")
+    check("the message shows in the head's inbox", count >= 1)
+    open_aprs_row(gdb, APRS_HUB_MESSAGES)
+    gdb.screenshot("45_aprs_messages")
+    gdb.key(KEY_ENTER)
+    gdb.wait_polls(30)
+    gdb.screenshot("46_aprs_message_detail")
+
+    # Reply from the detail: the compose form, the body set, sent numbered
+    gdb.key(KEY_ENTER)
+    gdb.wait_polls(30)
+    check("ENTER on a received message opens the reply",
+          gdb.num("(int)nav.stack._M_elems[nav.depth - 1]") == VIEW_MESSAGE_COMPOSE)
+    set_str(gdb, "ortxui::uiMemory.draft->body", "Thanks, 73")
+    gdb.screenshot("47_aprs_compose")
+    before = tx_frames(console)
+    gdb.key(KEY_DOWN)
+    gdb.key(KEY_ENTER)
+    sent = wait_tx(console, gdb, before)
+    note(f"main sent: {sent}")
+    ok = (sent is not None and sent[3].startswith(f":{OTHER:<9}:Thanks, 73{{"))
+    check("a message composed on the head goes out numbered, on the path",
+          ok and sent[2] == ["WIDE1-1", "WIDE2-1"])
+    if ok:
+        number = sent[3].split("{", 1)[1].split("}")[0]
+        acked = ax25(OTHER, "APDR16", [], f":{me:<9}:ack{number}")
+        note("main: " + inject_frame(console, acked))
+        gdb.wait_polls(40)
+        gdb.settle()
+        status = gdb.num("messages_get(0)->status")
+        note(f"head: newest message status {status}")
+        check("the station's ack turns our message Delivered", status == 4)
+    to_home(gdb)
+
+    # Beacon Now, from a fixed position
+    gdb.run("set var state.aprs.beaconFixed = 1")
+    gdb.run("set var state.aprs.fixedLat = 35149000")
+    gdb.run("set var state.aprs.fixedLon = -90049000")
+    set_str(gdb, "state.aprs.comment", "OpenRTX ID-5100")
+    before = tx_frames(console)
+    open_aprs_row(gdb, APRS_HUB_BEACON)
+    beacon = wait_tx(console, gdb, before)
+    note(f"main sent: {beacon}")
+    note("main: " + console.cmd("aprs").replace("\r\n", " | "))
+    note(f"head: proxy {gdb.value("*'peer.cpp'::packets")[:300]}")
+    check("Beacon Now sends our position report",
+          beacon is not None and beacon[0] == f"{MY_CALL}-{MY_SSID}"
+          and beacon[2] == ["WIDE1-1", "WIDE2-1"]
+          and re.match(r"[!=]3508\.94N/09002\.94W>", beacon[3]) is not None
+          and beacon[3].endswith("OpenRTX ID-5100"))
+    gdb.screenshot("48_aprs_hub_beaconed")
+    to_home(gdb)
+
+    # The settings on the main: the "APRS" record in the header pages
+    gdb.run("call aprsStation_settingsChanged()")
+    gdb.wait_polls(200)
+    gdb.settle()
+    out = console.cmd("eedump 00000 00200", wait=4)
+    i = out.find("EEDUMP 00000 00200")
+    raw = out.encode("latin-1", errors="replace")
+    note(f"EEPROM header pages: APRS record at 0x20 {raw.find(b'APRS', 0) >= 0}")
+    check("the APRS settings reach the main's EEPROM", i >= 0 and b"APRS" in raw)
+    main_after = console.cmd("aprs")
+    note("main: " + main_after.replace("\r\n", " | "))
+    note(f"head heap: free {gdb.value('getCurrentFreeHeap()')} "
+         f"of {gdb.value('getHeapSize()')}")
+
+    # The tuner and the callsign as they were, for whatever follows; the
+    # main's DSP link no longer faked
+    to_home(gdb)
+    for k, v in kept.items():
+        gdb.run(f"set var state.{k} = {v}")
+    set_str(gdb, "state.settings.callsign", call)
+    gdb.settle()
+    note("main: " + console.cmd("dsp m17 fake off"))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
@@ -1837,6 +2145,11 @@ def main():
         gdb.run("set var state.settings.gpsSetTime = 1")
         note(f"head link up: {gdb.link_up()}")
         gdb.screenshot("01_boot")
+        if APRS_ONLY:
+            note("main: " + console.cmd("eeinit force", wait=5))
+            gdb.wait_polls(80)
+            aprs_checks(console, gdb)
+            raise StopIteration("APRS only")
         radio_checks(run, console, gdb)
         dual_checks(console, gdb)
         dsp_update_checks(console)
@@ -1848,6 +2161,8 @@ def main():
             fsk_dsp_checks(console, fsk_checks(console))
         except Exception as e:
             check(f"fsk checks ran to the end ({e})", False)
+    except StopIteration:
+        eeprom = None
     except Exception as e:
         check(f"phase 1 ran to the end ({e})", False)
         note("main eest: " + run.console.cmd("eest"))
@@ -1886,6 +2201,12 @@ def main():
             check("head channel list from the main after a restart",
                   channel_names(gdb) == [c["name"] for c in TEST_CODEPLUG])
             channel_fields(gdb, "after restart")
+            # APRS on the EEPROM eeinit initialised, the head fresh
+            try:
+                aprs_checks(console, gdb)
+            except Exception as e:
+                check(f"APRS checks ran to the end ({e})", False)
+                console.cmd("dsp m17 fake off")
             swapped = swap_and_dump(console, gdb)
             power_checks(console, gdb, "_restart")
         except Exception as e:
