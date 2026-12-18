@@ -248,14 +248,17 @@ int fsk_dspInfo(char *out, size_t n);
  * @param periodNs: symbol period, ns (20.8 us .. 1.36 s).
  * @param rampNs: raised-cosine transition, ns, at most the period.
  * @param count: symbols to come, up to the DSP's capacity.
- * @param tauMs: the DV path's AC-coupling pre-compensation, 0 off.
- * @return 0, -EINVAL, -ENOSPC past the capacity, -ENODEV, -EIO, -EBUSY.
+  * @param tauMs: the DV path's AC-coupling pre-compensation, 0 off.
+ * @param bits: symbol width, 4 (fsk dsym: a hex digit each) or 8 (two hex
+ * digits each, 0-127: 65 tones and more; the DSP's feature 2).
+ * @return 0, -EINVAL, -ENOSPC past the capacity, -ENODEV, -EPROTO for 8
+ * bits on a feature-1 DSP, -EIO, -EBUSY.
  */
 int fsk_dload(const char *mode, uint32_t periodNs, uint32_t rampNs,
-              uint32_t count, uint32_t tauMs);
+              uint32_t count, uint32_t tauMs, uint32_t bits = 4);
 
 /**
- * Append symbols, one hex digit each (the symbol value, 0-F).
+  * Append symbols: one hex digit each (0-F), or two with 8-bit symbols.
  *
  * @return symbols loaded so far, -EINVAL, -ENOSPC, -ENODATA with no
  * fsk_dload(), -EIO, -EBUSY.
@@ -271,12 +274,14 @@ int fsk_dsym(const char *hex);
 int fsk_dsum(char *out, size_t n);
 
 /**
- * Set the levels: symbol value i moves the carrier mhz[i] from where REFC
- * holds it.
+  * Set the levels: symbol value first + i moves the carrier mhz[i] from
+ * where REFC holds it. first 0 starts the table again; else it continues
+ * it from its end (several console lines for 65 levels). Over 16 needs the
+ * DSP's feature 2 (fsk dgo says -EPROTO otherwise).
  *
- * @return 0, -EINVAL, -EBUSY.
+ * @return the levels set so far, -EINVAL, -EBUSY.
  */
-int fsk_dlev(const int32_t *mhz, size_t count);
+int fsk_dlev(const int32_t *mhz, size_t count, size_t first = 0);
 
 /**
  * Key on the DV path at Low and have the DSP play its table.

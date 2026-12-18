@@ -13,7 +13,7 @@
 #include "interfaces/delays.h"
 
 #define RX_RING 1024u /* samples: 2 s at 500 S/s, 0.17 s at 6 kS/s */
-#define FSK_LEVELS_FRAME (3 + 2 * DSPFSK_MAX_LEVELS + 1)
+#define FSK_LEVELS_FRAME (4 + 2 * DSPFSK_LEVELS_AT_MAX + 1)
 #define FSK_LOAD_FRAME (6 + DSPFSK_LOAD_MAX / 2 + 1)
 
 /* From the receive interrupt */
@@ -75,6 +75,28 @@ size_t dspFsk_buildLoad(uint8_t *f, uint16_t offset, const uint8_t *packed,
         memcpy(&f[6], packed, bytes);
     f[6 + bytes] = 0xFF;
     return 7u + bytes;
+}
+
+size_t dspFsk_buildLoad8(uint8_t *f, uint16_t offset, const uint8_t *syms,
+                         uint16_t count)
+{
+    if (count > DSPFSK_LOAD8_MAX)
+        return 0;
+    for (uint16_t i = 0; i < count; i++) {
+        if (syms[i] >= DSPFSK_MAX_LEVELS2)
+            return 0;
+    }
+
+    f[0] = (uint8_t)(6u + count); /* OP, offset, count, bytes, 0xFF */
+    f[1] = OP_FSK_LOAD8;
+    f[2] = (uint8_t)(offset & 0xFFu);
+    f[3] = (uint8_t)(offset >> 8);
+    f[4] = (uint8_t)(count & 0xFFu);
+    f[5] = (uint8_t)(count >> 8);
+    if (count != 0)
+        memcpy(&f[6], syms, count);
+    f[6 + count] = 0xFF;
+    return 7u + count;
 }
 
 bool dspFsk_period(uint32_t ns, uint16_t *whole, uint16_t *frac)
@@ -185,7 +207,7 @@ int dspFsk_info(struct dspFskState *st, unsigned timeoutMs)
 }
 
 int dspFsk_txSetup(uint32_t periodNs, uint32_t rampNs, uint16_t tauMs,
-                   uint16_t maxMs)
+                   uint32_t maxMs, bool wide)
 {
     uint16_t whole, frac;
     const uint64_t ramp = ((uint64_t)rampNs * 48u + 500000u) / 1000000u;
@@ -195,8 +217,17 @@ int dspFsk_txSetup(uint32_t periodNs, uint32_t rampNs, uint16_t tauMs,
     const uint8_t pn[] = { PARAM_FSK_TX_HZ,       PARAM_FSK_PERIOD,
                            PARAM_FSK_PERIOD_FRAC, PARAM_FSK_RAMP,
                            PARAM_FSK_TAU_MS,      PARAM_FSK_MAX_MS };
-    const uint16_t pv[] = { 0, whole, frac, (uint16_t)ramp, tauMs, maxMs };
+    const uint16_t pv[] = { 0,     whole,
+                            frac,  (uint16_t)ramp,
+                            tauMs, (uint16_t)(maxMs & 0xFFFFu) };
     int ret = 0;
+    /* The ceiling's high half first (feature 2), always, so the last
+     * play's never lingers; a feature-1 DSP never sees the parameter it
+     * would refuse, and its ceiling stays under 65.5 s */
+    if (wide)
+        ret = dspHost_ortxParam(PARAM_FSK_MAX_MS_HI, (uint16_t)(maxMs >> 16));
+    else if (maxMs > 0xFFFFu)
+        return -EINVAL;
     for (size_t i = 0; (i < sizeof(pn)) && (ret == 0); i++)
         ret = dspHost_ortxParam(pn[i], pv[i]);
     if (ret == 0)
@@ -217,12 +248,51 @@ int dspFsk_load(uint16_t offset, const uint8_t *packed, uint16_t count)
     return dspHost_ortxSend(f, (uint8_t)n);
 }
 
+int dspFsk_load8(uint16_t offset, const uint8_t *syms, uint16_t count)
+{
+    uint8_t f[7 + DSPFSK_LOAD8_MAX];
+    const size_t n = dspFsk_buildLoad8(f, offset, syms, count);
+    if (n == 0)
+        return -EINVAL;
+
+    return dspHost_ortxSend(f, (uint8_t)n);
+}
+
+/** OP_FSK_LEVELS_AT: levels[first .. first + n - 1]. */
+static int levelsAt(const int16_t *levels, uint8_t first, uint8_t n)
+{
+    uint8_t f[FSK_LEVELS_FRAME];
+
+    f[0] = (uint8_t)(4u + 2u * n); /* OP, first, n, levels, 0xFF */
+    f[1] = OP_FSK_LEVELS_AT;
+    f[2] = first;
+    f[3] = n;
+    for (uint8_t i = 0; i < n; i++) {
+        f[4 + 2 * i] = (uint8_t)((uint16_t)levels[i] & 0xFFu);
+        f[5 + 2 * i] = (uint8_t)((uint16_t)levels[i] >> 8);
+    }
+    f[4 + 2 * n] = 0xFF;
+    return dspHost_ortxSend(f, (uint8_t)(5u + 2u * n));
+}
+
 int dspFsk_levels(const int16_t *levels, uint8_t n)
 {
     uint8_t f[FSK_LEVELS_FRAME];
 
-    if ((n == 0) || (n > DSPFSK_MAX_LEVELS))
+    if ((n == 0) || (n > DSPFSK_MAX_LEVELS2))
         return -EINVAL;
+    if (n > DSPFSK_MAX_LEVELS) {
+        /* Feature 2: in chunks, levels[0..] first (it sets the count) */
+        int ret = 0;
+        for (uint8_t first = 0; (first < n) && (ret == 0);
+             first = (uint8_t)(first + DSPFSK_LEVELS_AT_MAX)) {
+            const uint8_t k = (uint8_t)(((n - first) > DSPFSK_LEVELS_AT_MAX) ?
+                                            DSPFSK_LEVELS_AT_MAX :
+                                            (n - first));
+            ret = levelsAt(&levels[first], first, k);
+        }
+        return ret;
+    }
 
     f[0] = (uint8_t)(3u + 2u * n); /* OP, n, levels, 0xFF */
     f[1] = OP_FSK_LEVELS;

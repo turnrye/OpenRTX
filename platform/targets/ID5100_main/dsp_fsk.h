@@ -43,6 +43,7 @@ extern "C" {
 #define PARAM_FSK_RX_DECIM 66    /**< mode 13: decimation from 24 kHz */
 #define PARAM_FSK_RX_INVERT 67   /**< mode 13: negate the samples */
 #define PARAM_FSK_MAX_MS 68      /**< the DSP's own ceiling on a play */
+#define PARAM_FSK_MAX_MS_HI 69   /**< (feature 2) its high 16 bits */
 
 #define OP_FSK_INFO 0x90         /**< []: reply OP_FSK_STATE */
 #define OP_FSK_LEVELS 0x91       /**< [n][int16 le x n] */
@@ -50,6 +51,8 @@ extern "C" {
 #define OP_FSK_GO 0x93           /**< [flags][count le16][repeat le16] */
 #define OP_FSK_STATE 0x94        /**< FS_* below */
 #define OP_FSK_RX 0x95           /**< [band][seq le16][n][int16 le x n] */
+#define OP_FSK_LEVELS_AT 0x96    /**< (2) [first][n][int16 le x n], to 128 */
+#define OP_FSK_LOAD8 0x97        /**< (2) [offset le16][count le16][bytes] */
 #define OP_FSK_FIRST 0x90
 #define OP_FSK_LAST 0x97
 
@@ -80,8 +83,12 @@ enum dspFskReason {
     DSPFSK_NORATE = 5,
 };
 
-#define DSPFSK_MAX_LEVELS 16
-#define DSPFSK_LOAD_MAX 496 /**< symbols in one OP_FSK_LOAD (LEN <= 0xFE) */
+#define DSPFSK_MAX_LEVELS 16     /**< levels with feature 1 */
+#define DSPFSK_MAX_LEVELS2 128   /**< with feature 2 (OP_FSK_LEVELS_AT) */
+#define DSPFSK_LEVELS_AT_MAX 120 /**< levels in one OP_FSK_LEVELS_AT */
+#define DSPFSK_LOAD_MAX 496   /**< symbols in one OP_FSK_LOAD (LEN <= 0xFE) */
+#define DSPFSK_LOAD8_MAX 240  /**< symbols in one OP_FSK_LOAD8 */
+#define DSPFSK_FEATURE_WIDE 2 /**< 128 levels, 8-bit symbols, long plays */
 #define DSPFSK_DECIM_DEFAULT 48
 
 /** An OP_FSK_STATE payload. */
@@ -119,6 +126,15 @@ bool dspFsk_parseState(const uint8_t *p, size_t n, struct dspFskState *st);
  */
 size_t dspFsk_buildLoad(uint8_t *f, uint16_t offset, const uint8_t *packed,
                         uint16_t count);
+
+/**
+ * Build an OP_FSK_LOAD8 frame (feature 2): one symbol (0-127) a byte.
+ *
+ * @param f: at least 7 + DSPFSK_LOAD8_MAX bytes.
+ * @return the frame's length, 0 for bad arguments.
+ */
+size_t dspFsk_buildLoad8(uint8_t *f, uint16_t offset, const uint8_t *syms,
+                         uint16_t count);
 
 /**
  * A symbol period in the DSP's units: 1/48000 s, Q16.
@@ -164,11 +180,12 @@ uint16_t dspFsk_lastState(struct dspFskState *st);
  * @param periodNs: symbol period, ns.
  * @param rampNs: transition time, ns.
  * @param tauMs: AC-coupling pre-compensation, 0 off.
- * @param maxMs: the DSP's ceiling on the play.
+  * @param maxMs: the DSP's ceiling on the play (over 65535 ms with wide only).
+ * @param wide: the DSP has FSK feature 2: its high half is always sent.
  * @return 0, -EINVAL for a period or ramp out of range, -ENODEV, -EIO.
  */
 int dspFsk_txSetup(uint32_t periodNs, uint32_t rampNs, uint16_t tauMs,
-                   uint16_t maxMs);
+                   uint32_t maxMs, bool wide);
 
 /**
  * Load symbols into the DSP's table.
@@ -178,7 +195,15 @@ int dspFsk_txSetup(uint32_t periodNs, uint32_t rampNs, uint16_t tauMs,
 int dspFsk_load(uint16_t offset, const uint8_t *packed, uint16_t count);
 
 /**
- * Set the level table: TX DAC values, one per symbol value.
+ * Load 8-bit symbols (feature 2).
+ *
+ * @return 0, -EINVAL, -EIO.
+ */
+int dspFsk_load8(uint16_t offset, const uint8_t *syms, uint16_t count);
+
+/**
+  * Set the level table: TX DAC values, one per symbol value. Up to 16 in
+ * one OP_FSK_LEVELS; more (feature 2) in OP_FSK_LEVELS_AT chunks.
  *
  * @return 0, -EINVAL, -EIO.
  */
