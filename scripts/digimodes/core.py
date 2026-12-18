@@ -1,24 +1,23 @@
 # SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""ID-5100 direct-carrier FSK: the host side.
+"""Direct-carrier FSK digital modes: the platform-neutral core.
 
-Shared by id5100_digi.py (drives the radio's console), id5100_fsk_cal.py
-(calibrates the levers with a HackRF) and id5100_hackrf.py (captures,
-demodulates and decodes with a HackRF, or generates signals for the radio
-to receive):
+Nothing here knows a radio: a radio's levers and console live behind
+digimodes.radio.FskRadio (digimodes/radios/, the ID-5100's in id5100.py).
+Used by the CLI (python3 -m digimodes, scripts/id5100_digi.py),
+the calibration (id5100_fsk_cal.py) and the HackRF tools (id5100_hackrf.py):
 
 - encoders: FT8, Q65 and JT65 through WSJT-X's own ft8code / q65code /
   jt65code; RTTY (ITA2 Baudot) and QRSS / DFCW (Morse) here;
-- the table the radio plays (tone, units) and the REFC mapping its
-  firmware applies (a mirror of platform/drivers/baseband/Id5100Fsk.cpp);
-- the console protocol (fsk ... commands, see fsk.h);
+- the table a radio plays (tone, units, and each tone's offset) and the
+  coarse-lever mapping (a mirror of platform/drivers/baseband/Id5100Fsk.cpp);
 - DSP: FSK IQ synthesis, HackRF capture, USB demodulation to 12 kHz WAV,
   carrier and frequency-trace measurement, jt9 decoding, RTTY and Morse
   decoders.
 
-Needs numpy; the console needs pyserial:
-  uv run --with pyserial --with numpy scripts/id5100_digi.py ...
+Needs numpy; a radio's console needs pyserial:
+  uv run --with pyserial --with numpy python3 -m digimodes ...  (in scripts/)
 """
 import math
 import os
@@ -56,17 +55,28 @@ Q65_NSPS = {15: 1800, 30: 3600, 60: 7200, 120: 16000, 300: 41472}
 
 @dataclass
 class Table:
-    """What the radio plays: tones and durations, and how to read them."""
+    """What a radio plays: tones and durations, and how to read them.
+
+    A tone's offset from tone 0 is `tone * spacing_mhz`, or `levels_mhz[tone]`
+    when the mode's levels are not evenly spaced (PSK31's phase pulses).
+    `path` says which lever the mode needs: "slow" for a DC-coupled one
+    (a reference trim: long tones hold), "fast" for an AC-coupled one with
+    bandwidth (a DSP's TX DAC: MSK144, 9600 bd), "any" for either."""
     mode: str
     tones: list                 # tone index per symbol
     units: list                 # duration per symbol, in unit_us
     unit_us: int                # time unit, us
     spacing_mhz: int            # tone spacing, mHz
-    ramp_ms: int = 0            # transition time
+    ramp_ms: float = 0          # transition time
     period_s: float = 0.0       # T/R period for the UTC schedule, 0 = none
     start_s: float = 0.0        # start within the period
     message: str = ""
     audio_hz: float = 1500.0    # where tone 0 sits in a USB receiver
+    levels_mhz: list = None     # each tone's offset from tone 0, mHz (None: spacing)
+    unit_ns: int = 0            # the exact time unit, ns, when unit_us rounds it
+    path: str = "slow"          # "slow", "fast" or "any" (above)
+    repeat: int = 1             # the table played this many times in a row
+    ramp_shape: str = "linear"  # "linear" (Id5100Fsk.cpp) or "cosine" (the DSP's)
 
     def merged(self):
         """Consecutive equal tones merged, units capped at 255."""
@@ -79,8 +89,33 @@ class Table:
                 units.append(u)
         return Table(**{**self.__dict__, "tones": tones, "units": units})
 
+    def expanded(self):
+        """Every symbol one unit long (what a fixed-period player takes)."""
+        tones = [t for t, u in zip(self.tones, self.units) for _ in range(u)]
+        return Table(**{**self.__dict__, "tones": tones, "units": [1] * len(tones)})
+
+    @property
+    def unit_s(self):
+        return (self.unit_ns / 1e9) if self.unit_ns else (self.unit_us / 1e6)
+
+    def offset_mhz(self, tone):
+        """A tone's offset from tone 0, mHz."""
+        if self.levels_mhz is not None:
+            return self.levels_mhz[tone] - self.levels_mhz[0]
+        return tone * self.spacing_mhz
+
+    def offsets_mhz(self):
+        """Every tone's offset from tone 0, indexed by tone."""
+        n = (len(self.levels_mhz) if self.levels_mhz is not None
+             else max(self.tones) + 1)
+        return [self.offset_mhz(t) for t in range(n)]
+
+    def evenly_spaced(self):
+        """True when tone i sits at i * spacing (a slow lever's tables)."""
+        return all(o == i * self.spacing_mhz for i, o in enumerate(self.offsets_mhz()))
+
     def duration_s(self):
-        return sum(self.units) * self.unit_us / 1e6
+        return sum(self.units) * self.unit_s * max(1, self.repeat)
 
     def symbol_bytes(self):
         return bytes(b for t, u in zip(self.tones, self.units) for b in (t, u))
@@ -90,23 +125,30 @@ class Table:
 
     def freq_trace(self, rate, ramp=True):
         """Tone offset from tone 0 (Hz) at `rate` samples per second, with the
-        firmware's linear transitions (Id5100Fsk.cpp update())."""
-        n = int(round(self.duration_s() * rate))
+        lever's transitions: linear (Id5100Fsk.cpp update()) or raised-cosine
+        (the DSP's player), repeats included."""
+        reps = max(1, self.repeat)
+        total = sum(self.units) * reps
+        n = int(round(total * self.unit_s * rate))
         f = np.zeros(n)
-        t0 = 0.0
-        prev = None
-        sp = self.spacing_mhz / 1000.0
         ramp_s = (self.ramp_ms / 1000.0) if ramp else 0.0
-        for tone, u in zip(self.tones, self.units):
-            d = u * self.unit_us / 1e6
-            a, b = int(round(t0 * rate)), int(round((t0 + d) * rate))
-            f[a:b] = tone * sp
-            if prev is not None and ramp_s > 0:
-                r = min(b, a + int(round(ramp_s * rate)))
-                if r > a:
-                    f[a:r] = prev * sp + (tone - prev) * sp * (np.arange(r - a) / (r - a))
-            prev = tone
-            t0 += d
+        prev = None
+        k = 0
+        for _ in range(reps):
+            for tone, u in zip(self.tones, self.units):
+                a = int(round(k * self.unit_s * rate))
+                b = int(round((k + u) * self.unit_s * rate))
+                lvl = self.offset_mhz(tone) / 1000.0
+                f[a:b] = lvl
+                if prev is not None and ramp_s > 0:
+                    r = min(b, a + int(round(ramp_s * rate)))
+                    if r > a:
+                        x = np.arange(r - a) / (r - a)
+                        if self.ramp_shape == "cosine":
+                            x = 0.5 - 0.5 * np.cos(np.pi * x)
+                        f[a:r] = prev + (lvl - prev) * x
+                prev = lvl
+                k += u
         return f
 
 
@@ -145,8 +187,8 @@ def ft8_tones(message):
     """79 FT8 tones from WSJT-X's ft8code."""
     out = _run("ft8code", message)
     lines = out.splitlines()
-    for i, l in enumerate(lines):
-        if l.startswith("Channel symbols"):
+    for i, line in enumerate(lines):
+        if line.startswith("Channel symbols"):
             for m in lines[i + 1:i + 4]:
                 digits = m.replace(" ", "")
                 if digits.isdigit() and len(digits) == 79:
@@ -156,8 +198,8 @@ def ft8_tones(message):
 
 def _ints_after(out, header, n):
     lines = out.splitlines()
-    for i, l in enumerate(lines):
-        if l.strip().startswith(header):
+    for i, line in enumerate(lines):
+        if line.strip().startswith(header):
             vals = []
             for m in lines[i + 1:]:
                 if not m.strip() and vals:
@@ -311,7 +353,13 @@ def make_table(mode, message, **kw):
         return rtty_table(message, **kw)
     if m in ("qrss", "dfcw"):
         return qrss_table(message, dual=(m == "dfcw"), **kw)
-    raise ValueError(f"unknown mode {mode}")
+    # The modes that need a fast lever, and FT4 / WSPR (digimodes.modes)
+    from . import modes
+    try:
+        return modes.make_table(mode, message, **kw)
+    except KeyError:
+        raise ValueError(f"unknown mode {mode} (have ft8, q65*, jt65*, rtty, qrss, dfcw, "
+                         f"{', '.join(modes.MODES)})") from None
 
 
 # ---- the firmware's lever mapping (Id5100Fsk.cpp) ----------------------------
@@ -373,97 +421,6 @@ def best_offset(table, target_hz, k_mhz, centre, grid=5000):
         raise ValueError("no PLL grid point puts that within REFC's range: "
                          "move the audio frequency or the dial")
     return best
-
-
-# ---- the radio's console ---------------------------------------------------
-
-class Radio:
-    """The ID-5100 main's [DATA] console (38400 8N1), the fsk commands."""
-
-    def __init__(self, port, log=None):
-        import serial  # pyserial, only needed here
-        # A device, or socket://host:port (the QEMU main's console)
-        self.s = serial.serial_for_url(port, baudrate=38400, timeout=0.1)
-        self.log = log
-        self.buf = b""
-
-    def _w(self, text):
-        if self.log:
-            self.log.write(f">> {text!r}\n")
-        self.s.write(text.encode())
-
-    def lines(self, timeout):
-        """Lines as they arrive, until timeout (s) with nothing new."""
-        end = time.time() + timeout
-        while time.time() < end:
-            d = self.s.read(4096)
-            if d:
-                self.buf += d
-                end = time.time() + timeout
-            while b"\n" in self.buf:
-                l, self.buf = self.buf.split(b"\n", 1)
-                l = l.decode(errors="replace").strip()
-                if self.log:
-                    self.log.write(f"<< {l}\n")
-                if l:
-                    yield l
-
-    def cmd(self, line, want="fsk ", timeout=2.0):
-        """Send a command, return the first reply line starting with `want`."""
-        self._w(line + "\r")
-        end = time.time() + timeout
-        for l in self.lines(0.3):
-            if l.startswith(want) or l.startswith("fsk ERR") or l == "?":
-                return l
-            if time.time() > end:
-                break
-        for l in self.lines(timeout):
-            if l.startswith(want) or l.startswith("fsk ERR") or l == "?":
-                return l
-        raise TimeoutError(f"no reply to {line!r}")
-
-    def check(self, line, want="fsk "):
-        r = self.cmd(line, want)
-        if "ERR" in r or r == "?":
-            raise RuntimeError(f"{line!r}: {r}")
-        return r
-
-    def set_params(self, band, cal):
-        """Send a band's calibration (a dict from the cal JSON)."""
-        for key, name in (("k", "k_mhz"), ("c", "centre"), ("d", "da_mhz"), ("t", "tau_ms"),
-                          ("g", "deviation")):
-            if name in cal and cal[name] is not None:
-                self.check(f"fsk par {band} {key} {int(cal[name])}", "fsk par")
-
-    def upload(self, table, per_line=32):
-        self.check(f"fsk load {table.mode} {table.unit_us} {table.spacing_mhz} "
-                   f"{len(table.tones)} {table.ramp_ms}")
-        pairs = list(zip(table.tones, table.units))
-        for i in range(0, len(pairs), per_line):
-            hexs = "".join(f"{t:02X}{u:02X}" for t, u in pairs[i:i + per_line])
-            self.check(f"fsk sym {hexs}")
-        r = self.check("fsk sum")
-        m = re.search(r"(\d+)/(\d+) ([0-9A-F]{4})", r)
-        if not m or int(m.group(1)) != len(pairs) or int(m.group(3), 16) != table.crc():
-            raise RuntimeError(f"upload check failed: {r} (want {len(pairs)} {table.crc():04X})")
-
-    def go(self, carrier_hz, offset_hz, delay_ms):
-        """Key and play; returns the reply. Send nothing until wait_end():
-        any byte stops the table."""
-        r = self.cmd(f"fsk go {carrier_hz} {offset_hz} {delay_ms}", "fsk go")
-        if "ERR" in r:
-            raise RuntimeError(f"fsk go: {r}")
-        return int(r.split()[-1])
-
-    def wait_end(self, timeout):
-        for l in self.lines(timeout):
-            if l.startswith("FSK END"):
-                return l
-        raise TimeoutError("no FSK END")
-
-    def stop(self):
-        """Stop a run with a lone CR (the byte and its line are dropped)."""
-        self._w("\r")
 
 
 def utc_next_start(period_s, start_s, lead_s):
@@ -654,9 +611,9 @@ def jt9_decode(wav_path, mode, depth=3, rx_hz=1500, tol_hz=100, submode="A", per
         out = subprocess.run([wsjtx_tool("jt9"), *args, name], cwd=d, capture_output=True,
                              text=True, timeout=300).stdout
     res = []
-    for l in out.splitlines():
-        m = JT9_LINE.match(l.strip())
-        if m and "DecodeFinished" not in l:
+    for line in out.splitlines():
+        m = JT9_LINE.match(line.strip())
+        if m and "DecodeFinished" not in line:
             # The message, without jt9's trailing flags ("? a1": a priori)
             msg = re.split(r"\s{2,}", m.group(5).strip())[0]
             res.append((int(m.group(2)), float(m.group(3)), int(m.group(4)), msg))
@@ -793,6 +750,8 @@ class HackrfStream:
         self.p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   bufsize=0)
         self.blocks = []                        # (arrival time, samples at 120 kHz)
+        self.raw_n = 0                          # raw I/Q values read
+        self.raw_clipped = 0                    # of those at the ADC's ends
         self.lock = threading.Lock()
         self.t = threading.Thread(target=self._read, daemon=True)
         self.t.start()
@@ -807,6 +766,9 @@ class HackrfStream:
             now = time.time()
             pend += d
             m = len(pend) // 2 * 2
+            raw = np.frombuffer(pend[:m], dtype=np.int8)
+            self.raw_n += len(raw)
+            self.raw_clipped += int(np.count_nonzero(np.abs(raw.astype(np.int16)) >= 126))
             x = from_int8_iq(pend[:m])
             pend = pend[m:]
             y = self.dec.feed(x)
@@ -825,6 +787,10 @@ class HackrfStream:
         ends = np.cumsum([len(b) for _, b in blocks])
         starts = [t - e / STAGE1_RATE for (t, _), e in zip(blocks, ends)]
         return x, float(np.median(starts))
+
+    def clip_fraction(self):
+        """Share of raw I/Q values at the 8-bit ADC's ends: an overload."""
+        return self.raw_clipped / self.raw_n if self.raw_n else 0.0
 
     def window(self, t0, t1):
         """Samples between two wall times."""
