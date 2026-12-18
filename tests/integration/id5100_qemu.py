@@ -964,6 +964,86 @@ def voice_checks(console):
               "refused" in tx or (" frames 0 " in tx and tx.endswith("-19")))
 
 
+# enum opmode bits (rtx.h) and what each main build runs
+OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_P25, OPMODE_DSTAR = 1, 2, 3, 4, 5
+DIGITAL_MODES = (1 << OPMODE_DMR) | (1 << OPMODE_P25) | (1 << OPMODE_DSTAR)
+
+
+def main_modes(console):
+    """The modes the main runs, from its call readout (rtx_modes())."""
+    m = re.search(r"modes ([0-9A-F]+)", console.cmd("call"))
+    return int(m.group(1), 16) if m else 0
+
+
+def head_mode(gdb, mode, tries=10):
+    """The head's tuner mode once the peer brought it, or the last one read."""
+    for _ in range(tries):
+        m = gdb.num("state.channel.mode")
+        if m == mode:
+            return m
+        gdb.wait_polls(20)
+    return m
+
+
+def digital_checks(console, gdb):
+    """DMR, P25 and D-STAR on the DSP's physical layers: QEMU has no C5517,
+    so a mode switch reaches the main's rtx, the DSP layer and the head, and
+    nothing more is heard; a main built without them refuses them."""
+    modes = main_modes(console)
+    note(f"main modes: {modes:#x}")
+    check("main runs FM", modes & (1 << OPMODE_FM) != 0)
+    check("CAT ZM reads FM", console.cmd("ZM;") in ("ZM00;", "ZM01;"))
+    check("CAT ZM refuses TETRA, which no main runs", console.cmd("ZM06;") == "?;")
+    if modes & DIGITAL_MODES != DIGITAL_MODES:
+        check("a main without the digital modes refuses them",
+              console.cmd("mode p25") == "?" and console.cmd("ZM04;") == "?;"
+              and "want 0 on 0" in console.cmd("phy"))
+        return
+
+    for name, mode, zm, phy in (("p25", OPMODE_P25, "ZM04;", 6),
+                                ("dstar", OPMODE_DSTAR, "ZM05;", 7),
+                                ("dmr", OPMODE_DMR, "ZM03;", 5)):
+        check(f"mode {name} taken", "mode set" in console.cmd(f"mode {name}"))
+        gdb.wait_polls(20)
+        call = console.cmd("call")
+        note(f"main call ({name}): {call}")
+        check(f"{name}: the rtx runs it", f"call mode {mode} " in call)
+        check(f"{name}: CAT ZM reads it", console.cmd("ZM;") == zm)
+        check(f"{name}: CAT MD reads no FM mode", console.cmd("MD;") == "?;")
+        p = console.cmd("phy")
+        note(f"main phy ({name}): {p}")
+        # No DSP: the layer is asked for, the DSP never takes it
+        check(f"{name}: the DSP's physical layer asked for, none without a DSP",
+              f"phy want {phy} on 0 " in p and " avail 0 " in p)
+        check(f"{name}: the head shows the mode the main set",
+              head_mode(gdb, mode) == mode)
+
+    # Back to FM through CAT: the DSP's layer let go
+    check("CAT ZM00 back to FM, silent", console.cmd("ZM00;") == "")
+    gdb.wait_polls(20)
+    check("FM: the rtx runs it", f"call mode {OPMODE_FM} " in console.cmd("call"))
+    check("FM: the DSP's physical layer let go", "phy want 0 " in console.cmd("phy"))
+    m = head_mode(gdb, OPMODE_FM)
+    note(f"head mode after ZM00: {m}")
+    check("FM: the head shows it", m == OPMODE_FM)
+
+
+def digital_settings(sys_, console, gdb):
+    """The digital modes' identities, set on the head, reach the main."""
+    gdb.run("set var state.settings.dmr_id = 3100001")
+    gdb.run("set var state.settings.dmr_talkgroup = 91")
+    gdb.run("set var state.settings.p25_nac = 0x3A1")
+    gdb.run("set var state.settings.p25_dstId = 10100")
+    gdb.run("set var state.settings.tx_timeout = 4")
+    gdb.wait_polls(80)
+    ids = console.cmd("ids")
+    note(f"main ids: {ids}")
+    check("digital identities set on the head reach the main",
+          "ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids
+          and ids.endswith("tot 4"))
+    return ids
+
+
 def storage_checks(sys_, console, gdb, stock):
     """Stock EEPROM, backup, eeinit, codeplug and settings over the link."""
     note("main eest: " + console.cmd("eest"))
@@ -1000,6 +1080,8 @@ def storage_checks(sys_, console, gdb, stock):
     note(f"head settings at the main: {s}")
     check("head setting written back to its area on the main once settled",
           s is not None and s["brightness"] == 37 and s["utc_timezone"] == -10 and s["crisp_text"])
+
+    digital_settings(sys_, console, gdb)
 
     open_channels(gdb)
     gdb.screenshot("07_channels")
@@ -1354,6 +1436,7 @@ def main():
         dual_checks(console, gdb)
         dsp_update_checks(console)
         voice_checks(console)
+        digital_checks(console, gdb)
         eeprom = storage_checks(run, console, gdb, stock)
         try:
             fsk_checks(console)
@@ -1383,6 +1466,11 @@ def main():
             note(f"head after restart: brightness {gdb.value('state.settings.brightness')}, "
                  f"timezone {gdb.value('state.settings.utc_timezone')}, "
                  f"crisp {gdb.value('state.settings.crispText')}, store state {gdb.store_state()}")
+            ids = console.cmd("ids")
+            note(f"main ids after restart: {ids}")
+            check("digital identities persisted on the main across a restart",
+                  "ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids
+                  and ids.endswith("tot 4"))
             check("settings persisted on the main across a restart",
                   gdb.num("state.settings.brightness") == 55
                   and gdb.num("state.settings.utc_timezone") == -10
