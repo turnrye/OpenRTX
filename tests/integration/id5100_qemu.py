@@ -1272,9 +1272,13 @@ def m17_call_checks(console):
     check("second call: a new speaker stream, the DSP's DAC on A",
           mid2.get("codec") == 1 and mid2.get("spk") == mid.get("spk", -9) + 1
           and mid2.get("dasel") == 1)
+    # The reapply runs at the radio thread's next poll; read its counters
+    # once J go is over rather than at a fixed point after the hello
+    setup = setup_counters(console.cmd("dsp", 2.0))
+    note(f"main setup after the restart: {setup}")
     check("DSP restart mid-call: the setup reapplied, the player's flags sent",
-          hello.get("reapplied") == mid2.get("reapplied", -9) + 1
-          and hello.get("flags", 0) > mid2.get("flags", 0))
+          setup["reapplied"] == mid2.get("reapplied", -9) + 1
+          and setup["flags"] > mid2.get("flags", 0))
     check("DSP restart mid-call: the stream goes on on A's DAC",
           hello.get("codec") == 1 and hello.get("dasel") == 1)
     after = setup_counters(console.cmd("dsp", 2.0))
