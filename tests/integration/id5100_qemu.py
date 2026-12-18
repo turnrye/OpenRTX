@@ -721,10 +721,17 @@ class System:
         time.sleep(1.5)                         # tap and feeder threads see stop
 
 
-def channel_names(gdb):
-    """Channel names in the head's record cache."""
-    out = gdb.run("print cache")
-    return [c["name"] for c in TEST_CODEPLUG if c["name"] in out]
+def channel_names(gdb, tries=10):
+    """Channel names in the head's record cache, once every one came: the
+    view reads them a record at a time, and a request the head repeats
+    after its time-out takes seconds on a loaded host."""
+    for _ in range(tries):
+        out = gdb.run("print cache")
+        names = [c["name"] for c in TEST_CODEPLUG if c["name"] in out]
+        if len(names) == len(TEST_CODEPLUG):
+            break
+        gdb.wait_polls(40)
+    return names
 
 
 def open_menu_row(gdb, row):
