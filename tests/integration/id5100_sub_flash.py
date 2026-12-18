@@ -509,7 +509,8 @@ def main():
         open(os.path.join(OUT, "probe_trace.txt"), "w").write(trace + "\n" + str(a) + "\n")
         check("subfw probe trace: FB 02 FE acked, the 9 sync bytes, 55 back, the length echoed",
               "frame [3] x02 acked" in trace and trace.count("> 49") >= 1 and "< 55" in trace
-              and "< 04" in trace and "< B6" in trace and "gap 300 us" in trace, trace[-400:])
+              and f"< {len(blob) >> 8:02X}" in trace and f"< {len(blob) & 0xFF:02X}" in trace
+              and "gap 300 us" in trace, trace[-400:])
 
         # 1: a whole write, line by line
         before = len(sub.pages)

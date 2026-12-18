@@ -11,7 +11,7 @@ script then runs the loader's handshake one byte at a time at 38400 baud,
 as the stock relay forwards Icom's updater's bytes:
 
     ICOM3484S -> 55, 00 -> 00, 5A -> A5, 63 ('c') -> AA, "0.00-000" -> AA,
-    length 04 B6 -> 04 B6
+    a length, 04 B6 -> 04 B6 (any length: no program follows)
 
 and stops there, sending no program. The loader erases nothing before the
 program's last byte; about two seconds later its byte wait gives up and it
