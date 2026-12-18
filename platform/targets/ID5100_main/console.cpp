@@ -328,6 +328,12 @@ void phyCmd();
 void dvTxtest(const char *arg)
 {
     const uint8_t mode = rtx_getStatus()->opMode;
+    if (mode == OPMODE_DMR) {
+        // DMR's symbol baseband here receives only (dmr_symbols.cpp,
+        // DMR_TX_UNABLE): no slot timing for the DSP's TX yet
+        puts5("dv txtest ERR dmr (no DMR transmit on this radio yet)\r\n");
+        return;
+    }
     if ((mode != OPMODE_M17) && (mode != OPMODE_P25)
         && (mode != OPMODE_DSTAR)) {
         puts5("dv txtest ERR mode (m17, p25 or dstar)\r\n");
@@ -377,15 +383,16 @@ void dvTxtest(const char *arg)
 
 void status()
 {
-    char out[96];
+    char out[112];
     uint32_t selN;
     long long selAt;
     peerMain_selectChanges(&selN, &selAt);
     std::snprintf(out, sizeof(out),
-                  "active %c dual %u  selected changed %lu times, last at "
-                  "%lu s\r\n",
+                  "active %c dual %u held %u  selected changed %lu times, "
+                  "last at %lu s\r\n",
                   (Radio::instance().activeBand() == Band::A) ? 'A' : 'B',
-                  state.dualRx ? 1u : 0u, static_cast<unsigned long>(selN),
+                  state.dualRx ? 1u : 0u, peerMain_monitorHeld() ? 1u : 0u,
+                  static_cast<unsigned long>(selN),
                   static_cast<unsigned long>(selAt / 1000));
     puts5(out);
     uint32_t by[SEL_ORIGINS];
@@ -1471,7 +1478,7 @@ static const char *c2Word(enum dspVocC2 c)
  */
 static void dspVocC2Line(int ret, const uint8_t *v)
 {
-    static const char *const st[] = { "wait", "ready", "idle", "none", "bad",
+    static const char *const st[] = { "wait", "ready", "idle",  "none", "bad",
                                       "abi",  "crc",   "flash", "table" };
     char out[96];
     enum dspVocC2 c = DSPVOC_C2_NOCODEC;
@@ -1496,8 +1503,7 @@ static void dspVocC2Line(int ret, const uint8_t *v)
         c = DSPVOC_C2_NOFW;
     }
     std::snprintf(out, sizeof(out),
-                  "codec2 overlay: %s (dsp %s abi %u crc %08lX)\r\n",
-                  c2Word(c),
+                  "codec2 overlay: %s (dsp %s abi %u crc %08lX)\r\n", c2Word(c),
                   (ret >= VST_LEN) ? ((v[VST_C2] < 9) ? st[v[VST_C2]] : "?") :
                                      "-",
                   (ret >= VST_LEN) ? v[VST_C2_ABI] : 0u,
@@ -1507,8 +1513,8 @@ static void dspVocC2Line(int ret, const uint8_t *v)
 
 static void dspVocStatus(int ret, const uint8_t *v)
 {
-    static const char *const ovl[] = { "wait", "loading", "ready", "none",
-                                       "bad",  "library", "crc",   "flash",
+    static const char *const ovl[] = { "wait",  "loading", "ready", "none",
+                                       "bad",   "library", "crc",   "flash",
                                        "patch", "out" };
     char out[160];
 
@@ -3742,8 +3748,7 @@ void run(char *cmd)
         // The heap now and its low-water mark since boot, and the static
         // RAM: Codec 2's M17 decoder needs about 49 KB of the heap
         char out[112];
-        std::snprintf(out, sizeof(out),
-                      "mem heap free %u low %u size %u\r\n",
+        std::snprintf(out, sizeof(out), "mem heap free %u low %u size %u\r\n",
                       miosix::MemoryProfiling::getCurrentFreeHeap(),
                       miosix::MemoryProfiling::getAbsoluteFreeHeap(),
                       miosix::MemoryProfiling::getHeapSize());
@@ -4075,13 +4080,16 @@ void run(char *cmd)
             ok = false;
         }
     } else if (std::strcmp(w0, "freq") == 0 && w1) {
-        // The selected tuner's frequency, RX and TX, as the head would set
-        // it: the state, which the peer publishes and gives the rtx
+        // freq <rx_hz> [tx_hz]: the selected tuner's frequencies, TX the
+        // RX one unless given (a repeater's split), as the head would set
+        // them: the state, which the peer publishes and gives the rtx
         const uint32_t hz = std::strtoul(w1, nullptr, 10);
-        if ((hz >= 100000000) && (hz <= 600000000)) {
+        const uint32_t tx = w2 ? std::strtoul(w2, nullptr, 10) : hz;
+        if ((hz >= 100000000) && (hz <= 600000000) && (tx >= 100000000)
+            && (tx <= 600000000)) {
             pthread_mutex_lock(&state_mutex);
             state.channel.rx_frequency = hz;
-            state.channel.tx_frequency = hz;
+            state.channel.tx_frequency = tx;
             pthread_mutex_unlock(&state_mutex);
             puts5("freq set\r\n");
         } else {

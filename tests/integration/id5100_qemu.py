@@ -1507,6 +1507,22 @@ def digital_checks(console, gdb):
           and "DMRDUMP OFF" in dump[4] and "DMRDUMP ERR off" in dump[5]
           and "DMRDUMP ERR args" in dump[6])
 
+    # The other tuner on the selected one's frequency, the selected in a
+    # digital mode: held (it would play the carrier as FM noise)
+    st = console.cmd("st").replace("\r\n", " | ")
+    m = re.search(r"\| A (\d+) sql", st)
+    was = re.search(r"alt ch (\d+)", st)
+    if m and was:
+        console.cmd(f"alt {m.group(1)}")
+        gdb.wait_polls(40)
+        held = console.cmd("st")
+        console.cmd(f"alt {was.group(1)}")
+        gdb.wait_polls(40)
+        free = console.cmd("st")
+        note(f"st with B on A's frequency in a digital mode: {held.splitlines()[0]}")
+        check("B held on A's frequency while A runs a digital mode",
+              "held 1 " in held and "held 0 " in free)
+
     # Back to FM through CAT: the DSP's layer let go
     check("CAT ZM00 back to FM, silent", console.cmd("ZM00;") == "")
     gdb.wait_polls(20)
