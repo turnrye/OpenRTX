@@ -41,6 +41,13 @@ enum id5100Port {
      * head's timing whatever the link's delays.
      */
     ID5100_PORT_BEEP = PEER_PORT_TARGET + 3,
+
+    /**
+     * Head to main: voice prompts, `cmd u8, seq u8, Codec 2 3200 frames`
+     * (voice_link.h). The head's prompt engine sends the frames it would
+     * decode; the main decodes and plays them through the DSP.
+     */
+    ID5100_PORT_VOICE = PEER_PORT_TARGET + 4,
 };
 
 #endif // ID5100_PORTS_H
