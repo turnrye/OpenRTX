@@ -1412,6 +1412,12 @@ def digital_settings(sys_, console, gdb):
     gdb.wait_polls(80)
     ids = console.cmd("ids")
     note(f"main ids: {ids}")
+    # The console sets them too, as the head's screens do, and refuses 0
+    set_ids = console.cmd("ids p25 1234567 1234")
+    check("ids p25 sets the P25 unit ID and talkgroup on the main",
+          "p25 1234567 1234 " in set_ids)
+    check("ids p25 0 is refused", "ids ERR value" in console.cmd("ids p25 0"))
+    console.cmd("ids p25 0x2A 10100")  # back to what the checks below set
     check("digital identities set on the head reach the main",
           "ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids
           and ids.endswith("tot 4"))
