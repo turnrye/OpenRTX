@@ -22,6 +22,7 @@
 #include "tuner_store.h"
 #include "store.h"
 #include "power.h"
+#include "fsk.h"
 #include "Id5100Bus.hpp"
 
 static constexpr unsigned TICK_MS = 5;
@@ -94,6 +95,7 @@ int main()
     rtx_init(&rtxMutex);
     peerMain_init(&rtxMutex);
     peerMain_configure();
+    fsk_init(); // after rtx_init(): the radio driver is up
 
     pthread_attr_t attr;
     pthread_t t;
@@ -118,6 +120,7 @@ int main()
 
         // Power key: the head saves its settings, then answers
         if (!poweringOff && power_keyOff()) {
+            fsk_stop(FskEnd::POWER); // the engine unkeys on its next tick
             peer_powerOff();
             poweringOff = true;
         } else if (poweringOff && peer_powerOffDone()) {

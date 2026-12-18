@@ -43,8 +43,11 @@
  *     mode fm|m17          the selected tuner's mode, as the head sets it
  *                           (m17 with -Did5100_m17=true only)
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
+ *     fsk ...               direct-carrier FSK and the discriminator
+ *                           stream (fsk.h; "fsk help" lists them)
  */
 #include <cerrno>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -109,6 +112,7 @@ extern "C" {
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
 #include "store.h"
+#include "fsk.h"
 extern "C" {
 #include "core/crc.h"
 }
@@ -158,7 +162,8 @@ volatile uint16_t *const DFLRE =
 constexpr uint16_t DFLRE_ALL = 0x2D0F;
 constexpr uint16_t DFLRE_NONE = 0x2D00;
 
-bool restoring; // eerestore: lines are W/END
+bool restoring;   // eerestore: lines are W/END
+bool fskDropping; // the line of a byte that stopped the FSK engine
 uint32_t restoreWritten;
 uint32_t restoreSkipped;
 
@@ -277,6 +282,9 @@ void status()
                   adc_rx610_read(13) >> 2, adc_rx610_read(2) >> 2, PORT_PORT(3),
                   PORT_PORT(8), PORT_PORT(PH), radio.subFramesSent(),
                   radio.subFramesFailed());
+    puts5(out);
+
+    fsk_status(out, sizeof(out));
     puts5(out);
 }
 
@@ -1644,6 +1652,163 @@ void vpCmd()
 }
 #endif
 
+/** The console's name for an FSK error. */
+const char *fskError(int err)
+{
+    switch (-err) {
+        case ENOTSUP:
+            return "notx";
+        case EBUSY:
+            return "busy";
+        case EPERM:
+            return "band";
+        case ENODATA:
+            return "incomplete";
+        case ERANGE:
+            return "range";
+        case E2BIG:
+            return "toolong";
+        case ENOSPC:
+            return "full";
+        case ENOTCONN:
+            return "notcal";
+        default:
+            return "inval";
+    }
+}
+
+/** Answer an FSK command: "fsk <what> ok[ detail]" or "fsk ERR <name>". */
+void fskReply(const char *what, int ret, const char *detail = "")
+{
+    char out[96];
+    if (ret < 0)
+        std::snprintf(out, sizeof(out), "fsk ERR %s\r\n", fskError(ret));
+    else
+        std::snprintf(out, sizeof(out), "fsk %s ok%s\r\n", what, detail);
+    puts5(out);
+}
+
+const char FSK_HELP[] =
+    "fsk                         status and both bands' values\r\n"
+    "fsk par [a|b [k|c|d|t|g <v>]]  band values: k REFC mHz/count, c REFC "
+    "centre (-1 stock), d DA0 mHz/count (0 off), t DA0 tau ms, g reg 6 "
+    "(-1 stock)\r\n"
+    "fsk max <s>                 key-up ceiling, 1-120 s\r\n"
+    "fsk cal <hz>                calibration carrier at Low\r\n"
+    "fsk trim <0-255> | da <+-511>  move it\r\n"
+    "fsk load <mode> <unit us> <spacing mHz> <n> [ramp ms]\r\n"
+    "fsk sym <TTUU...>           append symbols (tone, units; hex)\r\n"
+    "fsk sum                     symbols loaded and their CRC-16\r\n"
+    "fsk go <hz> <offset Hz> [delay ms]  key at Low and play\r\n"
+    "fsk stop                    unkey; any byte but LF also stops a play\r\n"
+    "fsk rx a|b                  stream the band's discriminator\r\n";
+
+/** fsk ...: the direct-carrier FSK engine (fsk.h). */
+void fskCmd(char *args)
+{
+    char *save = nullptr;
+    char *w[7] = {};
+    w[0] = strtok_r(args, " ", &save);
+    for (int i = 1; i < 7; i++)
+        w[i] = strtok_r(nullptr, " ", &save);
+
+    char out[112];
+    auto num = [](const char *t) { return std::strtol(t, nullptr, 0); };
+    auto band = [](const char *t) -> int {
+        if ((t == nullptr) || (t[1] != '\0'))
+            return -1;
+        return (t[0] == 'a') ? 0 : ((t[0] == 'b') ? 1 : -1);
+    };
+
+    if (w[0] == nullptr) {
+        fsk_status(out, sizeof(out));
+        puts5(out);
+        for (uint8_t b = 0; b < 2; b++) {
+            fsk_params(b, out, sizeof(out));
+            puts5(out);
+        }
+        return;
+    }
+
+    const char *cmd = w[0];
+    if (std::strcmp(cmd, "help") == 0) {
+        puts5(FSK_HELP);
+    } else if (std::strcmp(cmd, "par") == 0) {
+        const int b = band(w[1]);
+        if ((w[1] != nullptr) && (b < 0)) {
+            fskReply("par", -EINVAL);
+            return;
+        }
+        if ((b >= 0) && (w[2] != nullptr)) {
+            const int ret = (w[3] != nullptr) ?
+                                fsk_setParam(static_cast<uint8_t>(b), w[2][0],
+                                             num(w[3])) :
+                                -EINVAL;
+            if ((ret < 0) || (w[2][1] != '\0')) {
+                fskReply("par", (ret < 0) ? ret : -EINVAL);
+                return;
+            }
+        }
+        for (uint8_t i = 0; i < 2; i++) {
+            if ((b < 0) || (b == i)) {
+                fsk_params(i, out, sizeof(out));
+                puts5(out);
+            }
+        }
+    } else if ((std::strcmp(cmd, "max") == 0) && w[1]) {
+        fskReply("max", fsk_setMaxKey(static_cast<uint32_t>(num(w[1]))));
+    } else if ((std::strcmp(cmd, "cal") == 0) && w[1]) {
+        fskReply("cal", fsk_cal(std::strtoul(w[1], nullptr, 10)));
+    } else if ((std::strcmp(cmd, "trim") == 0) && w[1]) {
+        fskReply("trim", fsk_calSet(num(w[1]), INT32_MIN));
+    } else if ((std::strcmp(cmd, "da") == 0) && w[1]) {
+        fskReply("da", fsk_calSet(-1, num(w[1])));
+    } else if ((std::strcmp(cmd, "load") == 0) && w[1] && w[2] && w[3]
+               && w[4]) {
+        const uint32_t ramp = w[5] ? std::strtoul(w[5], nullptr, 10) : 0;
+        fskReply("load",
+                 fsk_load(w[1], std::strtoul(w[2], nullptr, 10), num(w[3]),
+                          std::strtoul(w[4], nullptr, 10), ramp));
+    } else if ((std::strcmp(cmd, "sym") == 0) && w[1]) {
+        const int ret = fsk_symbols(w[1]);
+        size_t have, want;
+        fsk_checksum(&have, &want);
+        char detail[24];
+        std::snprintf(detail, sizeof(detail), " %u/%u",
+                      static_cast<unsigned>(have), static_cast<unsigned>(want));
+        fskReply("sym", ret, detail);
+    } else if (std::strcmp(cmd, "sum") == 0) {
+        size_t have, want;
+        const uint16_t crc = fsk_checksum(&have, &want);
+        char detail[24];
+        std::snprintf(detail, sizeof(detail), " %u/%u %04X",
+                      static_cast<unsigned>(have), static_cast<unsigned>(want),
+                      crc);
+        fskReply("sum", 0, detail);
+    } else if ((std::strcmp(cmd, "go") == 0) && w[1] && w[2]) {
+        const uint32_t delay = w[3] ? std::strtoul(w[3], nullptr, 10) : 0;
+        const int ret = fsk_go(std::strtoul(w[1], nullptr, 10),
+                               static_cast<int32_t>(num(w[2])), delay);
+        char detail[16];
+        std::snprintf(detail, sizeof(detail), " %d", ret);
+        fskReply("go", ret, detail);
+    } else if (std::strcmp(cmd, "stop") == 0) {
+        fsk_stop(FskEnd::STOP);
+        fskReply("stop", 0);
+    } else if ((std::strcmp(cmd, "rx") == 0) && (band(w[1]) >= 0)) {
+        // The reply goes first: the stream follows it
+        const int b = band(w[1]);
+        if (fsk_busy()) {
+            fskReply("rx", -EBUSY);
+            return;
+        }
+        fskReply("rx", 0);
+        fsk_rx(static_cast<uint8_t>(b));
+    } else {
+        fskReply("?", -EINVAL);
+    }
+}
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -1719,6 +1884,11 @@ void run(char *cmd)
         return;
     }
 #endif
+
+    if (isCmd(cmd, "fsk")) {
+        fskCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
+        return;
+    }
 
     if (isCmd(cmd, "eeinit")) {
         eeinitCmd(cmd + 6);
@@ -2086,6 +2256,17 @@ extern "C" void sci_rxHook(int ch, uint8_t c)
     }
 }
 
+/**
+ * Wait for the FSK engine to finish a stop a console byte asked for (the
+ * unkey, or the rest of the stream), so a reply never lands inside it; a
+ * calibration carrier keeps running.
+ */
+static void fskSettle()
+{
+    for (int i = 0; (i < 200) && fsk_busy() && !fsk_takesCommands(); i++)
+        sleepFor(0, 5);
+}
+
 bool console_relayAsked()
 {
     return relayAsked;
@@ -2114,6 +2295,22 @@ void console_poll()
     int c;
     while (!dumping && (dspFw == DspFw::Idle || dspFw == DspFw::Writing)
            && (c = sci_getc(UPDATE_SCI)) >= 0) {
+        // Any byte ends a playing FSK table or the discriminator stream;
+        // it and the rest of its line are dropped, so nothing typed during
+        // a run executes; the next command waits for the engine to let go
+        const bool end = (c == ';') || (c == '\r') || (c == '\n');
+        if (fsk_consoleByte(static_cast<uint8_t>(c))) {
+            lineLen = 0;
+            fskDropping = !end;
+            continue;
+        }
+        if (fskDropping) {
+            fskDropping = !end;
+            continue;
+        }
+        if (end && (lineLen > 0))
+            fskSettle();
+
         if (c == ';') {
             // CAT: two letters and parameters, answered on the same port
             line[lineLen] = '\0';
@@ -2129,4 +2326,8 @@ void console_poll()
             line[lineLen++] = static_cast<char>(c);
         }
     }
+
+    char end[64];
+    if (fsk_takeEnd(end, sizeof(end)))
+        puts5(end);
 }
