@@ -7,7 +7,8 @@
  *
  * - Stock updater: the bytes 34 84 00 hand over to the boot block's loader
  *   (0xFFFFC7AE) from the receive interrupt, as the stock firmware does, so
- *   the PC update tool can always reflash the radio.
+ *   the PC update tool can always reflash the radio; 34 84 01 relays the
+ *   SUB CPU's update (sub_relay.h), 34 84 02 the head's.
  * - Debug console, one command per line, to drive both receivers without
  *   the head UI:
  *     a|b <hz>              tune receiver A or B
@@ -63,6 +64,11 @@
  *     dspfw check          what runs on the DSP, and whether it can be updated
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
+ *     subfw check          the SUB application's version (its hello)
+ *     subfw CCCCCCCC       a new SUB application (0x4000-0x17FFF) through
+ *                           Icom's loader and OpenRTX's RAM flasher: hex
+ *                           lines, then END (sub_update.md)
+ *     subfw relay          what the last 34 84 01 relay did
  *     mode fm|m17|dmr|p25|dstar
  *                          the selected tuner's mode, as the head sets it
  *                           (m17 with -Did5100_m17=true, the others with
@@ -95,6 +101,7 @@
 #include "peer_main.h"
 #include "interfaces/platform.h"
 #include "head_relay.h"
+#include "console_subfw.h"
 #include "hwconfig.h"
 #include "sci_rx610.h"
 extern "C" {
@@ -182,6 +189,8 @@ constexpr size_t LINE_DATA = 64;     // eerestore bytes per line
 uint32_t window; // last three bytes, for the updater sequence
 // 34 84 02 seen: the main loop relays [DATA] to the head
 volatile bool relayAsked;
+// 34 84 01 seen: the main loop relays [DATA] to the SUB (sub_relay.h)
+volatile bool subRelayAsked;
 char line[400]; // "J" lines carry a 188-byte frame in hex
 size_t lineLen;
 
@@ -2971,6 +2980,16 @@ void run(char *cmd)
         return;
     }
 
+    if (subFw_takesLines()) {
+        subFw_line(cmd);
+        return;
+    }
+
+    if (isCmd(cmd, "subfw")) {
+        subFw_cmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
+        return;
+    }
+
     if (isCmd(cmd, "dspfw")) {
         dspFwCmd(cmd[5] == ' ' ? cmd + 6 : cmd + 5);
         return;
@@ -3459,13 +3478,20 @@ extern "C" void sci_rxHook(int ch, uint8_t c)
         return;
     }
 
-    if ((ch != UPDATE_SCI) || relayAsked)
+    if ((ch != UPDATE_SCI) || relayAsked || subRelayAsked)
         return;
 
     window = ((window << 8) | c) & 0xFFFFFFu;
     if (window == 0x348402u) {
         sci_putc(UPDATE_SCI, 0xAA);
         relayAsked = true;
+        return;
+    }
+
+    if (window == 0x348401u) {
+        // Stock answers AA, then relays (FUN_fff03867)
+        sci_putc(UPDATE_SCI, 0xAA);
+        subRelayAsked = true;
         return;
     }
 
@@ -3494,6 +3520,11 @@ bool console_relayAsked()
     return relayAsked;
 }
 
+bool console_subRelayAsked()
+{
+    return subRelayAsked;
+}
+
 void console_init()
 {
     sci_init(UPDATE_SCI, SCI_BRR_38400, SCI_SEMR_38400);
@@ -3515,8 +3546,15 @@ void console_poll()
             return;
     }
 
+    if (subFw_active()) {
+        subFw_step();
+        if (subFw_active() && !subFw_takesLines())
+            return;
+    }
+
     int c;
     while (!dumping && (dspFw == DspFw::Idle || dspFw == DspFw::Writing)
+           && (!subFw_active() || subFw_takesLines()) && !subRelayAsked
            && (c = sci_getc(UPDATE_SCI)) >= 0) {
         // Any byte ends a playing FSK table or the discriminator stream;
         // it and the rest of its line are dropped, so nothing typed during

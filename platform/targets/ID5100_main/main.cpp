@@ -18,6 +18,7 @@
 #include "interfaces/platform.h"
 #include "console.h"
 #include "head_relay.h"
+#include "sub_relay.h"
 #include "peer_main.h"
 #include "tuner_store.h"
 #include "store.h"
@@ -117,6 +118,10 @@ int main()
         if (console_relayAsked()) {
             tunerStore_task(0);
             headRelay_run();
+        }
+        if (console_subRelayAsked()) {
+            tunerStore_task(0);
+            subRelay_run();
         }
 
         console_poll();

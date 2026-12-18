@@ -23,6 +23,12 @@ void console_poll();
 bool console_relayAsked();
 
 /**
+ * @return true once the [DATA] port asked (34 84 01, answered AA) for the
+ * SUB's update to be relayed to it (sub_relay.h).
+ */
+bool console_subRelayAsked();
+
+/**
  * Send a string on the [DATA] port (SCI5).
  */
 void puts5(const char *s);

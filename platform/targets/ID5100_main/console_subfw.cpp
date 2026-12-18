@@ -1,0 +1,376 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The console's subfw, see console_subfw.h and sub_update.md.
+ */
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include "console.h"
+#include "console_subfw.h"
+#include "sub_link.h"
+#include "sub_relay.h"
+#include "Id5100Radio.hpp"
+#include "interfaces/delays.h"
+extern "C" {
+#include "sub_update.h"
+#include "sub_flasher_blob.h"
+#include "core/crc.h"
+}
+
+using id5100::Radio;
+
+namespace
+{
+
+enum class SubFw : uint8_t {
+    Idle,    // no session
+    Erasing, // the flasher uploaded, the loader erasing
+    Writing, // lines are W/END/ABORT
+    Checking // the CRCs, the signature between them
+};
+
+SubFw subFw;
+struct subUpd subFwUpd;
+long long subFwDeadline;                   // ms: a quiet PC ends the session
+constexpr long long SUBFW_LINE_MS = 60000;
+constexpr unsigned SCRES_MS = 210;         // stock's RESET pulse
+constexpr unsigned SUB_BOOT_MS = 150;      // Id5100Radio's
+constexpr unsigned SUB_INIT_MS = 400;      // after the ping, Id5100Radio's
+constexpr size_t LINE_DATA = 64;
+
+const char *const stepName[] = { "-",      "SYNC",   "ZERO",
+                                  "KEY",    "CODE",   "VERSION",
+                                  "LENGTH", "UPLOAD", "ERASE",
+                                  "HELLO" };
+
+void outf(const char *fmt, unsigned long a = 0, unsigned long b = 0)
+{
+    char out[80];
+    std::snprintf(out, sizeof(out), fmt, a, b);
+    puts5(out);
+}
+
+void outs(const char *fmt, const char *s)
+{
+    char out[80];
+    std::snprintf(out, sizeof(out), fmt, s);
+    puts5(out);
+}
+
+bool hex(const char *s, size_t n, uint32_t *v)
+{
+    uint32_t r = 0;
+    for (size_t i = 0; i < n; i++) {
+        const char c = s[i];
+        uint32_t d;
+        if ((c >= '0') && (c <= '9'))
+            d = static_cast<uint32_t>(c - '0');
+        else if ((c >= 'A') && (c <= 'F'))
+            d = static_cast<uint32_t>(c - 'A' + 10);
+        else if ((c >= 'a') && (c <= 'f'))
+            d = static_cast<uint32_t>(c - 'a' + 10);
+        else
+            return false;
+        r = (r << 4) | d;
+    }
+    *v = r;
+    return true;
+}
+
+/**
+ * The application's version, "3.01-E00/1.00-E00"-style from the 12
+ * characters of its hello, or false when nothing answers it.
+ */
+bool hello(char *ver, size_t n)
+{
+    uint8_t r[40];
+    const size_t len = subLink_hello(r, sizeof(r));
+    if ((len < 15) || (r[0] != 0xFC) || (r[1] != 0x00) || (r[len - 1] != 0xFE))
+        return false;
+    // Two version strings, "3.01-E00" and "1.00-E00" on the bench (16
+    // characters, then 00s): shown with a / between their halves
+    size_t chars = 0;
+    while ((2 + chars < len - 1) && (r[2 + chars] >= 0x21) && (r[2 + chars] < 0x7F))
+        chars++;
+    size_t o = 0;
+    for (size_t i = 0; (i < chars) && (o + 2 < n); i++) {
+        ver[o++] = static_cast<char>(r[2 + i]);
+        if ((i + 1 == chars / 2) && (chars > 1))
+            ver[o++] = '/';
+    }
+    ver[o] = '\0';
+    return true;
+}
+
+/**
+ * Hand the SUB to Icom's loader, fresh: the application jumps there on
+ * FB 02 FE. One that does not answer is reset first: an application comes
+ * up in its gate loop (only the ping lets it out), a SUB without one comes
+ * up in the loader, at the start of its handshake.
+ *
+ * @return true if the application answered (and was sent FB 02 FE).
+ */
+bool toLoader()
+{
+    static const uint8_t enter[] = SUBUPD_ENTER_FRAME;
+    static const uint8_t ping[] = { 0xFB, 0x01, 0xFE };
+    char ver[24];
+
+    if (!hello(ver, sizeof(ver))) {
+        subLink_reset(SCRES_MS);
+        delayMs(SUB_BOOT_MS);
+        subLink_frame(ping, sizeof(ping));
+        delayMs(SUB_INIT_MS);
+        if (!hello(ver, sizeof(ver)))
+            return false;
+    }
+    subLink_frame(enter, sizeof(enter));
+    delayMs(20);
+    return true;
+}
+
+/**
+ * End a session. The SUB is reset: it runs the new application, or, with
+ * no signature, waits in Icom's loader for the next session.
+ */
+void end()
+{
+    subUpd_abort(&subFwUpd);
+    subLink_reset(SCRES_MS);
+    delayMs(SUB_BOOT_MS);
+    subLink_give(true);
+    subFw = SubFw::Idle;
+}
+
+void fail(const char *what)
+{
+    puts5(what);
+    end();
+    puts5("SUBFW the SUB waits in Icom's loader: run subfw again\r\n");
+}
+
+void check()
+{
+    if (subFw != SubFw::Idle) {
+        puts5("SUBFW ERR BUSY\r\n");
+        return;
+    }
+    if (!subLink_take()) {
+        puts5("SUBFW ERR TX\r\n");
+        return;
+    }
+
+    char ver[24];
+    if (hello(ver, sizeof(ver))) {
+        outs("SUBFW CHECK APP %s\r\n", ver);
+    } else {
+        // In the loader (no application, or an update cut short), held in
+        // reset, or not there
+        puts5("SUBFW CHECK NOREPLY\r\n");
+    }
+    subLink_give(false);
+}
+
+void begin(char *args)
+{
+    uint32_t crc;
+    if ((std::strlen(args) != 8) || !hex(args, 8, &crc)) {
+        puts5("?\r\n");
+        return;
+    }
+    if (subFw != SubFw::Idle) {
+        puts5("SUBFW ERR BUSY\r\n");
+        return;
+    }
+    if (!subLink_take()) {
+        puts5("SUBFW ERR TX\r\n");
+        return;
+    }
+
+    const bool app = toLoader();
+    subUpd_open(&subFwUpd, crc);
+    if (subUpd_upload(&subFwUpd, &subLinkIo, subFlasherBlob, SUB_FLASHER_LEN)
+        != 0) {
+        outs("SUBFW ERR LOADER %s\r\n", stepName[subFwUpd.step]);
+        // Before the erase: an application that answered is still there
+        subUpd_abort(&subFwUpd);
+        subLink_reset(SCRES_MS);
+        delayMs(SUB_BOOT_MS);
+        subLink_give(true);
+        subFw = SubFw::Idle;
+        if (!app)
+            puts5("SUBFW no application answered: check the SUB's link\r\n");
+        return;
+    }
+
+    subFw = SubFw::Erasing;
+}
+
+void line(char *l)
+{
+    subFwDeadline = getTick() + SUBFW_LINE_MS;
+
+    if (std::strcmp(l, "ABORT") == 0) {
+        puts5("SUBFW ABORTED\r\n");
+        end();
+        return;
+    }
+
+    if (std::strcmp(l, "END") == 0) {
+        const int ret = subUpd_finish(&subFwUpd, &subLinkIo);
+        if (ret != 0) {
+            fail(ret == -EBADMSG   ? "SUBFW ERR CRC\r\n" :
+                 ret == -ENOEXEC   ? "SUBFW ERR SIGNATURE\r\n" :
+                                     "SUBFW ERR SUB\r\n");
+            return;
+        }
+        subFw = SubFw::Checking;
+        return;
+    }
+
+    const size_t len = std::strlen(l);
+    uint32_t addr;
+    uint32_t crc;
+    if ((len < 15) || (l[0] != 'W') || (l[1] != ' ') || (l[7] != ' ')
+        || (l[len - 5] != ' ') || !hex(&l[2], 5, &addr)
+        || !hex(&l[len - 4], 4, &crc)) {
+        puts5("ERR FORMAT\r\n");
+        return;
+    }
+
+    const size_t digits = len - 13;
+    const size_t n = digits / 2;
+    uint8_t data[LINE_DATA];
+    bool ok = (digits % 2 == 0) && (n > 0) && (n <= LINE_DATA);
+    for (size_t i = 0; ok && (i < n); i++) {
+        uint32_t v;
+        ok = hex(&l[8 + 2 * i], 2, &v);
+        data[i] = static_cast<uint8_t>(v);
+    }
+    if (!ok) {
+        outf("ERR %05lX FORMAT\r\n", addr);
+        return;
+    }
+    if (crc_ccittFalse(data, n) != crc) {
+        outf("ERR %05lX CRC\r\n", addr);
+        return;
+    }
+
+    // Below 0x4000, backwards or past the area: refused, the session as it
+    // was; the flasher refusing: the session ends, no signature
+    const int ret = subUpd_write(&subFwUpd, &subLinkIo, addr, data, n);
+    if (ret == -EINVAL) {
+        outf("ERR %05lX ADDR\r\n", addr);
+        return;
+    }
+    if (ret != 0) {
+        outf("ERR %05lX SUB\r\n", addr);
+        outf("SUBFW ERR SUB %02lX\r\n", subFwUpd.status);
+        end();
+        puts5("SUBFW the SUB waits in Icom's loader: run subfw again\r\n");
+        return;
+    }
+    outf("OK %05lX\r\n", addr);
+}
+
+void step()
+{
+    const bool body = (subFwUpd.state == SUBUPD_CHECKBODY);
+    const int ret = subUpd_poll(&subFwUpd, &subLinkIo);
+    if (ret == 1)
+        return;
+
+    if (subFw == SubFw::Erasing) {
+        if (ret != 0) {
+            outs("SUBFW ERR %s\r\n", (ret == -ETIMEDOUT) ?
+                                          "ERASE TIMEOUT" :
+                                          stepName[subFwUpd.step]);
+            end();
+            puts5("SUBFW the SUB waits in Icom's loader: run subfw again\r\n");
+            return;
+        }
+        outf("SUBFW READY %05lX %lu\r\n", SUBUPD_APP_START,
+             subFwUpd.hello[4]);
+        subFw = SubFw::Writing;
+        subFwDeadline = getTick() + SUBFW_LINE_MS;
+        return;
+    }
+
+    // Checking
+    if (ret == -EFAULT) {
+        outf("SUBFW ERR VERIFY %08lX %08lX\r\n", subFwUpd.got,
+             body ? subFwUpd.crcBody : subFwUpd.crcWant);
+        end();
+        puts5("SUBFW the SUB waits in Icom's loader: run subfw again\r\n");
+        return;
+    }
+    if (ret != 0) {
+        fail(ret == -ETIMEDOUT ? "SUBFW ERR SUB TIMEOUT\r\n" :
+                                 "SUBFW ERR SUB\r\n");
+        return;
+    }
+    if (subFwUpd.state != SUBUPD_DONE)
+        return; // the signature is in; the whole area's CRC next
+
+    // The new application: a reset, the ping and the registers again
+    const unsigned long pages = subFwUpd.pages;
+    const unsigned long crc = subFwUpd.crcWant;
+    subLink_reset(SCRES_MS);
+    delayMs(SUB_BOOT_MS);
+    subLink_give(true);
+    subFw = SubFw::Idle;
+
+    char ver[24];
+    if (subLink_take()) {
+        const bool up = hello(ver, sizeof(ver));
+        subLink_give(false);
+        if (!up)
+            std::strcpy(ver, "NOREPLY");
+    } else {
+        std::strcpy(ver, "-");
+    }
+    char out[80];
+    std::snprintf(out, sizeof(out), "SUBFW DONE %08lX %lu %s\r\n", crc, pages,
+                  ver);
+    puts5(out);
+}
+
+} // namespace
+
+void subFw_cmd(char *args)
+{
+    if (std::strcmp(args, "check") == 0)
+        check();
+    else if (std::strcmp(args, "relay") == 0)
+        subRelay_report(puts5);
+    else
+        begin(args);
+}
+
+bool subFw_active()
+{
+    return subFw != SubFw::Idle;
+}
+
+bool subFw_takesLines()
+{
+    return subFw == SubFw::Writing;
+}
+
+void subFw_line(char *l)
+{
+    line(l);
+}
+
+void subFw_step()
+{
+    if ((subFw == SubFw::Writing) && (getTick() > subFwDeadline)) {
+        fail("SUBFW ERR TIMEOUT\r\n");
+        return;
+    }
+    if ((subFw == SubFw::Erasing) || (subFw == SubFw::Checking))
+        step();
+}
