@@ -62,15 +62,17 @@ adds the polarity parameter and the longer status:
   from the RXI3 interrupt, counted by syncword as it lands; the rtx thread
   takes them, counting sequence gaps. `70` status replies and `7F` NAKs are
   kept and counted for the console.
-- **TX**: refused (`-EPERM`): the DV transmit path is not decoded, and
-  `radio_enableTx()` keys FM only. The code for later: a `62` frame of 192
-  symbols goes out only while DSP_REMP (P47) is high, the DSP's "room for
-  another frame"; the drain waits for the symbols sent at 4800 per second,
-  plus 15 ms for the DSP's DAC lead.
+- **TX** (`-Did5100_m17_tx=true` builds only, else `-EPERM`): a `62`
+  frame of 192 symbols goes out only while DSP_REMP (P47) is high, the DSP's
+  "room for another frame"; the drain waits for the symbols sent at 4800 per
+  second, plus 15 ms for the DSP's DAC lead. A NAK of a `62` (no TX rate,
+  not in M17 mode, queue full) ends the transmission: the next send returns
+  `-EIO` and the modulator gives up. `radio_enableTx()` keys the DV path
+  (below).
 - **Without it** (Icom's firmware, or no hello), `m17modem_available()`
   is false and the M17 mode stays off; nothing here changes the FM paths
-  or the stock bring-up. The stock parameter blocks and the PCM player
-  (beeps) speak Icom's opcodes and run only with Icom's firmware.
+  or the stock bring-up. The stock parameter blocks go to Icom's firmware
+  only.
 - **Console**: `dsp` prints the firmware and protocol; `dsp m17 on|off`
   starts or stops the modem by hand; `dsp m17` shows the frames received by
   syncword (L, S, P, B, E, X lost, - missed), sequence gaps, drops, NAKs
@@ -78,13 +80,61 @@ adds the polarity parameter and the longer status:
   `dsp m17 pol` the polarity; `dsp m17 selftest [flags]` the firmware's
   M17 self-test (protocol 0.5): its recorded band A capture through a
   demodulator of its own, the report in hex for id5100-dsp's
-  `tools/m17selftest.py`; `mode fm|m17` the selected tuner's mode.
+  `tools/m17selftest.py`; `mode fm|m17` the selected tuner's mode. For
+  sampled audio: `dsp` also shows the player's band, voice gaps and the
+  mic, `dsp m17 st` the DSP's player and mic counters (0.6); `voice <hz>
+  [ms]` a sine through the voice FIFO; `clock` ICLK and PCLK; in voice
+  builds `c2bench [n]` Codec 2's time per frame on this CPU and `vp` the
+  voice prompts received.
 
 `-Did5100_m17=true` builds the M17 mode (`CONFIG_M17`,
-`CONFIG_M17_REMOTE_MODEM`), receive only and without voice: no sampled
-audio path to the DSP exists yet (`CONFIG_M17_RX_VOICE` 0). Without it the
-console is the modem's only user.
+`CONFIG_M17_REMOTE_MODEM`); voice needs `-Did5100_voice=true`
+(`CONFIG_M17_RX_VOICE`), transmit `-Did5100_m17_tx=true` as well. Without
+the mode the console is the modem's only user.
 
+## Sampled audio: the PCM player and the mic (protocol 0.6)
+
+The id5100-dsp firmware takes Icom's 0x17 player frames from its protocol
+0.6 (its `docs/protocol.md`), so the stock-shaped player here runs on both
+firmwares: `0x01` C9.3 on, C9.0 the channel, CA.4 start; `A5 17 id seq
+<80 x s16 LE> FF` every 10 ms of sound. Differences with ours:
+
+- **Flow control** is DSP_DEMP (P46, `dsp-hardware.md`: GP17), which M17
+  transmit leaves alone; Icom's firmware and ours outside M17 mode drive
+  P47 the same way.
+- **The DSP mixes** the player into whatever its mode plays, so beeps and
+  voice sound over M17 receive.
+- **The speaker** is the rtx receiver's band at the stream's start: C9.0 and
+  that band's DASEL (`Id5100Radio.cpp`); the other band's receiver plays on,
+  as IC111 sums both into the M61545.
+
+What feeds it, mixed sample by sample with saturation:
+- **tones** (beeps), timed as before (`dspHost_toneEvent`);
+- **voice**: an 80 ms FIFO the speaker's audio stream writes into
+  (`audio_ID5100.cpp`, `dspHost_voiceWrite`, blocking at the stream's pace).
+  The stream starts once 40 ms wait; a frame waits for its samples unless
+  it is due within 30 ms, then silence fills (counted as voice gaps).
+
+The **mic** is `PARAM_MIC`: the DSP sends the SC-1445 TX ADC, decimated to
+8 kHz, as `A6 18 flags id seq <80 x s16 LE> FF`; the RXI3 interrupt puts it
+in a 256 ms FIFO the mic's audio stream reads. DSP_REQ now starts a filler
+burst from its interrupt when the link is idle: 100 mic frames a second
+could not wait for the 10 ms poll.
+
+With `-Did5100_voice=true` the main runs Codec 2 (core/audio_codec.c) on
+these streams: M17 voice both ways, and the voice prompts, whose Codec 2
+frames the head sends over `ID5100_PORT_VOICE` (`voice_link.h`,
+`voice_main.c`; the head's `codec_link.c` stands in for its codec). Codec 2
+needs the CPU at 98.304 MHz (`bsp.cpp`): ICLK x8, PCLK and BCLK unchanged.
+
+## M17 transmit: the DV path
+
+`Radio::transmit(hz, dv)` keys as stock keys DV (mode 5): SUB reg 0x18
+bit 1 (MAIN_DASEL: the modulator takes the SC-1445 TX DAC), SC-1445 reg 1 =
+0x63 and reg 2 = 0x37 (FM: 0x60, 0x36), reg 6 / 7 from the DV calibration
+(cal 0x0B8 / 0x0D8, stock FUN_fff663cd / fff6660d's DV branches, the FM
+line and trims), no CTCSS, and Low power until deviation and spectrum are
+measured. Only in the amateur bands (`txAllowed()`).
 ## The DSP's boot flash
 
 `dspfw` writes a new id5100-dsp Image B through Icom's Image A, over this
@@ -98,9 +148,9 @@ Icom's application and Image A itself (`0.01-000`, no marker) apart.
 - The announcer **level rides no link message yet** — the head's beep
   volume setting stays on the head; the beep plays at the stock default
   (index 7, 0 dB) until a link field carries the level.
-- The **0x17 PCM channel** (voice prompts, codec2) is the next stage per
-  the plan: the recorder/player opcodes and the speaker's switch lines
-  are decoded in `dsp-beep-playback.md` §2.
+- Deviation and spectrum of M17 transmit, the DV level and polarity
+  (`dsp m17 pol tx`), are for the bench; so is Codec 2's real load
+  (`c2bench`).
 - QEMU has no C5517 model: the suite (51/51, both builds) proves only
   the degrade path — every DSP register read returns nothing and the
   radio boots and receives unaffected.
