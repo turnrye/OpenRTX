@@ -971,12 +971,6 @@ def af_state(dsp):
     return out
 
 
-def counter(text, key):
-    """The number after "key=" in text; -1 when it is missing."""
-    m = re.search(r"\b" + re.escape(key) + r"=(-?\d+)", text)
-    return int(m.group(1)) if m else -1
-
-
 def setup_counters(dsp):
     """The dsp line "setup hellos=.. reapplied=.. flags=.. m17 enters=..";
     -1 when it is missing."""
@@ -991,10 +985,27 @@ def setup_counters(dsp):
     return out
 
 
+def snapshot(go, tag):
+    """The "J <tag> A dasel=.. ... reapplied=.." line of J go, as a dict:
+    A's fields plain, B's prefixed "B"."""
+    for line in go.splitlines():
+        if line.startswith(f"J {tag} "):
+            out, prefix = {}, ""
+            for w in line.split()[2:]:
+                if w in ("A", "B"):
+                    prefix = "" if w == "A" else "B"
+                elif "=" in w:
+                    k, _, v = w.partition("=")
+                    out[prefix + k] = int(v) if v.lstrip("-").isdigit() else -1
+            return out
+    return {}
+
+
 def m17_call_checks(console):
     """A call as the id5100-dsp firmware hands it over (OP_RX_SYMBOLS soft
     symbols, from its make m17-voice-loop): LSF, 24 stream frames, EOT, fed
-    to the M17 receiver at the DSP's 40 ms pace, must reach the decoder."""
+    to the M17 receiver at the DSP's 40 ms pace, must reach the decoder and
+    the speaker. J go reports the speaker halfway through the call."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
                         "id5100_m17_call.txt")
     call = [l for l in open(path).read().split("\n") if l]
@@ -1010,69 +1021,58 @@ def m17_call_checks(console):
     check("before the call: receiver B's analog audio passes, no DSP on A",
           af.get("B", {}).get("rmute") == 1 and af["B"].get("afmute") == 0
           and af.get("A", {}).get("dasel") == 0)
+
     for line in call:
         console.cmd(line, 0.4)
     go = console.cmd("J go", 6.0)
     note("main J go: " + go)
     check(f"J go: the {len(call)} frames handed over",
           f"J played {len(call)} errors 0" in go)
-    dsp = console.cmd("dsp", 2.0)
-    check("M17 call: the decoder's stream started on the speaker",
-          counter(dsp, "starts") >= 1 and " codec=1 " in dsp)
     m17 = console.cmd("dsp m17", 2.0)
     note("main dsp m17: " + m17)
     check("M17 call: LSF, 24 stream frames with LICH and payload, EOT",
           "call frames=26 lsfs=1 streams=24 lich=24 ok=24 fn=23 " in m17)
     check("M17 call: the voice reaches the Codec 2 decoder",
           " audio=4 " in m17 and " voice=0 " not in m17)
-    # M17 receive voice on A: the DSP's DAC on A's speaker, A's analog
-    # muted, and B's analog held muted while the voice plays (it would play
-    # the carrier as FM noise over it)
-    af = af_state(console.cmd("dsp", 2.0))
-    note(f"main af during the call's voice: {af}")
-    a, b = af.get("A", {}), af.get("B", {})
-    check("M17 voice: the DSP's DAC on A's speaker, A's analog muted, the "
-          "volume A's knob sets",
-          a.get("dasel") == 1 and a.get("rmute") == 0 and a.get("afmute") == 0
-          and 0 <= a.get("vol", 127) < 127)
-    check("M17 voice: B's analog muted while it plays",
-          b.get("dasel") == 0 and b.get("rmute") == 0 and b.get("afmute") == 1
-          and b.get("vol") == 127)
-    # The DSP restarts on its own mid-session (a hello reply out of the
-    # blue): the main must send its setup again, the player's flags for the
-    # stream under way and the M17 mode
-    before = setup_counters(console.cmd("dsp", 2.0))
-    check("dsp m17 hello", "dsp m17 hello" in console.cmd("dsp m17 hello", 2.0))
-    after = setup_counters(console.cmd("dsp", 2.0))
-    note(f"main setup before {before}, after the hello {after}")
-    check("DSP restart: the setup reapplied once",
-          after["reapplied"] == before["reapplied"] + 1
-          and after["hellos"] == before["hellos"] + 1)
-    check("DSP restart: the 0x01 flags frame sent again",
-          after["flags"] > before["flags"])
-    check("DSP restart: the M17 mode entered again",
-          after["enters"] == before["enters"] + 1
-          and " on=1 " in console.cmd("dsp m17", 2.0))
-    # A second call, after the first one's end: on the bench the second
-    # call's decoder opened no speaker stream (voice-5, 2026-12-18)
+    # Mid-call: the decoder's stream on the speaker, the DSP's DAC on A at
+    # A's knob, A's analog off, and B's analog held muted while the voice
+    # plays (it would play the carrier as FM noise over it)
+    mid = snapshot(go, "mid")
+    check("mid-call: the decoder runs, its speaker stream started",
+          mid.get("codec") == 1 and mid.get("spk", 0) >= 1)
+    check("mid-call: the DSP's DAC on A, A's analog off, A's knob's volume",
+          mid.get("dasel") == 1 and mid.get("rmute") == 0
+          and mid.get("afmute") == 0 and 0 <= mid.get("vol", 127) < 127)
+    check("mid-call: B's analog muted while the voice plays",
+          mid.get("Brmute") == 0 and mid.get("Bafmute") == 1
+          and mid.get("Bvol") == 127)
+
+    # A second call, after the first one's end, with the DSP restarting
+    # halfway (a hello reply out of the blue): a new speaker stream; the
+    # setup sent again, the M17 mode entered again, the stream still on A
     time.sleep(3)
-    dsp = console.cmd("dsp", 2.0)
-    note("main dsp before the second call: " + dsp)
-    spk0 = re.search(r"audio spk starts=(\d+)", dsp)
-    spk0 = int(spk0.group(1)) if spk0 else -1
+    enters0 = setup_counters(console.cmd("dsp", 2.0))["enters"]
     for line in call:
         console.cmd(line, 0.4)
-    go = console.cmd("J go", 6.0)
-    dsp = console.cmd("dsp", 2.0)
-    note("main dsp in the second call: " + dsp)
-    spk1 = re.search(r"audio spk starts=(\d+)", dsp)
-    spk1 = int(spk1.group(1)) if spk1 else -1
-    af = af_state(dsp)
-    check("second M17 call: the frames handed over, the decoder running",
-          f"J played {len(call)} errors 0" in go and " codec=1 " in dsp)
-    check("second M17 call: a new speaker stream, the DSP's DAC on A",
-          spk1 == spk0 + 1 and af.get("A", {}).get("dasel") == 1
-          and af["A"].get("afmute") == 0)
+    go = console.cmd("J go hello", 6.0)
+    note("main J go hello: " + go)
+    mid2, hello = snapshot(go, "mid"), snapshot(go, "hello")
+    # The frames sent while the DSP was out of its M17 mode are refused
+    check("second call: the frames handed over",
+          f"J played {len(call)} errors" in go)
+    check("second call: a new speaker stream, the DSP's DAC on A",
+          mid2.get("codec") == 1 and mid2.get("spk") == mid.get("spk", -9) + 1
+          and mid2.get("dasel") == 1 and mid2.get("afmute") == 0)
+    check("DSP restart mid-call: the setup reapplied, the player's flags sent",
+          hello.get("reapplied") == mid2.get("reapplied", -9) + 1
+          and hello.get("flags", 0) > mid2.get("flags", 0))
+    check("DSP restart mid-call: the stream goes on on A's DAC",
+          hello.get("codec") == 1 and hello.get("dasel") == 1)
+    after = setup_counters(console.cmd("dsp", 2.0))
+    check("DSP restart: the M17 mode entered again",
+          after["enters"] == enters0 + 1
+          and " on=1 " in console.cmd("dsp m17", 2.0))
+
     check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
     check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
     dsp = console.cmd("dsp", 2.0)
