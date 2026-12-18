@@ -18,6 +18,7 @@
 #include "id5100_ports.h"
 #include "mic_keys.h"
 #include "store.h"
+#include "voice_main.h"
 #include "core/peer.h"
 #include "core/state.h"
 #include "core/utils.h"
@@ -200,6 +201,9 @@ static void poll(long long now)
     runMonitorSquelch();
 
     const bool transmitting = Radio::instance().transmitting();
+#ifdef CONFIG_ID5100_VOICE
+    voiceMain_poll(transmitting);
+#endif
     if (micKeys_held(MIC_F2))
         micF2At = now;
     peer_setKeys(0, micKeys(transmitting));
@@ -277,6 +281,12 @@ static void onFrame(uint8_t port, const uint8_t *payload, size_t len)
                 dspHost_toneEvent(payload[0] | (payload[1] << 8),
                                   payload[2] | (payload[3] << 8));
             break;
+
+#ifdef CONFIG_ID5100_VOICE
+        case ID5100_PORT_VOICE:
+            voiceMain_onFrame(payload, len);
+            break;
+#endif
 
         default:
             break;
