@@ -10,7 +10,7 @@
 #define CONSOLE_SUBFW_H
 
 /**
- * subfw check | subfw CCCCCCCC | subfw relay.
+ * subfw check | subfw probe | subfw CCCCCCCC | subfw relay.
  *
  * @param args: what follows "subfw ".
  */

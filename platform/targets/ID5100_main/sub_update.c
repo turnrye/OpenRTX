@@ -120,16 +120,10 @@ static int exchange(const struct subUpdIo *io, uint8_t out, uint8_t want)
     return (b == want) ? 0 : -EIO;
 }
 
-int subUpd_upload(struct subUpd *u, const struct subUpdIo *io,
-                  const uint8_t *prog, size_t len)
+/** The handshake up to the length's echo; the loader then waits for len
+ *  bytes of program and erases nothing before the last one. */
+static int handshake(struct subUpd *u, const struct subUpdIo *io, size_t len)
 {
-    if (u->state != SUBUPD_IDLE)
-        return -EPERM;
-    /* Only our flasher: never Icom's, never anything with 08 frames */
-    if ((len != SUB_FLASHER_LEN) || (len > SUBF_MAX_SIZE)
-        || (subUpd_crc32(0, prog, len) != SUB_FLASHER_CRC32))
-        return -EINVAL;
-
     uint8_t b;
     /* The loader matches a sliding window of 9 bytes (0x127C) */
     u->step = SUBUPD_STEP_SYNC;
@@ -161,6 +155,34 @@ int subUpd_upload(struct subUpd *u, const struct subUpdIo *io,
     if ((io->put(io->ctx, hi) != 0) || (exchange(io, lo, hi) != 0)
         || (getWait(io, &b, SUBUPD_REPLY_MS) != 0) || (b != lo))
         return fail(u, -EIO);
+    return 0;
+}
+
+int subUpd_probe(struct subUpd *u, const struct subUpdIo *io)
+{
+    if (u->state != SUBUPD_IDLE)
+        return -EPERM;
+    const int ret = handshake(u, io, SUB_FLASHER_LEN);
+    if (ret != 0)
+        return ret;
+    u->step = SUBUPD_STEP_NONE;
+    u->state = SUBUPD_FAILED; /* nothing more on this session: reset the SUB */
+    return 0;
+}
+
+int subUpd_upload(struct subUpd *u, const struct subUpdIo *io,
+                  const uint8_t *prog, size_t len)
+{
+    if (u->state != SUBUPD_IDLE)
+        return -EPERM;
+    /* Only our flasher: never Icom's, never anything with 08 frames */
+    if ((len != SUB_FLASHER_LEN) || (len > SUBF_MAX_SIZE)
+        || (subUpd_crc32(0, prog, len) != SUB_FLASHER_CRC32))
+        return -EINVAL;
+
+    const int ret = handshake(u, io, len);
+    if (ret != 0)
+        return ret;
 
     /* The program itself, no replies; the loader then erases */
     u->step = SUBUPD_STEP_UPLOAD;

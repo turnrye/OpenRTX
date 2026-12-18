@@ -111,6 +111,8 @@ the boot-mode pads remain (study §6.5 path 5).
 
 ```
 subfw check                     SUBFW CHECK APP <ver>/<ver> | SUBFW CHECK NOREPLY | SUBFW ERR TX|BUSY
+subfw probe                     SUBFW PROBE OK APP|LOADER <ver>/<ver>|NOREPLY
+                                | SUBFW PROBE ERR <step> <ver>/<ver>|NOREPLY | SUBFW ERR TX|BUSY
 subfw CCCCCCCC                  SUBFW READY 04000 <proto>
                                 | SUBFW ERR TX|BUSY|LOADER <step>|<step>|ERASE TIMEOUT
 W AAAAA <hex 1-64 bytes> CCCC   OK AAAAA | ERR AAAAA FORMAT|CRC|ADDR | ERR AAAAA SUB, SUBFW ERR SUB <status>
@@ -120,6 +122,12 @@ ABORT                           SUBFW ABORTED
 (60 s without a line)           SUBFW ERR TIMEOUT
 subfw relay                     what the last 34 84 01 relay did
 ```
+
+`subfw probe` sends FB 02 FE and runs the loader's handshake up to the
+length's echo, sends no program and resets the SUB: the loader erases only
+after the program's last byte, so nothing is erased and the application
+comes back (its version is the second word). It checks the link, the byte
+handshake both ways and the loader's steps before a real session.
 
 CCCCCCCC is the CRC-32 (zlib) of the whole area 0x4000-0x17FFF as it will
 be, 0xFF where no line writes; lines go up from 0x4000 and may skip bytes

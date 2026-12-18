@@ -650,6 +650,22 @@ TEST_CASE("A garbled reply is settled without programming twice",
     }
 }
 
+TEST_CASE("The probe runs the handshake and erases nothing", "[sub_update]")
+{
+    Session s;
+    const std::vector<uint8_t> before = s.sub.flash;
+    s.sub.enterLoader();
+    subUpd_open(&s.u, 0);
+    REQUIRE(subUpd_probe(&s.u, &s.io) == 0);
+    CHECK(s.sub.state == 6);    // waiting for the program
+    CHECK(s.sub.ram.empty());
+    CHECK(s.sub.flash == before);
+    CHECK(s.sub.out.empty());
+    s.sub.reset();
+    CHECK(s.sub.mode == Mode::App);
+    s.noHarm();
+}
+
 TEST_CASE("The handshake says where the loader stopped", "[sub_update]")
 {
     SECTION("an erase failure")

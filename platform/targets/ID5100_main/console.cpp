@@ -65,6 +65,8 @@
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
  *     subfw check          the SUB application's version (its hello)
+ *     subfw probe          FB 02 FE and Icom's loader's handshake up to the
+ *                           length, then a reset: erases nothing
  *     subfw CCCCCCCC       a new SUB application (0x4000-0x17FFF) through
  *                           Icom's loader and OpenRTX's RAM flasher: hex
  *                           lines, then END (sub_update.md)

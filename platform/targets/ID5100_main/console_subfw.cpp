@@ -174,6 +174,46 @@ void check()
     subLink_give(false);
 }
 
+/**
+ * subfw probe: FB 02 FE, the loader's handshake up to the length's echo,
+ * no program; then a reset brings the application back. Erases nothing.
+ */
+void probe()
+{
+    if (subFw != SubFw::Idle) {
+        puts5("SUBFW ERR BUSY\r\n");
+        return;
+    }
+    if (!subLink_take()) {
+        puts5("SUBFW ERR TX\r\n");
+        return;
+    }
+
+    const bool app = toLoader();
+    subUpd_open(&subFwUpd, 0);
+    const int ret = subUpd_probe(&subFwUpd, &subLinkIo);
+    const uint8_t step = subFwUpd.step;
+    subUpd_abort(&subFwUpd);
+    subLink_reset(SCRES_MS);
+    delayMs(SUB_BOOT_MS);
+    subLink_give(true);
+
+    char ver[24];
+    bool up = false;
+    if (subLink_take()) {
+        up = hello(ver, sizeof(ver));
+        subLink_give(false);
+    }
+    char out[80];
+    if (ret != 0)
+        std::snprintf(out, sizeof(out), "SUBFW PROBE ERR %s %s\r\n",
+                      stepName[step], up ? ver : "NOREPLY");
+    else
+        std::snprintf(out, sizeof(out), "SUBFW PROBE OK %s %s\r\n",
+                      app ? "APP" : "LOADER", up ? ver : "NOREPLY");
+    puts5(out);
+}
+
 void begin(char *args)
 {
     uint32_t crc;
@@ -346,6 +386,8 @@ void subFw_cmd(char *args)
         check();
     else if (std::strcmp(args, "relay") == 0)
         subRelay_report(puts5);
+    else if (std::strcmp(args, "probe") == 0)
+        probe();
     else
         begin(args);
 }

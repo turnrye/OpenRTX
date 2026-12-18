@@ -155,6 +155,19 @@ int subUpd_upload(struct subUpd *u, const struct subUpdIo *io,
                   const uint8_t *prog, size_t len);
 
 /**
+ * Icom's loader is waiting: run its handshake up to the length's echo and
+ * stop there, sending no program. Nothing is erased (the loader erases
+ * after the last byte of the program); the loader is left waiting for it,
+ * so the caller resets the SUB (SCRES), which boots the application again.
+ * The bench's check of the link and the loader before a real session.
+ *
+ * @param u: the session, open.
+ * @param io: the link.
+ * @return zero; -EPERM in another state, -EIO with u->step set.
+ */
+int subUpd_probe(struct subUpd *u, const struct subUpdIo *io);
+
+/**
  * The scrambled form of a RAM program as the loader takes it (exposed for
  * the tests and the PC side): b ^ (prev + counter), prev starting at
  * key ^ code and then the previous plain byte, counter at 0x54.

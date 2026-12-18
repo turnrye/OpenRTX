@@ -18,9 +18,10 @@ over bytes not erased, a command 08, a byte sent while the SUB asks to send
 the boot block area is a pattern, the image a dummy one.
 
 Checked, in OUT/report.txt:
-  - subfw check reads the application's hello;
+  - subfw check reads the application's hello; subfw probe runs the
+    loader's handshake up to the length and erases nothing;
   - a full subfw write of a dummy image (W lines from here; and through the
-    flasher CLI's id5100 flash-sub --write when FLASHER_CLI is set): the
+    flasher CLI's id5100 flash-sub --check, then --write, when FLASHER_CLI is set): the
     flash holds the image, pages in order, the signature page last, the
     boot block untouched, nothing dropped, no 08, nothing below 0x4000;
   - a session ABORTed mid-way leaves no signature: the SUB comes up in the
@@ -480,6 +481,13 @@ def main():
         a = con.answer(["SUBFW CHECK", "SUBFW ERR"], 10)
         check("subfw check reads the application's hello", a == "SUBFW CHECK APP 301E00/100E00", a)
 
+        # 0: the probe: the loader's handshake up to the length, then a reset; nothing erased
+        erases = sub.erases
+        con.send("subfw probe")
+        a = con.answer(["SUBFW PROBE", "SUBFW ERR"], 15)
+        check("subfw probe: the loader's handshake, no erase, the application back",
+              a == "SUBFW PROBE OK APP 301E00/100E00" and sub.erases == erases and sub.signed(), a)
+
         # 1: a whole write, line by line
         before = len(sub.pages)
         ready, done = write_session(con, img)
@@ -516,6 +524,14 @@ def main():
             before = len(sub.pages)
             con.close()  # QEMU's tcp serial takes one client at a time
             time.sleep(0.5)
+            erases = sub.erases
+            r = subprocess.run([NODE, FLASHER_CLI, "id5100", "flash-sub", path, "--check", "--yes",
+                                "--experimental", "--port", f"tcp://127.0.0.1:{CONSOLE_PORT}"],
+                               capture_output=True, text=True, timeout=300)
+            open(os.path.join(OUT, "cli_check.txt"), "w").write(r.stdout + r.stderr)
+            check("flash-sub --check: the version and the loader's probe, nothing erased",
+                  r.returncode == 0 and "nothing was erased" in r.stdout and sub.erases == erases,
+                  r.stdout[-300:])
             r = subprocess.run([NODE, FLASHER_CLI, "id5100", "flash-sub", path, "--write", "--yes", "--experimental",
                                 "--port", f"tcp://127.0.0.1:{CONSOLE_PORT}"],
                                capture_output=True, text=True, timeout=600)
