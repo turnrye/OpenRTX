@@ -80,6 +80,56 @@ static constexpr uint32_t POWER_MAX_MW =
  */
 uint32_t nextPower(uint32_t mw);
 
+/** Operating modes the macro menu cycles through: the radio's own. */
+static constexpr uint8_t MODES[] = {
+    OPMODE_FM,
+#ifdef CONFIG_M17
+    OPMODE_M17,
+#endif
+#ifdef CONFIG_DMR
+    OPMODE_DMR,
+#endif
+#ifdef CONFIG_P25
+    OPMODE_P25,
+#endif
+#ifdef CONFIG_DSTAR
+    OPMODE_DSTAR,
+#endif
+};
+
+/**
+ * Tell whether the UI offers an operating mode: one it knows, which the
+ * radio runs (rtx_modes(); on a UI of a radio made of several processors,
+ * the modes the radio said it runs).
+ *
+ * @param mode: operating mode.
+ * @return true if the radio runs it.
+ */
+bool modeAvailable(uint8_t mode);
+
+/**
+ * Get the operating mode after another in the macro menu's cycle, skipping
+ * those the radio does not run.
+ *
+ * @param mode: operating mode.
+ * @return the next mode; FM after the last, and after a mode outside the
+ * cycle.
+ */
+uint8_t nextMode(uint8_t mode);
+
+/** Largest DMR ID or talkgroup: they are 24 bits. */
+static constexpr uint32_t ID_MAX = 0xFFFFFF;
+
+/**
+ * Read an ID typed in a text field, skipping its blank cells.
+ *
+ * @param text: digits, NUL terminated.
+ * @param base: 10 or 16.
+ * @param max: largest value accepted.
+ * @return the ID, or `max` if it is larger.
+ */
+uint32_t parseId(const char *text, uint8_t base, uint32_t max);
+
 /**
  * Get the label of an FM bandwidth.
  *
@@ -91,7 +141,8 @@ UiText bandwidthLabel(uint8_t bandwidth);
 /**
  * Get the label of an operating mode.
  *
- * @param mode: OPMODE_FM, OPMODE_DMR or OPMODE_M17.
+ * @param mode: OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_P25 or
+ * OPMODE_DSTAR.
  * @return the label.
  */
 UiText modeLabel(uint8_t mode);
