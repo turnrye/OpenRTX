@@ -55,7 +55,16 @@ class Console:
         """Lines as they arrive, until timeout (s) with nothing new."""
         end = time.time() + timeout
         while time.time() < end:
-            d = self.s.read(4096)
+            # One byte (or the timeout), then whatever else is waiting: a
+            # read(4096) waited out the port's 0.1 s timeout on every reply,
+            # and each command then took 0.1 s more than its bytes (bench
+            # 2026-12-18: 0.11 s per fsk trim, which pushed a calibration
+            # key-up past its 2 s ceiling)
+            d = self.s.read(1)
+            if d:
+                waiting = getattr(self.s, "in_waiting", 0)
+                if waiting:
+                    d += self.s.read(waiting)
             if d:
                 self.buf += d
                 end = time.time() + timeout
