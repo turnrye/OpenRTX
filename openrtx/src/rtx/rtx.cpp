@@ -154,15 +154,18 @@ void rtx_task()
     if (pthread_mutex_trylock(cfgMutex) == 0) {
         if (newCnf != NULL) {
             // Copy new configuration and override opStatus flags, the
-            // directed call heard (the UI tells a new call by its sequence)
-            // and the receive path, which the opMode sets
+            // directed call heard (the UI tells a new call by its sequence),
+            // the receive path, which the opMode sets, and the counters of
+            // the M17 call under way, the rtx's own
             uint8_t tmp = rtxStatus.opStatus;
             const struct callRx heard = rtxStatus.callRx;
             struct rxPath path = rtxStatus.rxPath;
+            m17RxStats_t m17Rx = rtxStatus.M17_rx;
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
             rtxStatus.callRx = heard;
             rtxStatus.rxPath = path;
+            rtxStatus.M17_rx = m17Rx;
 
             reconfigure = true;
             newCnf = NULL;

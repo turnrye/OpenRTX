@@ -347,6 +347,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
         decoder.reset();
         locked = lock;
+        memset(&status->M17_rx, 0, sizeof(status->M17_rx));
     }
 
     if (locked) {
@@ -364,6 +365,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             auto lsf = decoder.getLsf();
 #endif
             status->lsfOk = lsf.valid();
+            status->M17_rx.frames++;
+            if ((type == FrameType::LINK_SETUP) && status->lsfOk)
+                status->M17_rx.lsfs++;
 
             if (status->lsfOk) {
                 dataValid = true;
@@ -435,6 +439,19 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // A reflector hands over whole frames, none of them rejected
                 payloadOk = payloadOk || reflectorOn;
 #endif
+                if (type == FrameType::STREAM) {
+                    status->M17_rx.streams++;
+                    if (decoder.lichValid())
+                        status->M17_rx.lichOk++;
+                    if (payloadOk) {
+                        status->M17_rx.streamsOk++;
+                        StreamFrame sf = decoder.getStreamFrame();
+                        status->M17_rx.fn = sf.getFrameNumber() & 0x7FFF;
+                    }
+                    if (!canMatch || !callMatch)
+                        status->M17_rx.audio = M17_RX_AUDIO_GATED;
+                }
+
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
                 if ((pthSts == PATH_CLOSED) && (canMatch == true)
                     && (callMatch == true) && (type == FrameType::STREAM)
@@ -442,6 +459,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK,
                                                     PRIO_RX);
                     pthSts = audioPath_getStatus(rxAudioPath);
+                    if (pthSts != PATH_OPEN)
+                        status->M17_rx.audio = M17_RX_AUDIO_NO_PATH;
                 }
 
                 // Extract audio data and sent it to codec
@@ -449,6 +468,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     // (re)start codec2 module if not already up
                     if (codec_running() == false)
                         codec_startDecode(rxAudioPath, CONFIG_M17_DECODE_GAIN);
+                    status->M17_rx.audio = codec_running() ?
+                                               M17_RX_AUDIO_DECODING :
+                                               M17_RX_AUDIO_NO_DECODER;
 
                     StreamFrame sf = decoder.getStreamFrame();
                     const uint8_t *voice = sf.data();
@@ -456,8 +478,10 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     if (reflectorOn)
                         voice = jitter.getPayload();
 #endif
-                    codec_pushFrame(voice, false);
-                    codec_pushFrame(voice + 8, false);
+                    if (codec_pushFrame(voice, false) == 0)
+                        status->M17_rx.voice++;
+                    if (codec_pushFrame(voice + 8, false) == 0)
+                        status->M17_rx.voice++;
                 }
                 // Handle incoming packet frame; CAN and callsign filters apply
                 else if ((type == FrameType::PACKET) && canMatch && callMatch) {
