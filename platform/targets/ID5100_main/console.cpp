@@ -154,11 +154,11 @@ extern "C" {
 #ifdef CONFIG_M17
 #include "m17_bits.h"
 #endif
-#ifdef CONFIG_ID5100_VOICE
 #include <pthread.h>
+#include "core/threads.h"
+#ifdef CONFIG_ID5100_VOICE
 #include "codec2.h"
 #include "core/audio_path.h"
-#include "core/threads.h"
 #include "voice_main.h"
 #endif
 }
