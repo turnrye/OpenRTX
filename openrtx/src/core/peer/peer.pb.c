@@ -24,7 +24,7 @@ PB_BIND(Tuning, Tuning, AUTO)
 PB_BIND(Channel, Channel, 2)
 
 
-PB_BIND(Settings, Settings, AUTO)
+PB_BIND(Settings, Settings, 2)
 
 
 PB_BIND(Versions, Versions, AUTO)
@@ -34,6 +34,9 @@ PB_BIND(StateMsg, StateMsg, 2)
 
 
 PB_BIND(Time, Time, AUTO)
+
+
+PB_BIND(Call, Call, AUTO)
 
 
 PB_BIND(Values, Values, 2)

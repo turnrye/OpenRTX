@@ -105,6 +105,28 @@ public:
     void setTime(const datetime_t &t);
 
     /**
+     * Radio: publish the call a receiver hears, sent if it changed.
+     *
+     * @param c: the call.
+     */
+    void setCall(const struct callInfo &c);
+
+    /**
+     * UI: get the call the radio hears.
+     *
+     * @param c: filled with it, cleared if none arrived.
+     * @return true if the radio heard one since the link came up.
+     */
+    bool call(struct callInfo &c);
+
+    /**
+     * UI: get the operating modes the radio runs.
+     *
+     * @return bit n for mode n, 0 if the radio did not say.
+     */
+    uint32_t radioModes();
+
+    /**
      * Publish the keys held on a device, sent to the front UI.
      *
      * @param source: device, below KEY_SOURCES.
@@ -185,6 +207,7 @@ protected:
         uint8_t control;              ///< Control messages to send
         uint8_t keysDirty;            ///< Key sources to send, bit each
         bool timeDirty;               ///< Time to send
+        bool callDirty;               ///< Radio: the call to send
         bool up;                      ///< Hello answered
         bool shutdownSeen;            ///< UI answered a power off
     };
@@ -301,12 +324,16 @@ protected:
     const struct peerTarget *const target;          ///< The target's hooks
     datetime_t rxTime;                              ///< Time received
     datetime_t txTime;                              ///< Time published
+    struct callInfo txCall;                         ///< Radio: call published
+    struct callInfo rxCall;                         ///< UI: call received
+    uint32_t modes;                                 ///< UI: the radio's modes
     long long powerOffAt;                           ///< Radio: power off sent
     size_t nLinks;                                  ///< Links in use
     uint32_t epoch;                                 ///< The radio's boot
     const Role role;                                ///< This processor's role
     bool txTimeSet;                                 ///< setTime() was called
     bool rxTimeValid;                               ///< A time arrived
+    bool rxCallValid;                               ///< UI: a call arrived
     bool powerOffRx;                                ///< UI: the radio said so
 
 private:

@@ -10,6 +10,17 @@ Channel.m17_dest      max_size:11
 Channel.m17_meta_text max_size:54
 Settings.callsign     max_size:13
 Settings.refl_host    max_size:41
+Settings.dstar_suffix  max_size:5
+Settings.dstar_ur      max_size:9
+Settings.dstar_rpt1    max_size:9
+Settings.dstar_rpt2    max_size:9
+Settings.dstar_message max_size:21
+Call.src              max_size:11
+Call.suffix           max_size:5
+Call.dst              max_size:11
+Call.rpt1             max_size:11
+Call.rpt2             max_size:11
+Call.text             max_size:56
 Values.m17_dst        max_size:11
 Values.m17_src        max_size:11
 Values.m17_link       max_size:11
