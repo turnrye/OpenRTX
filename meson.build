@@ -807,7 +807,8 @@ if get_option('id5100_m17')
                       'openrtx/src/protocols/M17/FrameDecoder.cpp',
                       'openrtx/src/protocols/M17/LinkSetupFrame.cpp',
                       'openrtx/src/protocols/M17/PacketDeframer.cpp',
-                      'openrtx/src/protocols/M17/PacketFramer.cpp'] + m17_remote_src
+                      'openrtx/src/protocols/M17/PacketFramer.cpp',
+                      'platform/targets/ID5100_main/m17_bits.cpp'] + m17_remote_src
   if not id5100_voice
     # OpMode_M17 links the codec; it never runs without voice
     id5100_main_src += ['openrtx/src/core/audio_codec.c',
