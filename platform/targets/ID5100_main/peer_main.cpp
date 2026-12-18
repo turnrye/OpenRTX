@@ -224,6 +224,10 @@ static void poll(long long now)
         peer_setValue(PEER_PTT, platform_getPttStatus());
         peer_setValue(PEER_VOLUME, state.volume);
 
+        struct callInfo call;
+        callInfo_fromStatus(st, state.selected, &call);
+        peer_setCall(&call);
+
         Radio &radio = Radio::instance();
         Receiver &mon =
             radio.receiver((radio.activeBand() == Band::A) ? Band::B : Band::A);
