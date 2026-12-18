@@ -261,10 +261,12 @@ static volatile uint8_t phyWanted; /* MODE_* started, 0 none: restored */
 static uint8_t phyBand;            /* the band the DSP was set to */
 static volatile bool phyRefused;   /* the DSP NAKed the mode */
 static uint8_t phyTxSeq;
-static uint8_t phyTxMode, phyTxLevels;
 static long long phyTxEndAt; /* when the symbols sent are all on air, ms */
 static volatile uint16_t phyTxFrames, phyTxNaks;
+#ifdef CONFIG_SYMBOL_MODEM
+static uint8_t phyTxMode, phyTxLevels;
 static uint16_t phyTxNakMark;
+#endif
 
 /* dspHost_capture(): OP_CAPTURE samples go to capBuf while capWant > capGot */
 static int16_t *volatile capBuf;
