@@ -274,11 +274,70 @@ public:
     }
 
     /**
+     * Key a data carrier, for the direct-carrier FSK modes: as transmit(),
+     * but always at the Low power level, with the mic off the modulator, no
+     * CTCSS, and the FM-wide deviation (or the given SC-1445 reg 6) whatever
+     * the receiver's width, so the D/A's deviation per count stays fixed.
+     * Unkey with transmit(0).
+     *
+     * @param hz: TX frequency in Hz.
+     * @param deviation: SC-1445 reg 6 while keyed, -1 for the calibration's.
+     * @return true if transmitting.
+     */
+    bool transmitData(uint32_t hz, int deviation);
+
+    /**
      * @return true while transmitting.
      */
     bool transmitting() const
     {
         return txFreq != 0;
+    }
+
+    /**
+     * @return the power level keyed: 0 High, 1 Mid, 2 Low; -1 in receive.
+     */
+    int txLevel() const
+    {
+        return apcOn ? static_cast<int>(apcLevel) : -1;
+    }
+
+    /**
+     * @return true while a transmitData() carrier is keyed.
+     */
+    bool dataKeyed() const
+    {
+        return (txFreq != 0) && dataTx;
+    }
+
+    /**
+     * Override a band's reference trim (SUB reg 0x1C band A, 0x1D band B,
+     * the TCXO's DC-coupled VCON lever). A write to those registers only
+     * updates the SUB's port outputs, with no PLL retune
+     * (rx610-radio-control.md 3: "A write to 0x18..0x1D only updates port
+     * outputs"), so it can move a keyed carrier.
+     *
+     * @param band: the band.
+     * @param value: 0-255, or -1 for the calibration's value again.
+     */
+    void setRefTrim(Band band, int value);
+
+    /**
+     * @param band: the band.
+     * @return the reference trim the calibration gives that band.
+     */
+    uint8_t calRefTrim(Band band) const
+    {
+        return cal.refTrim(band);
+    }
+
+    /**
+     * @param band: the band.
+     * @return the reference trim the SUB holds for that band.
+     */
+    uint8_t refTrim(Band band) const
+    {
+        return sub.reg((band == Band::A) ? 0x1C : 0x1D);
     }
 
     /**
@@ -445,6 +504,17 @@ private:
      * @return the level.
      */
     static unsigned powerLevel(uint32_t mw);
+
+    /**
+     * Key up or down, for transmit() and transmitData().
+     *
+     * @param hz: TX frequency, 0 to unkey.
+     * @param dv: on the DV path (see transmit()).
+     * @param data: a data carrier (see transmitData()).
+     * @param deviation: reg 6 for a data carrier, -1 for the calibration's.
+     * @return true if transmitting as requested.
+     */
+    bool key(uint32_t hz, bool dv, bool data, int deviation);
     void poll();
     static void *threadFunc(void *arg);
 
@@ -475,8 +545,10 @@ private:
     uint8_t expWord[3] = { 0, 0, 0 };
     int sqlReg[2] = { -1, -1 };
     int bpfReg[2] = { -1, -1 };
-    int vcoForce[2] = { -1, -1 }; ///< forceVco(), -1 = the stock table
-    int bpfForce[2] = { -1, -1 }; ///< forceBpf(), -1 = the calibration
+    int trimForce[2] = { -1, -1 }; ///< setRefTrim(), -1 = the calibration
+    bool dataTx = false;           ///< The carrier keyed is transmitData()'s
+    int vcoForce[2] = { -1, -1 };  ///< forceVco(), -1 = the stock table
+    int bpfForce[2] = { -1, -1 };  ///< forceBpf(), -1 = the calibration
     int volReg = -1;
     unsigned subSent = 0;
     unsigned subFailed = 0;
