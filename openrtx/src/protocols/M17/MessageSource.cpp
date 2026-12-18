@@ -87,6 +87,7 @@ static int formatTx(const struct message *msg, struct pktDesc *pkt)
 }
 
 #pragma GCC diagnostic ignored "-Wpedantic"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 const struct messageSrc m17_sms_src = {
     .processRx = processRx,
     .formatTx = formatTx,
