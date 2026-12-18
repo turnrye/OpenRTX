@@ -18,8 +18,8 @@ line such as
 
     # variants: default smallscreen
 
-rt950pro runs only the tests that name it, so its screen size is tested
-where it differs without doubling every golden.
+rt950pro and id5100 run only the tests that name them, so their screen
+sizes are tested where they differ without doubling every golden.
 
 A line such as "# codeplug: channels.rtxc" runs the test with that file
 from tests/e2e as the emulator's codeplug.
@@ -34,6 +34,9 @@ The variants and the meson targets they are built from are:
                                              and no LEFT/RIGHT, as on most radios
     module17     openrtx_linux_mod17         128x64 mono, arrows, no GPS, RTC or
                                              0-9 keys
+    id5100       openrtx_linux_id5100        320x128 mono, two tuners side by side,
+                                             GPS, RTC, 0-9 keys and no LEFT/RIGHT,
+                                             as the ID-5100 head draws
     rt950pro     openrtx_linux_rt950pro      240x320 colour drawn in 8-row
                                              bands, three tuners, GPS, RTC,
                                              arrows and 0-9 keys
@@ -58,7 +61,8 @@ screen does not change with every commit:
 
     meson setup build_linux -Dtest_version=e2e-test
     meson compile -C build_linux openrtx_linux openrtx_linux_mod17 \\
-        openrtx_linux_smallscreen openrtx_linux_mduv3x0 openrtx_linux_rt950pro
+        openrtx_linux_smallscreen openrtx_linux_mduv3x0 openrtx_linux_rt950pro \\
+        openrtx_linux_id5100
 
 Then run every test, or only some of them:
 
@@ -103,6 +107,7 @@ GOLDEN_DIR = E2E_DIR / "golden"
 # Variant name and emulator binary built for it by meson
 VARIANTS = {
     "default": "openrtx_linux",
+    "id5100": "openrtx_linux_id5100",
     "mduv3x0": "openrtx_linux_mduv3x0",
     "module17": "openrtx_linux_mod17",
     "rt950pro": "openrtx_linux_rt950pro",
@@ -110,7 +115,7 @@ VARIANTS = {
 }
 
 # Variants that run only the tests naming them
-OPT_IN_VARIANTS = {"rt950pro"}
+OPT_IN_VARIANTS = {"id5100", "rt950pro"}
 
 # Version string the emulators must be built with (-Dtest_version=...)
 TEST_VERSION = "e2e-test"
