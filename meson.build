@@ -2113,7 +2113,8 @@ m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
 
-# The SUB running OpenRTX: its node, line and RF code on a computer
+# The SUB running OpenRTX: its node, line and RF code against the stock
+# arithmetic and the main's end, and the pruned schema against peer.proto
 id5100_sub_peer_src = ['openrtx/src/core/peer/rf_node.c',
                        'openrtx/src/core/peer/sub_peer.pb.c',
                        'openrtx/src/core/rtxlink/frame_codec.c',
@@ -2124,6 +2125,20 @@ id5100_sub_peer_src = ['openrtx/src/core/peer/rf_node.c',
 id5100_sub_peer_inc = ['openrtx/include', 'openrtx/src/core/peer',
                        'platform/drivers/baseband', 'platform/targets/ID5100_sub',
                        nanopb_proj.get_variable('nanopb_inc')]
+id5100_sub_peer_test = executable('id5100_sub_peer_test',
+                                  sources : id5100_sub_peer_src +
+                                            ['tests/unit/id5100_sub_peer.cpp',
+                                             'openrtx/src/core/peer/peer.pb.c',
+                                             'openrtx/src/core/rtxlink/FrameCodec.cpp',
+                                             'openrtx/src/core/rtxlink/Link.cpp',
+                                             'platform/drivers/baseband/Id5100Sub.cpp',
+                                             'platform/drivers/baseband/Id5100SubLine.cpp',
+                                             'platform/drivers/baseband/Id5100SubPeer.cpp'],
+                                  include_directories : id5100_sub_peer_inc,
+                                  c_args : peer_args,
+                                  cpp_args : linux_cpp_args + peer_args,
+                                  dependencies : [catch2_dep, threads_dep])
+
 # The SUB firmware on a computer, for the QEMU main's sub-peer= socket
 if not meson.is_cross_build()
 id5100_sub_sim = executable('openrtx_id5100_sub_sim',
@@ -3071,5 +3086,6 @@ test('M17 Reflector Client Test', m17_reflector_client_test)
 test('M17 Reflector Link Test', m17_reflector_link_test)
 test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
+test('ID-5100 SUB Peer Test', id5100_sub_peer_test)
 test('ID-5100 Store Test', id5100_store_test)
 test('M17 Remote Modem Test', m17_remote_modem_test)
