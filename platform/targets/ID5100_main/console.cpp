@@ -1336,6 +1336,13 @@ static void dspVocSelftest(const char *args)
                   vle32(&rep[VSLT_IMBE_ENC_CYCLES]),
                   vle32(&rep[VSLT_IMBE_DEC_CYCLES]));
     puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc selftest imbe ref C hash %08lX %08lX cycles enc %lu "
+                  "(kernels must match)\r\n",
+                  vle32(&rep[VSLT_IMBE_REF_ENC_HASH]),
+                  vle32(&rep[VSLT_IMBE_REF_DEC_HASH]),
+                  vle32(&rep[VSLT_IMBE_REF_ENC_CYCLES]));
+    puts5(out);
 }
 
 /**
