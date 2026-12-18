@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at e4013a2),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at d09e5bd),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -309,12 +309,16 @@
 #define VSLT_IMBE_ENC_HASH 118 /**< le32 FNV-1a of the IMBE frames */
 #define VSLT_IMBE_DEC_HASH 122 /**< le32 FNV-1a of the decoded PCM, le16 */
 #define VSLT_IMBE_TONE 126     /**< le16 permille of 500 Hz, frames 4 on */
-#define VSLT_IMBE_ENC_CYCLES 128 /**< le32 mean cycles per 20 ms frame */
-#define VSLT_IMBE_DEC_CYCLES 132 /**< le32 */
-#define VSLT_IMBE_ENC_MAX 136    /**< le32 */
-#define VSLT_IMBE_DEC_MAX 140    /**< le32 */
-#define VSLT_IMBE_FIRST 144      /**< 11 bytes: the first IMBE frame */
-#define VSLT_LEN 155
+#define VSLT_IMBE_ENC_CYCLES 128     /**< le32 mean cycles per 20 ms frame */
+#define VSLT_IMBE_DEC_CYCLES 132     /**< le32 */
+#define VSLT_IMBE_ENC_MAX 136        /**< le32 */
+#define VSLT_IMBE_DEC_MAX 140        /**< le32 */
+#define VSLT_IMBE_FIRST 144          /**< 11 bytes: the first IMBE frame */
+#define VSLT_IMBE_REF_ENC_HASH 155   /**< le32 the same with the reference C */
+#define VSLT_IMBE_REF_DEC_HASH 159   /**< le32 (imbe_c55_fast = 0), not the */
+#define VSLT_IMBE_REF_ENC_CYCLES 163 /**< le32 intrinsic kernels */
+#define VSLT_IMBE_PROF 167  /**< le32 x 7: mean encode cycles per stage */
+#define VSLT_LEN 195
 #define VSLTF_READY 0x01    /**< the overlay was loaded: the AMBE tests ran */
 #define VSLTF_NULL_OK 0x02  /**< null frames decoded to near silence */
 #define VSLTF_VEC_OK 0x04   /**< vectors decoded to the tone (> 50 %) */
