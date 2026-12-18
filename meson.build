@@ -1036,7 +1036,8 @@ if id5100_digital
                         'CONFIG_DSTAR_VOICE': '', 'CONFIG_DSTAR_VOICE_TX': ''}
     # DMR's AMBE+2 on the DSP (id5100-dsp dmr-vocoder's codec 3); a DSP
     # firmware without it refuses the codec and DMR runs mute
-    id5100_main_def += {'CONFIG_VOCODER_AMBE2': 'dsp_vocoder_ambe2'}
+    id5100_main_def += {'CONFIG_VOCODER_AMBE2': 'dsp_vocoder_ambe2',
+                        'CONFIG_DMR_AUDIO_STATS': ''}
     if not ('imbe-main' in id5100_vocoders)
       id5100_main_def += {'CONFIG_VOCODER_IMBE': 'dsp_vocoder_imbe'}
     endif

@@ -79,7 +79,7 @@ bool dmrAudio_txRunning(void);
  */
 bool dmrAudio_popFrame(uint8_t frame[DMR_CODEC_FRAME_BYTES]);
 
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
 /**
  * Received voice frames since boot, for the debug readouts. Each count
  * wraps.
@@ -90,6 +90,9 @@ struct dmrAudioStats {
     uint32_t dropped;  ///< Of which pushed with the queue full.
     uint32_t decoded;  ///< Frames the vocoder decoded and played.
     uint32_t gaps;     ///< Silent slots between two frames played.
+    uint32_t routes;   ///< Playbacks the vocoder routed by itself.
+    uint32_t routeReadyMs;  ///< The last one's delay from the request, ms.
+    uint32_t queuedAtRoute; ///< Frames waiting when it was ready.
 };
 
 /**

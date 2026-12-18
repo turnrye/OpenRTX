@@ -170,6 +170,7 @@ extern "C" {
 #include "dsp_m17.h"
 #include "dsp_update.h"
 #include "dsp_vocoder.h"
+#include "core/dmr_audio.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include <miosix.h>            /* PauseKernelLock: bench's calibration */
@@ -1497,6 +1498,24 @@ static void dspVocLocal()
                   static_cast<unsigned long>(vd.p25Stops[4]),
                   static_cast<unsigned long>(vd.p25Played),
                   static_cast<unsigned long>(vd.p25Erased));
+    puts5(out);
+#endif
+#ifdef CONFIG_DMR_AUDIO_STATS
+    // DMR's voice frames since boot: off the baseband, refused (playback
+    // not running), dropped (its queue full), played, and the last routed
+    // playback's delay from the call's start and the frames then waiting
+    struct dmrAudioStats ds;
+    dmrAudio_getStats(&ds);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc dmr frames %lu refused %lu dropped %lu played %lu "
+                  "routes %lu ready %lu ms queued %lu\r\n",
+                  static_cast<unsigned long>(ds.received),
+                  static_cast<unsigned long>(ds.refused),
+                  static_cast<unsigned long>(ds.dropped),
+                  static_cast<unsigned long>(ds.decoded),
+                  static_cast<unsigned long>(ds.routes),
+                  static_cast<unsigned long>(ds.routeReadyMs),
+                  static_cast<unsigned long>(ds.queuedAtRoute));
     puts5(out);
 #endif
 }

@@ -67,11 +67,14 @@ static uint8_t readPos;
 static uint8_t writePos;
 static uint8_t numFrames;
 static uint32_t droppedFrames; // Pushed while the queue was full
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
 static struct dmrAudioStats stats;
 #endif
 
 static pthread_t thread;
+#ifdef CONFIG_VOCODER_AMBE2
+static long long startTick; // When playback was asked for: its route's delay
+#endif
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
 #ifdef CONFIG_VOCODER_AMBE2
@@ -107,6 +110,11 @@ static bool playRouted(pathId path)
 
     if ((ops == NULL) || (ops->routeStart(path, false) != 0))
         return false;
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
+    stats.routes += 1;
+    stats.routeReadyMs = (uint32_t)(getTick() - startTick);
+    stats.queuedAtRoute = numFrames;
+#endif
 
     long long playedTo = 0;
     uint32_t played = 0;
@@ -136,7 +144,7 @@ static bool playRouted(pathId path)
             ops->routePlay(frame, 100);
             playedTo += ROUTE_FRAME_MS;
             played += 1;
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
             stats.decoded += 1;
 #endif
         } else {
@@ -230,7 +238,7 @@ static void *playbackFunc(void *arg)
             dmr_codec_decode(buf, frame);
             if (played > 0)
                 gaps += silentRun;
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
             stats.decoded += 1;
             if (played > 0)
                 stats.gaps += silentRun;
@@ -291,6 +299,9 @@ bool dmrAudio_startRx(void)
     writePos = 0;
     numFrames = 0;
     droppedFrames = 0;
+#ifdef CONFIG_VOCODER_AMBE2
+    startTick = getTick();
+#endif
     reqStop = false;
     running = true;
 
@@ -325,12 +336,12 @@ bool dmrAudio_running(void)
 
 void dmrAudio_pushFrame(const uint8_t frame[DMR_CODEC_FRAME_BYTES])
 {
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
     stats.received += 1;
 #endif
 
     if (running == false) {
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
         stats.refused += 1;
 #endif
         return;
@@ -343,14 +354,14 @@ void dmrAudio_pushFrame(const uint8_t frame[DMR_CODEC_FRAME_BYTES])
         numFrames += 1;
     } else {
         droppedFrames += 1;
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
         stats.dropped += 1;
 #endif
     }
     pthread_mutex_unlock(&mutex);
 }
 
-#ifdef CONFIG_CAT_DEBUG
+#if defined(CONFIG_CAT_DEBUG) || defined(CONFIG_DMR_AUDIO_STATS)
 void dmrAudio_getStats(struct dmrAudioStats *out)
 {
     *out = stats;
