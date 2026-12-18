@@ -324,6 +324,7 @@ static uint8_t pcmBand;      /* the stream's speaker: 0 A, 1 B */
 
 /* The vocoder plays on the player by itself (dspHost_vocSpeaker()) */
 static volatile bool vocSpeaker;
+static int vocBandNow(void);
 static volatile uint8_t vocBand; /* on this band's speaker */
 
 /* Voice into the player: the producer (an audio stream's thread) writes
@@ -999,7 +1000,7 @@ static void pcmStep(void)
         curHz = 0;
         tonePhase = 0;
         pcmSeq = 0;
-        if (!vocSpeaker) /* else the vocoder switched the player on */
+        if (vocBandNow() < 0) /* else the vocoder switched it on */
             sendPlay(false);
         armedAt = now;
         pcmState = PCM_ARMED;
@@ -1068,7 +1069,7 @@ static void pcmStep(void)
     }
 
     if ((pcmState == PCM_DRAIN) && (now >= pcmEndAt)) {
-        if (!vocSpeaker) /* the vocoder's speech plays on */
+        if (vocBandNow() < 0) /* the vocoder's speech plays on */
             sendFlags(0x00, 0x00);
         const uint32_t psw = lockEvents();
         if (evTail == evHead)
@@ -1204,20 +1205,32 @@ void dspHost_tonePlay(uint16_t hz, uint16_t ms)
     dspHost_toneEvent(0, (uint16_t)(t + ms));
 }
 
+/** The vocoder's speech playing on the DSP: the console's test flag, or a
+ *  route with VOC_CF_SPEAKER in force (the route's own state, the one the
+ *  bench saw set while the flag read clear). -1 none, else its band. */
+static int vocBandNow(void)
+{
+    const int routed = dspVoc_routedSpeaker();
+    if (routed >= 0)
+        return routed;
+    return vocSpeaker ? (int)vocBand : -1;
+}
+
 bool dspHost_speakerWanted(void)
 {
     /* From the stream's first frame, not its first event */
-    return (pcmState != PCM_IDLE) || vocSpeaker;
+    return (pcmState != PCM_IDLE) || (vocBandNow() >= 0);
 }
 
 bool dspHost_speakerVoice(void)
 {
-    return ((pcmState != PCM_IDLE) && voiceWanted) || vocSpeaker;
+    return ((pcmState != PCM_IDLE) && voiceWanted) || (vocBandNow() >= 0);
 }
 
 uint8_t dspHost_speakerBand(void)
 {
-    return vocSpeaker ? vocBand : pcmBand;
+    const int voc = vocBandNow();
+    return (voc >= 0) ? (uint8_t)voc : pcmBand;
 }
 
 void dspHost_vocSpeaker(bool on, uint8_t band)

@@ -152,6 +152,12 @@ int dspVoc_micFrame(uint8_t *frame, uint8_t *len);
 void dspVoc_diag(struct dspVocDiag *out);
 
 /**
+ * @return the band whose speaker a route plays the decoded speech on (0 A,
+ * 1 B), -1 with no such route: what the speaker switches follow.
+ */
+int dspVoc_routedSpeaker(void);
+
+/**
  * A vocoder reply (OP_VOC_STATUS..0x8F) from the link's receive interrupt.
  *
  * @param op: its opcode.

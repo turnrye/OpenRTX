@@ -335,7 +335,7 @@ int dspVoc_load(uint8_t *vst)
 #define ROUTE_PROTO_MINOR 7u
 
 static uint8_t routeCodec; /* VOC_CODEC_* routed, VOC_CODEC_OFF none */
-static uint8_t routeFlags;
+static volatile uint8_t routeFlags;
 static uint8_t routeBytes;
 static uint8_t routeSeq;
 
@@ -374,6 +374,14 @@ static int routeStart(uint8_t codec, uint8_t bytes, bool encode)
     if (!encode)
         dspHost_vocSpeaker(true, band);
     return 0;
+}
+
+int dspVoc_routedSpeaker(void)
+{
+    const uint8_t f = routeFlags;
+    if ((f & VOC_CF_SPEAKER) == 0)
+        return -1;
+    return (f & VOC_CF_CHAN_B) ? 1 : 0;
 }
 
 static int routePlay(const uint8_t *frame, uint8_t gainPercent)
