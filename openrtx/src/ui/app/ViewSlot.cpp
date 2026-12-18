@@ -101,6 +101,7 @@ static constexpr Builder BUILDERS[] = {
 #else
     { ViewId::Dstar, nullptr },
 #endif
+    { ViewId::Heard, make<HeardView> },
 };
 
 /**
