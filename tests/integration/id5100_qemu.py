@@ -38,7 +38,16 @@ Checked, in OUT/report.txt:
     head (reset, as its 8 V returns) links and reads the setting back; a supply failure
     (PDV low) drops PCON without POWER_OFF and the radio comes back on with the supply;
   - on an EEPROM left by a power-off with the key, the main stays off at DC connect
-    until the key is held.
+    until the key is held;
+  - direct-carrier FSK (fsk console commands): a TX main refuses carriers outside
+    144-148 / 420-450 MHz, off the 5 kHz grid, past REFC's range or past its ceiling;
+    a table plays with REFC (SUB reg 0x1C) following it symbol by symbol, the mic
+    off the modulator while keyed, REFC and the mic back at unkey; a data carrier
+    keys at Low with the High power asked; the ceiling unkeys a calibration
+    carrier; a console byte stops a table. A receive-only main refuses to key and
+    never sends the SUB TX mode. Both stream the discriminator (fsk rx).
+    MAIN_TX=1/0 says which main this is; unset, the main's answer to fsk cal is
+    taken.
 QEMU does not model software standby: the main waits in WAIT for the key's IRQ0.
 Screenshots (PNG) and logs go to OUT.
 
@@ -386,6 +395,23 @@ class Console:
         self.log.write(out)
         self.log.flush()
         return out.strip()
+
+    def send(self, raw):
+        """Bytes as they are, no CR."""
+        self.log.write(f"\n>>> {raw!r}\n")
+        self.s.sendall(raw.encode())
+
+    def until(self, text, timeout):
+        """Read until a whole line with `text` has come, or the timeout."""
+        out, end = "", time.time() + timeout
+        while time.time() < end and not (text in out and "\r\n" in out[out.find(text):]):
+            try:
+                out += self.s.recv(4096).decode(errors="replace")
+            except socket.timeout:
+                pass
+        self.log.write(out)
+        self.log.flush()
+        return out
 
     def dump(self):
         """eedump: the whole EEPROM, CRC-32 checked (framing: main README)."""
@@ -1087,6 +1113,167 @@ def dc_connect_off(eeprom):
         run.close()
 
 
+# ---- direct-carrier FSK ---------------------------------------------------------
+
+FSK_TONES = [3, 1, 4, 0, 6, 5, 2, 0, 7, 3]      # FT8-like, 160 ms each
+FSK_K = 5000                                     # mHz per REFC count, as set below
+
+
+def sub_frames(phase=""):
+    """The SUB's register file after each frame in sub.log: (time, regs)."""
+    out, regs = [], bytearray(0x20)
+    try:
+        lines = [l for l in open(os.path.join(OUT, f"main_sub{phase}.log")) if " FC " in l]
+    except FileNotFoundError:
+        return out
+    for l in lines:
+        raw = bytes.fromhex(l.split(" FC ", 1)[1].split(" FE", 1)[0])
+        data, i = [], 1
+        while i < len(raw):                      # FF x escapes a byte >= 0xFB
+            if raw[i] == 0xFF and i + 1 < len(raw):
+                data.append(0xF0 | raw[i + 1])
+                i += 2
+            else:
+                data.append(raw[i])
+                i += 1
+        regs[raw[0]:raw[0] + len(data)] = bytes(data)
+        out.append((float(l.split()[0]), bytes(regs)))
+    return out
+
+
+def keyed_spans(frames):
+    """(first frame keyed, first frame after) index pairs: reg 0x1E bit 0."""
+    spans, on = [], None
+    for i, (_, r) in enumerate(frames):
+        if r[0x1E] & 1 and on is None:
+            on = i
+        elif not r[0x1E] & 1 and on is not None:
+            spans.append((on, i))
+            on = None
+    return spans
+
+
+def div_round(a, b):
+    q = abs(a) // abs(b)
+    if 2 * (abs(a) - q * abs(b)) >= abs(b):
+        q += 1
+    return q if (a < 0) == (b < 0) else -q
+
+
+def fsk_load(console, tones):
+    console.cmd(f"fsk load test 160000 6250 {len(tones)} 0", wait=0.5)
+    return console.cmd("fsk sym " + "".join(f"{t:02X}01" for t in tones), wait=0.5)
+
+
+def fsk_stream_check(console, label):
+    out = console.cmd("fsk rx a", wait=2.5)
+    console.send("\r")
+    out += console.until("FSK END", 10)
+    rows = re.findall(r"R ([0-9A-F]{4}) ([0-9A-F]{100})\r\n", out)
+    nums = [int(n, 16) for n, _ in rows]
+    check(f"{label}: the discriminator stream sends numbered lines of 25 samples until a byte",
+          len(rows) >= 3 and nums == list(range(nums[0], nums[0] + len(nums)))
+          and "FSK END byte rx" in out)
+
+
+def fsk_checks(console):
+    """The direct-carrier FSK engine on the console, observed in the SUB frames."""
+    console.cmd(f"fsk par a k {FSK_K}", wait=0.5)
+    par = console.cmd("fsk par a", wait=0.5)
+    centre = int(re.search(r" c (\d+)", par).group(1))
+    fsk_load(console, FSK_TONES)
+    probe = console.cmd("fsk cal 146520000", wait=0.5)
+    tx = os.environ.get("MAIN_TX")
+    tx = (tx == "1") if tx is not None else ("fsk cal ok" in probe)
+    note(f"fsk: {'TX' if tx else 'receive-only'} main (MAIN_TX={os.environ.get('MAIN_TX')}), "
+         f"REFC centre {centre}")
+    if "fsk cal ok" in probe:
+        console.cmd("fsk stop", wait=0.5)
+        console.until("FSK END", 10)
+
+    if not tx:
+        go = console.cmd("fsk go 144175000 100 300", wait=1.0)
+        check("fsk: a receive-only main refuses to key (go and cal)",
+              "fsk ERR notx" in go and "fsk ERR notx" in probe)
+        check("fsk: a receive-only main never sends the SUB TX mode",
+              not any(r[0x1E] & 1 for _, r in sub_frames()))
+        fsk_stream_check(console, "fsk, receive-only main")
+        return
+
+    refused = [console.cmd(c, wait=0.5) for c in ("fsk go 137000000 0", "fsk cal 162550000",
+                                                  "fsk go 470000000 0")]
+    # Past 148 MHz by the tones: REFC made coarse enough to get there
+    console.cmd("fsk par a k 50000", wait=0.5)
+    refused.append(console.cmd("fsk go 147995000 5000", wait=0.5))
+    console.cmd(f"fsk par a k {FSK_K}", wait=0.5)
+    check("fsk: refused outside 144-148 / 420-450 MHz (137, 162.55, 470 MHz, tones past 148)",
+          all("fsk ERR band" in r for r in refused))
+    check("fsk: refused off the 5 kHz grid", "fsk ERR inval" in console.cmd("fsk go 144174500 0", wait=0.5))
+    check("fsk: refused past REFC's range", "fsk ERR range" in console.cmd("fsk go 144175000 -2000", wait=0.5))
+    console.cmd("fsk max 1", wait=0.5)
+    check("fsk: refused past the key-up ceiling",
+          "fsk ERR toolong" in console.cmd("fsk go 144175000 100 300", wait=0.5))
+    console.cmd("fsk max 30", wait=0.5)
+
+    # A table, played to its end
+    n0 = len(sub_frames())
+    out = console.cmd("fsk go 144175000 100 300", wait=0.5) + console.until("FSK END", 30)
+    check("fsk: the table plays to its end", "fsk go ok 1600" in out and "FSK END done sym 10/10" in out)
+    time.sleep(1.0)
+    frames = sub_frames()[n0:]
+    spans = keyed_spans(frames)
+    seq, times = [], []
+    if spans:
+        on, off = spans[0]
+        for t, r in frames[on:off]:
+            if not seq or r[0x1C] != seq[-1]:
+                seq.append(r[0x1C])
+                times.append(t)
+    want = []
+    for tone in FSK_TONES:
+        v = centre + div_round(100000 + tone * 6250, FSK_K)
+        if not want or want[-1] != v:
+            want.append(v)
+    note(f"fsk: REFC while keyed {seq}, the table's {want}")
+    check("fsk: REFC (SUB reg 0x1C) follows the table symbol by symbol while keyed",
+          len(spans) == 1 and seq == want)
+    gaps = [b - a for a, b in zip(times[1:], times[2:])]
+    check("fsk: the symbols are paced by the engine (even gaps between REFC changes)",
+          len(gaps) >= 5 and max(gaps) < 1.6 * min(gaps))
+    after = frames[spans[0][1]][1] if spans and spans[0][1] < len(frames) else None
+    last = frames[-1][1] if frames else None
+    check("fsk: the mic is off the modulator while keyed, back at unkey (SUB reg 0x19 bit 1)",
+          bool(spans) and not frames[spans[0][0]][1][0x19] & 0x02
+          and after is not None and after[0x19] & 0x02)
+    check("fsk: unkey puts REFC back to the calibration's", last is not None and last[0x1C] == centre)
+
+    # Low power whatever the power asked, and the ceiling
+    console.cmd("txpwr 50000", wait=0.5)
+    console.cmd("fsk max 2", wait=0.5)
+    n0 = len(sub_frames())
+    console.cmd("fsk cal 146520000", wait=0.5)
+    st = console.cmd("fsk", wait=0.5)
+    out = st + console.until("FSK END", 20)
+    check("fsk: a data carrier keys at Low with High asked (fsk status lvl 2)",
+          "fsk cal" in st and " lvl 2" in st)
+    time.sleep(0.5)
+    frames = sub_frames()[n0:]
+    check("fsk: the key-up ceiling unkeys a calibration carrier",
+          "FSK END timeout" in out and len(keyed_spans(frames)) == 1)
+    console.cmd("fsk max 30", wait=0.5)
+
+    # A console byte stops a table
+    fsk_load(console, FSK_TONES * 3)
+    n0 = len(sub_frames())
+    console.cmd("fsk go 144175000 100 300", wait=1.0)
+    console.send("\r")
+    out = console.until("FSK END", 15)
+    time.sleep(0.5)
+    check("fsk: a console byte stops a playing table and unkeys",
+          "FSK END byte" in out and len(keyed_spans(sub_frames()[n0:])) == 1)
+    fsk_stream_check(console, "fsk, TX main")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     stock = stock_eeprom(os.path.join(OUT, "eeprom_stock.bin"))
@@ -1103,6 +1290,10 @@ def main():
         radio_checks(run, console, gdb)
         dual_checks(console, gdb)
         eeprom = storage_checks(run, console, gdb, stock)
+        try:
+            fsk_checks(console)
+        except Exception as e:
+            check(f"fsk checks ran to the end ({e})", False)
     except Exception as e:
         check(f"phase 1 ran to the end ({e})", False)
         note("main eest: " + run.console.cmd("eest"))
