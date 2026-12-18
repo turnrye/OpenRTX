@@ -289,7 +289,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
     if (reflectorOn) {
         reflectorUpdate(status, false);
 
-        if (platform_getPttStatus() == false) {
+        if (rtx_pttActive() == false) {
             reflectorTxLockout = false;
             startRx = true;
         }
@@ -604,7 +604,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data(), true);
     codec_popFrame(dataFrame.data() + 8, true);
 
-    bool keyed = platform_getPttStatus();
+    bool keyed = rtx_pttActive();
 
 #ifdef CONFIG_M17_REFLECTOR
     if (reflectorOn)
@@ -900,7 +900,7 @@ void OpMode_M17::reflectorLeave()
 
 bool OpMode_M17::pttKeys(const rtxStatus_t *const status)
 {
-    const bool ptt = platform_getPttStatus();
+    const bool ptt = rtx_pttActive();
 
     // After a failed transmission, PTT has to be released first
     if (ptt == false)

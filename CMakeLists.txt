@@ -119,6 +119,7 @@ target_sources(app
     openrtx/src/core/settings.c
     openrtx/src/core/vfo.c
     openrtx/src/rtx/rtx.cpp
+    openrtx/src/rtx/TxTimeout.cpp
     openrtx/src/rtx/OpMode_FM.cpp
     openrtx/src/rtx/OpMode_M17.cpp
     openrtx/src/protocols/M17/DSP.cpp

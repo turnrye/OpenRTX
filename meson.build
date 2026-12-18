@@ -59,6 +59,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
+               'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
                'openrtx/src/protocols/M17/DSP.cpp',
@@ -770,6 +771,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'platform/drivers/NVM/nvmem_ID5100.c',
                    'platform/drivers/chardev/chardev_rx610.c',
                    'openrtx/src/rtx/rtx.cpp',
+                   'openrtx/src/rtx/TxTimeout.cpp',
                    'openrtx/src/rtx/OpMode_FM.cpp',
                    'openrtx/src/core/audio_path.cpp',
                    'openrtx/src/core/state.c',
@@ -2016,6 +2018,10 @@ m17_replay_test = executable('m17_replay_test',
                              sources : unit_test_src + m17_replay_src + m17_signal_src + ['tests/unit/M17_replay.cpp'],
                              kwargs  : m17_replay_test_opts)
 
+tx_timeout_test = executable('tx_timeout_test',
+                             sources : unit_test_src + ['tests/unit/TxTimeout.cpp'],
+                             kwargs  : unit_test_opts)
+
 golay_test = executable('golay_test',
                         sources : ['tests/unit/golay.cpp',
                                    'openrtx/src/core/golay.c'],
@@ -2225,6 +2231,7 @@ test('GFX Fill Mono Test',   gfx_fill_tests['gfx_fill_bw_test'])
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Ring Buffer Test', ringbuf_test)
+test('TX Timeout Test', tx_timeout_test)
 test('Golay Unit Test', golay_test)
 test('Hamming Unit Test', hamming_test)
 test('CRC Test', crc_test)

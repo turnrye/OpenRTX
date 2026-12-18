@@ -10,6 +10,10 @@
 #include "rtx/rtx.h"
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
+#include "rtx/TxTimeout.hpp"
+#include "interfaces/delays.h"
+#include "interfaces/platform.h"
+#include <atomic>
 
 static pthread_mutex_t *cfgMutex; // Mutex for incoming config messages
 static const rtxStatus_t *newCnf; // Pointer for incoming config messages
@@ -26,6 +30,18 @@ static OpMode_M17 m17Mode;        // M17 mode handler
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
  * may read the squelch before the rtx thread has started. */
 static OpMode *currMode = &noMode;
+
+static std::atomic<bool> pttHeld(false);      // PTT held by a remote controller
+static std::atomic<uint32_t> pttHeldUntil(0); // End of the hold, from getTick()
+
+static TxTimeout txTimeout;                   // Transmit timeout of every mode
+
+// Milliseconds in a second, the unit of the transmit timeout
+static constexpr uint32_t MS_PER_S = 1000;
+static std::atomic<bool> txTimedOut(false); // The timeout withdrew the PTT
+static std::atomic<bool> monitor(false);    // Monitor squelch asked for
+
+static bool pttHoldRunning();
 
 void rtx_init(pthread_mutex_t *m)
 {
@@ -44,6 +60,7 @@ void rtx_init(pthread_mutex_t *m)
     rtxStatus.txFrequency = 430000000;
     rtxStatus.txPower = 0.0f;
     rtxStatus.sqlLevel = 1;
+    rtxStatus.txTimeout = 0;
     rtxStatus.rxToneEn = 0;
     rtxStatus.rxTone = 0;
     rtxStatus.txToneEn = 0;
@@ -94,6 +111,22 @@ void rtx_configure(const rtxStatus_t *cfg)
 const rtxStatus_t *rtx_getStatus()
 {
     return &rtxStatus;
+}
+
+/**
+ * Run the transmit timeout: when a transmission runs into it, the PTT is
+ * withdrawn, a remote controller's hold ended, until the PTT is released.
+ */
+static void updateTxTimeout()
+{
+    bool ptt = pttHoldRunning() || platform_getPttStatus();
+    bool transmitting = (rtxStatus.opStatus == TX);
+    uint32_t limit = rtxStatus.txTimeout * MS_PER_S;
+
+    if (txTimeout.update(getTick(), ptt, transmitting, limit))
+        pttHeld = false;
+
+    txTimedOut = txTimeout.expired();
 }
 
 void rtx_task()
@@ -209,6 +242,8 @@ void rtx_task()
         reinitFilter = true;
     }
 
+    updateTxTimeout();
+
     /*
      * Forward the periodic update step to the currently active opMode handler.
      * Call is placed after RSSI update to allow handler's code have a fresh
@@ -225,6 +260,78 @@ rssi_t rtx_getRssi()
 bool rtx_rxSquelchOpen()
 {
     return currMode->rxSquelchOpen();
+}
+
+/**
+ * Check whether a remote controller holds the PTT, ending a hold whose time
+ * limit has passed.
+ *
+ * @return true while the hold runs.
+ */
+static bool pttHoldRunning()
+{
+    if (pttHeld == false)
+        return false;
+
+    // Wrap-safe: the end of the hold is close ahead of now
+    uint32_t now = static_cast<uint32_t>(getTick());
+    int32_t left = static_cast<int32_t>(pttHeldUntil - now);
+    if (left > 0)
+        return true;
+
+    pttHeld = false;
+    return false;
+}
+
+bool rtx_pttActive()
+{
+    if (txTimedOut)
+        return false;
+
+    if (pttHoldRunning())
+        return true;
+
+    return platform_getPttStatus();
+}
+
+bool rtx_txTimedOut()
+{
+    return txTimedOut;
+}
+
+uint32_t rtx_txTimeLeft()
+{
+    return txTimeout.remaining(getTick(), rtxStatus.txTimeout * MS_PER_S);
+}
+
+int rtx_holdPtt(const long long until)
+{
+    // The PTT gate: RX-only channels and the UI's menus
+    if (rtxStatus.pttDisable != 0)
+        return -EPERM;
+
+    // The time limit counts from the first hold
+    if (pttHoldRunning() == false) {
+        pttHeldUntil = static_cast<uint32_t>(until);
+        pttHeld = true;
+    }
+
+    return 0;
+}
+
+void rtx_releasePtt()
+{
+    pttHeld = false;
+}
+
+void rtx_setMonitor(const bool on)
+{
+    monitor = on;
+}
+
+bool rtx_monitorActive()
+{
+    return monitor;
 }
 
 #ifdef CONFIG_DUAL_RX

@@ -55,6 +55,7 @@ typedef struct {
 
     uint32_t txPower;       /**< TX power, in mW               */
     uint8_t sqlLevel;       /**< Squelch opening level         */
+    uint16_t txTimeout;     /**< Transmit timeout, in s, 0=off */
 
     uint16_t rxToneEn : 1;  /**< RX CTC/DCS tone enable        */
     uint16_t rxTone   : 15; /**< RX CTC/DCS tone               */
@@ -226,6 +227,60 @@ int rtx_addPacketRx(struct pktDesc *packet);
  * @return zero on success a negative error code otherwise.
  */
 int rtx_addPacketTx(struct pktDesc *packet);
+
+/**
+ * Get the PTT: the radio's own, or one a remote controller holds, unless the
+ * transmit timeout withdrew it. This function can be called from any thread.
+ * @return true if the radio is asked to transmit.
+ */
+bool rtx_pttActive();
+
+/**
+ * Get whether the transmit timeout withdrew the PTT: from the moment a
+ * transmission runs into it until the PTT is released. This function can be
+ * called from any thread.
+ * @return true while the PTT is withdrawn.
+ */
+bool rtx_txTimedOut();
+
+/**
+ * Get how long the transmission in progress may still last before the
+ * transmit timeout ends it. Call it from the rtx thread.
+ *
+ * @return milliseconds left, 0 when not transmitting or with no timeout.
+ */
+uint32_t rtx_txTimeLeft();
+
+/**
+ * Hold the PTT on behalf of a remote controller, such as CAT, until a time
+ * limit. Holding again while a hold is running does not extend it. This
+ * function can be called from any thread.
+ * @param until: time in milliseconds, from getTick(), when the hold ends.
+ * @return 0 on success, -EPERM where the radio's own PTT may not transmit
+ * either (TX disabled, RX-only channel).
+ */
+int rtx_holdPtt(const long long until);
+
+/**
+ * Release the PTT held by a remote controller. This function can be called
+ * from any thread.
+ */
+void rtx_releasePtt();
+
+/**
+ * Turn the monitor on or off: while it is on, the operating mode plays any
+ * signal it can decode, whatever its addressing, as a monitor switch does.
+ * Only P25 has a monitor squelch for now. This function can be called from
+ * any thread.
+ * @param on: true to monitor.
+ */
+void rtx_setMonitor(const bool on);
+
+/**
+ * Get whether the monitor is on. This function can be called from any thread.
+ * @return true while monitoring.
+ */
+bool rtx_monitorActive();
 
 #ifdef __cplusplus
 }
