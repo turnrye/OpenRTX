@@ -466,11 +466,14 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // Extract audio data and sent it to codec
                 if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
                     // (re)start codec2 module if not already up
-                    if (codec_running() == false)
-                        codec_startDecode(rxAudioPath, CONFIG_M17_DECODE_GAIN);
-                    status->M17_rx.audio = codec_running() ?
-                                               M17_RX_AUDIO_DECODING :
-                                               M17_RX_AUDIO_NO_DECODER;
+                    // The start only creates the thread, which may still fail
+                    // to open the speaker: the codec's diagnostics tell
+                    bool decoding = codec_running();
+                    if (decoding == false)
+                        decoding = codec_startDecode(rxAudioPath,
+                                                     CONFIG_M17_DECODE_GAIN);
+                    status->M17_rx.audio = decoding ? M17_RX_AUDIO_DECODING :
+                                                      M17_RX_AUDIO_NO_DECODER;
 
                     StreamFrame sf = decoder.getStreamFrame();
                     const uint8_t *voice = sf.data();
