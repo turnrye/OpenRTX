@@ -21,6 +21,7 @@ static char lastCall[HEARD_CALL_LEN];
 struct call {
     const char *src; ///< Callsign of the source, or NULL
     const char *dst; ///< Callsign called, or NULL
+    const char *via; ///< Repeater it came through, or NULL
     uint32_t srcId;  ///< DMR or P25 source, 0 for a callsign
     uint32_t dstId;  ///< DMR or P25 destination
     bool group;      ///< To a talkgroup
@@ -56,6 +57,7 @@ static bool callOf(const rtxStatus_t *st, struct call *c)
         case OPMODE_DSTAR:
             c->src = st->dstarRxMy;
             c->dst = st->dstarRxUr;
+            c->via = st->dstarRxRpt1;
             return st->lsfOk;
 #endif
         default:
@@ -138,8 +140,11 @@ void heard_update(const rtxStatus_t *status, uint32_t now)
     e->srcId = c.srcId;
     e->dstId = c.dstId;
     e->group = c.group;
+    e->receiver = status->rxReceiver;
     sniprintf(e->dst, sizeof(e->dst), "%.*s", HEARD_CALL_LEN - 1,
               (c.dst != NULL) ? c.dst : "");
+    sniprintf(e->via, sizeof(e->via), "%.*s", HEARD_CALL_LEN - 1,
+              (c.via != NULL) ? c.via : "");
 
     wasActive = true;
     lastMode = mode;

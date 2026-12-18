@@ -38,10 +38,12 @@ struct heardEntry {
     uint32_t dstId;            ///< DMR or P25 destination of its last call
     uint16_t calls;            ///< Calls heard from it
     uint8_t mode;              ///< Operating mode it was heard in
+    uint8_t receiver;          ///< Receiver that heard it, as rxReceiver
     uint8_t group : 1;         ///< Its last call was to a talkgroup
     uint8_t       : 7;
     char call[HEARD_CALL_LEN]; ///< Callsign, or its ID in decimal
     char dst[HEARD_CALL_LEN];  ///< M17 destination or D-STAR UR, or empty
+    char via[HEARD_CALL_LEN];  ///< D-STAR RPT1 it came through, or empty
 };
 
 /**

@@ -106,3 +106,23 @@ TEST_CASE("Heard: nothing heard is no station", "[heard]")
     heard_update(&none, 1);
     REQUIRE(heard_count() == 0);
 }
+
+TEST_CASE("Heard: the receiver and the repeater of a station", "[heard]")
+{
+    heard_clear();
+
+    rtxStatus_t st;
+    memset(&st, 0, sizeof(st));
+    st.opMode = OPMODE_DSTAR;
+    st.lsfOk = true;
+    st.rxReceiver = 1;
+    strcpy(st.dstarRxMy, "KJ4OVA");
+    strcpy(st.dstarRxUr, "CQCQCQ");
+    strcpy(st.dstarRxRpt1, "W4BS   B");
+    heard_update(&st, 5);
+
+    REQUIRE(heard_count() == 1);
+    REQUIRE(heard_get(0)->receiver == 1);
+    REQUIRE(strcmp(heard_get(0)->via, "W4BS   B") == 0);
+    REQUIRE(strcmp(heard_get(0)->dst, "CQCQCQ") == 0);
+}
