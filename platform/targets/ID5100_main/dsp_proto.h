@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at b26cad1),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 962258c),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -20,7 +20,7 @@
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 4
+#define PROTO_MINOR 5
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -35,17 +35,19 @@
 #define OP_GET_STATUS 0x64 /**< []; reply OP_STATUS */
 #define OP_TX_FRAME 0x65   /**< reserved: [kind][bytes] (AX.25 etc.) */
 #define OP_PCM_IN 0x17     /**< reserved: stock 8 kHz PCM shape */
+#define OP_SELFTEST 0x66   /**< [flags] (0.5): M17 self-test, SLT_* below */
 #define OP_UPDATE 0xC1     /**< [34][84] (stock, 0.4): to Image A, below */
 
 /* DSP to MAIN. */
-#define OP_STATUS 0x70     /**< status_t layout below */
-#define OP_RX_SYMBOLS 0x71 /**< [band][seq][kind][quality][int8...] */
-#define OP_RX_FRAME 0x72   /**< reserved: [band][kind][bytes] */
-#define OP_ECHO_REPLY 0x73 /**< same bytes as OP_ECHO */
-#define OP_CAPTURE 0x74    /**< [seq le16][src][nch][samples le16...] */
-#define OP_LOG 0x75        /**< text (debug UART once it is framed) */
-#define OP_NAK 0x7F        /**< [op][reason] */
-#define OP_PCM_OUT 0x18    /**< reserved: stock 8 kHz PCM shape */
+#define OP_STATUS 0x70         /**< status_t layout below */
+#define OP_RX_SYMBOLS 0x71     /**< [band][seq][kind][quality][int8...] */
+#define OP_RX_FRAME 0x72       /**< reserved: [band][kind][bytes] */
+#define OP_ECHO_REPLY 0x73     /**< same bytes as OP_ECHO */
+#define OP_CAPTURE 0x74        /**< [seq le16][src][nch][samples le16...] */
+#define OP_LOG 0x75            /**< text (debug UART once it is framed) */
+#define OP_SELFTEST_REPLY 0x76 /**< SLT_* layout below (0.5) */
+#define OP_NAK 0x7F            /**< [op][reason] */
+#define OP_PCM_OUT 0x18        /**< reserved: stock 8 kHz PCM shape */
 
 /* Modes (OP_SET_MODE). */
 #define MODE_IDLE 0     /**< codecs off */
@@ -128,6 +130,52 @@
 #define FLASH_IMAGE_B 0x10000UL    /**< Image B; Image A writes from here */
 #define FLASH_MARKER 0x3FFFCUL     /**< "ICOM": Image A boots Image B */
 #define FLASH_UPDATE_END 0x40000UL /**< end of the area Image A erases */
+
+/*
+ * OP_SELFTEST (0.5): [flags] (M17_SELFTEST_* in dsp/m17_selftest.h: bit 0
+ * inverted, bit 1 the flat filter; SELFTEST_SARAM: the firmware's
+ * demodulator instance in SARAM), or no payload for inverted. The DSP
+ * runs its recorded M17 capture through a demodulator of its own, apart
+ * from the two the mode uses, and replies OP_SELFTEST_REPLY. The host
+ * computes the core (up to SLT_CORE_LEN) bit for bit; the rest is the
+ * target's own state. The run takes the main loop for some tens of ms,
+ * so a few input overruns may follow it.
+ */
+#define SELFTEST_SARAM 0x04 /**< flag: the demodulator placed in SARAM */
+#define SLT_FLAGS 0         /**< le16 flags run */
+#define SLT_N 2             /**< le16 samples run */
+#define SLT_IN_HASH 4       /**< le32 FNV-1a of the table as read */
+#define SLT_FRAMES 8        /**< le16 x 7: frames by RXK_NONE..RXK_LOST */
+#define SLT_NEW_LOCKS 22    /**< le16 frames with RXK_NEW_LOCK */
+#define SLT_LOCKED 24       /**< le16 samples taken while locked */
+#define SLT_ACQUIRED 26     /**< le16 locks started */
+#define SLT_VERIFIED 28     /**< le16 locks past probation */
+#define SLT_PEAKS 30        /**< le16 correlation peaks over the gate */
+#define SLT_SCORED 32       /**< le16 peaks fitted to a syncword */
+#define SLT_DROPPED 34      /**< le16 held frames dropped */
+#define SLT_FIRST_FRAME 36  /**< le16 sample of the first frame, 0xFFFF none */
+#define SLT_QSUM 38         /**< le32 quality summed */
+#define SLT_MF 42           /**< le16 x 8 matched-filter outputs, sample 100+ */
+#define SLT_CP 58     /**< 8 checkpoints of SLT_CP_LEN, every 512 samples */
+#define SLT_CP_LEN 18
+#define SLT_CP_MF 0   /**< le32 hash of the segment's matched-filter outputs */
+#define SLT_CP_CORR 4 /**< le32 hash of both correlators, per sample */
+#define SLT_CP_NEXT 8 /**< le32 timing, Q16 */
+#define SLT_CP_CENTRE 12     /**< le16 tracked centre */
+#define SLT_CP_HALF 14       /**< le16 tracked half distance, centre to outer */
+#define SLT_CP_STATE 16      /**< le16 0 unlocked, 1 probation, 2 locked */
+#define SLT_CORE_LEN 202
+#define SLT_ST0 202          /**< le16 x 4: ST0_55, ST1_55, ST2_55, ST3_55 */
+#define SLT_ELAPSED 210      /**< le32 PCM3008 frames the run took */
+#define SLT_MODE 214         /**< le16 mode */
+#define SLT_BANDS 216        /**< le16 PARAM_M17_BANDS */
+#define SLT_POL 218          /**< le16 PARAM_M17_POL */
+#define SLT_MODE_ENTRIES 220 /**< le16 modes entered or restarted since boot */
+#define SLT_LIVE \
+    222 /**< le16 x 4 per band, A then B: the mode's demodulator's
+                        peaks, scored, acquired, verified */
+#define SLT_OVERRUNS 238 /**< le16 input overruns before the run */
+#define SLT_LEN 240
 
 /* OP_RX_SYMBOLS payload offsets: one message per received frame. */
 #define RXS_BAND 0         /**< 0 band A, 1 band B */
