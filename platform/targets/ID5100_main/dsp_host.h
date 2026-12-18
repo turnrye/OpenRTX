@@ -289,6 +289,20 @@ void dspHost_diag(struct dspDiag *out);
  */
 int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n);
 
+/**
+ * Run the id5100-dsp firmware's M17 self-test (OP_SELFTEST, protocol 0.5):
+ * its recorded capture through a demodulator of its own. The mode keeps
+ * running. For the console.
+ *
+ * @param flags: bit 0 inverted polarity, bit 1 the flat filter.
+ * @param buf: where the report (SLT_* layout, dsp_proto.h) goes.
+ * @param size: room in buf, SLT_LEN for all of it.
+ * @return the report's length; -ENODEV without the id5100-dsp firmware,
+ * -ENOTSUP before protocol 0.5, -EIO if the link stayed busy, -EINVAL on a
+ * NAK, -ETIMEDOUT with no reply in 3 s.
+ */
+int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size);
+
 #ifdef __cplusplus
 }
 #endif
