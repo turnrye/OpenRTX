@@ -306,6 +306,52 @@ def analyze_fast(bb, fs, args, out_dir, tag, table):
     return rep
 
 
+def wait_burst(stream, max_s, block_s=0.01, rise_db=10.0, hang_s=0.3, pad_s=0.3):
+    """Arm on a carrier: the noise floor from the first 0.5 s, then a burst
+    from the first 10 ms block `rise_db` over it to the first `hang_s` back
+    under; (start, end) wall times padded by `pad_s`, or (None, None) when
+    nothing comes within `max_s`."""
+    t_arm = time.time()
+    time.sleep(0.6)
+    floor = None
+    last = t_arm
+    start = end = None
+    quiet_since = None
+    while time.time() < t_arm + max_s:
+        now = time.time() - 0.05
+        x = stream.window(last, now)
+        n = int(block_s * dm.STAGE1_RATE)
+        if len(x) >= n:
+            k = len(x) // n
+            p = np.mean(np.abs(x[:k * n].reshape(k, n)) ** 2, axis=1)
+            for i, pi in enumerate(p):
+                t = last + (i + 0.5) * block_s
+                if floor is None:
+                    continue
+                if start is None:
+                    if pi > floor * 10 ** (rise_db / 10):
+                        start = t
+                        dm.log(f"carrier at {time.strftime('%H:%M:%S', time.gmtime(t))} UTC")
+                elif pi < floor * 10 ** (rise_db / 20):
+                    quiet_since = quiet_since or t
+                    if t - quiet_since >= hang_s:
+                        end = quiet_since
+                        break
+                else:
+                    quiet_since = None
+            if floor is None:
+                floor = float(np.median(p)) + 1e-12
+            last = last + k * block_s
+        if end is not None:
+            break
+        time.sleep(0.2)
+    if start is None:
+        return None, None
+    if end is None:
+        end = time.time()
+    return start - pad_s, end + pad_s
+
+
 # ---- commands ----------------------------------------------------------------
 
 def cmd_rx(args):
@@ -332,6 +378,16 @@ def cmd_rx(args):
                     # next period start after it, so it heard every other one)
                     t0 = first + i * table.period_s
                     t1 = t0 + table.period_s
+                elif args.arm:
+                    # Wait for the burst: a DSP play starts only after its
+                    # upload, many seconds after the command (bench
+                    # 2026-12-18: ~9 s for an APRS packet), and a fixed
+                    # window from now missed it
+                    t0, t1 = wait_burst(stream, args.seconds)
+                    if t0 is None:
+                        dm.log(f"no carrier heard in {args.seconds:.0f} s")
+                        reports.append({"mode": args.mode, "error": "no carrier"})
+                        continue
                 else:
                     t0 = time.time() + 0.5
                     t1 = t0 + args.seconds
@@ -551,7 +607,11 @@ def main(argv=None):
     hw(p)
     p.add_argument("--dial", type=int, required=True, help="USB dial frequency, Hz")
     p.add_argument("--periods", type=int, default=4)
-    p.add_argument("--seconds", type=float, default=30.0, help="RTTY / QRSS capture")
+    p.add_argument("--seconds", type=float, default=30.0,
+                   help="RTTY / QRSS capture; the fast modes' wait for a burst")
+    p.add_argument("--no-arm", dest="arm", action="store_false",
+                   help="POCSAG / 9600 / PSK31 / APRS: a fixed window from now, not armed "
+                        "on the carrier")
     p.add_argument("--expect", "--message", dest="expect",
                    help="the message sent (for the table: POCSAG address, AX.25 call, ...; "
                         "and the tone residuals)")
