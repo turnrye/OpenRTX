@@ -71,6 +71,7 @@ struct dspDiag {
     uint8_t m17Band;       /* the band the DSP demodulates: 0 A, 1 B */
     uint8_t m17WantBand;   /* the rtx's receiver */
     uint8_t m17Pol;        /* PARAM_M17_POL sent */
+    uint16_t m17Level;     /* PARAM_M17_LEVEL wanted */
     uint8_t nakOp;         /* the latest NAK: opcode refused */
     uint8_t nakReason;     /* and its NAK_* reason */
     /* M17 frames received by RXK_* kind */
@@ -260,6 +261,18 @@ void dspHost_setRxBand(uint8_t band);
  * its protocol 0.3, -EIO if the link stayed busy.
  */
 int dspHost_setM17Polarity(uint8_t pol);
+
+/**
+ * Set the id5100-dsp firmware's M17 TX level (PARAM_M17_LEVEL): the TX DAC
+ * level of a +3 symbol, Q15, which with the SC-1445's DV deviation sets the
+ * transmitted deviation. Kept for the next start; sent now, restarting the
+ * mode, while M17 runs.
+ *
+ * @param level: 0 to 32767.
+ * @return zero on success, -ENODEV without that firmware, -EIO if the link
+ * stayed busy.
+ */
+int dspHost_setM17Level(uint16_t level);
 
 /**
  * Ask the id5100-dsp firmware for its status (OP_GET_STATUS); the reply
