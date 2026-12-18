@@ -33,5 +33,7 @@ TEST_CASE("ID-5100 M17 frames: encode, decode, the reference bits",
     CHECK(r.streamsOk == M17_BITS_STREAMS);
     CHECK(r.eosOk);
     CHECK(r.lichOk);
+    CHECK(r.softLsfOk);
+    CHECK(r.softStreamsOk == M17_BITS_STREAMS);
     CHECK(r.crc == M17_BITS_CRC);
 }
