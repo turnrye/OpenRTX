@@ -39,14 +39,17 @@ public:
 
 private:
     /**
-     * The radio ID, the talkgroup and the NAC are Custom, the destination
-     * check, the emergency state and the network time
+     * The radio ID and the NAC are Custom, the talkgroup an Action, the
+     * destination check, the emergency state and the network time
      * Checkboxes, the trunking mode and the receive modulation Steppers.
      */
     RowKind rowKind(uint8_t row) const override;
 
-    /** Render the trunking mode and the modulation. */
+    /** Render the talkgroup, the route, the trunking mode, the modulation. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
+
+    /** Open the destination picker on the talkgroup. */
+    NavIntent onActivate(uint8_t row) override;
 
     /** Step the trunking mode or switch the receive modulation. */
     void onAdjust(uint8_t row, int8_t dir) override;
@@ -54,10 +57,10 @@ private:
     /** Apply the destination check, the emergency state or the network time. */
     void onToggle(uint8_t row, bool on) override;
 
-    /** Describe the radio ID, the talkgroup or the NAC. */
+    /** Describe the radio ID or the NAC. */
     void idField(uint8_t row, IdField &f) const override;
 
-    /** Store the radio ID, the talkgroup or the NAC. */
+    /** Store the radio ID or the NAC. */
     void storeId(uint8_t row, uint32_t value) override;
 
     /** Rows, top to bottom. */

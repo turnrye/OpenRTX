@@ -46,7 +46,10 @@ private:
     /** Render a row's value. */
     void formatValue(uint8_t row, char *out, size_t cap) override;
 
-    /** Open the text editor on a callsign or the message. */
+    /**
+     * Open the destination picker on UR, RPT1 or RPT2, the text editor on
+     * the suffix or the message.
+     */
     NavIntent onActivate(uint8_t row) override;
 
     /** Switch between direct and repeater. */

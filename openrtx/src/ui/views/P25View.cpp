@@ -5,6 +5,7 @@
  */
 
 #include "views/P25View.hpp"
+#include "views/DstPicker.hpp"
 #include "views/TxTarget.hpp"
 #include "core/beeps.h"
 #include "core/voicePrompts.h"
@@ -64,6 +65,8 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
         case RowNetTime:
 #endif
             return RowKind::Checkbox;
+        case RowTalkgroup:
+            return RowKind::Action;
         case RowAccess:
         case RowTrunking:
         case RowModulation:
@@ -76,7 +79,10 @@ P25View::RowKind P25View::rowKind(uint8_t row) const
 void P25View::formatValue(uint8_t row, char *out, size_t cap)
 {
     const struct settings &st = state.settings;
-    if (row == RowAccess)
+    if (row == RowTalkgroup)
+        sniprintf(out, cap, "%s%lu", STR(talkgroupShort).str(),
+                  static_cast<unsigned long>(st.p25_dstId));
+    else if (row == RowAccess)
         sniprintf(out, cap, "%s",
                   (txDirect() ? STR(direct) : STR(repeater)).str());
     else if (row == RowTrunking)
@@ -85,6 +91,15 @@ void P25View::formatValue(uint8_t row, char *out, size_t cap)
         sniprintf(
             out, cap, "%s",
             ((st.p25_mod == P25_MOD_CQPSK) ? STR(cqpsk) : STR(c4fm)).str());
+}
+
+NavIntent P25View::onActivate(uint8_t row)
+{
+    /* The talkgroup is the only Action row. */
+    (void)row;
+    if (DstPicker::open(OPMODE_P25))
+        return NavIntent::push(ViewId::TextInput);
+    return NavIntent::none();
 }
 
 void P25View::onAdjust(uint8_t row, int8_t dir)
@@ -140,15 +155,6 @@ void P25View::idField(uint8_t row, IdField &f) const
         return;
     }
 
-    if (row == RowTalkgroup) {
-        f.value = st.p25_dstId;
-        f.min = 1;
-        f.max = P25_TALKGROUP_MAX;
-        f.base = 10;
-        f.digits = 0;
-        return;
-    }
-
     /* A unit ID of 0 is unset. */
     f.value = st.p25_srcId;
     f.min = 0;
@@ -163,8 +169,6 @@ void P25View::storeId(uint8_t row, uint32_t value)
 
     if (row == RowId)
         st.p25_srcId = value;
-    else if (row == RowTalkgroup)
-        st.p25_dstId = value;
     else
         st.p25_nac = static_cast<uint16_t>(value);
     requestSyncRtx();

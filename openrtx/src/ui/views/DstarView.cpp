@@ -5,6 +5,7 @@
  */
 
 #include "views/DstarView.hpp"
+#include "views/DstPicker.hpp"
 #include "views/TextInputView.hpp"
 #include "views/TxTarget.hpp"
 #include "views/UiMemory.hpp"
@@ -113,23 +114,20 @@ NavIntent DstarView::onActivate(uint8_t row)
                                          /*multiline=*/false, /*rtx=*/true);
             break;
         case RowUr:
-            opened = TextInputView::open(STR(dstarUr), st.dstar_ur,
-                                         sizeof(st.dstar_ur), CHARSET_CALLSIGN,
-                                         MTAP_CALLSIGN, /*multiline=*/false,
-                                         /*rtx=*/true);
+            opened = DstPicker::open(OPMODE_DSTAR);
             break;
         case RowRpt1:
             rpt1Edited = true;
-            opened = TextInputView::open(STR(dstarRpt1), st.dstar_rpt1,
-                                         sizeof(st.dstar_rpt1),
-                                         CHARSET_CALLSIGN, MTAP_CALLSIGN,
-                                         /*multiline=*/false, /*rtx=*/true);
+            opened = DstPicker::openCallsign(STR(dstarRpt1), st.dstar_rpt1,
+                                             sizeof(st.dstar_rpt1),
+                                             OPMODE_DSTAR,
+                                             DstPicker::Field::Repeater);
             break;
         case RowRpt2:
-            opened = TextInputView::open(STR(dstarRpt2), st.dstar_rpt2,
-                                         sizeof(st.dstar_rpt2),
-                                         CHARSET_CALLSIGN, MTAP_CALLSIGN,
-                                         /*multiline=*/false, /*rtx=*/true);
+            opened = DstPicker::openCallsign(STR(dstarRpt2), st.dstar_rpt2,
+                                             sizeof(st.dstar_rpt2),
+                                             OPMODE_DSTAR,
+                                             DstPicker::Field::Repeater);
             break;
         default: /* RowMessage */
             opened = TextInputView::open(STR(message), st.dstar_message,

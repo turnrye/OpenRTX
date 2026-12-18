@@ -5,6 +5,7 @@
  */
 
 #include "views/MessageComposeView.hpp"
+#include "views/DstPicker.hpp"
 #include "views/TextInputView.hpp"
 #include "base/Event.hpp"
 #include "views/UiMemory.hpp"
@@ -121,9 +122,7 @@ NavIntent MessageComposeView::onEvent(const Event &e)
     ComposeDraft *d = uiMemory.draft;
     switch (listBox.selected()) {
         case RowTo:
-            if (TextInputView::open(STR(to), d->recipient, sizeof(d->recipient),
-                                    CHARSET_CALLSIGN, MTAP_CALLSIGN,
-                                    /*multiline=*/false, /*rtx=*/false))
+            if (DstPicker::openRecipient())
                 return NavIntent::push(ViewId::TextInput);
             return NavIntent::none();
 

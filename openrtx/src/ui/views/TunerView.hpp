@@ -63,10 +63,10 @@ public:
     /** Build the widget tree. */
     void build() override;
 
-    /** Keep an open frequency or destination entry while destroyed. */
+    /** Keep an open frequency entry while destroyed. */
     void save() const override;
 
-    /** Reopen a frequency or destination entry kept by save(). */
+    /** Reopen a frequency entry kept by save(). */
     void restore() override;
 
     /**
@@ -86,19 +86,20 @@ public:
 
     /**
      * Get the key a tap presses: on the selected tuner, '*' on the frequency,
-     * which edits it, and '#' on the M17 destination, which edits that.
+     * which edits it, and '#' on a digital mode's destination, which opens
+     * its picker.
      *
      * @param p: tapped position, in absolute screen coordinates.
      * @return the keyboard bitmask, zero when the tap lands on nothing.
      */
     uint32_t onTap(const Point &p) override;
 
-    /** An open entry types frequency digits, or the destination as text. */
+    /** An open entry types frequency digits. */
     TextEntry textEntry() const override
     {
         if (entry == nullptr)
             return TextEntry::None;
-        return entry->destination ? TextEntry::Text : TextEntry::Digits;
+        return TextEntry::Digits;
     }
 
     /**
@@ -124,7 +125,7 @@ public:
      */
     bool freqEntryOpen() const
     {
-        return (entry != nullptr) && !entry->destination;
+        return entry != nullptr;
     }
 
     /**
@@ -269,10 +270,9 @@ private:
     /**
      * Open an entry, allocating its state.
      *
-     * @param destination: edit the destination rather than the frequency.
      * @return false if the entry could not be allocated.
      */
-    bool openEntry(bool destination);
+    bool openEntry();
 
     /** Close the entry and free its state. */
     void closeEntry();
@@ -323,42 +323,11 @@ private:
     void clearFmTone();
 
     /**
-     * Handle an event while the destination is edited.
-     *
-     * @param e: event.
-     * @return the navigation intent.
-     */
-    NavIntent onDstEditEvent(const Event &e);
-
-    /** Open the destination editor on the stored destination. */
-    void beginDstEdit();
-
-    /**
-     * Close the destination editor.
-     *
-     * @param commit: store the edited destination rather than drop it.
-     */
-    void endDstEdit(bool commit);
-
-    /**
-     * Bind the entry's field to its destination buffer.
-     *
-     * @param cursor: cursor position.
-     */
-    void bindDst(uint16_t cursor);
-
-    /** Show "@W1[A]W" with the bracketed cursor in the channel line. */
-    void renderDstEdit();
-
-    /**
      * Speak a digit typed in the frequency entry.
      *
      * @param d: digit, 0-9.
      */
     void announceDigit(uint8_t d);
-
-    /** Speak the character under the cursor. */
-    void announceDstChar();
 
     /** Digits of a frequency field, 100 MHz to 100 Hz. */
     static constexpr uint8_t FREQ_DIGITS = 7;
@@ -369,23 +338,20 @@ private:
         int32_t shift = 0;             ///< TX - RX at open (repeater offset)
         char rx[FREQ_DIGITS + 1] = {}; ///< RX digits
         char tx[FREQ_DIGITS + 1] = {}; ///< TX digits
-        char dst[sizeof(channel_t::m17_dest)] = {}; ///< Destination
-        uint8_t rxSlot = 0;       ///< RX cursor slot while TX is edited
-        uint8_t txSlot = 0;       ///< TX cursor slot while RX is edited
-        uint8_t dstCursor = 0;    ///< Destination cursor, set by save()
-        bool destination = false; ///< Editing the dest, not the freq
-        bool txField = false;     ///< Editing TX rather than RX
-        bool rxPristine = true;   ///< RX untouched: a digit retypes it
-        bool txPristine = true;   ///< TX still derived from RX + offset
+        uint8_t rxSlot = 0;            ///< RX cursor slot while TX is edited
+        uint8_t txSlot = 0;            ///< TX cursor slot while RX is edited
+        bool txField = false;          ///< Editing TX rather than RX
+        bool rxPristine = true;        ///< RX untouched: a digit retypes it
+        bool txPristine = true;        ///< TX still derived from RX + offset
     };
 
     /**
-     * A frequency or M17 destination entry, edited in place through one
+     * A frequency entry, edited in place through one
      * TextInput. It exists only while open, so the screen does not carry it
      * the rest of the time.
      */
     struct Entry : EntryState {
-        TextInput input; ///< The RX or TX digits, or the destination
+        TextInput input; ///< The RX or TX digits
     };
 
     Screen tree;                           ///< Widget tree

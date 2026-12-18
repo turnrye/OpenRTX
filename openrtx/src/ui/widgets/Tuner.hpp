@@ -84,41 +84,8 @@ public:
      */
     void showFreqEntry(const char *main, const char *sub, bool tx, bool error);
 
-    /**
-     * Give a destination entry the channel line, before nameWidth() is
-     * measured for it.
-     */
-    void beginDestEntry();
-
-    /**
-     * Show a destination entry in place of the channel line.
-     *
-     * @param text: destination with its cursor, as "@W1[A]W".
-     */
-    void showDestEntry(const char *text);
-
     /** Show the readout again once an entry closes. */
     void endEntry();
-
-    /**
-     * Get the font of the channel name, which a destination entry is shown in.
-     *
-     * @return the font.
-     */
-    fontSize_t nameFont() const
-    {
-        return chanName.font();
-    }
-
-    /**
-     * Get the width of the channel name, which a destination entry fits in.
-     *
-     * @return the width in pixels.
-     */
-    uint16_t nameWidth() const
-    {
-        return chanName.area().w;
-    }
 
     /** Parts of the readout a tap can land on. */
     enum class Part : uint8_t {
@@ -140,9 +107,8 @@ private:
      * What an open entry shows in place of the readout.
      */
     enum class Entry : uint8_t {
-        None,        ///< No entry: the readout shows
-        Frequency,   ///< The frequency and the channel line
-        Destination, ///< The channel line
+        None,      ///< No entry: the readout shows
+        Frequency, ///< The frequency and the channel line
     };
 
     /**
@@ -180,14 +146,6 @@ private:
      * @param t: model.
      */
     void updateMeter(const TunerState &t);
-
-    /**
-     * Give the destination entry the index slot, on the compact layout where
-     * the two share a row.
-     *
-     * @param editing: the destination is being edited.
-     */
-    void showIndex(bool editing);
 
     /** Repaint the change-gated readout at the next update(). */
     void invalidateReadout();
