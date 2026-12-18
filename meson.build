@@ -2735,6 +2735,13 @@ id5100_dsp_update_test = executable('id5100_dsp_update_test',
                                                'platform/targets/ID5100_main/dsp_update.c'],
                                     kwargs  : unit_test_lean_opts)
 
+# OpenRTX's M17 frames, the reference the big-endian main is checked against
+id5100_m17_bits_test = executable('id5100_m17_bits_test',
+                                  sources : unit_test_src +
+                                            ['platform/targets/ID5100_main/m17_bits.cpp',
+                                             'tests/unit/id5100_m17_bits.cpp'],
+                                  kwargs  : unit_test_opts)
+
 # The voice prompts' link messages and the DSP's PCM frames
 id5100_voice_test = executable('id5100_voice_test',
                                sources : ['tests/unit/id5100_voice.cpp',
@@ -2780,6 +2787,7 @@ test('ID-5100 Calibration Test', id5100_cal_test)
 test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
 test('ID-5100 DSP Update Test', id5100_dsp_update_test)
 test('ID-5100 Voice Test', id5100_voice_test)
+test('ID-5100 M17 Bits Test', id5100_m17_bits_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 test('ID-5100 FSK Test', id5100_fsk_test)
 test('ID-5100 DSP PHY Test', id5100_dsp_phy_test)
