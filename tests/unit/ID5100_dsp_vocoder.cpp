@@ -229,3 +229,18 @@ TEST_CASE("DSP vocoder: refusals and broken replies", "[id5100][vocoder]")
     REQUIRE(dsp_vocoder_ambe.encode(pcm, frame) == 0);
     dsp_vocoder_ambe.terminate();
 }
+
+TEST_CASE("DSP vocoder: frames the DSP sends from the mic by itself",
+          "[id5100][vocoder]")
+{
+    uint8_t frame[VOCODER_MAX_FRAME_BYTES], len = 0;
+
+    REQUIRE(dspVoc_micFrame(frame, &len) == -EAGAIN);
+    // [seq][n][n bytes][r], with no exchange waiting
+    const uint8_t bits[] = { 5, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 };
+    dspVoc_rxIsr(OP_VOC_BITS, bits, sizeof(bits));
+    REQUIRE(dspVoc_micFrame(frame, &len) == 0);
+    REQUIRE(len == 9);
+    REQUIRE(std::memcmp(frame, &bits[2], 9) == 0);
+    REQUIRE(dspVoc_micFrame(frame, &len) == -EAGAIN);
+}
