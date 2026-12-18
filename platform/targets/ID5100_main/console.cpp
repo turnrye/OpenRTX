@@ -1385,6 +1385,23 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   static_cast<unsigned long>(vs.encoded),
                   vocoder_running() ? 1u : 0u);
     puts5(out);
+    // D-STAR's voice: the bits its FEC corrected per frame and what the
+    // voice gate made of them (it stops past 2, VoiceGate.hpp)
+    struct rtxVoiceDiag vd;
+    rtx_voiceDiag(&vd);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc dstar frames %lu fec %lu/%lu/%lu/%lu gate "
+                  "%lu/%lu/%lu refused %lu\r\n",
+                  static_cast<unsigned long>(vd.frames),
+                  static_cast<unsigned long>(vd.corrected[0]),
+                  static_cast<unsigned long>(vd.corrected[1]),
+                  static_cast<unsigned long>(vd.corrected[2]),
+                  static_cast<unsigned long>(vd.corrected[3]),
+                  static_cast<unsigned long>(vd.gated[0]),
+                  static_cast<unsigned long>(vd.gated[1]),
+                  static_cast<unsigned long>(vd.gated[2]),
+                  static_cast<unsigned long>(vd.refused));
+    puts5(out);
 #endif
 }
 
