@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at d09e5bd),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at e484f9a),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -327,5 +327,7 @@
 #define VSLTF_TIMER 0x20    /**< cycles from timer 0 (else PCM3008 frames) */
 #define VSLTF_IMBE_RAN 0x40 /**< the IMBE test ran */
 #define VSLTF_IMBE_TONE_OK 0x80 /**< IMBE kept the tone (> 50 %) */
+#define VSLTF_IMBE_FALLBACK \
+    0x100 /**< kernels differed from the C: C from now on */
 
 #endif
