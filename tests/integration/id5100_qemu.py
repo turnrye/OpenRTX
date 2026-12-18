@@ -999,6 +999,12 @@ def voice_checks(console):
           "c2ref match 50/50" in ref)
     # The chain M17 receive voice takes, Codec 2 to the speaker stream: the
     # decoder thread must open the DSP speaker stream and write to it
+    # B's receiver playing, A's knob at half, the test DSP taking the PCM:
+    # the speaker's steps around the stream follow in the SUB frames
+    console.cmd("dsp m17 fake")
+    console.cmd("audio b on")
+    console.cmd("vol a 128")
+    n0 = len(sub_frames())
     play = console.cmd("c2play 400", 8.0)
     note("main c2play: " + play)
     check("c2play: the decoder opens the speaker stream and writes it",
@@ -1006,6 +1012,11 @@ def voice_checks(console):
           and "syncs +0" not in play)
     audio = console.cmd("dsp", 2.0)
     check("dsp: the audio counters show the stream", "audio spk starts=1" in audio)
+    time.sleep(3)
+    speaker_step_checks("c2play", sub_frames()[max(n0 - 1, 0):])
+    console.cmd("dsp m17 fake off")
+    console.cmd("audio b off")
+    console.cmd("vol a 0")
     tx = console.cmd("dsp m17 txtest 100", 3.0)
     note("main dsp m17 txtest: " + tx)
     if tx != "?":
@@ -1022,7 +1033,14 @@ def voice_checks(console):
               in bits)
         check("m17bits: the same back from soft bits as the DSP sends them",
               "m17bits soft lsf 1 streams 6/6" in bits)
-        m17_call_checks(console)
+        # The injected call needs the CPU of a voice-only build: with the
+        # digital modes (a vocoder build) QEMU's slower CPU, saturated by the
+        # decoder, starves the console (a700c860a as well). The speaker's
+        # steps are checked on c2play there.
+        if console.cmd("dsp voc") == "?":
+            m17_call_checks(console)
+        else:
+            note("vocoder build: the injected M17 call is not run in QEMU")
 
 
 def af_state(dsp):
@@ -1074,6 +1092,41 @@ def snapshot(go, tag):
     return {}
 
 
+def speaker_steps(frames):
+    """Band A's speaker switches frame by frame: (dasel, rmute, afmute,
+    B rmute, B afmute), only the frames that change them."""
+    steps = []
+    for _, r in frames:
+        st = ((r[0x1A] >> 2) & 1, (r[0x1A] >> 3) & 1, (r[0x1B] >> 3) & 1,
+              (r[0x1A] >> 4) & 1, (r[0x1B] >> 4) & 1)
+        if not steps or steps[-1] != st:
+            steps.append(st)
+    return steps
+
+
+def speaker_step_checks(label, frames):
+    """The speaker's steps in the SUB frames over one DSP voice stream, the
+    owner's burst of 4FSK at each voice start (2026-12-18): to start, the
+    DAC selected with A's analog and B's shut while the speaker stays shut,
+    then the speaker open; to stop, the speaker shut while the DAC is still
+    selected, then the DAC handed back."""
+    steps = speaker_steps(frames)
+    note(f"main speaker steps, {label} (dasel rmute afmute Brmute Bafmute): {steps}")
+    on = next((i for i, st in enumerate(steps) if st[0] == 1), None)
+    opened = next((i for i, st in enumerate(steps)
+                   if on is not None and i > on and st[0] == 1 and st[2] == 0), None)
+    off = next((i for i, st in enumerate(steps)
+                if opened is not None and i > opened and st[0] == 0), None)
+    check(f"{label} start: the DAC selected first, A's analog and B's shut, "
+          "the speaker still shut",
+          on is not None and steps[on][1] == 0 and steps[on][2] == 1
+          and steps[on][3] == 0 and steps[on][4] == 1)
+    check(f"{label} start: then the speaker opens on the DAC",
+          opened is not None and steps[opened][1] == 0)
+    check(f"{label} end: the speaker shut before the DAC is handed back",
+          off is not None and steps[off - 1][0] == 1 and steps[off - 1][2] == 1)
+
+
 def m17_call_checks(console):
     """A call as the id5100-dsp firmware hands it over (OP_RX_SYMBOLS soft
     symbols, from its make m17-voice-loop): LSF, 24 stream frames, EOT, fed
@@ -1097,6 +1150,7 @@ def m17_call_checks(console):
 
     for line in call:
         console.cmd(line, 0.4)
+    n0 = len(sub_frames())
     go = console.cmd("J go", 6.0)
     note("main J go: " + go)
     check(f"J go: the {len(call)} frames handed over",
@@ -1119,6 +1173,8 @@ def m17_call_checks(console):
     check("mid-call: B's analog muted while the voice plays",
           mid.get("Brmute") == 0 and mid.get("Bafmute") == 1
           and mid.get("Bvol") == 127)
+    time.sleep(3)
+    speaker_step_checks("M17 call", sub_frames()[max(n0 - 1, 0):])
 
     # A second call, after the first one's end, with the DSP restarting
     # halfway (a hello reply out of the blue): a new speaker stream; the
