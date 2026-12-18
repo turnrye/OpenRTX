@@ -47,6 +47,9 @@ struct settingsStore {
     struct settings settings;
 } __attribute__((packed));
 
+_Static_assert(sizeof(struct settingsStore) == SETTINGS_STORE_SIZE,
+               "SETTINGS_STORE_SIZE must match the store");
+
 struct settingsArea {
     uint32_t dev;
     uint32_t part;

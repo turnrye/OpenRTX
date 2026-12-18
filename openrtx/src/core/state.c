@@ -133,6 +133,29 @@ static void updatePersistentStorage()
         vfo_save(&vfo);
 }
 
+/**
+ * Settings saved before a text field existed carry anything in its place:
+ * fall back to the default unless the field holds a terminated string of
+ * printable characters.
+ *
+ * @param text: the field.
+ * @param size: its size, terminator included.
+ * @param fallback: its default.
+ */
+static void sanitizeText(char *text, const size_t size, const char *fallback)
+{
+    const char *end = memchr(text, '\0', size);
+    bool valid = (end != NULL);
+
+    for (const char *c = text; valid && (c < end); c++)
+        valid = (*c >= ' ') && (*c <= '~');
+
+    if (valid == false) {
+        strncpy(text, fallback, size - 1);
+        text[size - 1] = '\0';
+    }
+}
+
 void state_init()
 {
     settings_t oldSettings;
@@ -193,6 +216,40 @@ void state_init()
     if (state.settings.brightness > 100) {
         state.settings.brightness = 100;
     }
+
+    // Settings saved before the transmit timeout existed carry any value
+    if (state.settings.tx_timeout > TX_TIMEOUT_MAX)
+        state.settings.tx_timeout = TX_TIMEOUT_DEFAULT;
+
+    // Settings saved before P25 trunking existed carry any value
+    if (state.settings.p25_trunk > P25_TRUNK_MAX) {
+        state.settings.p25_trunk = default_settings.p25_trunk;
+        state.settings.p25_net_time_off = default_settings.p25_net_time_off;
+    }
+
+    // Nor did they have the private call settings: their spare bits are set
+    if ((state.settings.call_hang < CALL_HANG_MIN)
+        || (state.settings.call_hang > CALL_HANG_MAX)
+        || (state.settings._call_reserved != 0)) {
+        state.settings.call_hang = CALL_HANG_DEFAULT;
+        state.settings.call_answer_off = 0;
+        state.settings._call_reserved = 0;
+    }
+    sanitizeText(state.settings.dstar_suffix,
+                 sizeof(state.settings.dstar_suffix),
+                 default_settings.dstar_suffix);
+    sanitizeText(state.settings.dstar_ur, sizeof(state.settings.dstar_ur),
+                 default_settings.dstar_ur);
+    sanitizeText(state.settings.dstar_rpt1, sizeof(state.settings.dstar_rpt1),
+                 default_settings.dstar_rpt1);
+    sanitizeText(state.settings.dstar_rpt2, sizeof(state.settings.dstar_rpt2),
+                 default_settings.dstar_rpt2);
+    sanitizeText(state.settings.dstar_message,
+                 sizeof(state.settings.dstar_message),
+                 default_settings.dstar_message);
+
+    // The emergency state is off at power-on
+    state.settings.p25_emergency = 0;
 
 #ifdef CONFIG_DUAL_RX
     // The second tuner starts as a VFO on the default channel, both
@@ -324,6 +381,7 @@ void state_rtxConfig(rtxStatus_t *cfg)
     cfg->txFrequency = state.channel.tx_frequency;
     cfg->txPower = state.channel.power;
     cfg->sqlLevel = state.channel.sqlLevel;
+    cfg->txTimeout = state.settings.tx_timeout * TX_TIMEOUT_STEP_S;
     cfg->rxToneEn = state.channel.fm.rxToneEn;
     cfg->rxTone = ctcss_tone[state.channel.fm.rxTone];
     cfg->txToneEn = state.channel.fm.txToneEn;

@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 
@@ -82,7 +83,7 @@ TEST_CASE("Settings CRC covers the whole store", "[settings]")
     s.gps_enabled = 1;
     REQUIRE(settings_save(&s) == 0);
 
-    /* Corrupt the last byte of the settings, in the bitfield word */
+    /* Corrupt the last byte of the settings */
     uint32_t part = 0;
     struct settingsStore store = readStore(&part);
     reinterpret_cast<uint8_t *>(&store)[sizeof(store) - 1] ^= 0x80;
@@ -123,5 +124,63 @@ TEST_CASE("Settings stored with the old CRC are kept and rewritten",
     REQUIRE(store.header.counter == 6);
     REQUIRE(store.header.crc == storeCrc(store, sizeof(store)));
     REQUIRE(memcmp(&store.settings, &old.settings, sizeof(loaded)) == 0);
+    nvm_terminate();
+}
+
+TEST_CASE("Settings stored before the digital modes load with their defaults",
+          "[settings]")
+{
+    clearStores();
+
+    /* A store of the settings up to the first digital mode field */
+    const size_t oldLen = offsetof(struct settings, dmr_id);
+    struct settingsStore old = {};
+    old.header.magic = SETTINGS_MAGIC;
+    old.header.length = oldLen;
+    old.header.counter = 3;
+    old.settings = default_settings;
+    strcpy(old.settings.callsign, "AB1CDE");
+    memset(reinterpret_cast<uint8_t *>(&old.settings) + oldLen, 0xFF,
+           sizeof(struct settings) - oldLen);
+    old.header.crc = storeCrc(old, sizeof(struct storeHeader) + oldLen);
+    REQUIRE(nvm_write(DEV, PART_A, 0, &old, sizeof(old)) == 0);
+
+    settings_init(DEV, PART_A, DEV, PART_B);
+    struct settings loaded;
+    REQUIRE(settings_load(&loaded) == 0);
+    REQUIRE(strcmp(loaded.callsign, "AB1CDE") == 0);
+    REQUIRE(loaded.dmr_id == default_settings.dmr_id);
+    REQUIRE(loaded.dmr_talkgroup == default_settings.dmr_talkgroup);
+    REQUIRE(loaded.p25_nac == default_settings.p25_nac);
+    REQUIRE(loaded.tx_timeout == default_settings.tx_timeout);
+    REQUIRE(strcmp(loaded.dstar_ur, default_settings.dstar_ur) == 0);
+    REQUIRE(strcmp(loaded.dstar_rpt1, default_settings.dstar_rpt1) == 0);
+    nvm_terminate();
+}
+
+TEST_CASE("Digital mode settings survive a save and a load", "[settings]")
+{
+    clearStores();
+
+    struct settings s = default_settings;
+    s.dmr_id = 3100001;
+    s.dmr_talkgroup = 91;
+    s.dmr_colorcode = 7;
+    s.dmr_timeslot = 0;
+    s.p25_srcId = 1234567;
+    s.p25_dstId = 10100;
+    s.p25_nac = 0x3A1;
+    s.tx_timeout = 4;
+    strcpy(s.dstar_suffix, "5100");
+    strcpy(s.dstar_ur, "CQCQCQ");
+    strcpy(s.dstar_rpt1, "W1AW   B");
+    strcpy(s.dstar_rpt2, "W1AW   G");
+    strcpy(s.dstar_message, "Hello from OpenRTX");
+    REQUIRE(settings_save(&s) == 0);
+
+    settings_init(DEV, PART_A, DEV, PART_B);
+    struct settings loaded;
+    REQUIRE(settings_load(&loaded) == 0);
+    REQUIRE(memcmp(&loaded, &s, sizeof(loaded)) == 0);
     nvm_terminate();
 }

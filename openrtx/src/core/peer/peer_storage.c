@@ -54,6 +54,9 @@ static const struct nvmDevice areaDev = {
     .info = &areaInfo,
 };
 
+// A copy of the settings must fit its 128-byte partition
+_Static_assert(SETTINGS_STORE_SIZE <= 128, "settings outgrew the UI area");
+
 static const struct nvmPartition areaParts[] = {
     NVM_PART_DEFINE(0x000, 256), // VFO, in slices
     NVM_PART_DEFINE(0x100, 128), // Settings, copy A

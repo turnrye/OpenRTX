@@ -53,6 +53,10 @@ static const struct nvmDevice areaDev = {
     .info = &areaInfo,
 };
 
+// A copy of the settings must fit its 128-byte partition: the settings
+// grow at their end, and the tuners' record after the VFO cannot move
+_Static_assert(SETTINGS_STORE_SIZE <= 128, "settings outgrew the radio area");
+
 static const struct nvmPartition areaParts[] = {
     NVM_PART_DEFINE(0x000, 176), // VFO, in slices (170 bytes)
     NVM_PART_DEFINE(0x100, 128), // Settings, copy A
