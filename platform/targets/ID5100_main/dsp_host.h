@@ -219,6 +219,18 @@ int dspHost_ortxStatus(struct dspStatus *st, uint16_t *count);
  */
 void dspHost_diag(struct dspDiag *out);
 
+/**
+ * Capture raw samples from the id5100-dsp firmware (MODE_CAPTURE at 24 kHz),
+ * then put the DSP back in the mode it ran (M17 or idle). For the console.
+ *
+ * @param src: CAP_SRC_* bits (dsp_proto.h), one source.
+ * @param buf: where the samples go.
+ * @param n: how many to take.
+ * @return the samples taken (fewer after a 2 s timeout), -ENODEV without
+ * the id5100-dsp firmware, -EIO if the link stayed busy.
+ */
+int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n);
+
 #ifdef __cplusplus
 }
 #endif
