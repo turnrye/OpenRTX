@@ -50,6 +50,16 @@ void sci_initSync(int ch, uint8_t smr, uint8_t brr, uint8_t scmr, uint8_t semr);
 void sci_putc(int ch, uint8_t c);
 
 /**
+ * Send one byte if the transmit buffer is free, without waiting: for a
+ * stream written from a thread that must keep its own timing.
+ *
+ * @param ch: channel.
+ * @param c: byte.
+ * @return 0, or -EAGAIN when the buffer is still full.
+ */
+int sci_tryPutc(int ch, uint8_t c);
+
+/**
  * Write one byte to a clock-synchronous channel as the ID-5100's stock
  * firmware drives its DSP link: the transmit register only, the status
  * register untouched (its TDRE clears on the write). The caller knows the
