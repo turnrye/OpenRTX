@@ -675,12 +675,16 @@ id5100_head_src = ['platform/targets/ID5100_head/platform.c',
                    'platform/drivers/chardev/chardev_stm32f1.c']
 id5100_head_src += peer_src + peer_ui_src
 
+# The head's codec forwards the voice prompts' frames to the main
+# (codec_link.c): it decodes nothing itself
 foreach f : openrtx_src
   if not (f.startswith('openrtx/src/rtx/') or
-          f.startswith('openrtx/src/protocols/M17/'))
+          f.startswith('openrtx/src/protocols/M17/') or
+          f == 'openrtx/src/core/audio_codec.c')
     id5100_head_src += f
   endif
 endforeach
+id5100_head_src += ['platform/targets/ID5100_head/codec_link.c']
 
 id5100_head_inc = ['platform/targets/ID5100_head',
                    'platform/targets/ID5100_main',
@@ -1267,7 +1271,7 @@ id5100_main_opts = {
 id5100_head_opts = {
   'sources'            : id5100_head_src,
   'include_directories': id5100_head_inc,
-  'dependencies'       : [codec2_dep],
+  'dependencies'       : [],
   'c_args'             : id5100_head_args,
   'cpp_args'           : id5100_head_args,
   'link_args'          : ['-Wl,-T../platform/targets/ID5100_head/linker_script.ld',
