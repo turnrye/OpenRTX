@@ -93,10 +93,12 @@ enum bandwidth {
  * \enum opmode Enumeration type defining the current rtx operating mode.
  */
 enum opmode {
-    OPMODE_NONE = 0, /**< No opMode selected */
-    OPMODE_FM = 1,   /**< Analog FM          */
-    OPMODE_DMR = 2,  /**< DMR                */
-    OPMODE_M17 = 3   /**< M17                */
+    OPMODE_NONE = 0,  /**< No opMode selected */
+    OPMODE_FM = 1,    /**< Analog FM          */
+    OPMODE_DMR = 2,   /**< DMR                */
+    OPMODE_M17 = 3,   /**< M17                */
+    OPMODE_P25 = 4,   /**< P25                */
+    OPMODE_DSTAR = 5, /**< D-STAR             */
 };
 
 /**
