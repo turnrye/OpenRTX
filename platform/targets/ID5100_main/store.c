@@ -14,6 +14,8 @@
 #define HDR_A 0x00000u
 #define HDR_B 0x00100u
 #define POWER_ADDR 0x000FFu /* last byte of the first header page */
+#define DVCAL_ADDR 0x001F0u /* the DV deviation record, in the second's */
+#define DVCAL_LEN 8u        /* "DV", VHF u16, UHF u16, CRC-16 */
 #define NVM_BASE 0x00200u
 #define CH_BASE 0x00400u
 #define CT_BASE 0x28400u
@@ -42,6 +44,7 @@ _Static_assert(BK_BASE + STORE_B_MAX * BK_SLOT == RADIO_BASE, "banks");
 _Static_assert(RADIO_BASE + STORE_RADIO_AREA_SIZE == STORE_AREA_END, "radio");
 _Static_assert(NVM_BASE + STORE_UI_AREA_SIZE == CH_BASE, "head area");
 _Static_assert(HDR_A + SLOT_HEAD + HDR_LEN + 2u <= POWER_ADDR, "power state");
+_Static_assert(HDR_B + SLOT_HEAD + HDR_LEN + 2u <= DVCAL_ADDR, "DV record");
 _Static_assert(CH_SLOT >= CH_LEN, "channel slot");
 _Static_assert(CT_SLOT >= CT_LEN, "contact slot");
 _Static_assert(BK_SLOT >= BK_HDR_LEN + 2u * BK_MAX_CH, "bank slot");
@@ -275,6 +278,36 @@ void store_setPowerOn(bool on)
     if ((state == STORE_OK) && (on != powerOn)
         && (io->write(POWER_ADDR, &b, 1) == 0))
         powerOn = on;
+}
+
+int store_dvCalRead(uint16_t hz[2])
+{
+    uint8_t r[DVCAL_LEN];
+
+    if (state != STORE_OK)
+        return -ENODATA;
+    int ret = io->read(DVCAL_ADDR, r, sizeof(r));
+    if (ret < 0)
+        return ret;
+    if ((r[0] != 'D') || (r[1] != 'V')
+        || (get16(&r[6]) != crc_ccittFalse(r, 6)))
+        return -ENODATA;
+
+    hz[0] = get16(&r[2]);
+    hz[1] = get16(&r[4]);
+    return 0;
+}
+
+int store_dvCalWrite(const uint16_t hz[2])
+{
+    uint8_t r[DVCAL_LEN] = { 'D', 'V' };
+
+    if (state != STORE_OK)
+        return -EPERM;
+    put16(&r[2], hz[0]);
+    put16(&r[4], hz[1]);
+    put16(&r[6], crc_ccittFalse(r, 6));
+    return io->write(DVCAL_ADDR, r, sizeof(r));
 }
 
 int store_format()
