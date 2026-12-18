@@ -16,6 +16,8 @@
 #include <array>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -527,6 +529,18 @@ TEST_CASE("DMR baseband on a symbol modem sends a direct-mode voice call",
     REQUIRE(superframes == (bursts - 4) / 6);
     REQUIRE(framesPopped + 4 == 3 * (bursts - 4));
     dmr_terminate();
+
+    // DMR_TX_DUMP=<file>: the symbols sent, one int8 a symbol (-3, -1, +1,
+    // +3, 0 carrier), for the bench's decoders (txdecode.py, callgen rx dmr)
+    if (const char *dump = std::getenv("DMR_TX_DUMP")) {
+        if (FILE *f = std::fopen(dump, "wb")) {
+            for (const auto &sym : sent.symbols) {
+                const int8_t v = static_cast<int8_t>((sym.value * 3) / OUTER);
+                std::fwrite(&v, 1, 1, f);
+            }
+            std::fclose(f);
+        }
+    }
 
     // What went on the air, received
     air = sent;
