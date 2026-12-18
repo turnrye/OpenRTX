@@ -63,6 +63,14 @@ TEST_CASE("APRS position: uncompressed reports", "[aprs][pos]")
     CHECK(p.symbolCode == '>');
     CHECK(std::string(p.comment, p.commentLen) == "Test1234");
 
+    /* Minutes past 42.95: their microdegrees overflowed 32 bits once */
+    p = parse("=3510.00N/08950.00W>");
+    CHECK(p.latitude == 35166667);
+    CHECK(p.longitude == -89833333);
+    p = parse("!4959.99N/17959.99W-");
+    CHECK(p.latitude == 49999833);
+    CHECK(p.longitude == -179999833);
+
     p = parse("@092345/4903.50S\\07201.75E>088/036");
     CHECK(p.latitude == -49058333);
     CHECK(p.longitude == 72029167);
@@ -140,6 +148,10 @@ TEST_CASE("APRS position: Mic-E", "[aprs][pos]")
     CHECK(p.ambiguous == false);
     CHECK(p.hasAltitude == false);
     CHECK(std::string(p.comment, p.commentLen) == "");
+
+    /* 50.74 minutes of longitude, past where they overflowed */
+    p = parse("`(Nfn\"Oj/", "S32U6T");
+    CHECK(p.longitude == -12845667);
 
     /* The spec decodes the same info with a +100 offset: 112 degrees */
     p = parse("`(_fn\"Oj/", "S32UVT");

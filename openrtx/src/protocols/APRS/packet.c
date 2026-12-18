@@ -1207,8 +1207,9 @@ static bool parseMinutes(const char *s, size_t degDigits, int32_t *micro,
     if ((mmhh / 100u) >= 60u)
         return false;
 
-    *micro =
-        (int32_t)((deg * 1000000u) + (((mmhh * 1000000u) + 3000u) / 6000u));
+    /* Minutes to microdegrees: mmhh * 1e6 / 6000, as mmhh * 1000 / 6 so
+     * that minutes past 42.95 do not overflow 32 bits */
+    *micro = (int32_t)((deg * 1000000u) + (((mmhh * 1000u) + 3u) / 6u));
     return true;
 }
 
@@ -1476,7 +1477,7 @@ static bool parseMicE(const struct aprsPacket *pkt, struct aprsPosition *p)
     if (((digits[0] * 10u) + digits[1] > 90u) || ((mmhh / 100u) >= 60u))
         return false;
     int32_t lat = (int32_t)(((digits[0] * 10u) + digits[1]) * 1000000u
-                            + (((mmhh * 1000000u) + 3000u) / 6000u));
+                            + (((mmhh * 1000u) + 3u) / 6u));
     p->latitude = north ? lat : -lat;
 
     int d = (int)(uint8_t)s[1] - 28;
@@ -1496,8 +1497,7 @@ static bool parseMicE(const struct aprsPacket *pkt, struct aprsPosition *p)
         h = 0;
     int32_t lon =
         (int32_t)((uint32_t)d * 1000000u
-                  + ((((uint32_t)m * 100u + (uint32_t)h) * 1000000u + 3000u)
-                     / 6000u));
+                  + ((((uint32_t)m * 100u + (uint32_t)h) * 1000u + 3u) / 6u));
     p->longitude = west ? -lon : lon;
 
     int sp = (int)(uint8_t)s[4] - 28;
