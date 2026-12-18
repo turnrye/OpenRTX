@@ -9,6 +9,8 @@
  * frame of one; a byte from it is asked for with SCRXD low and granted
  * with SCTXD low.
  */
+#include <memory>
+#include <new>
 #include <cerrno>
 #include <cstdio>
 #include "sub_link.h"
@@ -103,20 +105,21 @@ bool waitAck(bool high, unsigned us, unsigned *took = nullptr)
  */
 struct Event {
     uint32_t ms;
-    char kind;      // P put, G get, F frame, R reset, M a mark
+    char kind;     // P put, G get, F frame, R reset, M a mark
     uint8_t byte;
-    uint8_t pins;   // PORT(PH) after
-    int8_t result;  // 0, or the error
-    uint16_t a, b;  // put: us to SCACK high, to SCACK low
+    uint8_t pins;  // PORT(PH) after
+    int8_t result; // 0, or the error
+    uint16_t a, b; // put: us to SCACK high, to SCACK low
 };
 constexpr size_t TRACE = 160;
-Event trace[TRACE];
+// On the heap from the first trace on: 1.9 kB the RAM cannot keep for good
+Event *trace;
 size_t traced;
 bool tracing;
 
 void note(char kind, uint8_t byte, int result, unsigned a = 0, unsigned b = 0)
 {
-    if (!tracing || (traced >= TRACE))
+    if (!tracing || (trace == nullptr) || (traced >= TRACE))
         return;
     Event &e = trace[traced++];
     e.ms = static_cast<uint32_t>(getTick());
@@ -276,7 +279,9 @@ void subLink_setTiming(unsigned grant, unsigned gap, int sample)
 
 void subLink_trace(bool on)
 {
-    tracing = on;
+    if (on && (trace == nullptr))
+        trace = new (std::nothrow) Event[TRACE];
+    tracing = on && (trace != nullptr);
     if (on)
         traced = 0;
 }
@@ -301,20 +306,26 @@ size_t subLink_traceCount()
 
 void subLink_traceLine(size_t i, char *out, size_t n)
 {
+    if ((trace == nullptr) || (i >= traced)) {
+        if (n > 0)
+            out[0] = '\0';
+        return;
+    }
     const Event &e = trace[i];
     const uint32_t t0 = trace[0].ms;
     const unsigned scack = (e.pins & SCACK) ? 1 : 0;
     const unsigned scrxd = (e.pins & SCRXD) ? 1 : 0;
     switch (e.kind) {
         case 'P':
-            std::snprintf(out, n,
-                          "%5lu ms  > %02X  %s  SCACK hi after %u us, lo after %u us"
-                          "  SCACK=%u SCRXD=%u\r\n",
-                          static_cast<unsigned long>(e.ms - t0), e.byte,
-                          e.result == 0       ? "ok  " :
-                          e.result == -EBUSY ? "BUSY" :
-                                                "NOACK",
-                          e.a, e.b, scack, scrxd);
+            std::snprintf(
+                out, n,
+                "%5lu ms  > %02X  %s  SCACK hi after %u us, lo after %u us"
+                "  SCACK=%u SCRXD=%u\r\n",
+                static_cast<unsigned long>(e.ms - t0), e.byte,
+                e.result == 0      ? "ok  " :
+                e.result == -EBUSY ? "BUSY" :
+                                     "NOACK",
+                e.a, e.b, scack, scrxd);
             break;
         case 'G':
             std::snprintf(out, n, "%5lu ms  < %02X  SCACK=%u SCRXD=%u\r\n",
@@ -328,10 +339,11 @@ void subLink_traceLine(size_t i, char *out, size_t n)
                           e.result == 0 ? "acked" : "NOT ACKED", scack, scrxd);
             break;
         case 'H':
-            std::snprintf(out, n,
-                          "%5lu ms  hello FC 1E 02 FE %s, reply %u bytes  SCACK=%u SCRXD=%u\r\n",
-                          static_cast<unsigned long>(e.ms - t0),
-                          e.result == 0 ? "acked" : "NOT ACKED", e.a, scack, scrxd);
+            std::snprintf(
+                out, n,
+                "%5lu ms  hello FC 1E 02 FE %s, reply %u bytes  SCACK=%u SCRXD=%u\r\n",
+                static_cast<unsigned long>(e.ms - t0),
+                e.result == 0 ? "acked" : "NOT ACKED", e.a, scack, scrxd);
             break;
         case 'R':
             std::snprintf(out, n, "%5lu ms  SCRES %u ms\r\n",
