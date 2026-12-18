@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""HackRF side of the ID-5100 direct-carrier FSK bench.
+
+  rx       capture around a dial frequency, USB-demodulate to 12 kHz audio,
+           decode (jt9 for FT8 / Q65 / JT65, here for RTTY / QRSS) and
+           report the carrier's offset, drift and tone error
+  carrier  measure a steady carrier (offset, drift) for N seconds
+  tx       transmit FT8 / Q65 / JT65 / RTTY / QRSS (or frequency steps) as
+           single-tone FSK, for the radio's receive tests
+  sim      the rx chain without hardware: the radio's REFC-quantized carrier
+           synthesized as HackRF IQ (noise, DC spike, a frequency error),
+           then demodulated and decoded by the same code
+
+Run with: uv run --with numpy scripts/id5100_hackrf.py <command> ...
+Every TX into a dummy load; the HackRF >= 40 dB down from the radio.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import id5100_digimodes as dm  # noqa: E402
+
+WSJT = ("ft8", "q65", "jt65")
+
+
+def family(mode):
+    m = mode.lower()
+    for f in WSJT + ("rtty", "qrss", "dfcw"):
+        if m.startswith(f):
+            return f
+    raise SystemExit(f"unknown mode {mode}")
+
+
+def table_for(args, message=None):
+    msg = message or args.message
+    kw = {}
+    if getattr(args, "ramp", None) is not None:
+        kw["ramp_ms"] = args.ramp
+    if getattr(args, "audio", None) is not None:
+        kw["audio_hz"] = args.audio
+    f = family(args.mode)
+    if f in ("qrss", "dfcw"):
+        kw.update(dit_s=args.dit, shift_hz=args.shift)
+    return dm.make_table(args.mode, msg, **kw)
+
+
+def submode(mode):
+    m = mode.lower()
+    if m.startswith("jt65"):
+        return (m[4:] or "b").upper()
+    if m.startswith("q65"):
+        return (m[-1] if m[-1] in "abcde" else "a").upper()
+    return "A"
+
+
+# ---- analysis of a captured window -------------------------------------------
+
+def find_signal(bb, fs, lo=-6000.0, hi=9000.0):
+    """The strongest narrow line between lo and hi (Hz) of the window."""
+    seg = bb[: min(len(bb), int(fs * 8))]
+    return dm.peak_freq(seg, fs, lo, hi, pad=2)[0]
+
+
+def tone_residuals(bb, fs, table, t0_s, f0_hz):
+    """Per-symbol carrier frequency minus the table's tone (Hz): the drift and
+    the tone error. `t0_s` is the first symbol's start in the window, `f0_hz`
+    tone 0's frequency in the baseband."""
+    span = max(table.tones) * table.spacing_mhz / 1000.0
+    rate = 1000
+    tr = dm.freq_trace(bb, fs, f0_hz + span / 2, bw_hz=span / 2 + 60, out_rate=rate)
+    res, t = [], t0_s
+    for tone, u in zip(table.tones, table.units):
+        d = u * table.unit_us / 1e6
+        a, b = int((t + 0.2 * d) * rate), int((t + 0.8 * d) * rate)
+        if 0 <= a < b <= len(tr):
+            res.append((t + d / 2, float(np.median(tr[a:b])) - f0_hz
+                        - tone * table.spacing_mhz / 1000.0))
+        t += d
+    if len(res) < 3:
+        return None
+    ts, r = np.array(res).T
+    slope, icpt = np.polyfit(ts, r, 1)
+    fit = slope * ts + icpt
+    return {"offset_hz": float(np.mean(r)), "drift_hz": float(slope * (ts[-1] - ts[0])),
+            "tone_rms_hz": float(np.sqrt(np.mean((r - fit) ** 2))),
+            "tone_max_hz": float(np.max(np.abs(r - fit)))}
+
+
+def spur_dbc(bb, fs, f0, span, guard=200.0, reach=10000.0):
+    """The strongest component more than `guard` Hz outside the signal's
+    span (tone 0 at f0), within +-reach, against the signal's peak; the
+    floor is the HackRF's own dynamic range."""
+    n = 1 << int(np.log2(fs))                  # ~1 s FFTs, averaged
+    segs = [bb[i:i + n] for i in range(0, len(bb) - n, n)]
+    if not segs:
+        return None
+    win = np.hanning(n)
+    p = np.mean([np.abs(np.fft.fft(s * win)) ** 2 for s in segs], axis=0)
+    f = np.fft.fftfreq(n, 1 / fs)
+    inside = (f >= f0 - guard / 4) & (f <= f0 + span + guard / 4)
+    outside = ((f < f0 - guard) | (f > f0 + span + guard)) & (np.abs(f - f0) < reach)
+    if not inside.any() or not outside.any():
+        return None
+    return round(float(10 * np.log10(p[outside].max() / p[inside].max())), 1)
+
+
+def analyze_wsjt(bb, fs, args, out_dir, tag, expect=None):
+    """A WSJT period window (dial at 0 Hz, window starting at the period's
+    boundary): auto-centre, USB audio, jt9, residuals."""
+    f = family(args.mode)
+    table0 = table_for(args, expect or "CQ K1ABC FN42")
+    span = max(table0.tones) * table0.spacing_mhz / 1000.0
+    shift = 0.0
+    tol = getattr(args, "tol", None) or 100
+    if args.auto_center:
+        peak = find_signal(bb, fs)
+        # The strongest tone is somewhere in the span: centre the span
+        shift = peak - (table0.audio_hz + span / 2)
+        tol = max(tol, int(span) + 50)
+    t = np.arange(len(bb)) / fs
+    bbs = (bb * np.exp(-2j * np.pi * shift * t)).astype(np.complex64)
+    audio = dm.usb_audio(bbs, fs)
+    wav = os.path.join(out_dir, f"{tag}.wav")
+    dm.write_wav(wav, audio)
+    dec = dm.jt9_decode(wav, f, rx_hz=table0.audio_hz, tol_hz=tol, submode=submode(args.mode),
+                        period=None if f == "ft8" else table0.period_s)
+    rep = {"tag": tag, "shift_hz": round(shift, 1), "decodes": dec, "wav": wav,
+           "spur_dbc": spur_dbc(bbs, fs, table0.audio_hz, span)}
+    if dec:
+        snr, dt, freq, msg = dec[0]
+        rep["carrier_offset_hz"] = round(freq + shift - table0.audio_hz, 1)
+        try:
+            table = table_for(args, expect or msg)
+            rep["residuals"] = tone_residuals(bbs, fs, table, table.start_s + dt, freq)
+        except (ValueError, FileNotFoundError) as e:
+            rep["residuals"] = f"n/a ({e})"
+    return rep
+
+
+def analyze_slow(bb, fs, args, out_dir, tag):
+    """RTTY / QRSS / DFCW: the carrier's frequency trace, decoded here."""
+    f = family(args.mode)
+    peak = find_signal(bb, fs)
+    if f == "rtty":
+        shift = args.shift if args.shift else 170.0
+        rate = 1000
+        tr, mag = dm.freq_trace(bb, fs, peak, bw_hz=shift + 150, out_rate=rate, magnitude=True)
+        on = dm.present(mag, rate)
+        idx = np.nonzero(on)[0]
+        if len(idx):
+            tr = tr[idx[0]:idx[-1] + 1]
+        text = dm.rtty_decode(tr, rate, baud=args.baud)
+    else:
+        rate = 50
+        tr, mag = dm.freq_trace(bb, fs, peak, bw_hz=max(30.0, 4 * args.shift), out_rate=rate,
+                                magnitude=True)
+        # Smooth over a tenth of a dit
+        k = max(1, int(args.dit * rate / 10))
+        tr = np.convolve(tr, np.ones(k) / k, mode="same")
+        text = dm.morse_decode(tr, rate, args.dit, dual=(f == "dfcw"), on=dm.present(mag, rate))
+        png = os.path.join(out_dir, f"{tag}_waterfall.png")
+        slow = dm.Decimator(fs, peak - 20, 120).feed(bb.astype(np.complex64))  # 1 kHz
+        dm.spectrogram_png(png, slow, fs / 120, 4096, 250, -20, 60)
+    np.savetxt(os.path.join(out_dir, f"{tag}_trace.csv"),
+               np.column_stack([np.arange(len(tr)) / rate, tr]), fmt="%.4f", delimiter=",")
+    return {"tag": tag, "carrier_hz": round(peak, 1), "text": text}
+
+
+# ---- commands ----------------------------------------------------------------
+
+def cmd_rx(args):
+    f = family(args.mode)
+    os.makedirs(args.out, exist_ok=True)
+    stream = dm.HackrfStream(args.dial, args.lna, args.vga, args.amp, args.ppm)
+    reports = []
+    try:
+        if f in WSJT:
+            table = table_for(args, args.expect or "CQ K1ABC FN42")
+            for i in range(args.periods):
+                t0 = dm.utc_next_start(table.period_s, 0.0, 0.5 if i == 0 else 0.0)
+                if i == 0:
+                    dm.log(f"capturing from {time.strftime('%H:%M:%S', time.gmtime(t0))} UTC")
+                while time.time() < t0 + table.period_s + 0.3:
+                    time.sleep(0.1)
+                bb = stream.window(t0, t0 + table.period_s)
+                if len(bb) < table.period_s * dm.STAGE1_RATE * 0.9:
+                    dm.log(f"period {i}: short capture ({len(bb)} samples)")
+                rep = analyze_wsjt(bb, dm.STAGE1_RATE, args, args.out,
+                                   time.strftime("%H%M%S", time.gmtime(t0)), args.expect)
+                dm.log(json.dumps(rep))
+                reports.append(rep)
+                if args.save_iq:
+                    np.save(os.path.join(args.out, rep["tag"] + ".npy"), bb)
+        else:
+            t0 = time.time() + 0.5
+            time.sleep(args.seconds + 0.8)
+            bb = stream.window(t0, t0 + args.seconds)
+            rep = analyze_slow(bb, dm.STAGE1_RATE, args, args.out, time.strftime("%H%M%S"))
+            dm.log(json.dumps(rep))
+            reports.append(rep)
+    finally:
+        stream.close()
+    json.dump(reports, open(os.path.join(args.out, "rx_report.json"), "w"), indent=1)
+    ok = [r for r in reports if r.get("decodes") or r.get("text")]
+    print(f"{len(ok)}/{len(reports)} with a decode")
+    return 0 if ok else 1
+
+
+def cmd_carrier(args):
+    """A steady carrier near `freq`: mean offset and drift over the time."""
+    os.makedirs(args.out, exist_ok=True)
+    stream = dm.HackrfStream(args.freq, args.lna, args.vga, args.amp, args.ppm)
+    try:
+        t0 = time.time() + 0.5
+        time.sleep(args.seconds + 0.8)
+        bb = stream.window(t0, t0 + args.seconds)
+    finally:
+        stream.close()
+    fs = dm.STAGE1_RATE
+    peak = find_signal(bb, fs, -args.span, args.span)
+    tr = dm.freq_trace(bb, fs, peak, bw_hz=50, out_rate=100)
+    ts = np.arange(len(tr)) / 100
+    slope, icpt = np.polyfit(ts, tr, 1)
+    rep = {"freq": args.freq, "offset_hz": float(np.median(tr)), "drift_hz_per_min": float(slope * 60),
+           "p2p_hz": float(np.percentile(tr, 99) - np.percentile(tr, 1)), "seconds": args.seconds}
+    np.savetxt(os.path.join(args.out, "carrier_trace.csv"), np.column_stack([ts, tr]),
+               fmt="%.4f", delimiter=",")
+    print(json.dumps(rep))
+    return 0
+
+
+def tx_waveform(args):
+    """The IQ (at 2.4 MS/s, +IF_OFFSET) and its period, for tx."""
+    rate = dm.HACKRF_RATE
+    if args.mode == "steps":
+        steps = [float(s) for s in args.steps.split(",")]
+        tr = np.concatenate([np.full(int(args.step_s * 1000), s) for s in steps])
+        trace, period = dm.upsample_trace(tr, 1000, rate), 0.0
+    else:
+        table = table_for(args)
+        f = family(args.mode)
+        if f == "ft8":
+            sps = 1920                          # 12 kHz FT8 samples per symbol
+            tr12 = dm.gfsk_trace(table.tones, sps, table.spacing_mhz / 1000.0)
+            trace = dm.upsample_trace(tr12, dm.AUDIO_RATE, rate)
+        else:
+            trace = dm.upsample_trace(table.freq_trace(1000), 1000, rate)
+        period = table.period_s
+        if period:
+            # One whole period: silence, the start offset, the signal
+            lead = np.zeros(int(table.start_s * rate))
+            tail = np.zeros(max(0, int(period * rate) - len(lead) - len(trace)))
+            amp = np.concatenate([np.zeros(len(lead)), np.ones(len(trace)), np.zeros(len(tail))])
+            trace = np.concatenate([lead, trace, tail])
+            x = dm.fsk_iq(trace + dm.IF_OFFSET, rate) * amp
+            return x.astype(np.complex64), period
+    return dm.fsk_iq(trace + dm.IF_OFFSET, rate), period
+
+
+def cmd_tx(args):
+    x, period = tx_waveform(args)
+    fc = int(args.freq - dm.IF_OFFSET)
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "tx.iq")
+        dm.hackrf_iq_file(path, x)
+        cmd = ["hackrf_transfer", "-t", path, "-f", str(fc), "-s", str(dm.HACKRF_RATE),
+               "-x", str(args.txvga), "-a", "1" if args.amp else "0"]
+        if period and args.periods > 1:
+            cmd.append("-R")
+        if period:
+            t0 = dm.utc_next_start(period, 0.0, 2.0)
+            dm.log(f"tx at {time.strftime('%H:%M:%S', time.gmtime(t0))} UTC, {args.periods} period(s)")
+            while time.time() < t0 - args.latency:
+                time.sleep(0.01)
+        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            if period and args.periods > 1:
+                time.sleep(period * args.periods + args.latency)
+                p.terminate()
+            p.wait()
+        finally:
+            if p.poll() is None:
+                p.kill()
+    return 0
+
+
+def cmd_sim(args):
+    """The chain end to end with no hardware: the radio's REFC-quantized
+    carrier (k Hz per count) as HackRF IQ, then rx's analysis."""
+    os.makedirs(args.out, exist_ok=True)
+    f = family(args.mode)
+    table = table_for(args)
+    rate = dm.HACKRF_RATE
+    # What the radio sends: tone 0 at `audio` Hz above the dial, every tone
+    # rounded to a REFC count, transitions walked count by count
+    tr = dm.radio_freq_trace(table, 0, int(args.k * 1000), 1000)
+    period = table.period_s or (table.duration_s() + 2.0)
+    lead = table.start_s if table.period_s else 1.0
+    n = int(period * 1000)
+    full = np.zeros(n)
+    a = int(lead * 1000)
+    full[a:a + len(tr)] = tr[: n - a]
+    on = np.zeros(n)
+    on[a:a + len(tr)] = 1
+    # The radio at dial + audio + its error; the HackRF tunes IF_OFFSET below
+    # the dial and has its own error, both in `error`
+    off = dm.IF_OFFSET + table.audio_hz + args.error
+    trace = dm.upsample_trace(full + off, 1000, rate)
+    amp = dm.upsample_trace(on, 1000, rate) > 0.5
+    x = dm.fsk_iq(trace, rate) * amp
+    # Noise for the SNR in 2.5 kHz, the HackRF's DC spike, 8-bit IQ
+    sig = 0.3
+    noise = sig / np.sqrt(10 ** (args.snr / 10)) * np.sqrt(rate / 2500 / 2)
+    rng = np.random.default_rng(1)
+    x = sig * x + noise * (rng.standard_normal(len(x)) + 1j * rng.standard_normal(len(x))) + 0.05
+    raw = dm.to_int8_iq(x.astype(np.complex64), scale=100.0).tobytes()
+    if args.iq:
+        open(os.path.join(args.out, "sim.iq"), "wb").write(raw)
+    # rx's path: mix, decimate to 120 kHz, analyse
+    dec = dm.Decimator(rate, dm.IF_OFFSET, dm.STAGE1)
+    bb = np.concatenate([dec.feed(dm.from_int8_iq(raw[i:i + 2 * rate // 10]))
+                         for i in range(0, len(raw), 2 * rate // 10)])
+    if f in WSJT:
+        rep = analyze_wsjt(bb, dm.STAGE1_RATE, args, args.out, "sim", args.message)
+        ok = any(m == args.message for _, _, _, m in rep["decodes"])
+    else:
+        rep = analyze_slow(bb, dm.STAGE1_RATE, args, args.out, "sim")
+        ok = args.message.upper().replace("\n", " ").strip() in rep["text"].replace("  ", " ")
+    rep["ok"] = ok
+    print(json.dumps(rep, default=str))
+    return 0 if ok else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def mode_args(p, message=True):
+        p.add_argument("--mode", required=True,
+                       help="ft8, q65[-15|30|60|120|300][a-e], jt65[a|b|c], rtty, qrss, dfcw")
+        if message:
+            p.add_argument("--message", default="CQ K1ABC FN42")
+        p.add_argument("--audio", type=float, help="tone 0's audio frequency, Hz")
+        p.add_argument("--ramp", type=int, help="transition ms")
+        p.add_argument("--dit", type=float, default=3.0, help="QRSS dit, s")
+        p.add_argument("--shift", type=float, default=0.0,
+                       help="RTTY shift (170) / QRSS shift (5) Hz")
+        p.add_argument("--baud", type=float, default=45.45)
+        p.add_argument("--out", default="hackrf_out")
+
+    def hw(p):
+        p.add_argument("--lna", type=int, default=16)
+        p.add_argument("--vga", type=int, default=20)
+        p.add_argument("--amp", action="store_true")
+        p.add_argument("--ppm", type=float, default=0.0, help="the HackRF's error, if known")
+
+    p = sub.add_parser("rx")
+    mode_args(p, message=False)
+    hw(p)
+    p.add_argument("--dial", type=int, required=True, help="USB dial frequency, Hz")
+    p.add_argument("--periods", type=int, default=4)
+    p.add_argument("--seconds", type=float, default=30.0, help="RTTY / QRSS capture")
+    p.add_argument("--expect", help="the message sent, for the tone residuals")
+    p.add_argument("--auto-center", action="store_true",
+                   help="move the strongest line to the expected audio (HackRF ppm)")
+    p.add_argument("--tol", type=int, help="jt9 -F")
+    p.add_argument("--save-iq", action="store_true")
+    p.set_defaults(func=cmd_rx)
+
+    p = sub.add_parser("carrier")
+    hw(p)
+    p.add_argument("--freq", type=int, required=True)
+    p.add_argument("--seconds", type=float, default=10.0)
+    p.add_argument("--span", type=float, default=5000.0)
+    p.add_argument("--out", default="hackrf_out")
+    p.set_defaults(func=cmd_carrier)
+
+    p = sub.add_parser("tx")
+    p.add_argument("--mode", required=True, help="a mode as for rx, or steps")
+    p.add_argument("--message", default="CQ K1ABC FN42")
+    p.add_argument("--freq", type=int, required=True, help="tone 0's RF frequency, Hz")
+    p.add_argument("--periods", type=int, default=1)
+    p.add_argument("--txvga", type=int, default=0, help="0-47 dB; keep low")
+    p.add_argument("--amp", action="store_true")
+    p.add_argument("--latency", type=float, default=0.3, help="hackrf_transfer start-up, s")
+    p.add_argument("--steps", default="0,500,-500,1000,-1000,0", help="steps mode: Hz list")
+    p.add_argument("--step-s", type=float, default=2.0)
+    p.add_argument("--audio", type=float, default=0.0)
+    p.add_argument("--ramp", type=int)
+    p.add_argument("--dit", type=float, default=3.0)
+    p.add_argument("--shift", type=float, default=5.0)
+    p.set_defaults(func=cmd_tx)
+
+    p = sub.add_parser("sim")
+    mode_args(p)
+    p.add_argument("--k", type=float, default=5.0, help="REFC Hz per count to emulate")
+    p.add_argument("--snr", type=float, default=0.0, help="dB in 2.5 kHz")
+    p.add_argument("--error", type=float, default=0.0, help="radio + HackRF error, Hz")
+    p.add_argument("--auto-center", action="store_true")
+    p.add_argument("--tol", type=int)
+    p.add_argument("--iq", action="store_true", help="keep the IQ file")
+    p.set_defaults(func=cmd_sim)
+
+    args = ap.parse_args(argv)
+    if getattr(args, "mode", None) and args.mode != "steps" and not getattr(args, "shift", 1):
+        args.shift = 170.0 if family(args.mode) == "rtty" else 5.0
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
