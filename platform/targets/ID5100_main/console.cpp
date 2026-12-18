@@ -85,6 +85,8 @@
  *                           Icom's loader and OpenRTX's RAM flasher: hex
  *                           lines, then END (sub_update.md)
  *     subfw relay          what the last 34 84 01 relay did
+ *     sel a|b              select the main tuner's receiver, as the head or
+ *                           the mic's MAIN/DUAL would (st counts it)
  *     mode fm|m17|dmr|p25|dstar
  *                          the selected tuner's mode, as the head sets it
  *                           (m17 with -Did5100_m17=true, the others with
@@ -4048,6 +4050,23 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "sel") == 0 && w1
+               && ((std::strcmp(w1, "a") == 0)
+                   || (std::strcmp(w1, "b") == 0))) {
+        // Select the main tuner's receiver as the head or the mic would:
+        // the radio swaps the tuners in the state, the peer sends the head
+        // both, the rtx moves (st counts it, a local change)
+        const uint8_t want = (w1[0] == 'b') ? 1u : 0u;
+        bool swapped = false;
+        pthread_mutex_lock(&state_mutex);
+        if ((state.selected & 1u) != want) {
+            state_swapTuner(&state);
+            swapped = true;
+        }
+        pthread_mutex_unlock(&state_mutex);
+        if (swapped)
+            peerMain_configure();
+        puts5(swapped ? "sel ok\r\n" : "sel same\r\n");
     } else if (std::strcmp(w0, "alt") == 0 && w1) {
         // Tune the other tuner as the head would: the state, then the peer
         const uint32_t hz = std::strtoul(w1, nullptr, 0);

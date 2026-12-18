@@ -844,6 +844,20 @@ def dual_checks(console, gdb):
           and "B 433500000 " in st)
 
     # The other tuner changed on the main side reaches the head, and a swap then uses it
+    # The console selects as the head would: B, then A back, each counted
+    n0 = int(re.search(r"changed (\d+) times", console.cmd("st")).group(1))
+    sb = console.cmd("sel b")
+    gdb.wait_polls(40)
+    st_b = console.cmd("st").replace("\r\n", " | ")
+    sa = console.cmd("sel a")
+    gdb.wait_polls(40)
+    st_a = console.cmd("st").replace("\r\n", " | ")
+    n1 = int(re.search(r"changed (\d+) times", st_a).group(1))
+    check("sel b and sel a move the rtx between the receivers, counted in st",
+          "sel ok" in sb and "active B" in st_b and "sel ok" in sa
+          and "active A" in st_a and n1 == n0 + 2
+          and "sel same" in console.cmd("sel a"))
+
     console.cmd("alt 435000000")
     gdb.wait_polls(60)
     note(f"main set the other tuner to 435 MHz: head alt {gdb.value('state.alt.channel.rx_frequency')}")
