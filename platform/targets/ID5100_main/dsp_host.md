@@ -82,6 +82,14 @@ adds the polarity parameter and the longer status:
 audio path to the DSP exists yet (`CONFIG_M17_RX_VOICE` 0). Without it the
 console is the modem's only user.
 
+## The DSP's boot flash
+
+`dspfw` writes a new id5100-dsp Image B through Icom's Image A, over this
+link (dsp_update.md). While a session runs the poll only services DSP_REQ,
+and Image A's `02 C1` / `02 CE` replies are latched for it. The hello's two
+strings are kept: they tell ours (protocol 0.4 on can return to Image A),
+Icom's application and Image A itself (`0.01-000`, no marker) apart.
+
 ## What is open
 
 - The announcer **level rides no link message yet** — the head's beep

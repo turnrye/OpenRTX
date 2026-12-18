@@ -37,6 +37,7 @@
 #include "dsp_host.h"
 #include "dsp_m17.h"
 #include "dsp_proto.h"
+#include "dsp_update.h"
 #include "interfaces/m17modem.h"
 #include "toneSine_ID5100.h"
 #include "hwconfig.h"
@@ -87,6 +88,10 @@
 #define ORTX_MAX_LEN 0xFEu
 #define HELLO_REPLY_LEN 0x16u  /* OP, the 20 bytes, FF */
 #define HELLO_PROTO (1u + 16u) /* the protocol version in the reply */
+#define UPDATE_PROTO_MINOR 4u  /* id5100-dsp answers the stock C1 */
+#define UPD_REPLY_LEN 0x02u    /* Image A's 02 C1 FF and 02 CE FF */
+#define UPD_CF_POLL_US 20u     /* a CF's reply is polled this often */
+#define UPD_CF_POLLS 2500u     /* for 50 ms (stock waits 30 ticks) */
 
 /* M17 (interfaces/m17modem.h): the DSP firmware's protocol 0.2 brought it,
  * 0.3 the polarity parameter and the longer status; a major version other
@@ -161,8 +166,16 @@ static volatile uint16_t reqEdges, rxBytes;
 static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
 static volatile uint8_t rawRxN;
 static uint16_t bootMs = DSP_BOOT_MS;
-static volatile bool ortx;          /* the hello came from id5100-dsp */
-static volatile uint16_t ortxProto; /* its protocol, major << 8 | minor */
+static volatile bool ortx;             /* the hello came from id5100-dsp */
+static volatile uint16_t ortxProto;    /* its protocol, major << 8 | minor */
+static volatile uint8_t helloText[16]; /* the hello reply's two strings */
+
+/* The boot-flash update (dsp_update.c): while a session runs, the poll
+ * only services DSP_REQ, and Image A's two-byte replies are latched. */
+static volatile bool updating;
+static volatile uint16_t updAcks; /* 02 C1 / 02 CE replies received */
+static volatile uint8_t updAckOp; /* the latest one's opcode */
+static uint16_t updMark;          /* updAcks when the last frame went */
 
 /* M17: frames in from the RXI3 interrupt, out to the rtx thread */
 struct m17RxSlot {
@@ -413,7 +426,16 @@ static void rxParse(uint8_t b)
         ortxProto = ortx ? (uint16_t)((rxBuf[HELLO_PROTO] << 8)
                                       | rxBuf[HELLO_PROTO + 1]) :
                            0;
+        for (unsigned i = 0; i < sizeof(helloText); i++)
+            helloText[i] = rxBuf[1 + i];
         ready = true;
+        rxFrames++;
+    } else if ((rxLen == UPD_REPLY_LEN)
+               && ((rxBuf[0] == DSPUPD_ACK_ENTER)
+                   || (rxBuf[0] == DSPUPD_ACK_CF))) {
+        /* Image A's update replies (dsp_update.h) */
+        updAckOp = rxBuf[0];
+        updAcks++;
         rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_RX_SYMBOLS)) {
         m17RxIn(&rxBuf[1], (uint8_t)(rxLen - 2));
@@ -898,6 +920,10 @@ void dspHost_poll(void)
     }
 
     pumpReq();
+    /* A boot-flash update owns the link: nothing else of ours goes out */
+    if (updating)
+        return;
+
     if (ready && !initsSent && !linkActive)
         sendInits();
     /* The player speaks Icom's PCM frames, which ours does not take */
@@ -1159,4 +1185,85 @@ void dspHost_diag(struct dspDiag *out)
     out->naks = naks;
     out->nakOp = nakOp;
     out->nakReason = nakReason;
+}
+
+enum dspFirmware dspHost_firmware(char *version, size_t size)
+{
+    char text[17];
+    enum dspFirmware fw;
+    unsigned from = 0;
+
+    if (!ready) {
+        fw = DSP_FW_NONE;
+    } else if (ortx) {
+        from = 8; /* after the magic */
+        fw = ((protoMajor() == PROTO_MAJOR)
+              && (protoMinor() >= UPDATE_PROTO_MINOR)) ?
+                 DSP_FW_ORTX :
+                 DSP_FW_ORTX_OLD;
+    } else if ((helloText[0] == '0') && (helloText[1] == '.')) {
+        /* Image A's own hello is "0.01-000" (words 0x79B8, 1.11 and
+         * 1.14); Icom's applications are 1.xx */
+        fw = DSP_FW_LOADER;
+    } else {
+        fw = DSP_FW_ICOM;
+    }
+
+    /* The 8-character version, printable and without trailing blanks */
+    unsigned n = 0;
+    for (unsigned i = 0; (fw != DSP_FW_NONE) && (i < 8); i++) {
+        const char c = (char)helloText[from + i];
+        text[n++] = ((c > 0x20) && (c < 0x7F)) ? c : '_';
+    }
+    while ((n > 0) && (text[n - 1] == '_'))
+        n--;
+    text[n] = '\0';
+    if ((version != NULL) && (size > 0)) {
+        strncpy(version, (n > 0) ? text : "-", size - 1);
+        version[size - 1] = '\0';
+    }
+
+    return fw;
+}
+
+int dspHost_setUpdating(bool on)
+{
+    if (on && (m17Wanted || m17On))
+        return -EBUSY;
+
+    updating = on;
+    return 0;
+}
+
+int dspHost_updateSend(const uint8_t *frame, size_t len)
+{
+    if (!updating || (len > sizeof(txFrame)))
+        return -EPERM;
+
+    updMark = updAcks;
+    return sendWait(frame, (uint8_t)len) ? 0 : -EIO;
+}
+
+bool dspHost_updateAcked(uint8_t op)
+{
+    pumpReq();
+    return (updAcks != updMark) && (updAckOp == op);
+}
+
+int dspHost_updateCf(void *ctx, const uint8_t *frame, size_t len)
+{
+    (void)ctx;
+    int ret = dspHost_updateSend(frame, len);
+    if (ret != 0)
+        return ret;
+
+    /* Image A answers once the frame is parsed, after a page program
+     * when the frame completed one: a millisecond or so */
+    for (unsigned i = 0; i < UPD_CF_POLLS; i++) {
+        if (dspHost_updateAcked(DSPUPD_ACK_CF))
+            return 0;
+        delayUs(UPD_CF_POLL_US);
+    }
+
+    return -ETIMEDOUT;
 }
