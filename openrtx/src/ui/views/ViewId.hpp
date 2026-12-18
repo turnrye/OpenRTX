@@ -49,6 +49,7 @@ enum class ViewId : uint8_t {
     Dmr,             ///< Settings > DMR
     P25,             ///< Settings > P25
     Dstar,           ///< Settings > D-STAR
+    Heard,           ///< Last Heard
     Count,           ///< Number of screens
 };
 

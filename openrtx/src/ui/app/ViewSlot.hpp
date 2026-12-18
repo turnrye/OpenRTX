@@ -31,6 +31,7 @@
 #include "views/DmrView.hpp"
 #include "views/P25View.hpp"
 #include "views/DstarView.hpp"
+#include "views/HeardView.hpp"
 #include "views/DefaultsView.hpp"
 #include "views/LoaderView.hpp"
 #include "views/ChannelsView.hpp"
@@ -83,6 +84,7 @@ public:
         sizeof(LoaderView),
         sizeof(ChannelsView),
         sizeof(ContactsView),
+        sizeof(HeardView),
         sizeof(BanksView),
         sizeof(TextInputView),
         sizeof(PickerView),
