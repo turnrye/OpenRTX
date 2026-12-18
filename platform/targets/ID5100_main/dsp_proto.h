@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 0bc893a,
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 9b03e31,
  * branch codec2-dsp on dmr-vocoder, protocol 0.8 with codecs 3 and 4), the
  * other end of the link: update it from there, never by hand.
  */
@@ -90,7 +90,9 @@
 /* 14-19 unused; 20-39 the digital modes (0.6) */
 #define PARAM_PHY_POL_AUTO \
     20                           /**< bit 0 band A, bit 1 band B: polarity
-                                    from the syncwords; POL_* the start */
+                                    from the syncwords; POL_* the start
+                                    (a band whose PARAM_M17_POL RX bit
+                                    changes starts from it again) */
 #define PARAM_PHY_LEVEL_DMR \
     21                           /**< TX level of an outer symbol, Q15; 0 =
                                     M17_LEVEL scaled by 1944 / 2400 */
