@@ -42,6 +42,8 @@ class Console:
             import serial  # pyserial, only needed here
             # A device, or socket://host:port (the QEMU main's console)
             ser = serial.serial_for_url(port, baudrate=BAUD, timeout=0.1)
+            time.sleep(0.3)  # the port just opened: let DTR/RTS settle
+            ser.reset_input_buffer()
         self.s = ser
         self.log = log
         self.buf = b""
@@ -68,6 +70,8 @@ class Console:
             if d:
                 self.buf += d
                 end = time.time() + timeout
+            # next-v2 ends some replies with a bare CR (fsk dsp): split on either
+            self.buf = self.buf.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
             while b"\n" in self.buf:
                 line, self.buf = self.buf.split(b"\n", 1)
                 line = line.decode(errors="replace").strip()
