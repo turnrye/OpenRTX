@@ -35,6 +35,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/fontData.c',
                'openrtx/src/core/input.c',
                'openrtx/src/core/utils.c',
+               'openrtx/src/core/dstar_route.c',
                'openrtx/src/core/queue.c',
                'openrtx/src/core/chan.c',
                'openrtx/src/core/gps.c',
@@ -2088,6 +2089,10 @@ ui_view_slot_test = executable('ui_view_slot_test',
                                sources : unit_test_src + ['tests/unit/ui_view_slot.cpp'],
                                kwargs  : unit_test_opts)
 
+dstar_route_test = executable('dstar_route_test',
+                              sources : unit_test_src + ['tests/unit/dstar_route.cpp'],
+                              kwargs  : unit_test_opts)
+
 ui_screen_test = executable('ui_screen_test',
                             sources : unit_test_src + ['tests/unit/ui_screen.cpp'],
                             kwargs  : unit_test_opts)
@@ -2831,6 +2836,7 @@ test('UI PTT Gate Test', ui_ptt_gate_test)
 test('UI Event Queue Test', ui_event_queue_test)
 test('UI Strings Test', ui_strings_test)
 test('UI View Slot Test', ui_view_slot_test)
+test('D-STAR Route Test', dstar_route_test)
 test('UI Screen Test', ui_screen_test)
 test('UI Key Repeat Test', ui_key_repeat_test)
 test('UI List Test', ui_list_test)
