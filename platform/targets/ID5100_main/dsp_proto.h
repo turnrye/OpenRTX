@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at d09210f,
- * branch dmr-vocoder on dsp-next, protocol 0.8), the other end of the link:
- * update it from there, never by hand.
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 0bc893a,
+ * branch codec2-dsp on dmr-vocoder, protocol 0.8 with codecs 3 and 4), the
+ * other end of the link: update it from there, never by hand.
  */
 /**
  * @file proto.h
@@ -540,6 +540,7 @@
 #define AST_LEN 44
 #define LTF_IMBE 0x10
 #define LTF_AMBE2 0x20     /**< AMBE+2's speech vectors in turn (0xAB) */
+#define LTF_C2 0x40        /**< Codec 2's speech vectors in turn (0xCB) */
 #define LT_FLAGS 0         /**< le16 flags run */
 #define LT_FRAMES 2        /**< le32 PCM3008 frames it ran */
 #define LT_OVERRUNS 6      /**< le16 input overruns during it */
@@ -714,6 +715,9 @@
 #define VOC_CODEC_AMBE2 \
     3 /**< DMR AMBE+2 3600x2450: lib/ambe2 on imbe_embedded, 9-byte frames
            (72 bits on air, DSD's DMR order), 7 with VOC_CF_RAW (49 bits) */
+#define VOC_CODEC_C2 \
+    4 /**< M17's Codec 2 3200: lib/codec2 (LGPL), an overlay loaded from
+           flash 0x50000 into the Icom overlay's window; 8-byte frames */
 #define VOC_CF_RAW 0x01    /**< AMBE: 48-bit frames, 6 bytes, without the FEC */
 #define VOC_CF_SPEAKER \
     0x02                   /**< (0.7) decoded speech to the 0x17 player, no
@@ -736,21 +740,44 @@
 #define VOC_OVL_CRC 6      /**< the body's CRC fails */
 #define VOC_OVL_FLASH 7    /**< the flash could not be read */
 #define VOC_OVL_PATCH 8    /**< a patch site is not a CALL */
+#define VOC_OVL_OUT \
+    9 /**< loaded before, but Codec 2 (codec 4) holds its RAM now: the CFG of
+           codec 1 or OP_VOC_LOAD reads it again (about 0.1 s) */
 
-#define VST_IFACE 0        /**< interface version, 1 */
-#define VST_OVERLAY 1      /**< VOC_OVL_* */
-#define VST_CODEC 2        /**< VOC_CODEC_* in force */
-#define VST_FLAGS 3        /**< VOC_CF_* in force */
-#define VST_SRC 4          /**< le16 Icom version of the overlay, 0x0111 */
-#define VST_LIB 6          /**< le32 its library ID (VOC_LIB_ID) */
-#define VST_ENCODED 10     /**< le32 frames encoded since the CFG */
-#define VST_DECODED 14     /**< le32 frames decoded since the CFG */
-#define VST_ENC_CYCLES 18  /**< le32 CPU cycles of the last frame's encode */
-#define VST_DEC_CYCLES 22  /**< le32 and decode (0: no timer) */
-#define VST_ENC_MAX 26     /**< le32 the most since the CFG */
-#define VST_DEC_MAX 30     /**< le32 */
-#define VST_ORDER 34       /**< le16 OP_VOC_ENC halves out of order */
-#define VST_LEN 36
+/* The Codec 2 overlay (codec 4, docs/vocoder.md "Codec 2"): its blob at
+ * flash C2B_FLASH (link/c2blob.h), loaded into the Icom overlay's window
+ * by a CFG of codec 4. VST_C2 holds one of these. */
+#define VOC_C2_WAIT 0  /**< not read yet (the boot flash CRC runs first) */
+#define VOC_C2_READY 1 /**< loaded into the window, checked, callable */
+#define VOC_C2_IDLE 2  /**< in flash and valid, not loaded (or evicted) */
+#define VOC_C2_NONE 3  /**< flash 0x50000 is erased: no blob (missing) */
+#define VOC_C2_BAD 4   /**< not a blob, or its header CRC fails */
+#define VOC_C2_ABI \
+    5 /**< a blob of another C2OVL_ABI or window: stale, flash the one built
+           with this firmware */
+#define VOC_C2_CRC 6   /**< the body's CRC failed while loading */
+#define VOC_C2_FLASH 7 /**< the flash could not be read */
+#define VOC_C2_TABLE \
+    8 /**< loaded, but its entry table is wrong or its states outgrow the
+           union */
+
+#define VST_IFACE 0       /**< interface version, 1 */
+#define VST_OVERLAY 1     /**< VOC_OVL_* */
+#define VST_CODEC 2       /**< VOC_CODEC_* in force */
+#define VST_FLAGS 3       /**< VOC_CF_* in force */
+#define VST_SRC 4         /**< le16 Icom version of the overlay, 0x0111 */
+#define VST_LIB 6         /**< le32 its library ID (VOC_LIB_ID) */
+#define VST_ENCODED 10    /**< le32 frames encoded since the CFG */
+#define VST_DECODED 14    /**< le32 frames decoded since the CFG */
+#define VST_ENC_CYCLES 18 /**< le32 CPU cycles of the last frame's encode */
+#define VST_DEC_CYCLES 22 /**< le32 and decode (0: no timer) */
+#define VST_ENC_MAX 26    /**< le32 the most since the CFG */
+#define VST_DEC_MAX 30    /**< le32 */
+#define VST_ORDER 34      /**< le16 OP_VOC_ENC halves out of order */
+#define VST_C2 36         /**< (codec 4) u8 VOC_C2_*: the Codec 2 overlay */
+#define VST_C2_ABI 37     /**< u8 its blob's C2OVL_ABI (0 none) */
+#define VST_C2_CRC 38     /**< le32 its blob's body CRC-32 (0 none) */
+#define VST_LEN 42        /**< 36 before codec 4 */
 
 /* OP_VOC_SLOW (0.7): each 3 bytes are one frame's slow data, scrambled by
  * the MAIN, sent in order; with none queued the DSP sends the idle filler
@@ -764,8 +791,10 @@
 
 /* OP_VOC_BITS / OP_VOC_PCM info: the library's return value, low byte. */
 
-/* OP_VOC_FLASH commands: the address must lie in 0x40000-0x7FFFF (the
- * overlay's half); anything else is NAK 3 and touches nothing. */
+/* OP_VOC_FLASH commands: an erase or a write must lie in 0x40000-0x4FFFF
+ * (the Icom overlay's block) or 0x50000-0x5FFFF (the Codec 2 overlay's,
+ * C2B_FLASH), a CRC in 0x40000-0x7FFFF; anything else is NAK 3 and touches
+ * nothing. */
 #define VFL_ERASE 1   /**< erase the 64 KB block at addr (blocks ~1 s) */
 #define VFL_WRITE 2   /**< program 1..128 bytes at addr, inside a page */
 #define VFL_CRC 3     /**< CRC-32 of [addr le24 .. + le24 bytes] */
@@ -830,6 +859,13 @@
  * codec 3; Codec 2, codec 4). From fresh states: the codec's speech vectors
  * decoded, then a 500 Hz tone at -12 dBFS encoded and decoded, `frames`
  * frames. Hashes are FNV-1a, of the frames' bytes and of the PCM (s16 le).
+ * Codec 4 (Codec 2) differs: VS2_VEC_HASH runs over each vector's decoded PCM
+ * and then the frame the encoder makes of that PCM (the encoder on speech),
+ * VS2_ENC_CYCLES/MAX cover those encodes and the tone's; it has no FEC
+ * (VS2_VEC_FEC 0, VS2F_FEC_OK set); a pure tone is not speech to Codec 2
+ * (upstream's c2dec gives no 500 Hz back either), so VS2_TONE is the decoded
+ * tone's level, permille of the input's RMS, and VS2F_TONE_OK means 100-3000;
+ * VS2_FIRST is 8 bytes and a 0. Without its overlay only VS2F_RAN is clear.
  */
 #define VS2_CODEC 0       /**< u8 VOC_CODEC_* tested */
 #define VS2_FLAGS 1       /**< u8 VS2F_* */
