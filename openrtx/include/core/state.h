@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include "core/settings.h"
+#include "core/aprs_settings.h"
 #include <pthread.h>
 #include <stdbool.h>
 #include "core/cps.h"
@@ -60,6 +61,7 @@ typedef struct {
 
     bool emergency;
     struct settings settings;
+    struct aprsSettings aprs; ///< The APRS station's settings
     gps_t gps_data;
     bool gps_set_time;
     bool gpsDetected;

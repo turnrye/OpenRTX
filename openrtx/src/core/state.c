@@ -164,6 +164,9 @@ void state_init()
 
     pthread_mutex_init(&state_mutex, NULL);
 
+    // The target loads the stored ones, where it keeps them
+    state.aprs = aprsSettings_default;
+
     settingsRead = nvm_readSettings(&oldSettings);
     vfoRead = nvm_readVfoChannelData(&oldVfo);
 
@@ -355,6 +358,7 @@ void state_task()
 void state_resetSettingsAndVfo()
 {
     state.settings = default_settings;
+    state.aprs = aprsSettings_default;
     state.channel = cps_getDefaultChannel();
     state.vfo_channel = state.channel;
 }

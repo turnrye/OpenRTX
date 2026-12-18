@@ -63,6 +63,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/rtxlink/Link.cpp',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/settings.c',
+               'openrtx/src/core/aprs_settings.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/TxTimeout.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -89,6 +90,16 @@ openrtx_src = ['openrtx/src/core/state.c',
 aprs_src = ['openrtx/src/protocols/APRS/packet.c',
             'openrtx/src/protocols/APRS/symbols.c',
             'openrtx/src/protocols/APRS/digipeater.c']
+
+# The APRS station: its settings, messages with acks and retries, the
+# stations heard and the traffic log, the beacon (core/messages' source)
+aprs_app_src = ['openrtx/src/core/aprs_msg.c',
+                'openrtx/src/core/aprs_traffic.c',
+                'openrtx/src/core/stations.c',
+                'openrtx/src/core/beacon.c',
+                'openrtx/src/core/aprs_beacon.c',
+                'openrtx/src/core/aprs_qsy.c',
+                'openrtx/src/protocols/M17/AprsPacket.c']
 
 # The APRS operating mode and its channel access
 aprs_rtx_src = ['openrtx/src/rtx/OpMode_APRS.cpp',
@@ -697,7 +708,8 @@ linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
 linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
 linux_src  += dstar_src + dstar_modem_src + dstar_rtx_src + dstar_voice_src
 linux_src  += dmr_src + ['platform/drivers/baseband/dmr_linux.c']
-linux_src  += aprs_src + aprs_modem_src + aprs_rtx_src
+linux_src  += aprs_src + aprs_modem_src + aprs_rtx_src + aprs_app_src
+linux_src  += ['openrtx/src/core/packet_engine.c', 'openrtx/src/core/slip.c']
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''} + p25_imbe_def
 linux_def  += dstar_voice_def + dstar_voice_tx_def
@@ -945,6 +957,7 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'openrtx/src/core/audio_path.cpp',
                    'openrtx/src/core/state.c',
                    'openrtx/src/core/settings.c',
+                   'openrtx/src/core/aprs_settings.c',
                    'openrtx/src/core/vfo.c',
                    'openrtx/src/core/nvmem_access.c',
                    'openrtx/src/core/cps.c',
@@ -2801,6 +2814,80 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+aprs_msg_test = executable('aprs_msg_test',
+                           sources : ['openrtx/src/core/messages.c',
+                                      'openrtx/src/core/aprs_msg.c',
+                                      'openrtx/src/core/aprs_traffic.c',
+                                      'openrtx/src/core/aprs_settings.c',
+                                      'openrtx/src/core/stations.c',
+                                      'openrtx/src/protocols/APRS/packet.c',
+                                      'openrtx/src/protocols/M17/AprsPacket.c',
+                                      'openrtx/src/core/crc.c',
+                                      'tests/unit/rtx_packet_stub.cpp',
+                                      'tests/unit/aprs_test_frame.cpp',
+                                      'tests/unit/aprs_msg.cpp'],
+                           kwargs  : unit_test_lean_opts)
+
+slip_test = executable('slip_test',
+                       sources : unit_test_src + ['tests/unit/slip.cpp'],
+                       kwargs  : unit_test_opts)
+
+beacon_test = executable('beacon_test',
+                         sources : unit_test_src + ['tests/unit/beacon_test.cpp'],
+                         kwargs  : unit_test_opts)
+
+m17_aprs_packet_test = executable('m17_aprs_packet_test',
+                                  sources : unit_test_src + ['tests/unit/M17_aprs_packet.cpp'],
+                                  kwargs  : unit_test_opts)
+
+aprs_beacon_test = executable('aprs_beacon_test',
+                              sources : ['openrtx/src/core/aprs_beacon.c',
+                                         'openrtx/src/core/beacon.c',
+                                         'openrtx/src/protocols/APRS/packet.c',
+                                         'openrtx/src/protocols/M17/AprsPacket.c',
+                                         'tests/unit/rtx_packet_stub.cpp',
+                                         'tests/unit/aprs_beacon_test.cpp',
+                                         'tests/unit/aprs_beacon_tick_test.cpp'],
+                              kwargs  : unit_test_lean_opts)
+
+aprs_source_test = executable('aprs_source_test',
+                              sources : ['openrtx/src/core/messages.c',
+                                         'openrtx/src/core/aprs_msg.c',
+                                         'openrtx/src/core/aprs_traffic.c',
+                                         'openrtx/src/core/aprs_settings.c',
+                                         'openrtx/src/core/stations.c',
+                                         'openrtx/src/protocols/APRS/packet.c',
+                                         'openrtx/src/protocols/M17/AprsPacket.c',
+                                         'openrtx/src/core/crc.c',
+                                         'tests/unit/rtx_packet_stub.cpp',
+                                         'tests/unit/aprs_source_stubs.cpp',
+                                         'tests/unit/aprs_source_test.cpp'],
+                              kwargs  : unit_test_lean_opts + {
+                                'c_args'   : linux_c_args + messages_test_defs,
+                                'cpp_args' : linux_cpp_args + messages_test_defs
+                                             + ['-DAPRS_TEST_DATA="' + meson.project_source_root() / 'tests/unit/data' + '"']})
+
+aprs_traffic_test = executable('aprs_traffic_test',
+                               sources : ['openrtx/src/core/aprs_traffic.c',
+                                          'openrtx/src/protocols/APRS/packet.c',
+                                          'openrtx/src/core/crc.c',
+                                          'tests/unit/aprs_traffic_test.cpp'],
+                               kwargs  : unit_test_lean_opts)
+
+aprs_settings_test = executable('aprs_settings_test',
+                               sources : ['openrtx/src/core/aprs_settings.c',
+                                          'tests/unit/aprs_settings_test.cpp'],
+                               kwargs  : unit_test_lean_opts)
+
+stations_test = executable('stations_test',
+                           sources : ['openrtx/src/core/stations.c',
+                                      'tests/unit/stations_test.cpp'],
+                           kwargs  : unit_test_lean_opts)
+
+aprs_qsy_test = executable('aprs_qsy_test',
+                           sources : unit_test_src + ['tests/unit/aprs_qsy_test.cpp'],
+                           kwargs  : unit_test_opts)
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -3090,3 +3177,13 @@ test('APRS OpMode Test', aprs_opmode_test)
 test('CSMA Test', csma_test)
 test('APRS Frame Modem Test', aprs_frame_modem_test)
 test('ID-5100 DSP AFSK Test', id5100_dsp_afsk_test)
+test('APRS Message Source Test', aprs_msg_test)
+test('Slip Test', slip_test)
+test('Beacon Test', beacon_test)
+test('M17 APRS Packet Test', m17_aprs_packet_test)
+test('APRS Beacon Producer Test', aprs_beacon_test)
+test('APRS Source Test', aprs_source_test)
+test('APRS Traffic Test', aprs_traffic_test)
+test('Stations Test', stations_test)
+test('APRS Settings Test', aprs_settings_test)
+test('APRS QSY Test', aprs_qsy_test)
