@@ -17,6 +17,39 @@
 namespace M17
 {
 
+/**
+ * A 16-bit value to or from M17's big-endian byte order, for a field stored
+ * in a frame's bytes: swapped on a little-endian CPU, unchanged on a
+ * big-endian one.
+ *
+ * @param value: the value.
+ * @return the value in the other order.
+ */
+inline uint16_t bigEndian16(const uint16_t value)
+{
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return value;
+#else
+    return __builtin_bswap16(value);
+#endif
+}
+
+/**
+ * A 32-bit value to or from M17's big-endian byte order (bigEndian16()).
+ *
+ * @param value: the value.
+ * @return the value in the other order.
+ */
+inline uint32_t bigEndian32(const uint32_t value)
+{
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return value;
+#else
+    return __builtin_bswap32(value);
+#endif
+}
+
+
 using call_t    = std::array< uint8_t, 6 >;    // Data type for encoded callsign
 using payload_t = std::array< uint8_t, 16 >;   // Data type for frame payload field
 using lich_t    = std::array< uint8_t, 12 >;   // Data type for Golay(24,12) encoded LICH data
@@ -73,9 +106,24 @@ enum GNSSStationType {
 /**
  * Data structure for M17 GNSS metadata field.
  * The fields are individually set to big endian.
+ *
+ * GCC allocates bit fields from the least significant bit on a little-endian
+ * CPU and from the most significant one on a big-endian CPU (the ID-5100's
+ * RX610 runs big-endian data): the big-endian declarations list each unit's
+ * fields the other way round, so both put the same bits on the air.
  */
 typedef struct __attribute__((packed))
 {
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    uint8_t     data_src        : 4;  //< Data source
+    uint8_t     station_type    : 4;  //< Station type
+    uint8_t     coords_valid    : 1;  //< Coordinate data valid
+    uint8_t     alt_valid       : 1;  //< Altitude data valid
+    uint8_t     velocity_valid  : 1;  //< speed and bearing valid
+    uint8_t     radius_valid    : 1;  //< radius data valid
+    uint8_t     radius          : 3;  //< estimate of lateral uncertainty, based on HDOP value
+    uint8_t     bearing_1       : 1;  //< MSB of bearing
+#else
     uint8_t     station_type    : 4;  //< Station type
     uint8_t     data_src        : 4;  //< Data source
     uint8_t     bearing_1       : 1;  //< MSB of bearing
@@ -84,13 +132,20 @@ typedef struct __attribute__((packed))
     uint8_t     velocity_valid  : 1;  //< speed and bearing valid
     uint8_t     alt_valid       : 1;  //< Altitude data valid
     uint8_t     coords_valid    : 1;  //< Coordinate data valid
+#endif
     uint8_t     bearing_2       : 8;  //< Lower 8 bits of bearing
     int8_t  latitude_bytes[3];        //< Latitude, twos complement, positive north
     int8_t  longitude_bytes[3];       //< Longitude, twos complement, positive north
     uint16_t    altitude        : 16; //< Numeric altitude in 0.5m steps offset by 500m
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    uint16_t    speed_1         : 8,  //< Numeric speed in 0.5 km/h steps; MSB
+                speed_2         : 4,  //< LSB
+                                : 4;
+#else
     uint16_t    speed_1         : 8,  //< Numeric speed in 0.5 km/h steps; MSB
                                 : 4,
                 speed_2         : 4;  //< LSB
+#endif
     uint8_t                     : 8;
 }
 gnssData_t;
@@ -123,14 +178,24 @@ meta_t;
  */
 typedef union
 {
+    // In value, dataMode is bit 0 on either byte order (gnssData_t)
     struct __attribute__((packed))
     {
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        uint16_t            : 5;    //< Reserved, padding to 16 bit
+        uint16_t CAN        : 4;    //< Channel Access Number
+        uint16_t encSubType : 2;    //< Encryption subtype
+        uint16_t encType    : 2;    //< Encryption type
+        uint16_t dataType   : 2;    //< Data type indicator
+        uint16_t dataMode   : 1;    //< Packet/stream indicator: 0 = packet, 1 = stream
+#else
         uint16_t dataMode   : 1;    //< Packet/stream indicator: 0 = packet, 1 = stream
         uint16_t dataType   : 2;    //< Data type indicator
         uint16_t encType    : 2;    //< Encryption type
         uint16_t encSubType : 2;    //< Encryption subtype
         uint16_t CAN        : 4;    //< Channel Access Number
         uint16_t            : 5;    //< Reserved, padding to 16 bit
+#endif
     } fields;
 
     uint16_t value;
