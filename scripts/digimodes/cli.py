@@ -59,12 +59,14 @@ def table_from(args, **kw):
         kw["preamble"] = args.preamble          # PSK31 reversals, POCSAG bits
     if getattr(args, "postamble", None) is not None:
         kw["postamble"] = args.postamble        # PSK31 carrier bits
+    if args.message is None and m not in ("aprs", "afsk1200"):
+        raise SystemExit(f"{args.mode} needs --message")
     if m in ("aprs", "afsk1200"):
         for name in ("source", "dest", "path", "lat", "lon", "comment", "status", "symbol"):
             v = getattr(args, name, None)
             if v is not None:
                 kw[name] = v
-    return dm.make_table(args.mode, args.message, **kw)
+    return dm.make_table(args.mode, args.message or "", **kw)
 
 
 def band_of(hz):
@@ -612,7 +614,8 @@ def main(argv=None, default_radio="id5100"):
                             "fsk441, rtty, rtty75, rtty100, qrss, dfcw, pocsag[512|1200|2400], "
                             "psk31, g3ruh (see: modes)")
         if message:
-            p.add_argument("--message", required=True)
+            p.add_argument("--message", default=None,
+                           help="the message (APRS: may be left out with --status or a position)")
         p.add_argument("--audio", type=float, help="tone 0's audio frequency above the dial")
         p.add_argument("--ramp", type=float, help="transition ms (default per mode)")
         p.add_argument("--dit", type=float, default=3.0, help="QRSS dit, s")
