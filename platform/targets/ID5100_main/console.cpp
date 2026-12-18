@@ -37,6 +37,13 @@
  *                           4 its demodulator instance in SARAM),
  *                           the report in hex for id5100-dsp's
  *                           tools/m17selftest.py
+ *     dsp voc [st]         the DSP's vocoder: overlay state, codec, frames,
+ *                           cycles (id5100-dsp docs/vocoder.md)
+ *     dsp voc on [raw] | off  set its AMBE codec up (raw: 6-byte frames)
+ *     dsp voc selftest [n]  its self-test, the report in hex for
+ *                           id5100-dsp's tools/vocselftest.py
+ *     dsp voc loop [n]      n frames of a 500 Hz tone through encode and
+ *                           decode over the link, with the times
  *     dspfw check          what runs on the DSP, and whether it can be updated
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
@@ -116,6 +123,7 @@ extern "C" {
 #include "core/peer.h"
 #include "dsp_m17.h"
 #include "dsp_update.h"
+#include "dsp_vocoder.h"
 }
 #include "interfaces/delays.h" /* getTick: the poll/expiry diagnostics */
 #include "interfaces/arch_registers.h"
@@ -1180,6 +1188,174 @@ static void dspM17Selftest(const char *args)
     puts5(out);
 }
 
+static unsigned vle16(const uint8_t *p)
+{
+    return static_cast<unsigned>(p[0] | (p[1] << 8));
+}
+
+static unsigned long vle32(const uint8_t *p)
+{
+    return static_cast<unsigned long>(p[0])
+         | (static_cast<unsigned long>(p[1]) << 8)
+         | (static_cast<unsigned long>(p[2]) << 16)
+         | (static_cast<unsigned long>(p[3]) << 24);
+}
+
+static void dspVocStatus(int ret, const uint8_t *v)
+{
+    static const char *const ovl[] = { "wait", "loading", "ready",
+                                       "none", "bad",     "library",
+                                       "crc",  "flash",   "patch" };
+    char out[160];
+
+    if (ret < VST_LEN) {
+        std::snprintf(out, sizeof(out), "dsp voc %d\r\n", ret);
+        puts5(out);
+        return;
+    }
+    std::snprintf(out, sizeof(out),
+                  "dsp voc overlay %s src %X lib %08lX codec %u flags %u "
+                  "enc %lu dec %lu\r\n",
+                  (v[VST_OVERLAY] < 9) ? ovl[v[VST_OVERLAY]] : "?",
+                  vle16(&v[VST_SRC]), vle32(&v[VST_LIB]), v[VST_CODEC],
+                  v[VST_FLAGS], vle32(&v[VST_ENCODED]), vle32(&v[VST_DECODED]));
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc cycles enc %lu (max %lu) dec %lu (max %lu) "
+                  "order %u\r\n",
+                  vle32(&v[VST_ENC_CYCLES]), vle32(&v[VST_ENC_MAX]),
+                  vle32(&v[VST_DEC_CYCLES]), vle32(&v[VST_DEC_MAX]),
+                  vle16(&v[VST_ORDER]));
+    puts5(out);
+}
+
+/**
+ * dsp voc selftest [n]: the DSP vocoder's self-test, the report in hex,
+ * 32 bytes a line, then the verdict bits; id5100-dsp's
+ * tools/vocselftest.py reads the lines.
+ */
+static void dspVocSelftest(const char *args)
+{
+    static uint8_t rep[VSLT_LEN];
+    char out[128];
+    uint8_t n = 0;
+
+    if (args[0] != '\0')
+        n = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+    const int got = dspVoc_selftest(n, rep, sizeof(rep));
+    std::snprintf(out, sizeof(out), "dsp voc selftest %d\r\n", got);
+    puts5(out);
+    for (int i = 0; i < got; i += 32) {
+        int k = std::snprintf(out, sizeof(out), "dsp voc selftest +%03d ", i);
+        for (int j = i; (j < got) && (j < i + 32); j++)
+            k += std::snprintf(out + k, sizeof(out) - k, "%02X", rep[j]);
+        std::snprintf(out + k, sizeof(out) - k, "\r\n");
+        puts5(out);
+    }
+    if (got < VSLT_LEN)
+        return;
+    const unsigned f = vle16(&rep[VSLT_FLAGS]);
+    std::snprintf(
+        out, sizeof(out),
+        "dsp voc selftest ready %u null %u vector %u (%u/1000) loop %u "
+        "(%u/1000) fec %u cycles enc %lu dec %lu\r\n",
+        (f & VSLTF_READY) != 0, (f & VSLTF_NULL_OK) != 0,
+        (f & VSLTF_VEC_OK) != 0, vle16(&rep[VSLT_VEC_TONE]),
+        (f & VSLTF_LOOP_OK) != 0, vle16(&rep[VSLT_LOOP_TONE]),
+        (f & VSLTF_FEC_OK) != 0, vle32(&rep[VSLT_ENC_CYCLES]),
+        vle32(&rep[VSLT_DEC_CYCLES]));
+    puts5(out);
+}
+
+/**
+ * dsp voc loop [n]: a 500 Hz tone through dsp_vocoder_ambe's encode and
+ * decode, n frames (50), with the time of each way over the link: what
+ * the codec thread would see.
+ */
+static void dspVocLoop(const char *args)
+{
+    static int16_t pcm[160], back[160];
+    char out[128];
+    unsigned n = (args[0] != '\0') ? std::strtoul(args, nullptr, 0) : 50;
+    long long encMs = 0, decMs = 0;
+    long tone = 0, all = 0;
+    unsigned ph = 0;
+    int ret = dsp_vocoder_ambe.init();
+
+    for (unsigned k = 0; (ret == 0) && (k < n); k++) {
+        uint8_t frame[VOCODER_MAX_FRAME_BYTES];
+        for (int i = 0; i < 160; i++, ph++) {
+            /* 500 Hz at 8 kHz: 16 samples a cycle, -12 dBFS */
+            static const int16_t sine[16] = { 0,     3135,  5793,  7568,
+                                              8191,  7568,  5793,  3135,
+                                              0,     -3135, -5793, -7568,
+                                              -8191, -7568, -5793, -3135 };
+            pcm[i] = sine[ph & 15];
+        }
+        long long t = getTick();
+        ret = dsp_vocoder_ambe.encode(pcm, frame);
+        encMs += getTick() - t;
+        if (ret != 0)
+            break;
+        t = getTick();
+        ret = dsp_vocoder_ambe.decode(frame, back);
+        decMs += getTick() - t;
+        if ((ret != 0) || (k < 4))
+            continue;
+        /* the 500 Hz share, as the DSP's self-test measures it */
+        long c = 0, s = 0, e = 0;
+        for (int i = 0; i < 160; i++) {
+            static const int16_t cs[16] = { 64,  59,  45,  24,  0,   -24,
+                                            -45, -59, -64, -59, -45, -24,
+                                            0,   24,  45,  59 };
+            c += (back[i] >> 6) * cs[i & 15];
+            s += (back[i] >> 6) * cs[(i + 12) & 15];
+            e += (back[i] >> 6) * (back[i] >> 6);
+        }
+        if (e > 0) {
+            tone += (long)((2.0f * ((float)c * c + (float)s * s)
+                            / (64.0f * 64.0f * 160.0f)));
+            all += e;
+        }
+    }
+    dsp_vocoder_ambe.terminate();
+    std::snprintf(out, sizeof(out),
+                  "dsp voc loop %d frames %u enc %lu ms dec %lu ms "
+                  "500 Hz share %ld/1000\r\n",
+                  ret, n, static_cast<unsigned long>(encMs),
+                  static_cast<unsigned long>(decMs),
+                  (all > 0) ? (1000L * tone) / all : 0L);
+    puts5(out);
+}
+
+/**
+ * dsp voc [st|on [raw]|off|selftest [n]|loop [n]]: the DSP's vocoder.
+ */
+static void dspVocCmd(const char *args)
+{
+    static uint8_t vst[VST_LEN];
+    int ret;
+
+    if ((args[0] == '\0') || (std::strcmp(args, "st") == 0)) {
+        ret = dspVoc_status(vst);
+        dspVocStatus(ret, vst);
+    } else if (std::strncmp(args, "on", 2) == 0) {
+        const uint8_t flags = (std::strcmp(args, "on raw") == 0) ? VOC_CF_RAW :
+                                                                   0;
+        ret = dspVoc_config(VOC_CODEC_AMBE, flags, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strcmp(args, "off") == 0) {
+        ret = dspVoc_config(VOC_CODEC_OFF, 0, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strncmp(args, "selftest", 8) == 0) {
+        dspVocSelftest(args[8] == ' ' ? args + 9 : args + 8);
+    } else if (std::strncmp(args, "loop", 4) == 0) {
+        dspVocLoop(args[4] == ' ' ? args + 5 : args + 4);
+    } else {
+        puts5("?\r\n");
+    }
+}
+
 /**
  * dsp m17 [on|off|st|pol ...]: start or stop the M17 modem by hand, or show
  * what it received, counted as the frames arrive by syncword, for the
@@ -1285,6 +1461,11 @@ void dspCmd(char *args)
 
     if (std::strncmp(args, "m17", 3) == 0) {
         dspM17Cmd(args[3] == ' ' ? args + 4 : args + 3);
+        return;
+    }
+
+    if (std::strncmp(args, "voc", 3) == 0) {
+        dspVocCmd(args[3] == ' ' ? args + 4 : args + 3);
         return;
     }
 
