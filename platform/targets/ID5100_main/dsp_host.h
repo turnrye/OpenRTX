@@ -42,6 +42,17 @@ struct dspDiag {
     uint16_t resyncs;      /* framing anomalies (bad LEN, missing FF) */
     uint16_t pcmFrames;    /* 0x17 frames sent */
     uint16_t pcmUnderruns; /* 0x17 frames lost: the link stayed busy */
+    uint16_t voiceGaps;    /* voice samples the stream lacked */
+    uint16_t voiceFill;    /* voice samples waiting */
+    uint16_t voiceWaits;   /* polls a voice frame waited for its samples */
+    uint16_t flowHigh;     /* polls with a frame due and the flow line high */
+    uint16_t flowLow;      /* and with it low: the DSP had no room */
+    uint16_t micFrames;    /* 0x18 frames received */
+    uint16_t micDrops;     /* of those, dropped: mic off or FIFO full */
+    uint16_t micGaps;      /* gaps in their sequence numbers */
+    uint8_t pcmBand;       /* the stream's speaker: 0 A, 1 B */
+    uint8_t voiceOn;       /* a voice stream is open */
+    uint8_t micOn;         /* the mic runs */
     uint16_t resets;       /* bring-ups completed (dsp reset waits on it) */
     uint16_t reqEdges;     /* DSP_REQ edges since the bring-up */
     uint16_t rxBytes;      /* bytes received that were not the 0xFF filler */
@@ -110,6 +121,61 @@ void dspHost_tonePlay(uint16_t hz, uint16_t ms);
  * @return true while the player needs band A's speaker on the DSP's DAC.
  */
 bool dspHost_speakerWanted(void);
+
+/**
+ * @return the band whose speaker the player's stream is on: 0 A, 1 B.
+ */
+uint8_t dspHost_speakerBand(void);
+
+/**
+ * @return true when the DSP plays sampled audio: Icom's firmware, or the
+ * id5100-dsp firmware from its protocol 0.6.
+ */
+bool dspHost_voiceAvailable(void);
+
+/**
+ * Open a voice stream into the player (voice prompts, M17 voice): 8 kHz
+ * samples, mixed with the tones, on the speaker of the rtx's receiver. Any
+ * thread; the poll streams it.
+ */
+void dspHost_voiceOpen(void);
+
+/**
+ * Close the voice stream: what was written still plays.
+ */
+void dspHost_voiceClose(void);
+
+/**
+ * Write voice samples, blocking while the FIFO (80 ms) is full: the writer
+ * runs at the stream's pace. Without a player it sleeps for the samples'
+ * length and drops them.
+ *
+ * @param samples: 8 kHz samples.
+ * @param n: how many.
+ * @return n, or -EPIPE once the stream is closed.
+ */
+int dspHost_voiceWrite(const int16_t *samples, size_t n);
+
+/**
+ * Start the mic: the id5100-dsp firmware sends the SC-1445 TX ADC as 0x18
+ * frames of 8 kHz samples (PARAM_MIC, protocol 0.6).
+ *
+ * @return zero, -ENODEV without that firmware, -EIO if the link stayed busy.
+ */
+int dspHost_micStart(void);
+
+/** Stop the mic. */
+void dspHost_micStop(void);
+
+/**
+ * Read mic samples, blocking until n are in.
+ *
+ * @param samples: filled with 8 kHz samples.
+ * @param n: how many, at most 2047.
+ * @param timeoutMs: the longest wait.
+ * @return n, -ETIMEDOUT, or -EPIPE once the mic is stopped.
+ */
+int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs);
 
 /**
  * The 10 ms pacer, from the radio housekeeping thread: services a pending

@@ -102,11 +102,23 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
         st->held[b] = le16(&payload[ST_M17_DROPS + 2 * b]);
     }
     st->pol = le16(&payload[ST_M17_POL]);
-    if (len < ST_LEN)
+    if (len < ST_LEN_0_5)
         return 0;
 
     st->flash = true;
     st->flashCrc = le32(&payload[ST_FLASH_CRC]);
+    if (len < ST_LEN)
+        return 0;
+
+    st->pcm = true;
+    st->pcmState = le16(&payload[ST_PCM_STATE]);
+    st->pcmFill = le16(&payload[ST_PCM_FILL]);
+    st->pcmFrames = le32(&payload[ST_PCM_FRAMES]);
+    st->pcmDrops = le16(&payload[ST_PCM_DROPS]);
+    st->pcmUnderruns = le16(&payload[ST_PCM_UNDERRUNS]);
+    st->pcmGaps = le16(&payload[ST_PCM_GAPS]);
+    st->micFrames = le32(&payload[ST_MIC_FRAMES]);
+    st->micDrops = le16(&payload[ST_MIC_DROPS]);
     return 0;
 }
 
@@ -138,4 +150,34 @@ size_t dspM17_buildTx(uint8_t *out, uint8_t seq, const uint8_t *dibits,
     out[2 + payload] = 0xFF;
 
     return payload + 3;
+}
+
+size_t dspPcm_build(uint8_t *out, uint16_t seq, const int16_t *samples)
+{
+    out[0] = 0xA5; /* LEN: OP, 3-byte header, 160 bytes, FF */
+    out[1] = OP_PCM_IN;
+    out[2] = 0x00;
+    out[3] = (uint8_t)(seq >> 8);
+    out[4] = (uint8_t)seq;
+    for (size_t i = 0; i < DSPPCM_SAMPLES; i++) {
+        const uint16_t v = (uint16_t)samples[i];
+        out[5 + 2 * i] = (uint8_t)v;
+        out[6 + 2 * i] = (uint8_t)(v >> 8);
+    }
+    out[DSPPCM_FRAME_LEN - 1] = 0xFF;
+
+    return DSPPCM_FRAME_LEN;
+}
+
+int dspPcm_parseMic(const uint8_t *payload, size_t len, int16_t *samples,
+                    uint16_t *seq)
+{
+    if (len != DSPPCM_MIC_PAYLOAD)
+        return -EINVAL;
+
+    *seq = (uint16_t)((payload[2] << 8) | payload[3]);
+    for (size_t i = 0; i < DSPPCM_SAMPLES; i++)
+        samples[i] = (int16_t)le16(&payload[4 + 2 * i]);
+
+    return 0;
 }
