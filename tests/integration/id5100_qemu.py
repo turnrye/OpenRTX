@@ -807,16 +807,28 @@ def channel_fields(gdb, label):
 def dual_checks(console, gdb):
     """The second receiver: on the other tuner's channel, off in the single-tuner mode, and
     selecting the other tuner gives the rtx its receiver."""
-    gdb.run("set var state.alt.channel.rx_frequency = 433500000")
-    gdb.run("set var state.alt.channel.tx_frequency = 433500000")
-    gdb.wait_polls(60)
-    st = console.cmd("st").replace("\r\n", " | ")
+    def head_write_until(writes, want):
+        """Write the head's state as the UI would, once the link is settled
+        (a resync would overwrite a write made during it), and read the
+        main's st until it shows the change: up to three writes."""
+        for _ in range(3):
+            gdb.settle()
+            for w in writes:
+                gdb.run(f"set var {w}")
+            for _ in range(4):
+                gdb.wait_polls(30)
+                st = console.cmd("st").replace("\r\n", " | ")
+                if want(st):
+                    return st
+        return st
+
+    st = head_write_until(["state.alt.channel.rx_frequency = 433500000",
+                           "state.alt.channel.tx_frequency = 433500000"],
+                          lambda st: "B 433500000 " in st)
     note("main st, the other tuner on 433.5 MHz: " + st)
     check("receiver B on the other tuner's channel", "B 433500000 " in st and "active A dual 1" in st)
 
-    gdb.run("set var state.dualRx = 0")
-    gdb.wait_polls(60)
-    st = console.cmd("st").replace("\r\n", " | ")
+    st = head_write_until(["state.dualRx = 0"], lambda st: "B 0 " in st and "dual 0" in st)
     check("single-tuner mode: receiver B off", "B 0 " in st and "dual 0" in st)
     gdb.settle()  # a relink would overwrite the write below
     gdb.run("set var state.dualRx = 1")
