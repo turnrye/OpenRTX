@@ -141,6 +141,14 @@ bit 1 (MAIN_DASEL: the modulator takes the SC-1445 TX DAC), SC-1445 reg 1 =
 line and trims), no CTCSS, and Low power until deviation and spectrum are
 measured. Only in the amateur bands (`txAllowed()`).
 
+**The bits.** The RX610 is OpenRTX's first big-endian CPU. Until
+`Datatypes.hpp`'s `bigEndian16()` and the bit fields' big-endian order, the
+M17 frame code assumed a little-endian one, so this main sent LSFs with the
+wrong CRC, type and callsigns and decoded none (the bench's `lsf=0` with
+every frame delivered, 2026-12-18). `m17bits` encodes a fixed transmission
+and decodes it back: its CRC-32 equals the little-endian host's
+(`tests/unit/id5100_m17_bits.cpp`, checked in QEMU).
+
 The deviation is the SC-1445's DV gain times the DSP's TX DAC level of a
 +3 symbol (`dsp m17 level`, 16384 from this main). Stock's DV calibration
 is for D-STAR's GMSK, about +-1.05 kHz; M17's outer symbols are +-2.4 kHz.
@@ -150,7 +158,13 @@ the level). So a DV key-up for M17 writes reg 6 = the DV calibration's value
 times a scale (`DV_SCALE_M17_Q8`, `dsp m17 dev [q8]` to trim it), clamped
 to the register's 255; reg 7, the two-point balance, stays the
 calibration's (stock's FM-N set halves reg 6 and keeps reg 7). `txd` shows
-the reg 6 / 7 of the last key-up. The bench sets the product:
+the reg 6 / 7 of the last key-up. Each M17 key-up sends the DSP the level
+that gives 2400 Hz outer (`radioId5100_m17Level()`), from the outer
+deviation at level 16384 and reg 6 = 255 per band: the EEPROM's DV record
+(`store_dvCalRead()`, set by `dsp m17 devcal <measured Hz>` after a
+`txtest`), or the bench's UHF 1971 Hz; at most 21000. `dsp m17 level <n>`
+overrides it until `dsp m17 level 0`. `freq <hz>` tunes the selected
+tuner, RX and TX, as the head would. The bench sets the product:
 `dsp m17 txtest [ms]` keys the DV path on the tuner's TX frequency with M17
 preamble, a 2.4 kHz tone of sqrt(2) times the outer deviation (M17:
 2400 Hz outer, a 3394 Hz tone).
