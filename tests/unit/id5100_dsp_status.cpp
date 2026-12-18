@@ -97,7 +97,7 @@ std::vector<uint8_t> status07()
 TEST_CASE("ID-5100 DSP status: the 0.7 layout of protocol.md", "[id5100][dsp]")
 {
     // The header's offsets are the document's
-    STATIC_REQUIRE(ST_LEN == 130);
+    STATIC_REQUIRE(ST_LEN >= 130); // later sections follow
     STATIC_REQUIRE(ST_LEN_0_6V == 66);
     STATIC_REQUIRE(ST_SECTIONS == 66);
     STATIC_REQUIRE((ST_PHY_SEC == 66) && (ST_PHY_LEN == 20));
@@ -160,6 +160,20 @@ TEST_CASE("ID-5100 DSP status: the 0.7 layout of protocol.md", "[id5100][dsp]")
     CHECK(st.fsk.played == 123456);
     CHECK(st.fsk.loaded == 512);
     CHECK(st.fsk.underruns == 3);
+    CHECK(st.fsk.rxDrops == 4);
+}
+
+TEST_CASE("ID-5100 DSP status: a later firmware's section is skipped",
+          "[id5100][dsp]")
+{
+    // dsp-next-5 appends STS_LOOP (5), ten bytes, which this parser skips
+    std::vector<uint8_t> p = status07();
+    p.insert(p.end(), { 5, 10, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0 });
+    struct dspStatus st;
+    REQUIRE(dspM17_parseStatus(p.data(), p.size(), &st) == 0);
+    REQUIRE(st.hasPhy);
+    REQUIRE(st.hasVoc);
+    REQUIRE(st.hasFsk);
     CHECK(st.fsk.rxDrops == 4);
 }
 

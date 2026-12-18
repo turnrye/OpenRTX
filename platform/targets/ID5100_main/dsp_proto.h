@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 111bdaf,
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 324300a,
  * branch dsp-next, protocol 0.7), the other end of the link: update it from
  * there, never by hand.
  */
@@ -179,19 +179,20 @@
  * The voice fields above stay where 0.6 had them.
  */
 #define ST_SECTIONS 66
-#define ST_SEC_ID 0          /**< u8 STS_* */
-#define ST_SEC_LEN 1         /**< u8 bytes after the header */
+#define ST_SEC_ID 0     /**< u8 STS_* */
+#define ST_SEC_LEN 1    /**< u8 bytes after the header */
 #define ST_SEC_HDR 2
-#define STS_PHY 2            /**< the digital modes (dsp/phy.h) */
-#define STS_VOC 3            /**< the vocoder (docs/vocoder.md) */
-#define STS_FSK 4            /**< FSK, modes 12-13 (OP_FSK_STATE has more) */
+#define STS_PHY 2       /**< the digital modes (dsp/phy.h) */
+#define STS_VOC 3       /**< the vocoder (docs/vocoder.md) */
+#define STS_FSK 4       /**< FSK, modes 12-13 (OP_FSK_STATE has more) */
+#define STS_LOOP 5      /**< the main loop's longest passes, read and cleared */
 
-#define ST_PHY_SEC 66        /**< STS_PHY, ST_PHY_LEN */
+#define ST_PHY_SEC 66   /**< STS_PHY, ST_PHY_LEN */
 #define ST_PHY_LEN 20
-#define ST_PHY_MODE 68       /**< u8 per band: mode running, MODE_* or 0 */
-#define ST_PHY_HEARD 70      /**< u8 per band: last mode MODE_AUTO heard */
-#define ST_PHY_KIND 72       /**< u8 per band: last syncword found, PHK_* */
-#define ST_PHY_POL 74        /**< u8: POL_RX_A/B in use (found or set) */
+#define ST_PHY_MODE 68  /**< u8 per band: mode running, MODE_* or 0 */
+#define ST_PHY_HEARD 70 /**< u8 per band: last mode MODE_AUTO heard */
+#define ST_PHY_KIND 72  /**< u8 per band: last syncword found, PHK_* */
+#define ST_PHY_POL 74   /**< u8: POL_RX_A/B in use (found or set) */
 #define ST_PHY_POL_FOUND 75  /**< u8: POL_RX_A/B bits found from syncwords */
 #define ST_PHY_LOCKS 76      /**< le16 per band: locks whose chunks went out */
 #define ST_PHY_DETECTS 80    /**< le16 per band: MODE_AUTO detections */
@@ -222,7 +223,15 @@
 #define ST_FSK_LOADED 124    /**< le16 symbol table length */
 #define ST_FSK_UNDERRUNS 126 /**< le16 TX DAC underruns in the last play */
 #define ST_FSK_RX_DROPS 128  /**< le16 OP_FSK_RX not sent */
-#define ST_LEN 130
+
+#define ST_LOOP_SEC 130      /**< STS_LOOP, ST_LOOP_LEN */
+#define ST_LOOP_LEN 10
+#define ST_LOOP_PASS 132     /**< le16 longest main-loop pass, PCM3008 frames */
+#define ST_LOOP_LINK 134     /**< le16 longest of its host-link commands */
+#define ST_LOOP_AUDIO 136 /**< le16 longest audio service (codec, app_poll) */
+#define ST_LOOP_VOC 138   /**< le16 longest vocoder step (voc_poll) */
+#define ST_LOOP_UART 140  /**< le16 longest debug-UART part */
+#define ST_LEN 142
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
@@ -372,6 +381,32 @@
  * carries PSR_*. The core (PSR_CORE_LEN) is bit for bit the host's.
  */
 #define SELFTEST_PHY 0x80
+/*
+ * SELFTEST_PHY with mode 11 (0.7): the load test. For two seconds the DSP
+ * decodes a frame every 20 ms into the speaker player (AMBE's null frame,
+ * or IMBE's zeros with LTF_IMBE) beside whatever the mode runs (put both
+ * bands in mode 7 for a D-STAR call's load), all in the normal main loop,
+ * then replies with LT_*: the input overruns and output underruns it
+ * caused and the longest stalls. NAK 4 without that codec, during an FSK
+ * play or while one runs.
+ */
+#define SELFTEST_LOAD 0x0B
+#define LTF_IMBE 0x10
+#define LT_FLAGS 0         /**< le16 flags run */
+#define LT_FRAMES 2        /**< le32 PCM3008 frames it ran */
+#define LT_OVERRUNS 6      /**< le16 input overruns during it */
+#define LT_UNDERRUNS 8     /**< le16 output underruns during it */
+#define LT_PCM_UNDER 10    /**< le16 the player's own underruns */
+#define LT_QUEUED 12       /**< le16 frames queued for the decoder */
+#define LT_REFUSED 14      /**< le16 frames its queue refused */
+#define LT_DECODED 16      /**< le16 frames decoded */
+#define LT_DEC_MAX 18      /**< le32 most cycles of one decode (both halves) */
+#define LT_PASS 22         /**< le16 longest main-loop pass, PCM3008 frames */
+#define LT_LINK 24         /**< le16 longest host-link commands part */
+#define LT_AUDIO 26        /**< le16 longest audio service */
+#define LT_VOC 28          /**< le16 longest vocoder step */
+#define LT_MODE 30         /**< le16 the mode running */
+#define LT_LEN 32
 #define PSR_FLAGS 0        /**< le16 flags run */
 #define PSR_N 2            /**< le16 samples run */
 #define PSR_IN_HASH 4      /**< le32 FNV-1a of the samples synthesised */
