@@ -52,6 +52,7 @@
 #define DSP_PD_BIT 0x04u  /* P62: high asks the DSP to power down */
 #define DSP_STB_BIT 0x10u /* P14: the per-byte strobe, high between bytes */
 #define P47_FLOW 0x80u    /* PIDR4.7: the DSP accepts another frame */
+#define P46_FLOW 0x40u    /* PIDR4.6, DSP_DEMP: id5100-dsp's PCM room (0.6) */
 #define IRQ3_PRIO 5u      /* as the SCI driver: above the kernel tick */
 
 /* Stock FUN_fff62e9b's waits: 10 ms after the power-down release, then
@@ -66,7 +67,7 @@
  * samples, 10 ms at 8 kHz, played from a ring the DSP starts on CA.4. */
 #define PCM_RATE 8000u
 #define PCM_SAMPLES 80u
-#define PCM_FRAME_LEN (5u + 2u * PCM_SAMPLES + 1u) /* A5 17 id seq..FF */
+#define PCM_FRAME_LEN DSPPCM_FRAME_LEN /* A5 17 id seq..FF */
 #define PCM_FRAME_MS 10
 #define PCM_MIN_FRAMES 5 /* below 50 ms the DSP waits ~100 ms to play */
 #define PCM_LEAD_MS 100  /* an open tone is generated this far ahead */
@@ -77,9 +78,10 @@
 #define PCM_DRAIN_MS 100 /* the DSP's output ring, 62 ms, and margin */
 #define PCM_EVENTS 16    /* tone changes queued ahead of their time */
 #define PCM_SPMS (PCM_RATE / 1000u) /* samples per ms */
-#define PCM_C9_PLAY 0x08u  /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
-#define PCM_CA_START 0x10u /* CA.4 */
-#define PCM_TONE_PEAK 8192 /* -12 dBFS; the band A volume knob sets the rest */
+#define PCM_C9_PLAY 0x08u   /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
+#define PCM_CA_START 0x10u  /* CA.4 */
+#define PCM_C9_CHAN_B 0x01u /* C9.0: channel 1, band B's speaker */
+#define PCM_TONE_PEAK 8192  /* -12 dBFS; the band's volume knob sets the rest */
 #define TONE_SINE_PEAK 508
 
 /* Frames: the longest LEN stock accepts, and ours (dsp_proto.h's frames go
@@ -102,6 +104,18 @@
 #define M17_PROTO_MINOR 2u
 #define POL_PROTO_MINOR 3u
 #define SELFTEST_PROTO_MINOR 5u /* OP_SELFTEST, the M17 self-test */
+#define PCM_PROTO_MINOR 6u      /* the 0x17 player, DSP_DEMP, the 0x18 mic */
+
+/* Sampled audio through the player (voice prompts, M17 voice) and from the
+ * mic: 8 kHz, one FIFO each way. The voice FIFO holds 80 ms, so a decoder
+ * writing into it runs at most that far ahead of the stream; the stream
+ * starts once VOICE_PREROLL samples wait, and while voice is on a frame
+ * waits for its samples unless it is due within VOICE_MIN_MS. */
+#define VOICE_FIFO 640u
+#define VOICE_PREROLL 320u
+#define VOICE_MIN_MS 30
+#define MIC_FIFO 2048u      /* 256 ms of 0x18 frames, from the RXI3 interrupt */
+#define MIC_FRAME_LEN 0xA6u /* LEN of an 0x18: OP, 4-byte header, 160, FF */
 #define M17_RX_SLOTS 4u
 #define M17_RX_PAYLOAD (RXS_SYMBOLS + RX_M17_SYMBOLS)
 #define M17_KINDS (RXK_LOST + 1u)
@@ -163,6 +177,7 @@ static volatile uint16_t
 static volatile bool resetReq;
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
+static int setParam(uint8_t param, uint16_t value);
 static volatile uint16_t reqEdges, rxBytes;
 static volatile uint8_t rawRx[16]; /* the first wire bytes since a bring-up */
 static volatile uint8_t rawRxN;
@@ -250,6 +265,26 @@ static long long pcmEndAt;   /* when the last frame has played */
 static long long armedAt;    /* when the player went on */
 static long long playStart;  /* when the DSP was first told to start */
 static uint16_t pcmFrames, pcmUnderruns;
+static uint8_t pcmBand;      /* the stream's speaker: 0 A, 1 B */
+
+/* Voice into the player: the producer (an audio stream's thread) writes
+ * at head, the housekeeping poll reads at tail */
+static int16_t voiceBuf[VOICE_FIFO];
+static volatile uint16_t voiceHead, voiceTail;
+static volatile bool voiceWanted; /* a voice stream is open */
+static uint16_t voiceGaps;        /* samples the stream lacked, filled silent */
+
+/* The mic, from 0x18 frames: the RXI3 interrupt writes, a reader thread
+ * takes */
+static int16_t micBuf[MIC_FIFO];
+static volatile uint16_t micHead, micTail;
+static volatile bool micOn;
+static volatile uint16_t micFrames, micDrops, micGaps;
+static uint16_t micSeq;
+static bool micSeqValid;
+
+/* NAKs of OP_TX_SYMBOLS when the transmission started */
+static uint16_t m17TxNakMark;
 
 /**
  * Stock FUN_fff67ae6's register set, run at the start of every burst as
@@ -301,6 +336,14 @@ static void burstStart(uint8_t firstLogical)
     linkInit();
     sci_writeSync(DSP_SCI, wire(firstLogical));
     __asm volatile("setpsw i" ::: "memory");
+}
+
+/** burstStart() for interrupt context, where interrupts are already off. */
+static void burstStartIsr(uint8_t firstLogical)
+{
+    PORT_DR(1) &= (uint8_t)~DSP_STB_BIT;
+    linkInit();
+    sci_writeSync(DSP_SCI, wire(firstLogical));
 }
 
 /**
@@ -473,6 +516,28 @@ static void rxParse(uint8_t b)
         sltLen = n;
         sltWant = false;
         rxFrames++;
+    } else if ((rxLen == MIC_FRAME_LEN) && (rxBuf[0] == OP_PCM_OUT)) {
+        /* [flags][id][seq be16][80 x s16 le]: the mic, while it is on */
+        int16_t pcm[PCM_SAMPLES];
+        uint16_t seq = 0;
+        (void)dspPcm_parseMic(&rxBuf[1], (uint8_t)(rxLen - 2), pcm, &seq);
+        if (micSeqValid && (seq != (uint16_t)(micSeq + 1u)))
+            micGaps++;
+        micSeq = seq;
+        micSeqValid = true;
+        micFrames++;
+        rxFrames++;
+        const uint16_t used = (uint16_t)((micHead - micTail) % MIC_FIFO);
+        if (!micOn || (MIC_FIFO - 1u - used < PCM_SAMPLES)) {
+            micDrops++;
+        } else {
+            uint16_t h = micHead;
+            for (unsigned i = 0; i < PCM_SAMPLES; i++) {
+                micBuf[h] = pcm[i];
+                h = (uint16_t)((h + 1u) % MIC_FIFO);
+            }
+            micHead = h;
+        }
     } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)) {
         naks++;
         nakOp = rxBuf[1];
@@ -520,12 +585,25 @@ void dspHost_rxIsr(uint8_t c)
     sci_writeSync(DSP_SCI, wire(next));
 }
 
-/** DSP_REQ (IRQ3, vector 67): stock FUN_fff68875 is exactly this. */
+/**
+ * DSP_REQ (IRQ3, vector 67). Stock FUN_fff68875 only latches it for its
+ * scheduler; here an idle link starts the filler burst at once, as the
+ * mic's 0x18 frames (100 a second) and the M17 symbols could not wait for
+ * the 10 ms poll. A busy link takes the frame in its own burst's tail.
+ */
 __attribute__((interrupt)) void isr_vector_67(void)
 {
     ICU_IR(VECT_IRQ(3)) = (uint8_t)~1u;
-    dspReqSeen = true;
     reqEdges++;
+    if (!linkActive) {
+        linkActive = true;
+        dspReqSeen = false;
+        txLen = 0;
+        txIdx = 0;
+        burstStartIsr(0xFF);
+    } else {
+        dspReqSeen = true;
+    }
 }
 
 /**
@@ -585,6 +663,7 @@ bool dspHost_start(void)
     linkActive = false;
     txLen = 0;
     pcmState = PCM_IDLE; /* a reset supersedes any sound in flight */
+    micOn = false;       /* and the DSP forgot its mic */
     evTail = evHead;
     anchorValid = false;
     txFrames = rxFrames = rxOther = resyncs = 0;
@@ -713,21 +792,30 @@ static void popEvent(void)
     unlockEvents(psw);
 }
 
+/** Voice samples waiting in the FIFO. */
+static uint16_t voiceFill(void)
+{
+    return (uint16_t)((voiceHead - voiceTail) % VOICE_FIFO);
+}
+
+/** The DSP takes another 0x17 frame: stock's P47, or id5100-dsp's
+ *  DSP_DEMP (P46), which M17 transmit leaves alone. */
+static bool pcmRoom(void)
+{
+    return (PORT_PORT(4) & (ortx ? P46_FLOW : P47_FLOW)) != 0;
+}
+
 /**
  * One 0x17 frame of the stream: 80 samples of 8 kHz little-endian s16
  * (dsp-beep-playback.md 5.5), each the tone of the events due by its time,
- * a sine from the phase accumulator.
+ * a sine from the phase accumulator, plus the voice FIFO's next sample.
  */
 static void sendPcm(void)
 {
     uint8_t f[PCM_FRAME_LEN];
+    int16_t pcm[PCM_SAMPLES];
     struct toneEvent ev;
 
-    f[0] = 0xA5;
-    f[1] = 0x17;
-    f[2] = 0x00;
-    f[3] = (uint8_t)(pcmSeq >> 8);
-    f[4] = (uint8_t)pcmSeq;
     for (unsigned i = 0; i < PCM_SAMPLES; i++) {
         const long long t = streamStart + (long long)(genSamples / PCM_SPMS);
         while (peekEvent(&ev) && (ev.at <= t)) {
@@ -741,11 +829,25 @@ static void sendPcm(void)
         tonePhase = (curHz != 0) ? (tonePhase + step) : 0;
         int32_t v = ((int32_t)toneSine[tonePhase >> 26] * PCM_TONE_PEAK)
                   / TONE_SINE_PEAK;
-        f[5 + 2 * i] = (uint8_t)v;
-        f[6 + 2 * i] = (uint8_t)((uint16_t)v >> 8);
+
+        /* Voice over the tone, saturating; the tail of silence follows the
+         * voice as it follows a tone */
+        if (voiceTail != voiceHead) {
+            v += voiceBuf[voiceTail];
+            voiceTail = (uint16_t)((voiceTail + 1u) % VOICE_FIFO);
+            silentFrom = t;
+        } else if (voiceWanted) {
+            voiceGaps++;
+        }
+        if (v > INT16_MAX)
+            v = INT16_MAX;
+        else if (v < INT16_MIN)
+            v = INT16_MIN;
+
+        pcm[i] = (int16_t)v;
         genSamples++;
     }
-    f[PCM_FRAME_LEN - 1] = 0xFF;
+    dspPcm_build(f, pcmSeq, pcm);
 
     if (!sendWait(f, sizeof(f)))
         pcmUnderruns++; /* a frame lost: the link stayed busy */
@@ -753,12 +855,19 @@ static void sendPcm(void)
     pcmFrames++;
 }
 
+/** The player's flag frame: on, on the stream's band, and maybe start. */
+static void sendPlay(bool start)
+{
+    sendFlags((uint8_t)(PCM_C9_PLAY | (pcmBand ? PCM_C9_CHAN_B : 0u)),
+              start ? PCM_CA_START : 0x00);
+}
+
 /**
  * One poll step of the player: from a stream's start time, generate its
  * samples a little ahead of the time they play, renew the start with every
  * refill (the DSP stops whenever its ring runs empty), and after the last
- * tone some silence, then let it drain before handing the speaker back
- * (dsp-beep-playback.md 5.6 B).
+ * tone or voice some silence, then let it drain before handing the speaker
+ * back (dsp-beep-playback.md 5.6 B).
  */
 static void pcmStep(void)
 {
@@ -766,21 +875,29 @@ static void pcmStep(void)
     struct toneEvent ev;
 
     if (pcmState == PCM_IDLE) {
-        if (!peekEvent(&ev) || !ready)
+        const bool tone = peekEvent(&ev);
+        const bool voice = voiceWanted && (voiceFill() >= VOICE_PREROLL);
+        if (!ready || (!tone && !voice))
             return;
 
         /* The ring clears when C9.3 rises: the player goes on a little
          * before the first frame, so none is cleared with it */
-        if (now < (ev.at - PCM_ARM_MS))
+        long long at = tone ? ev.at : (now + PCM_ARM_MS);
+        if (voice && (at > now + PCM_ARM_MS))
+            at = now + PCM_ARM_MS;
+        if (now < (at - PCM_ARM_MS))
             return;
 
-        sendFlags(PCM_C9_PLAY, 0x00);
-        streamStart = ev.at;
-        silentFrom = ev.at;
+        /* The speaker of the receiver the rtx drives (stock: the main
+         * band's side, FUN_fff0f3df), for the whole stream */
+        pcmBand = m17WantBand;
+        streamStart = at;
+        silentFrom = at;
         genSamples = 0;
         curHz = 0;
         tonePhase = 0;
         pcmSeq = 0;
+        sendPlay(false);
         armedAt = now;
         pcmState = PCM_ARMED;
         return;
@@ -792,8 +909,8 @@ static void pcmStep(void)
         pcmState = PCM_PLAY;
     }
 
-    if ((pcmState == PCM_DRAIN) && peekEvent(&ev))
-        pcmState = PCM_PLAY; /* another tone: the stream goes on */
+    if ((pcmState == PCM_DRAIN) && (peekEvent(&ev) || (voiceFill() != 0)))
+        pcmState = PCM_PLAY; /* another tone or voice: the stream goes on */
 
     if (pcmState == PCM_PLAY) {
         /* How far ahead the stream is known: an open tone a little ahead of
@@ -808,19 +925,26 @@ static void pcmStep(void)
             horizon = now + PCM_AHEAD_MS;
 
         const long long target = (horizon - streamStart) * (long long)PCM_SPMS;
-        while (((long long)genSamples + PCM_SAMPLES <= target)
-               && ((PORT_PORT(4) & P47_FLOW) != 0))
+        while (((long long)genSamples + PCM_SAMPLES <= target) && pcmRoom()) {
+            /* Voice: a frame waits for its samples, unless it is due soon
+             * and the DSP would otherwise run dry */
+            const long long genAt = streamStart + genSamples / PCM_SPMS;
+            if (voiceWanted && (voiceFill() < PCM_SAMPLES)
+                && (genAt >= now + VOICE_MIN_MS))
+                break;
             sendPcm();
+        }
 
         if (pcmSeq >= PCM_MIN_FRAMES) {
             if (playStart < armedAt)
                 playStart = now;
-            sendFlags(PCM_C9_PLAY, PCM_CA_START);
+            sendPlay(true);
         }
 
         /* Silent, nothing queued, the tail and the shortest stream sent */
         const long long genAt = streamStart + genSamples / PCM_SPMS;
-        if ((curHz == 0) && !peekEvent(&ev) && (pcmSeq >= PCM_MIN_FRAMES)
+        if ((curHz == 0) && !peekEvent(&ev) && !voiceWanted
+            && (voiceFill() == 0) && (pcmSeq >= PCM_MIN_FRAMES)
             && (genAt >= (silentFrom + PCM_TAIL_MS))) {
             const long long played = playStart + genSamples / PCM_SPMS;
             pcmEndAt = ((played > now) ? played : now) + PCM_DRAIN_MS;
@@ -837,6 +961,109 @@ static void pcmStep(void)
         unlockEvents(psw);
         pcmState = PCM_IDLE;
     }
+}
+
+/** The player runs on Icom's firmware, and on ours from protocol 0.6. */
+static bool pcmAvailable(void)
+{
+    return ready
+        && (!ortx
+            || (((ortxProto >> 8) == PROTO_MAJOR)
+                && ((ortxProto & 0xFFu) >= PCM_PROTO_MINOR)));
+}
+
+bool dspHost_voiceAvailable(void)
+{
+    return pcmAvailable();
+}
+
+void dspHost_voiceOpen(void)
+{
+    voiceWanted = true;
+}
+
+void dspHost_voiceClose(void)
+{
+    voiceWanted = false;
+}
+
+int dspHost_voiceWrite(const int16_t *samples, size_t n)
+{
+    size_t done = 0;
+
+    while (done < n) {
+        if (!voiceWanted)
+            return -EPIPE;
+
+        /* No player: keep the writer at the sample rate, the samples lost */
+        if (!pcmAvailable()) {
+            sleepFor(0, (unsigned)((n - done) / PCM_SPMS));
+            return (int)n;
+        }
+
+        const uint16_t room = (uint16_t)(VOICE_FIFO - 1u - voiceFill());
+        if (room == 0) {
+            sleepFor(0, 2);
+            continue;
+        }
+
+        uint16_t h = voiceHead;
+        for (uint16_t i = 0; (i < room) && (done < n); i++) {
+            voiceBuf[h] = samples[done++];
+            h = (uint16_t)((h + 1u) % VOICE_FIFO);
+        }
+        voiceHead = h;
+    }
+
+    return (int)n;
+}
+
+int dspHost_micStart(void)
+{
+    if (!ready || !ortx || ((ortxProto >> 8) != PROTO_MAJOR)
+        || ((ortxProto & 0xFFu) < PCM_PROTO_MINOR))
+        return -ENODEV;
+
+    micTail = micHead;
+    micSeqValid = false;
+    micOn = true;
+    if (setParam(PARAM_MIC, MIC_ON) != 0) {
+        micOn = false;
+        return -EIO;
+    }
+
+    return 0;
+}
+
+void dspHost_micStop(void)
+{
+    if (!micOn)
+        return;
+
+    micOn = false;
+    if (ready && ortx)
+        (void)setParam(PARAM_MIC, 0);
+}
+
+int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs)
+{
+    const long long end = getTick() + timeoutMs;
+
+    while (((uint16_t)((micHead - micTail) % MIC_FIFO) < n) && micOn) {
+        if (getTick() >= end)
+            return -ETIMEDOUT;
+        sleepFor(0, 2);
+    }
+    if (!micOn)
+        return -EPIPE;
+
+    uint16_t t = micTail;
+    for (size_t i = 0; i < n; i++) {
+        samples[i] = micBuf[t];
+        t = (uint16_t)((t + 1u) % MIC_FIFO);
+    }
+    micTail = t;
+    return (int)n;
 }
 
 void dspHost_toneStart(uint16_t hz)
@@ -860,6 +1087,11 @@ bool dspHost_speakerWanted(void)
 {
     /* From the stream's first frame, not its first event */
     return pcmState != PCM_IDLE;
+}
+
+uint8_t dspHost_speakerBand(void)
+{
+    return pcmBand;
 }
 
 /** The DSP's protocol, major and minor. */
@@ -1026,8 +1258,8 @@ void dspHost_poll(void)
 
     if (ready && !initsSent && !linkActive)
         sendInits();
-    /* The player speaks Icom's PCM frames, which ours does not take */
-    if (initsSent && !ortx)
+    /* The player speaks Icom's PCM frames, which ours takes from 0.6 */
+    if (initsSent && pcmAvailable())
         pcmStep();
 
     /* A bring-up left the DSP idle under a running M17 mode, or the rtx
@@ -1263,6 +1495,13 @@ void dspHost_diag(struct dspDiag *out)
     out->resyncs = resyncs;
     out->pcmFrames = pcmFrames;
     out->pcmUnderruns = pcmUnderruns;
+    out->voiceGaps = voiceGaps;
+    out->micFrames = micFrames;
+    out->micDrops = micDrops;
+    out->micGaps = micGaps;
+    out->pcmBand = pcmBand;
+    out->voiceOn = voiceWanted;
+    out->micOn = micOn;
     out->resets = resets;
     out->reqEdges = reqEdges;
     out->rxBytes = rxBytes;
