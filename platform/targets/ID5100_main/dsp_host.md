@@ -75,7 +75,10 @@ adds the polarity parameter and the longer status:
   starts or stops the modem by hand; `dsp m17` shows the frames received by
   syncword (L, S, P, B, E, X lost, - missed), sequence gaps, drops, NAKs
   and, in M17 mode, the rtx's callsigns; `dsp m17 st` the DSP's status;
-  `dsp m17 pol` the polarity; `mode fm|m17` the selected tuner's mode.
+  `dsp m17 pol` the polarity; `dsp m17 selftest [flags]` the firmware's
+  M17 self-test (protocol 0.5): its recorded band A capture through a
+  demodulator of its own, the report in hex for id5100-dsp's
+  `tools/m17selftest.py`; `mode fm|m17` the selected tuner's mode.
 
 `-Did5100_m17=true` builds the M17 mode (`CONFIG_M17`,
 `CONFIG_M17_REMOTE_MODEM`), receive only and without voice: no sampled
