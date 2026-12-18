@@ -33,6 +33,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include "dsp_afsk.h"
 #include "dsp_host.h"
@@ -290,7 +291,13 @@ static uint16_t phyTxNakMark;
 #else
 #define AFSK_TX_PATH 0
 #endif
-static struct dspAfskRx afskRx;
+/* The frames' buffers, 2 KB, allocated the first time the mode is wanted:
+ * a main that never runs APRS pays nothing */
+struct afskBuffers {
+    struct dspAfskRx rx;            /* the frames received */
+    uint8_t lastTx[AFSK_MAX_FRAME]; /* the console's: the last sent */
+};
+static struct afskBuffers *volatile afskBuf;
 static volatile bool afskOn;          /* the DSP was put in MODE_AFSK */
 static volatile uint8_t afskWantedRx; /* FRAME_RX_* started, 0 none */
 static volatile uint8_t afskBgRx;     /* FRAME_RX_* of the data band */
@@ -301,8 +308,7 @@ static volatile uint16_t afskTxDones; /* OP_TX_DONE messages */
 static volatile uint8_t afskTxEnd;    /* the last one's TXE_* */
 static volatile uint8_t afskTxEndFrames;
 static uint16_t afskTxNakMark, afskTxDoneMark;
-static uint16_t afskTxFrames;              /* frames handed to the DSP */
-static uint8_t afskLastTx[AFSK_MAX_FRAME]; /* the console's: the last frame */
+static uint16_t afskTxFrames;    /* frames handed to the DSP */
 static uint16_t afskLastTxLen;
 static uint16_t afskLevel;       /* PARAM_AFSK_LEVEL of the last key-up */
 static uint8_t afskStatusAt;     /* ortxStatusCount at the last DCD read */
@@ -604,7 +610,7 @@ static void rxParse(uint8_t b)
         rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_RX_FRAME)) {
         if (afskOn)
-            dspAfsk_rxPush(&afskRx, &rxBuf[1], (size_t)(rxLen - 2));
+            dspAfsk_rxPush(&afskBuf->rx, &rxBuf[1], (size_t)(rxLen - 2));
         rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_TX_DONE) && (rxLen >= 2 + TXD_LEN)) {
         afskTxEnd = rxBuf[1 + TXD_REASON];
@@ -1629,7 +1635,7 @@ void dspHost_poll(void)
             afskEnter();
         } else if (afskOn && (w == 0)) {
             afskOn = false;
-            dspAfsk_rxReset(&afskRx, 0);
+            dspAfsk_rxReset(&afskBuf->rx, 0);
             (void)setParam(PARAM_STATUS_MS, 0);
             sendWait(idle, sizeof(idle));
         }
@@ -2197,7 +2203,12 @@ static int afskEnter(void)
     if (ret != 0)
         return ret;
 
-    dspAfsk_rxReset(&afskRx, bands);
+    if (afskBuf == NULL) {
+        afskBuf = (struct afskBuffers *)calloc(1, sizeof(*afskBuf));
+        if (afskBuf == NULL)
+            return -ENOMEM;
+    }
+    dspAfsk_rxReset(&afskBuf->rx, bands);
     afskBands = bands;
     if (!sendWait(f, sizeof(f)))
         return -EIO;
@@ -2221,11 +2232,11 @@ int dspHost_keyAfskLevel(uint16_t level)
 
 int dspHost_injectFrame(const uint8_t *payload, uint8_t len)
 {
-    if (!afskOn)
+    if (!afskOn || (afskBuf == NULL))
         return -ENODEV;
 
     __asm volatile("clrpsw i" ::: "memory");
-    const bool kept = dspAfsk_rxPush(&afskRx, payload, len);
+    const bool kept = dspAfsk_rxPush(&afskBuf->rx, payload, len);
     __asm volatile("setpsw i" ::: "memory");
     return kept ? 0 : -EAGAIN;
 }
@@ -2247,10 +2258,14 @@ void dspHost_afskDiag(struct dspAfskDiag *out)
     out->available = afskAvailable();
     out->bands = afskBands;
     out->dcd = afskDcd;
-    out->rxA = afskRx.frames[0];
-    out->rxB = afskRx.frames[1];
-    out->drops = afskRx.drops;
-    out->broken = afskRx.broken;
+    if (afskBuf != NULL) {
+        out->rxA = afskBuf->rx.frames[0];
+        out->rxB = afskBuf->rx.frames[1];
+        out->drops = afskBuf->rx.drops;
+        out->broken = afskBuf->rx.broken;
+    } else {
+        out->rxA = out->rxB = out->drops = out->broken = 0;
+    }
     out->txFrames = afskTxFrames;
     out->txNaks = afskTxNaks;
     out->txDones = afskTxDones;
@@ -2266,18 +2281,19 @@ void dspHost_afskBackground(bool on)
 int dspHost_afskTake(uint8_t *buf, size_t size, uint8_t *band)
 {
     /* The rtx's APRS mode reads them itself */
-    if ((afskWantedRx != 0) || !afskOn)
+    if ((afskWantedRx != 0) || !afskOn || (afskBuf == NULL))
         return 0;
 
-    return dspAfsk_rxTake(&afskRx, buf, size, band, NULL);
+    return dspAfsk_rxTake(&afskBuf->rx, buf, size, band, NULL);
 }
 
 size_t dspHost_afskLastTx(uint8_t *buf, size_t size)
 {
-    size_t n = afskLastTxLen;
+    size_t n = (afskBuf != NULL) ? afskLastTxLen : 0;
     if (n > size)
         n = size;
-    memcpy(buf, afskLastTx, n);
+    if (n > 0)
+        memcpy(buf, afskBuf->lastTx, n);
     return n;
 }
 
@@ -2299,8 +2315,8 @@ static int afskStart(void *priv, const struct frameFormat *format)
     int ret = 0;
     if (afskAvailable() && !borrowed)
         ret = afskEnter();
-    else
-        dspAfsk_rxReset(&afskRx, afskBandsOf(afskWantedRx | afskBgRx));
+    else if (afskBuf != NULL)
+        dspAfsk_rxReset(&afskBuf->rx, afskBandsOf(afskWantedRx | afskBgRx));
     pthread_mutex_unlock(&m17Mutex);
 
     /* A link busy now is retried by the poll */
@@ -2320,7 +2336,7 @@ static void afskStop(void *priv)
     /* The data band keeps the mode, on its band only (the poll) */
     if (afskOn && (afskBgRx == 0)) {
         afskOn = false;
-        dspAfsk_rxReset(&afskRx, 0);
+        dspAfsk_rxReset(&afskBuf->rx, 0);
         (void)setParam(PARAM_STATUS_MS, 0);
         sendWait(idle, sizeof(idle));
     }
@@ -2338,7 +2354,9 @@ static int afskRead(void *priv, uint8_t *frame, size_t size,
     long long end = getTick() + waitMs;
     for (;;) {
         uint8_t band = 0, level = 0;
-        const int n = dspAfsk_rxTake(&afskRx, frame, size, &band, &level);
+        const int n = (afskBuf != NULL) ? dspAfsk_rxTake(&afskBuf->rx, frame,
+                                                         size, &band, &level) :
+                                          0;
         if (n != 0) {
             if (info != NULL) {
                 info->receiver = (band == (m17WantBand & 1u)) ? FRAME_RX_RTX :
@@ -2416,7 +2434,7 @@ static int afskSend(void *priv, const uint8_t *frame, size_t len)
     }
 
     afskLastTxLen = (uint16_t)len;
-    memcpy(afskLastTx, frame, len);
+    memcpy(afskBuf->lastTx, frame, len);
     afskTxFrames++;
     return 0;
 }
