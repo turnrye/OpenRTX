@@ -21,6 +21,7 @@ Checked, in OUT/report.txt:
     refuses an empty image, one past the marker and a malformed request,
     and leaves no session open;
   - the DSP's M17 self-test command: with no DSP it answers -ENODEV;
+  - the DSP vocoder's commands: with no DSP they answer -ENODEV;
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -893,6 +894,13 @@ def dsp_update_checks(console):
     reply = console.cmd("dsp m17 selftest", 4.0)
     note("main dsp m17 selftest: " + reply)
     check("dsp m17 selftest without a DSP: -ENODEV", "dsp selftest -19 flags 1" in reply)
+    # So do the vocoder's status and self-test (dsp_vocoder.c)
+    reply = console.cmd("dsp voc", 4.0)
+    note("main dsp voc: " + reply)
+    check("dsp voc without a DSP: -ENODEV", "dsp voc -19" in reply)
+    reply = console.cmd("dsp voc selftest", 4.0)
+    note("main dsp voc selftest: " + reply)
+    check("dsp voc selftest without a DSP: -ENODEV", "dsp voc selftest -19" in reply)
 
 
 def storage_checks(sys_, console, gdb, stock):
