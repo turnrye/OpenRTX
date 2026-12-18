@@ -83,6 +83,13 @@ extern const struct Adc adc1;
 /* Battery: head is bus-powered from the body, no battery gauge. */
 #define CONFIG_BAT_NONE
 
+/* The screens of every digital mode the main unit may run: the main says
+ * which it does, and the head offers only those (core/peer) */
+#define CONFIG_M17
+#define CONFIG_DMR
+#define CONFIG_P25
+#define CONFIG_DSTAR
+
 /* Two receivers: a second tuner, receiving beside the selected one */
 #define CONFIG_DUAL_RX
 
