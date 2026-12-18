@@ -85,6 +85,20 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/JitterBuffer.cpp',
                'openrtx/src/protocols/M17/ReflectorClient.cpp']
 
+# APRS: AX.25 addresses, the APRS formats and the digipeater's rules
+aprs_src = ['openrtx/src/protocols/APRS/packet.c',
+            'openrtx/src/protocols/APRS/symbols.c',
+            'openrtx/src/protocols/APRS/digipeater.c']
+
+# The AFSK1200 modem in software, for radios that demodulate the baseband;
+# a radio whose coprocessor sends whole frames (interfaces/framemodem.h)
+# needs none of it
+aprs_modem_src = ['openrtx/src/protocols/APRS/Slicer.cpp',
+                  'openrtx/src/protocols/APRS/FrameDecoder.cpp',
+                  'openrtx/src/protocols/APRS/Demodulator.cpp',
+                  'openrtx/src/protocols/APRS/FrameEncoder.cpp',
+                  'openrtx/src/protocols/APRS/Modulator.cpp']
+
 # M17 on a modem outside the MCU (interfaces/m17modem.h), for the targets
 # defining CONFIG_M17_REMOTE_MODEM in place of the analog modem
 m17_remote_src = ['openrtx/src/protocols/M17/RemoteDemodulator.cpp',
@@ -678,6 +692,7 @@ linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
 linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
 linux_src  += dstar_src + dstar_modem_src + dstar_rtx_src + dstar_voice_src
 linux_src  += dmr_src + ['platform/drivers/baseband/dmr_linux.c']
+linux_src  += aprs_src + aprs_modem_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''} + p25_imbe_def
 linux_def  += dstar_voice_def + dstar_voice_tx_def
@@ -2696,6 +2711,41 @@ m17_packet_opmode_test = executable('m17_packet_opmode_test',
                                      sources : unit_test_src + ['tests/unit/M17_packet_opmode.cpp'],
                                      kwargs  : unit_test_opts)
 
+aprs_packet_test = executable('aprs_packet_test',
+                              sources : unit_test_src + ['tests/unit/aprs_test_frame.cpp',
+                                                        'tests/unit/APRS_packet.cpp',
+                                                        'tests/unit/APRS_symbols.cpp'],
+                              kwargs  : unit_test_opts)
+
+aprs_test_opts = unit_test_opts + {'cpp_args' : linux_cpp_args +
+      ['-DAPRS_ASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"']}
+aprs_test = executable('aprs_test',
+                       sources : unit_test_src + ['tests/unit/APRS.cpp'],
+                       kwargs  : aprs_test_opts)
+
+aprs_rx_performance_test = executable('aprs_rx_performance_test',
+                                      sources : unit_test_src
+                                                + ['tests/platform/NoisyChannel.cpp',
+                                                   'tests/platform/APRSSignal.cpp',
+                                                   'tests/unit/APRS_rx_performance.cpp'],
+                                      kwargs  : unit_test_opts + {'include_directories' : m17_signal_inc})
+
+aprs_modulator_test = executable('aprs_modulator_test',
+                                 sources : unit_test_src
+                                           + ['tests/unit/APRS_modulator.cpp'],
+                                 kwargs  : unit_test_opts)
+
+aprs_position_test = executable('aprs_position_test',
+                                sources : unit_test_src
+                                          + ['tests/unit/APRS_position.cpp',
+                                             'tests/unit/APRS_position_parse.cpp',
+                                             'tests/unit/APRS_freq.cpp'],
+                                kwargs  : unit_test_opts)
+
+aprs_digipeater_test = executable('aprs_digipeater_test',
+                                  sources : unit_test_src + ['tests/unit/APRS_digipeater.cpp'],
+                                  kwargs  : unit_test_opts)
+
 # Built without unit_test_src: the stub replaces the rtx_addPacketRx() and
 # rtx_addPacketTx() definitions from rtx.cpp. The CONFIG_MESSAGES_* sizes are
 # pinned so the size arithmetic in the tests holds whatever the defaults in
@@ -2975,3 +3025,9 @@ test('rtxlink Link Test', rtxlink_link_test)
 test('Peer Test', peer_test)
 test('ID-5100 Store Test', id5100_store_test)
 test('M17 Remote Modem Test', m17_remote_modem_test)
+test('APRS Packet Test', aprs_packet_test)
+test('APRS Test', aprs_test)
+test('APRS RX Performance Test', aprs_rx_performance_test)
+test('APRS Modulator Test', aprs_modulator_test)
+test('APRS Position Test', aprs_position_test)
+test('APRS Digipeater Test', aprs_digipeater_test)
