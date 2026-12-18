@@ -27,7 +27,7 @@ struct RelayStats {
     uint32_t busy;    // times the SUB was not ready for a byte
     uint16_t errors[2]; // [DATA] overrun, framing
     uint32_t ms;
-    uint8_t why;      // 'E' end message, 'I' idle, 'F' FIFO full
+    uint8_t why;      // 'E' end message, 'I' idle, 'F' FIFO full, 'S' SUB stuck
     uint8_t lastToSub[16];
     uint8_t lastToPc[16];
 };
@@ -54,6 +54,9 @@ void subRelay_run()
     static const char *const ends[] = { "EXIT ", "RESET", "ERROR" };
     constexpr uint32_t IDLE_MS = 120000; // the loader's erase, a slow PC
     constexpr uint32_t END_MS = 2000;
+    // Bytes waiting that the SUB has not taken for this long: it is not
+    // polling (a loader that sent ERROR hangs, 0x1228)
+    constexpr uint32_t STUCK_MS = 30000;
 
     // No register frame in flight, none after; a carrier keyed now ends
     // anyway: the loader's port setup drops the PA rails
@@ -83,6 +86,7 @@ void subRelay_run()
     char tail[5] = { 0, 0, 0, 0, 0 };
     uint32_t idle = 0;
     uint32_t toEnd = 0;
+    uint32_t stuck = 0;
     ICU_IR(VECT_CMT0_CMI0) = 0;
     for (;;) {
         if ((c = sci_pollGetc(UPDATE_SCI)) >= 0) {
@@ -102,8 +106,11 @@ void subRelay_run()
             // The SUB's byte first: the loader drops one sent meanwhile
             sci_putc(UPDATE_SCI, b);
             keep(st.lastToPc, st.toPc++, b);
+            // The end words are ASCII: matched without bit 7, so a reader
+            // that gets it wrong (sub_bits.hpp) still ends the relay; the
+            // byte itself goes to the PC as it came
             std::memmove(tail, tail + 1, sizeof(tail) - 1);
-            tail[sizeof(tail) - 1] = static_cast<char>(b);
+            tail[sizeof(tail) - 1] = static_cast<char>(b & 0x7F);
             for (const char *e : ends)
                 if ((toEnd == 0) && (std::memcmp(tail, e, sizeof(tail)) == 0))
                     toEnd = END_MS;
@@ -114,6 +121,7 @@ void subRelay_run()
                 keep(st.lastToSub, st.toSub++, fifo[head]);
                 head = (head + 1) % FIFO;
                 count--;
+                stuck = 0;
             } else {
                 st.busy++;
             }
@@ -123,9 +131,13 @@ void subRelay_run()
         if (ICU_IR(VECT_CMT0_CMI0) != 0) {
             ICU_IR(VECT_CMT0_CMI0) = 0;
             st.ms++;
-            if (((toEnd != 0) && (--toEnd == 0)) || (++idle > IDLE_MS)) {
+            stuck = (count > 0) ? stuck + 1 : 0;
+            if (((toEnd != 0) && (--toEnd == 0)) || (++idle > IDLE_MS)
+                || (stuck > STUCK_MS)) {
                 if (st.why == 0)
-                    st.why = (idle > IDLE_MS) ? 'I' : 'E';
+                    st.why = (stuck > STUCK_MS) ? 'S' :
+                             (idle > IDLE_MS)  ? 'I' :
+                                                 'E';
                 power_reset();
             }
         }

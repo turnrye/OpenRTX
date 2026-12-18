@@ -16,8 +16,9 @@ extern "C" {
  * main does after 34 84 01 (FUN_fff03867): send the SUB application FB 02
  * FE, which hands the SUB to Icom's boot block loader, then pass bytes both
  * ways over the per-byte handshake, unchanged. The SUB's side ends with
- * "EXIT ", "RESET" or "ERROR"; two seconds after any of them, or after two
- * minutes with no byte either way, this CPU resets, and the SUB with it.
+ * "EXIT ", "RESET" or "ERROR" (matched without bit 7); two seconds after
+ * any of them, after two minutes with no byte either way, or after 30 s
+ * of bytes the SUB does not take, this CPU resets, and the SUB with it.
  * Does not return.
  *
  * Every interrupt stays masked and both ends are polled, as in
