@@ -57,6 +57,10 @@ enum Mod17Flags {
 /* D-STAR acquires on bit patterns: the modem engine builds that path */
 #define CONFIG_MODEM_PATTERN
 
+/* APRS: the AFSK1200 modem on the baseband, its packet mode and its
+ * stations */
+#define CONFIG_APRS
+
 /* The modem engine takes symbols from, and sends them to, a remote modem */
 #define CONFIG_MODEM_SYMBOLS
 

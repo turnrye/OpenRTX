@@ -110,6 +110,16 @@ typedef struct {
 
     bool toneEn;
 
+    /** APRS digipeater, from the settings */
+    struct {
+        uint8_t mode;       /**< 0 off, 1 fill-in, 2 custom              */
+        uint8_t delay;      /**< Seconds a frame is held before repeating */
+        uint8_t maxHops;    /**< Hop limit served and tolerated           */
+        uint8_t directOnly; /**< Repeat only frames heard from the source */
+        char call[10];      /**< Station the digipeater repeats as        */
+        char alias[10];     /**< Extra name answered to, or ""            */
+    } aprs_digi;
+
     uint8_t m17_can : 4;          /**< M17 Channel Access Number     */
     bool canRxEn;                 /**< M17 Check CAN on RX           */
 
@@ -130,6 +140,14 @@ typedef struct {
     char reflModule;              /**< M17 reflector module       */
     char reflHost[40];            /**< M17 reflector, empty: none */
 #endif
+
+    /** APRS digipeater counters, kept by the rtx thread */
+    struct {
+        uint32_t heard;     /**< Frames we would repeat                   */
+        uint32_t repeated;  /**< Frames we did repeat                     */
+        uint32_t stoodDown; /**< Frames another station repeated first    */
+        uint32_t refused;   /**< Eligible frames refused by policy        */
+    } aprs_digiStats;
 
     uint32_t dmrId;             /**< DMR radio ID               */
     uint32_t dmrTalkgroup;      /**< DMR TX destination ID      */
@@ -271,7 +289,7 @@ enum bandwidth {
 
 /**
  * \enum opmode Enumeration type defining the current rtx operating mode.
- * The numbers are a file format, channel_t.mode in the codeplug; 7 and up
+ * The numbers are a file format, channel_t.mode in the codeplug; 7 and 9 up
  * are free, analog AM to take the first of them.
  */
 enum opmode {
@@ -282,6 +300,7 @@ enum opmode {
     OPMODE_P25 = 4,   /**< P25                */
     OPMODE_DSTAR = 5, /**< D-STAR             */
     OPMODE_TETRA = 6, /**< TETRA              */
+    OPMODE_APRS = 8,  /**< APRS: AX.25 packet on AFSK1200 */
 };
 
 /**

@@ -20,6 +20,9 @@
 #ifdef CONFIG_DSTAR
 #include "rtx/OpMode_DSTAR.hpp"
 #endif
+#ifdef CONFIG_APRS
+#include "rtx/OpMode_APRS.hpp"
+#endif
 #include "interfaces/delays.h"
 #include "interfaces/platform.h"
 #include <atomic>
@@ -43,6 +46,9 @@ static OpMode_P25 p25Mode; // P25 mode handler
 #endif
 #ifdef CONFIG_DSTAR
 static OpMode_DSTAR dstarMode; // D-STAR mode handler
+#endif
+#ifdef CONFIG_APRS
+static OpMode_APRS aprsMode; // APRS mode handler
 #endif
 
 /* Currently active opMode handler, valid before rtx_init(): the UI thread
@@ -222,6 +228,11 @@ void rtx_task()
                     newMode = &dstarMode;
                     break;
 #endif
+#ifdef CONFIG_APRS
+                case OPMODE_APRS:
+                    newMode = &aprsMode;
+                    break;
+#endif
                 default:
                     newMode = &noMode;
             }
@@ -316,6 +327,9 @@ uint32_t rtx_modes()
 #endif
 #ifdef CONFIG_DSTAR
     modes |= 1u << OPMODE_DSTAR;
+#endif
+#ifdef CONFIG_APRS
+    modes |= 1u << OPMODE_APRS;
 #endif
     return modes;
 }

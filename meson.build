@@ -90,9 +90,13 @@ aprs_src = ['openrtx/src/protocols/APRS/packet.c',
             'openrtx/src/protocols/APRS/symbols.c',
             'openrtx/src/protocols/APRS/digipeater.c']
 
+# The APRS operating mode and its channel access
+aprs_rtx_src = ['openrtx/src/rtx/OpMode_APRS.cpp',
+                'openrtx/src/core/csma.c']
+
 # The AFSK1200 modem in software, for radios that demodulate the baseband;
-# a radio whose coprocessor sends whole frames (interfaces/framemodem.h)
-# needs none of it
+# a radio whose coprocessor sends whole frames (interfaces/framemodem.h,
+# CONFIG_FRAME_MODEM) needs none of it
 aprs_modem_src = ['openrtx/src/protocols/APRS/Slicer.cpp',
                   'openrtx/src/protocols/APRS/FrameDecoder.cpp',
                   'openrtx/src/protocols/APRS/Demodulator.cpp',
@@ -692,7 +696,7 @@ linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
 linux_src  += p25_src + p25_src_com + p25_modem_src + p25_imbe_src
 linux_src  += dstar_src + dstar_modem_src + dstar_rtx_src + dstar_voice_src
 linux_src  += dmr_src + ['platform/drivers/baseband/dmr_linux.c']
-linux_src  += aprs_src + aprs_modem_src
+linux_src  += aprs_src + aprs_modem_src + aprs_rtx_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def + {'CONFIG_P25': ''} + p25_imbe_def
 linux_def  += dstar_voice_def + dstar_voice_tx_def
@@ -2746,6 +2750,28 @@ aprs_digipeater_test = executable('aprs_digipeater_test',
                                   sources : unit_test_src + ['tests/unit/APRS_digipeater.cpp'],
                                   kwargs  : unit_test_opts)
 
+aprs_opmode_test = executable('aprs_opmode_test',
+                              sources : unit_test_src
+                                        + ['tests/unit/APRS_opmode.cpp'],
+                              kwargs  : unit_test_opts)
+
+csma_test = executable('csma_test',
+                       sources : unit_test_src + ['tests/unit/csma_test.cpp'],
+                       kwargs  : unit_test_opts)
+
+# OpMode_APRS built for a radio with a frame modem, against a fake one
+aprs_frame_modem_defs = ['-DCONFIG_FRAME_MODEM', '-DCONFIG_APRS']
+aprs_frame_modem_test = executable('aprs_frame_modem_test',
+                                   sources : ['openrtx/src/rtx/OpMode_APRS.cpp',
+                                              'openrtx/src/core/csma.c',
+                                              'openrtx/src/core/crc.c',
+                                              'platform/mcu/x86_64/drivers/delays.c',
+                                              'tests/unit/APRS_frame_modem.cpp']
+                                             + aprs_src,
+                                   kwargs  : unit_test_lean_opts + {
+                                     'c_args'   : linux_c_args + aprs_frame_modem_defs,
+                                     'cpp_args' : linux_cpp_args + aprs_frame_modem_defs})
+
 # Built without unit_test_src: the stub replaces the rtx_addPacketRx() and
 # rtx_addPacketTx() definitions from rtx.cpp. The CONFIG_MESSAGES_* sizes are
 # pinned so the size arithmetic in the tests holds whatever the defaults in
@@ -3031,3 +3057,6 @@ test('APRS RX Performance Test', aprs_rx_performance_test)
 test('APRS Modulator Test', aprs_modulator_test)
 test('APRS Position Test', aprs_position_test)
 test('APRS Digipeater Test', aprs_digipeater_test)
+test('APRS OpMode Test', aprs_opmode_test)
+test('CSMA Test', csma_test)
+test('APRS Frame Modem Test', aprs_frame_modem_test)
