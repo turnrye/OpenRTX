@@ -1017,6 +1017,45 @@ static void dspM17Status()
     std::snprintf(out, sizeof(out), "dsp st mic frames %lu drops %u\r\n",
                   static_cast<unsigned long>(st.micFrames), st.micDrops);
     puts5(out);
+
+    // Protocol 0.7: the sections the firmware sent
+    if (st.hasPhy) {
+        for (size_t b = 0; b < 2; b++) {
+            std::snprintf(out, sizeof(out),
+                          "dsp st phy %c mode %u heard %u kind %u locks %u "
+                          "auto %u\r\n",
+                          'A' + static_cast<char>(b), st.phy.mode[b],
+                          st.phy.heard[b], st.phy.kind[b], st.phy.locks[b],
+                          st.phy.detects[b]);
+            puts5(out);
+        }
+        std::snprintf(out, sizeof(out),
+                      "dsp st phy pol %02X found %02X flips %u drops %u "
+                      "tx %u\r\n",
+                      st.phy.pol, st.phy.polFound, st.phy.flips, st.phy.drops,
+                      st.phy.txMode);
+        puts5(out);
+    }
+    if (st.hasVoc) {
+        std::snprintf(out, sizeof(out),
+                      "dsp st voc overlay %u codec %u flags %02X enc %lu "
+                      "dec %lu tx %u/%u slow %u spkdrops %u\r\n",
+                      st.voc.overlay, st.voc.codec, st.voc.flags,
+                      static_cast<unsigned long>(st.voc.encoded),
+                      static_cast<unsigned long>(st.voc.decoded),
+                      st.voc.txFrames, st.voc.txDrops, st.voc.slow,
+                      st.voc.spkDrops);
+        puts5(out);
+    }
+    if (st.hasFsk) {
+        std::snprintf(out, sizeof(out),
+                      "dsp st fsk state %u end %u played %lu table %u "
+                      "udr %u rxdrops %u\r\n",
+                      st.fsk.state, st.fsk.reason,
+                      static_cast<unsigned long>(st.fsk.played), st.fsk.loaded,
+                      st.fsk.underruns, st.fsk.rxDrops);
+        puts5(out);
+    }
 }
 
 /**

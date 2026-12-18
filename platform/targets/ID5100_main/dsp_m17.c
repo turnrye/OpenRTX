@@ -72,6 +72,118 @@ static uint32_t le32(const uint8_t *p)
     return (uint32_t)le16(p) | ((uint32_t)le16(p + 2) << 16);
 }
 
+/*
+ * A 0.7 status section as it came: its bytes after the header, and where
+ * dsp_proto.h's layout puts its header. The ST_* offsets of its fields
+ * count from there, so a field is read at the same distance from the header
+ * wherever the section sits, and reads zero past the section's length.
+ */
+struct section {
+    const uint8_t *body;
+    size_t len;
+    size_t base;
+};
+
+static const uint8_t *field(const struct section *s, size_t off, size_t size)
+{
+    static const uint8_t zero[4] = { 0 };
+    const size_t at = off - s->base - ST_SEC_HDR;
+    return ((at + size) <= s->len) ? &s->body[at] : zero;
+}
+
+static uint8_t u8(const struct section *s, size_t off)
+{
+    return *field(s, off, 1);
+}
+
+static uint16_t s16(const struct section *s, size_t off)
+{
+    return le16(field(s, off, 2));
+}
+
+static uint32_t s32(const struct section *s, size_t off)
+{
+    return le32(field(s, off, 4));
+}
+
+static void parsePhy(const struct section *s, struct dspStatusPhy *phy)
+{
+    for (size_t b = 0; b < 2; b++) {
+        phy->mode[b] = u8(s, ST_PHY_MODE + b);
+        phy->heard[b] = u8(s, ST_PHY_HEARD + b);
+        phy->kind[b] = u8(s, ST_PHY_KIND + b);
+        phy->locks[b] = s16(s, ST_PHY_LOCKS + 2 * b);
+        phy->detects[b] = s16(s, ST_PHY_DETECTS + 2 * b);
+    }
+    phy->pol = u8(s, ST_PHY_POL);
+    phy->polFound = u8(s, ST_PHY_POL_FOUND);
+    phy->drops = s16(s, ST_PHY_DROPS);
+    phy->txMode = u8(s, ST_PHY_TX_MODE);
+    phy->flips = u8(s, ST_PHY_FLIPS);
+}
+
+static void parseVoc(const struct section *s, struct dspStatusVoc *voc)
+{
+    voc->overlay = u8(s, ST_VOC_OVERLAY);
+    voc->codec = u8(s, ST_VOC_CODEC);
+    voc->flags = u8(s, ST_VOC_FLAGS);
+    voc->chan = u8(s, ST_VOC_CHAN);
+    voc->encoded = s32(s, ST_VOC_ENCODED);
+    voc->decoded = s32(s, ST_VOC_DECODED);
+    voc->encMax = s32(s, ST_VOC_ENC_MAX);
+    voc->decMax = s32(s, ST_VOC_DEC_MAX);
+    voc->txFrames = s16(s, ST_VOC_TX_FRAMES);
+    voc->txDrops = s16(s, ST_VOC_TX_DROPS);
+    voc->slow = u8(s, ST_VOC_SLOW);
+    voc->spkDrops = u8(s, ST_VOC_SPK_DROPS);
+}
+
+static void parseFsk(const struct section *s, struct dspStatusFsk *fsk)
+{
+    fsk->state = u8(s, ST_FSK_STATE);
+    fsk->reason = u8(s, ST_FSK_REASON);
+    fsk->played = s32(s, ST_FSK_PLAYED);
+    fsk->loaded = s16(s, ST_FSK_LOADED);
+    fsk->underruns = s16(s, ST_FSK_UNDERRUNS);
+    fsk->rxDrops = s16(s, ST_FSK_RX_DROPS);
+}
+
+/* The sections from ST_SECTIONS on, each by its id; unknown ids skipped */
+static int parseSections(const uint8_t *payload, size_t len,
+                         struct dspStatus *st)
+{
+    size_t at = ST_SECTIONS;
+    while ((at + ST_SEC_HDR) <= len) {
+        struct section s;
+        s.body = &payload[at + ST_SEC_HDR];
+        s.len = payload[at + ST_SEC_LEN];
+        if ((at + ST_SEC_HDR + s.len) > len)
+            return -EINVAL;
+
+        switch (payload[at + ST_SEC_ID]) {
+            case STS_PHY:
+                s.base = ST_PHY_SEC;
+                parsePhy(&s, &st->phy);
+                st->hasPhy = true;
+                break;
+            case STS_VOC:
+                s.base = ST_VOC_SEC;
+                parseVoc(&s, &st->voc);
+                st->hasVoc = true;
+                break;
+            case STS_FSK:
+                s.base = ST_FSK_SEC;
+                parseFsk(&s, &st->fsk);
+                st->hasFsk = true;
+                break;
+            default:
+                break;
+        }
+        at += ST_SEC_HDR + s.len;
+    }
+    return 0;
+}
+
 int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
 {
     if (len < ST_LEN_0_2)
@@ -119,7 +231,10 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
     st->pcmGaps = le16(&payload[ST_PCM_GAPS]);
     st->micFrames = le32(&payload[ST_MIC_FRAMES]);
     st->micDrops = le16(&payload[ST_MIC_DROPS]);
-    return 0;
+    if ((len <= ST_SECTIONS) || (st->major != 0) || (st->minor < 7))
+        return 0;
+
+    return parseSections(payload, len, st);
 }
 
 int dspM17_parseNak(const uint8_t *payload, size_t len, uint8_t *op,

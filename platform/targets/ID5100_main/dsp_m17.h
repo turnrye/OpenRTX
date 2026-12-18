@@ -23,10 +23,53 @@ extern "C" {
  *  of symbols, the 0xFF terminator. */
 #define DSPM17_TX_FRAME_MAX 69
 
+/** The digital modes' section of an OP_STATUS (STS_PHY, protocol 0.7). */
+struct dspStatusPhy {
+    uint8_t mode[2];     ///< Per band: the mode running, MODE_* or 0
+    uint8_t heard[2];    ///< Per band: the last mode MODE_AUTO heard
+    uint8_t kind[2];     ///< Per band: the last syncword found, PHK_*
+    uint8_t pol;         ///< POL_RX_A/B in use
+    uint8_t polFound;    ///< POL_RX_A/B found from the syncwords
+    uint16_t locks[2];   ///< Per band: locks whose symbols went out
+    uint16_t detects[2]; ///< Per band: MODE_AUTO detections
+    uint16_t drops;      ///< OP_PHY_RX not sent, link full
+    uint8_t txMode;      ///< TX profile, MODE_* or 0
+    uint8_t flips;       ///< Polarity changes found, both bands
+};
+
+/** The vocoder's section of an OP_STATUS (STS_VOC, protocol 0.7). */
+struct dspStatusVoc {
+    uint32_t encoded;  ///< Frames encoded since the OP_VOC_CFG
+    uint32_t decoded;  ///< Frames decoded since then
+    uint32_t encMax;   ///< Most cycles of an encode
+    uint32_t decMax;   ///< and of a decode
+    uint16_t txFrames; ///< D-STAR frames framed into TX (VOC_CF_TX)
+    uint16_t txDrops;  ///< Of those, refused
+    uint8_t overlay;   ///< VOC_OVL_*
+    uint8_t codec;     ///< VOC_CODEC_* in force
+    uint8_t flags;     ///< VOC_CF_* in force
+    uint8_t chan;      ///< 1: decoded speech on the right channel
+    uint8_t slow;      ///< Slow-data fields queued (OP_VOC_SLOW)
+    uint8_t spkDrops;  ///< Decoded frames the player dropped, wraps
+};
+
+/** The FSK feature's section of an OP_STATUS (STS_FSK, protocol 0.7). */
+struct dspStatusFsk {
+    uint32_t played;    ///< Symbols played, repeats included
+    uint16_t loaded;    ///< Symbol table length
+    uint16_t underruns; ///< TX DAC underruns in the last play
+    uint16_t rxDrops;   ///< OP_FSK_RX not sent
+    uint8_t state;      ///< FSK_IDLE, FSK_PLAYING
+    uint8_t reason;     ///< FSK_END_* of the last play
+};
+
 /**
  * An OP_STATUS payload. The fields after capDrops came with protocol 0.3;
  * they read zero from an older DSP (extended false). flashCrc came with
- * 0.4 (flash false before).
+ * 0.4 (flash false before), the PCM fields with 0.6 (pcm). From 0.7 the
+ * sections after them are found by their id and read within their length:
+ * a section the DSP did not send, or a field past a section's end, reads
+ * zero, and hasPhy, hasVoc, hasFsk tell which sections came.
  */
 struct dspStatus {
     uint32_t mcbspFrames;  ///< PCM3008 frames since boot
@@ -60,6 +103,12 @@ struct dspStatus {
     uint16_t pcmGaps;      ///< 0x17 sequence gaps
     uint32_t micFrames;    ///< 0x18 frames sent
     uint16_t micDrops;     ///< 0x18 frames the DSP's link had no room for
+    bool hasPhy;           ///< An STS_PHY section came
+    bool hasVoc;           ///< An STS_VOC section came
+    bool hasFsk;           ///< An STS_FSK section came
+    struct dspStatusPhy phy;
+    struct dspStatusVoc voc;
+    struct dspStatusFsk fsk;
 };
 
 /** Samples in an 0x17 / 0x18 frame: 10 ms at 8 kHz. */
@@ -114,7 +163,8 @@ int dspPcm_parseMic(const uint8_t *payload, size_t len, int16_t *samples,
  * @param payload: the payload, after the opcode.
  * @param len: its length.
  * @param st: filled with the status.
- * @return zero on success, -EINVAL if it is too short.
+ * @return zero on success, -EINVAL if it is too short or a section runs
+ * past its end.
  */
 int dspM17_parseStatus(const uint8_t *payload, size_t len,
                        struct dspStatus *st);

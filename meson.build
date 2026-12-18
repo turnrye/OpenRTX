@@ -2766,6 +2766,12 @@ id5100_voice_test = executable('id5100_voice_test',
                                           'platform/targets/ID5100_main/dsp_m17.c'],
                                kwargs  : unit_test_lean_opts)
 
+# The DSP's status, its 0.7 sections against id5100-dsp's protocol.md
+id5100_dsp_status_test = executable('id5100_dsp_status_test',
+                                    sources : ['tests/unit/id5100_dsp_status.cpp',
+                                               'platform/targets/ID5100_main/dsp_m17.c'],
+                                    kwargs  : unit_test_lean_opts)
+
 # The DSP as the symbol modem of P25 and D-STAR: their frames through the
 # DSP's physical layer messages
 id5100_dsp_phy_test = executable('id5100_dsp_phy_test',
@@ -2816,6 +2822,7 @@ test('ID-5100 M17 Bits Test', id5100_m17_bits_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 test('ID-5100 FSK Test', id5100_fsk_test)
 test('ID-5100 DSP PHY Test', id5100_dsp_phy_test)
+test('ID-5100 DSP Status Test', id5100_dsp_status_test)
 test('ID-5100 DSP FSK Test', id5100_dsp_fsk_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)

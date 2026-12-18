@@ -187,6 +187,10 @@ main, as on the CS7000-PLUS line.
   syncwords (param 20 = 3), and comes back after a DSP reset, as M17 does.
 - A DSP without it (the voice firmware's 0.6, stock) NAKs the mode: `phy` shows `refused 1` and
   the mode hears nothing. No DSP: `avail 0`.
+- Protocol 0.7's status (130 bytes) keeps 0.6's voice fields at 46-65 and adds sections
+  `[id][len]` from byte 66: PHY (2), vocoder (3), FSK (4). `dspM17_parseStatus()` finds each by
+  its id and reads only within its length, so a section may grow or move; `dsp m17 st` prints
+  them.
 - Transmit only with `-Did5100_digital_tx` (the DV path, amateur bands, Low): `67` frames of up
   to 192 symbols, flow on DSP_REMP as `62`; a refused frame ends the transmission. They key with
   reg 6 at its clamp (`DV_SCALE_FULL_Q8`) and set each mode's outer deviation (DMR 1944, P25 1800,
