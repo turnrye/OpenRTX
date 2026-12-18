@@ -1004,10 +1004,25 @@ if id5100_digital
     id5100_main_src += ['openrtx/src/core/audio_stream.c',
                         'openrtx/src/core/dsp.cpp']
   endif
-  if 'imbe' in get_option('id5100_vocoders')
+  # The vocoders: on the DSP (dsp_vocoder.c, the owner's own AMBE overlay
+  # and the DSP's IMBE), or P25's IMBE on the main, which takes most of its
+  # CPU at 98 MHz. Their speech goes through the DSP's PCM link: voice builds
+  id5100_vocoders = id5100_voice ? get_option('id5100_vocoders') : []
+  if 'dsp' in id5100_vocoders
+    id5100_main_def += {'CONFIG_VOCODER_AMBE_DSTAR': 'dsp_vocoder_ambe',
+                        'CONFIG_DSTAR_VOICE': '', 'CONFIG_DSTAR_VOICE_TX': ''}
+    if not ('imbe-main' in id5100_vocoders)
+      id5100_main_def += {'CONFIG_VOCODER_IMBE': 'dsp_vocoder_imbe'}
+    endif
+  endif
+  if 'imbe-main' in id5100_vocoders
     id5100_main_src += p25_imbe_src
     id5100_main_def += p25_imbe_def
     id5100_main_dep += [imbe_vocoder_dep]
+  endif
+  # The codec thread only hands frames on when the codec is the DSP's
+  if not ('imbe-main' in id5100_vocoders)
+    id5100_main_def += {'VOCODER_THREAD_STKSIZE': '4096'}
   endif
 endif
 if get_option('id5100_digital_tx')
