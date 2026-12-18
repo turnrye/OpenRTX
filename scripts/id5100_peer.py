@@ -28,6 +28,12 @@ the radio can be tested alone:
                    would: `show`, `dump OUT.json`, or `load IN.json`.
   enter-loader PORT  Send the loader port's frame once: a running head hands over
                    to Icom's resident loader, to be reflashed over the cable.
+  play-sub HOST:PORT The computer stands in for the SUB CPU running OpenRTX, core/peer's
+                   RF processor (ROLE_RF), on the QEMU RX610 machine's sub-peer= socket
+                   (-chardev socket,id=subp,...,server=on -M ...,sub-peer=subp). Says
+                   hello, asks for the Synth and Routing groups, prints them and the
+                   PLL words the SUB would latch, reports rf_applied, and follows the
+                   key line with the PA-rail rules of the SUB firmware.
   selftest         Round-trip tests.
 
 PORT is a serial device (/dev/tty.usbserial-*) or socket://host:port.
@@ -38,6 +44,7 @@ import argparse, hashlib, importlib, json, os, struct, sys, tempfile, time
 LINK_BAUD = 38400
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "openrtx", "src", "core", "peer", "peer.proto")
+SUB_PROTO = os.path.join(ROOT, "openrtx", "src", "core", "peer", "sub_peer.proto")
 
 # rtxlink framing (core/rtxlink/FrameCodec.hpp); a peer link carries core/peer's
 # longest message at most (PEER_PB_H_MAX_SIZE, core/peer/Node.hpp PAYLOAD)
@@ -56,23 +63,33 @@ PORT_LINK, PORT_STATE, PORT_VALUES, PORT_EVENTS, PORT_STORE = 0x10, 0x11, 0x12, 
 PORT_LOADER, PORT_DEBUG_STATS, PORT_DEBUG_TAP = 0x20, 0x21, 0x22
 PROTO_VERSION = 1
 
-_pb = None
+_pb = {}
+
+
+def _proto_module(path):
+    """A .proto as a Python module, generated once per version of the file."""
+    if path not in _pb:
+        src = open(path, "rb").read()
+        name = os.path.splitext(os.path.basename(path))[0]
+        out = os.path.join(tempfile.gettempdir(), f"openrtx-{name}-" + hashlib.sha256(src).hexdigest()[:12])
+        if not os.path.exists(os.path.join(out, f"{name}_pb2.py")):
+            from grpc_tools import protoc
+            os.makedirs(out, exist_ok=True)
+            if protoc.main(["protoc", f"-I{os.path.dirname(path)}", f"--python_out={out}", path]) != 0:
+                raise RuntimeError(f"protoc failed on {path}")
+        sys.path.insert(0, out)
+        _pb[path] = importlib.import_module(f"{name}_pb2")
+    return _pb[path]
 
 
 def pb():
-    """peer.proto as a Python module, generated once per version of the file."""
-    global _pb
-    if _pb is None:
-        src = open(PROTO, "rb").read()
-        out = os.path.join(tempfile.gettempdir(), "openrtx-peer-" + hashlib.sha256(src).hexdigest()[:12])
-        if not os.path.exists(os.path.join(out, "peer_pb2.py")):
-            from grpc_tools import protoc
-            os.makedirs(out, exist_ok=True)
-            if protoc.main(["protoc", f"-I{os.path.dirname(PROTO)}", f"--python_out={out}", PROTO]) != 0:
-                raise RuntimeError("protoc failed on peer.proto")
-        sys.path.insert(0, out)
-        _pb = importlib.import_module("peer_pb2")
-    return _pb
+    """peer.proto as a Python module."""
+    return _proto_module(PROTO)
+
+
+def pb_sub():
+    """sub_peer.proto, the RF processor's pruned schema, as a Python module."""
+    return _proto_module(SUB_PROTO)
 
 
 # ---- rtxlink frames -----------------------------------------------------------------
@@ -735,6 +752,266 @@ def enter_loader(args):
     print(f"loader port frame sent on {args.port}")
 
 
+# ---- the SUB line: the QEMU machine's sub-peer= socket, play-sub --------------------
+
+SUB_BURST = 32                          # bytes each way per burst (SubLine::BURST)
+SUB_PAYLOAD = 96                        # the SUB link's longest payload (SubPeer::PAYLOAD)
+SUB_REF_HZ = (12_800_000, 15_300_000)   # X200, X201
+SUB_IF_HZ = (38_850_000, 46_350_000)
+SUB_PARKED_HZ = 1_000_000_000
+SUB_TX_SILENCE = 0.5                    # link silence that drops the rails, s
+
+
+def pll_div(x: int, step: int) -> int:
+    """The stock SUB's rounded division (SUB 0x48A0): 8330 divides 3x by 25000."""
+    if step == 8330:
+        x, d = 3 * x, 12500
+    else:
+        d = step >> 1
+    return ((x // d) + 1) >> 1
+
+
+def pll_r_word(r: int, sw: bool) -> int:
+    return (0x8000 if sw else 0) | (r & 0x3FFF) << 1 | 1
+
+
+def pll_n_word(n: int, sw: bool) -> int:
+    b, a = (n >> 6, n & 0x3F) if sw else (n >> 7, n & 0x7F)
+    return (b & 0x7FF) << 8 | a << 1
+
+
+def sub_plan(sy) -> list:
+    """The two MB15A02s' words for a Synth group, as the SUB firmware computes them (sub_rf.c)."""
+    def get(name, dflt=0):
+        return getattr(sy, name) if sy.HasField(name) and getattr(sy, name) else dflt
+    tx = get("tx_hz")
+    tx_pll = {1: 0, 2: 1}.get(get("tx_pll"), 1 if tx >= 400_000_000 else 0)
+    out = []
+    for i, ab in enumerate("ab"):
+        sw = bool(get(f"presc_{ab}"))
+        if sy.tx_mode and i == tx_pll:
+            lo, step = tx, get("step_tx_hz", 5000)
+        else:
+            f, ifhz = get(f"rx_{ab}_hz") or SUB_PARKED_HZ, get(f"if_{ab}_hz", SUB_IF_HZ[i])
+            mode = get(f"lo_mode_{ab}")
+            lo = f - ifhz if mode == 1 else (f - ifhz) << 1 if mode == 3 else f + ifhz
+            step = get(f"step_{ab}_hz", 5000)
+        r, n = pll_div(SUB_REF_HZ[i], step), pll_div(lo, step)
+        out.append({"lo": lo, "step": step, "r": r, "n": n, "r_word": pll_r_word(r, sw),
+                    "n_word": pll_n_word(n, sw), "tx": bool(sy.tx_mode and i == tx_pll)})
+    return out
+
+
+def sub_tx_band(hz: int) -> int:
+    """The PA a TX frequency may use: 1 VHF, 2 UHF, 0 outside the allow-list."""
+    return 1 if 137_000_000 <= hz <= 174_000_000 else 2 if 400_000_000 <= hz <= 470_000_000 else 0
+
+
+class SubSocket:
+    """The QEMU id5100-rx610 machine's sub-peer= socket: [type][length][payload] messages
+    (ID5100_sub_sim/main.c). Either end: QEMU's, or the SUB's."""
+
+    def __init__(self, sock):
+        self.sock, self.buf = sock, b""
+        self.sock.setblocking(False)
+
+    @classmethod
+    def connect(cls, url: str):
+        import socket
+        host, port = url.replace("socket://", "").rsplit(":", 1)
+        return cls(socket.create_connection((host, int(port)), timeout=10))
+
+    def send(self, kind: str, payload: bytes = b""):
+        self.sock.setblocking(True)
+        self.sock.sendall(bytes([ord(kind), len(payload)]) + payload)
+        self.sock.setblocking(False)
+
+    def recv(self, timeout=0.001):
+        import select
+        r, _, _ = select.select([self.sock], [], [], timeout)
+        if r:
+            data = self.sock.recv(4096)
+            if not data:
+                raise EOFError("socket closed")
+            self.buf += data
+        msgs = []
+        while len(self.buf) >= 2 and len(self.buf) >= 2 + self.buf[1]:
+            msgs.append((chr(self.buf[0]), self.buf[2:2 + self.buf[1]]))
+            self.buf = self.buf[2 + self.buf[1]:]
+        return msgs
+
+
+class SubEnd:
+    """The SUB's end of the SUB line over the socket: a queue of frames to the main, the block
+    offered for the next burst (one at a time: a new one only once the last came back), and
+    SCRXD held low while bytes wait."""
+
+    def __init__(self, sock: SubSocket):
+        self.sock, self.q, self.block_id, self.outstanding, self.take = sock, bytearray(), 0, False, 0
+        self.attention = None
+
+    def write(self, data: bytes):
+        self.q += data
+
+    def burst(self, payload: bytes) -> bytes:
+        bid, err, data = payload[0], payload[1], bytes(payload[2:])
+        if bid and self.outstanding and bid == self.block_id:
+            if not err and len(data) == SUB_BURST:
+                del self.q[:self.take]
+            self.outstanding = False
+        return data
+
+    def pump(self):
+        if not self.outstanding:
+            blk = bytes(self.q[:SUB_BURST])
+            self.take = len(blk)
+            self.block_id = self.block_id % 255 + 1
+            self.sock.send("T", bytes([self.block_id]) + blk.ljust(SUB_BURST, b"\x00"))
+            self.outstanding = True
+        level = 0 if self.q else 1
+        if level != self.attention:
+            self.sock.send("A", bytes([level]))
+            self.attention = level
+
+
+def play_sub(args):
+    p, rf = pb(), pb_sub()
+    sock = SubSocket.connect(args.port)
+    print(f"playing SUB on {args.port}")
+
+    def boot():
+        return {"end": SubEnd(sock), "rx": Rx(SUB_PAYLOAD), "up": False, "epoch": None, "synth": None,
+                "routing": None, "refc": [0, 0], "version": 0, "applied": 0, "t_hello": 0.0, "t_ping": 0.0,
+                "t_sync": 0.0, "last_rx": time.monotonic(), "rails": 0, "latched": False, "fault": 0,
+                "sent": None}
+    st, sctxs, held = boot(), False, False
+
+    def send(port, msg):
+        st["end"].write(frame(port, msg.SerializeToString()))
+
+    def show():
+        sy = st["synth"]
+        print(f"SYNTH v{st['version']} rxA {sy.rx_a_hz} rxB {sy.rx_b_hz} tx {sy.tx_hz} "
+              f"txmode {int(sy.tx_mode)} steps {sy.step_a_hz}/{sy.step_b_hz}/{sy.step_tx_hz} "
+              f"lo {sy.lo_mode_a}/{sy.lo_mode_b}")
+        for name, q in zip("AB", sub_plan(sy)):
+            print(f"  PLL {name}{' (TX)' if q['tx'] else ''}: lo {q['lo']} step {q['step']} R {q['r']} "
+                  f"N {q['n']} words R {q['r_word']:#06x} N {q['n_word']:#07x}")
+        print(f"ROUTING {st['routing']}".replace("\n", " ") + f" REFC {st['refc']}")
+
+    while True:
+        now = time.monotonic()
+        for kind, payload in sock.recv():
+            if kind == "H":
+                held = True
+                print("SUB held in reset")
+            elif kind == "R":
+                held, st = False, boot()
+                print(f"SUB out of reset (SCTRG {'high' if payload and payload[0] else 'LOW: loader escape'})")
+            elif kind == "P":
+                if bool(payload[1]) != sctxs:
+                    print(f"SCTXS {'on' if payload[1] else 'off'}")
+                sctxs = bool(payload[1])
+            elif kind == "B" and not held:
+                data = st["end"].burst(payload)
+                if data[:3] == b"\xfb\x02\xfe" and not any(data[3:]):
+                    print("FB 02 FE: the firmware would enter Icom's loader")
+                for prt, pl in st["rx"].feed(data):
+                    st["last_rx"] = now
+                    if prt == PORT_LINK:
+                        m = rf.LinkMsg.FromString(pl)
+                        w = m.WhichOneof("msg")
+                        if w == "hello_ack" and (not st["up"] or m.hello_ack.epoch != st["epoch"]):
+                            st.update(up=True, epoch=m.hello_ack.epoch, synth=None, routing=None, t_sync=0.0)
+                            print(f"HELLO_ACK epoch {m.hello_ack.epoch:#010x}")
+                        elif w == "ping" and st["up"]:
+                            send(PORT_LINK, rf.LinkMsg(pong=rf.Pong()))
+                    elif prt == PORT_STATE and st["up"]:
+                        m = rf.StateMsg.FromString(pl)
+                        g = m.WhichOneof("group")
+                        if g not in ("synth", "routing"):
+                            continue
+                        new = getattr(m, g)
+                        if m.kind == rf.STATE_FULL or st[g] is None:
+                            st[g] = type(new)()
+                            st[g].CopyFrom(new)
+                        else:
+                            st[g].MergeFrom(new)
+                        st["version"] = m.version
+                        if st["synth"] is not None and st["routing"] is not None:
+                            st["applied"] = st["version"]
+                            show()
+                    elif prt == PORT_VALUES and st["up"]:
+                        v = rf.Values.FromString(pl)
+                        st["refc"] = [v.refc_a if v.HasField("refc_a") else st["refc"][0],
+                                      v.refc_b if v.HasField("refc_b") else st["refc"][1]]
+                    elif prt == PORT_LOADER:
+                        print("LOADER frame: the firmware would enter Icom's loader")
+        if held:
+            continue
+
+        # The link, as rf_node.c runs it
+        if st["up"] and now - st["last_rx"] > 2.0:
+            st["up"] = False
+            print("LINK down")
+        if not st["up"] and now - st["t_hello"] >= 0.2:
+            st["t_hello"] = now
+            send(PORT_LINK, rf.LinkMsg(hello=rf.Hello(proto_version=PROTO_VERSION, role=rf.ROLE_RF,
+                                                      capabilities=7, firmware="play-sub")))
+        synced = st["synth"] is not None and st["routing"] is not None
+        if st["up"] and not synced and now - st["t_sync"] >= 0.5:
+            st["t_sync"] = now
+            send(PORT_STATE, rf.StateMsg(kind=rf.STATE_SYNC_REQ, versions=rf.Versions()))
+        if st["up"] and now - st["t_ping"] >= (0.15 if sctxs else 1.0):
+            st["t_ping"] = now
+            send(PORT_LINK, rf.LinkMsg(ping=True))
+
+        # The rails: key line, TX permit, a TX frequency on the allow-list, a live link
+        want, fault = 0, 0
+        if sctxs:
+            sy = st["synth"]
+            if sy is None:
+                fault |= 0x40
+            elif sy.tx_mode:
+                band = sub_tx_band(sy.tx_hz)
+                want = band if band else 0
+                fault |= 0x01 if not sy.tx_hz else 0x02 if not band else 0
+            if now - st["last_rx"] > SUB_TX_SILENCE:
+                fault |= 0x04
+            if st["rails"] and (fault or want != st["rails"]):
+                st["latched"] = True
+        else:
+            st["latched"] = False
+        rails = 0 if (st["latched"] or fault or not sctxs) else want
+        if rails != st["rails"]:
+            print(f"RAILS {['off', 'VTX_C', 'UTX_C'][rails]}")
+            sock.send("I", bytes([1 if rails else 0]))
+        st["rails"], st["fault"] = rails, fault
+        status = (st["applied"], rails, fault)
+        if st["up"] and status != st["sent"]:
+            send(PORT_VALUES, rf.Values(rf_applied=st["applied"], tx_rails=rails, rf_fault=fault))
+            st["sent"] = status
+        st["end"].pump()
+
+
+def check_sub_schema():
+    """sub_peer.proto is peer.proto pruned: every message and field it has, peer.proto has the same."""
+    full, sub = pb().DESCRIPTOR, pb_sub().DESCRIPTOR
+    for name, m in sub.message_types_by_name.items():
+        fm = full.message_types_by_name[name]
+        for f in m.fields:
+            g = fm.fields_by_number[f.number]
+            kind = lambda d: (d.name, d.type, d.is_repeated, d.has_presence)
+            assert kind(g) == kind(f), (name, f.name)
+            if f.message_type is not None:
+                assert g.message_type.name == f.message_type.name, (name, f.name)
+            if f.containing_oneof is not None:
+                assert g.containing_oneof.name == f.containing_oneof.name, (name, f.name)
+    for name, e in sub.enum_types_by_name.items():
+        for v in e.values:
+            assert full.enum_types_by_name[name].values_by_name[v.name].number == v.number, (name, v.name)
+
+
 def selftest():
     assert crc_aug(b"123456789") == 0xE5CC
     p = pb()
@@ -766,6 +1043,11 @@ def selftest():
     m17 = pack_channel(DEMO_STORE["channels"][3])
     assert st.handle(p.StoreMsg(write=p.StoreReq(kind=K_CHANNEL, index=4, data=m17))).reply.status == p.STORE_OK
     assert st.handle(p.StoreMsg(write=p.StoreReq(kind=K_CHANNEL, index=6, data=m17))).reply.status == p.STORE_BAD_REQUEST
+    check_sub_schema()
+    rf = pb_sub()
+    q = sub_plan(rf.Synth(rx_a_hz=146_520_000, rx_b_hz=446_000_000, lo_mode_b=1))
+    assert (q[0]["r"], q[0]["n"], q[0]["r_word"], q[0]["n_word"]) == (2560, 37074, 0x1401, 0x121A4), q
+    assert (q[1]["r"], q[1]["n"]) == (3060, 79930), q
     print("ALL PYTHON TESTS PASS")
 
 
@@ -797,9 +1079,12 @@ def main():
     ph.add_argument("--verbose", action="store_true")
     el = sub.add_parser("enter-loader")
     el.add_argument("port")
+    ps = sub.add_parser("play-sub")
+    ps.add_argument("port", help="HOST:PORT of the QEMU machine's sub-peer= socket")
     sub.add_parser("selftest")
     a = ap.parse_args()
     {"play-main": lambda: play_main(a), "play-head": lambda: play_head(a), "enter-loader": lambda: enter_loader(a),
+     "play-sub": lambda: play_sub(a),
      "store": lambda: store_cmd(a), "selftest": selftest}[a.cmd]()
 
 
