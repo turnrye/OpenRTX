@@ -392,6 +392,7 @@
  */
 #define SELFTEST_LOAD 0x0B
 #define LTF_IMBE 0x10
+#define LTF_AMBE2 0x20     /**< AMBE+2's speech vectors in turn (0xAB) */
 #define LT_FLAGS 0         /**< le16 flags run */
 #define LT_FRAMES 2        /**< le32 PCM3008 frames it ran */
 #define LT_OVERRUNS 6      /**< le16 input overruns during it */
@@ -540,7 +541,9 @@
 #define OP_VOC_STATUS_REQ 0x83 /**< []; reply OP_VOC_STATUS */
 #define OP_VOC_SELFTEST \
     0x84                       /**< [frames] or none (25); reply
-                                    OP_VOC_SELFTEST_REPLY, VSLT_* below */
+                                    OP_VOC_SELFTEST_REPLY, VSLT_* below.
+                                    [frames][codec] with codec 3: that
+                                    codec's test, OP_VOC_SELFTEST2, VS2_* */
 #define OP_VOC_LOAD \
     0x85                       /**< []: read the overlay from flash again;
                                     OP_VOC_STATUS once loaded */
@@ -556,11 +559,14 @@
 #define OP_VOC_PCM 0x8A            /**< [seq][half][info][80 x s16 le] */
 #define OP_VOC_SELFTEST_REPLY 0x8B /**< VSLT_* below */
 #define OP_VOC_FLASH_REPLY 0x8C /**< [cmd][addr le24][result][SR][crc le32] */
+#define OP_VOC_SELFTEST2 0x8D   /**< a codec's own self-test, VS2_* below */
 
 #define VOC_CODEC_OFF 0
 #define VOC_CODEC_AMBE 1   /**< D-STAR AMBE 3600x2400: the Icom overlay */
 #define VOC_CODEC_IMBE 2   /**< P25 IMBE 4400: imbe_embedded, 11-byte frames */
-#define VOC_CODEC_AMBE2 3  /**< DMR AMBE+2 3600x2450: not in Icom's library */
+#define VOC_CODEC_AMBE2 \
+    3 /**< DMR AMBE+2 3600x2450 (id5100-dsp dmr-vocoder): 9-byte frames, the
+           72 bits on air in DSD's DMR order; 7 with VOC_CF_RAW (49 bits) */
 #define VOC_CF_RAW 0x01    /**< AMBE: 48-bit frames, 6 bytes, without the FEC */
 #define VOC_CF_SPEAKER \
     0x02                   /**< (0.7) decoded speech to the 0x17 player, no
@@ -671,5 +677,34 @@
 #define VSLTF_IMBE_TONE_OK 0x80 /**< IMBE kept the tone (> 50 %) */
 #define VSLTF_IMBE_FALLBACK \
     0x100 /**< kernels differed from the C: C from now on */
+
+/*
+ * OP_VOC_SELFTEST2: one codec's self-test (AMBE+2, codec 3; Codec 2, codec
+ * 4), id5100-dsp's proto.h. From fresh states: the codec's speech vectors
+ * decoded, then a 500 Hz tone at -12 dBFS encoded and decoded. Hashes are
+ * FNV-1a, of the frames' bytes and of the PCM (s16 le).
+ */
+#define VS2_CODEC 0       /**< u8 VOC_CODEC_* tested */
+#define VS2_FLAGS 1       /**< u8 VS2F_* */
+#define VS2_FRAMES 2      /**< le16 tone frames */
+#define VS2_VEC_HASH 4    /**< le32 the vectors' decoded PCM */
+#define VS2_VEC_FEC 8     /**< le16 FEC errors over the vectors */
+#define VS2_ENC_HASH 10   /**< le32 the tone's encoded frames */
+#define VS2_DEC_HASH 14   /**< le32 their decoded PCM */
+#define VS2_TONE 18       /**< le16 permille of 500 Hz, frames 4 on */
+#define VS2_ENC_CYCLES 20 /**< le32 mean cycles per 20 ms frame */
+#define VS2_ENC_MAX 24    /**< le32 */
+#define VS2_DEC_CYCLES 28 /**< le32 the tone's decodes */
+#define VS2_DEC_MAX 32    /**< le32 */
+#define VS2_VEC_CYCLES 36 /**< le32 the vectors' decodes (speech) */
+#define VS2_VEC_MAX 40    /**< le32 */
+#define VS2_FIRST 44      /**< 9 bytes: the first encoded frame */
+#define VS2_LEN 53
+#define VS2F_RAN 0x01     /**< the codec is in this firmware: it ran */
+#define VS2F_VEC_OK 0x02  /**< the vectors' hash is the host's */
+#define VS2F_TONE_OK 0x04 /**< the tone came back (> 50 %) */
+#define VS2F_FEC_OK 0x08  /**< no FEC errors in the vectors */
+#define VS2F_TIMER 0x10   /**< cycles from timer 0 */
+#define VS2F_REF_OK 0x20  /**< 25 frames: both tone hashes are the host's */
 
 #endif

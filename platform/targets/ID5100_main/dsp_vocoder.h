@@ -38,6 +38,12 @@ extern const struct vocoder_ops dsp_vocoder_ambe;
 extern const struct vocoder_ops dsp_vocoder_imbe;
 
 /**
+ * DMR's AMBE+2 on the DSP (codec 3, id5100-dsp dmr-vocoder): no overlay
+ * needed; 9-byte frames, the 72 bits on air as DMR_CODEC_FRAME_BYTES.
+ */
+extern const struct vocoder_ops dsp_vocoder_ambe2;
+
+/**
  * Ask for the vocoder's status (OP_VOC_STATUS).
  *
  * @param vst: VST_LEN bytes, filled in.
@@ -86,6 +92,16 @@ int dspVoc_decode(const uint8_t *frame, uint8_t len, int16_t *pcm);
  * @return the report's length, or as dspVoc_status().
  */
 int dspVoc_selftest(uint8_t frames, uint8_t *buf, uint8_t size);
+
+/**
+ * One codec's self-test (OP_VOC_SELFTEST [frames][codec]), VS2_*.
+ * @param frames: tone frames (5..255; 25 gives the reference hashes).
+ * @param codec: VOC_CODEC_AMBE2.
+ * @param buf: the report.
+ * @param size: its room.
+ * @return the report's length, or as dspVoc_status().
+ */
+int dspVoc_selftest2(uint8_t frames, uint8_t codec, uint8_t *buf, uint8_t size);
 
 /**
  * One OP_VOC_FLASH command: the DSP erases, programs or checks its boot
