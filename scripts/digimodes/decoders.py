@@ -342,11 +342,29 @@ def _baseband(audio, rate, audio_hz, bw_hz):
 
 
 def psk31_decode(audio, rate=core.AUDIO_RATE, audio_hz=1000.0, baud=modes.PSK31_BAUD):
-    """BPSK31 from USB audio with the carrier at `audio_hz`: complex baseband
-    (+-40 Hz), differential phase one bit apart, the bit-centre timing that
+    """BPSK31 from USB audio with the carrier near `audio_hz`: complex
+    baseband, AFC on the squared signal, +-40 Hz, differential phase one bit
+    apart, the bit-centre timing that
     makes it most decisive, a reversal (Re < 0) = 0, then varicode (codes
     between "00"s)."""
-    z = _baseband(audio, rate, audio_hz, 40.0)
+    # AFC, as a PSK31 receiver's: the carrier's offset is the mean of its
+    # instantaneous frequency over 8 bits (the reversals' phase pulses come
+    # in alternating signs and cancel; squaring would not take them off, as
+    # they are a continuous half-cycle rotation, not a jump), then taken
+    # out. A transmitter's carrier can move tens of Hz over its first half
+    # second (the ID-5100's DV path settling after its key-up, bench
+    # 2026-12-18): with a fixed frequency the preamble's reversals were lost
+    z = _baseband(audio, rate, audio_hz, 90.0)
+    fi = np.angle(z[1:] * np.conj(z[:-1])) * rate / (2 * np.pi)
+    fi = np.concatenate([fi[:1], fi])
+    w = np.abs(z) + 1e-12
+    win = np.hanning(max(3, int(round(12 * rate / baud))))
+    off_hz = (np.convolve(fi * w, win, mode="same")
+              / np.convolve(w, win, mode="same"))
+    z = z * np.exp(-2j * np.pi * np.cumsum(off_hz) / rate)
+    spec = np.fft.fft(z)
+    spec[np.abs(np.fft.fftfreq(len(z), 1 / rate)) > 40.0] = 0
+    z = np.fft.ifft(spec)
     spb = int(round(rate / baud))
     d = z[spb:] * np.conj(z[:-spb])
     score = [np.mean(np.abs(d[o::spb].real) / (np.abs(d[o::spb]) + 1e-12))

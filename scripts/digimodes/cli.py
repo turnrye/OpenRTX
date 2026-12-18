@@ -218,6 +218,21 @@ def cmd_tx(args):
     if lever == "fast" and not cal.get("dsp_mhz"):
         raise SystemExit("no DSP TX DAC calibration for this unit: run id5100_fsk_cal.py "
                          "(--levers dsp)")
+    if lever == "fast" and cal.get("dsp_tau_ms") and table.mode.startswith(("psk31", "rtty")):
+        # The DV path settles from its key-up over a few of its time
+        # constants (a 40-65 Hz offset fading over 0.5 s on 2 m, bench
+        # 2026-12-18): send the mode's own idle meanwhile, so a receiver
+        # locks on to it and the data comes after (PSK31's preamble of 12
+        # was lost to it, RTTY's first character too)
+        lead_s = 3 * cal["dsp_tau_ms"] / 1000.0
+        if table.mode.startswith("psk31"):
+            pre = max(args.preamble or 32, math.ceil(lead_s / 0.032))
+            if pre != (args.preamble or 32):
+                dm.log(f"psk31: {pre} preamble reversals ({lead_s:.1f} s, 3 x the DV path's tau)")
+            args.preamble = pre
+            table = table_from(args)
+        else:
+            table = table_from(args, idle_s=max(0.3, lead_s))
     if lever == "fast" and table.mode.startswith(DEVIATION_MODES):
         # The DAC's reach at this unit's gain (and the DV reg 6 it was
         # measured at) bounds the deviation: POCSAG's 4.5 kHz may not fit
