@@ -1227,6 +1227,14 @@ bool dspHost_speakerVoice(void)
     return ((pcmState != PCM_IDLE) && voiceWanted) || (vocBandNow() >= 0);
 }
 
+bool dspHost_speakerPlaying(void)
+{
+    if (vocBandNow() >= 0)
+        return true;
+    return ((pcmState == PCM_PLAY) || (pcmState == PCM_DRAIN))
+        && (playStart >= armedAt);
+}
+
 uint8_t dspHost_speakerBand(void)
 {
     const int voc = vocBandNow();

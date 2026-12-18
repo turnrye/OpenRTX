@@ -589,6 +589,7 @@ private:
     bool dspAudio = false;  ///< The DSP's DAC on a band's speaker
     Band dspBand = Band::A; ///< That band
     bool dspVoice = false;  ///< And it plays voice: the other band muted
+    bool dspOpen = false;   ///< Its speaker open: AFMUTE off, the volume
     bool txDv = false;      ///< The key-up took the DV path
     uint16_t dvScaleQ8 = DV_SCALE_M17_Q8; ///< DV deviation scale, Q8
     Band active = Band::A;                ///< The receiver the rtx drives

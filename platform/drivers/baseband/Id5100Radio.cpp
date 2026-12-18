@@ -305,13 +305,17 @@ void Radio::apply()
         // carrier strong enough to open it, it plays the M17 carrier's
         // 4FSK as FM noise over the voice (the bench, 2026-12-18: both
         // squelches open, flat noise 15 dB over the DSP's level) [I]
+        // The DSP's band opens its speaker (AFMUTE, the volume) only once
+        // the DAC is selected and its analog shut, and the DSP plays
+        // (dspOpen); it shuts the speaker before the DAC goes (poll())
         const bool dsp = dspAudio && (r->band == dspBand);
         const bool held = dspAudio && dspVoice && (r->band != dspBand);
         const bool analog = !held && r->enabled()
                          && (r->hwSql ? r->sqlOpen : r->audioOn);
         sub.setDspAudio(r->band, dsp);
         sub.setSquelchOpen(r->band, !dsp && analog);
-        sub.setAudio(r->band, dsp || (!held && r->enabled() && r->audioOn));
+        sub.setAudio(r->band,
+                     dsp ? dspOpen : (!held && r->enabled() && r->audioOn));
     }
     // The reference trims, or a data carrier's override (setRefTrim())
     const uint8_t trimA = (trimForce[0] >= 0) ?
@@ -416,12 +420,10 @@ void Radio::applyVolume()
     const bool dspB = dspAudio && (dspBand == Band::B);
     const bool heldA = dspAudio && dspVoice && !dspA;
     const bool heldB = dspAudio && dspVoice && !dspB;
-    uint8_t a = (dspA || (!heldA && rxA.enabled() && rxA.audioOn)) ?
-                    rxA.volume :
-                    127;
-    uint8_t b = (dspB || (!heldB && rxB.enabled() && rxB.audioOn)) ?
-                    rxB.volume :
-                    127;
+    const bool onA = dspA ? dspOpen : (!heldA && rxA.enabled() && rxA.audioOn);
+    const bool onB = dspB ? dspOpen : (!heldB && rxB.enabled() && rxB.audioOn);
+    uint8_t a = onA ? rxA.volume : 127;
+    uint8_t b = onB ? rxB.volume : 127;
     int v = (a << 8) | b;
     if (v != volReg) {
         m61545Write(a, b);
@@ -436,13 +438,33 @@ void Radio::poll()
 
     // The DSP's audio on its band's speaker while it plays (beeps, voice
     // prompts, M17 voice)
+    //
+    // In steps, each its own SUB frame, so the speaker is never open on a
+    // source that is not the DSP's sound: to start, the DAC selected and the
+    // band's analog shut (DASEL, RMUTE) with the speaker still shut, then
+    // the speaker (AFMUTE, the volume) once the DSP plays; to stop, the
+    // speaker shut first, then the DAC handed back. Stock's playback sends
+    // the player's flags first, then DASEL/RMUTE and AFMUTE
+    // (dsp-beep-playback.md 2.2)
     const Band band = (dspHost_speakerBand() != 0) ? Band::B : Band::A;
     const bool voice = dspHost_speakerVoice();
-    if ((dspHost_speakerWanted() != dspAudio)
+    const bool wanted = dspHost_speakerWanted();
+    if ((wanted != dspAudio)
         || (dspAudio && ((band != dspBand) || (voice != dspVoice)))) {
-        dspAudio = dspHost_speakerWanted();
+        // Voice starting or ending only changes the other band: the speaker
+        // stays as it is
+        if (dspOpen && (!wanted || (band != dspBand))) {
+            dspOpen = false;
+            apply();
+        }
+        dspAudio = wanted;
         dspBand = band;
         dspVoice = voice;
+        apply();
+    }
+    const bool open = dspAudio && dspHost_speakerPlaying();
+    if (open != dspOpen) {
+        dspOpen = open;
         apply();
     }
 
