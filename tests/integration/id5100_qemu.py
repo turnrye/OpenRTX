@@ -23,6 +23,8 @@ Checked, in OUT/report.txt:
   - the DSP's M17 self-test command: with no DSP it answers -ENODEV;
   - the DSP vocoder's commands: with no DSP they answer -ENODEV (AMBE+2's
     self-test and set-up too); the CPU load bench answers;
+  - M17's Codec 2: with no DSP to run it (codec 4), the main's own runs the
+    call (codec dsp fails, the decoder's stream on the speaker);
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -55,6 +57,8 @@ Checked, in OUT/report.txt:
     The DSP path (fsk dload / dgo / drx) refuses with no DSP and keys nothing.
     MAIN_TX=1/0 says which main this is; unset, the main's answer to fsk cal is
     taken.
+  - dmr dump (a main with the digital modes): nothing kept before on or after
+    off, with no call heard an empty dump while on, bad arguments refused;
   - the SUB link's bench tools (sub console command): pins show the SUB released and
     idle, hello reads the stand-in's version, a raw frame reaches the SUB and shows in
     the trace, raw refuses the loader entry and TX mode, sync sends the whole image
@@ -840,6 +844,20 @@ def dual_checks(console, gdb):
           and "B 433500000 " in st)
 
     # The other tuner changed on the main side reaches the head, and a swap then uses it
+    # The console selects as the head would: B, then A back, each counted
+    n0 = int(re.search(r"changed (\d+) times", console.cmd("st")).group(1))
+    sb = console.cmd("sel b")
+    gdb.wait_polls(40)
+    st_b = console.cmd("st").replace("\r\n", " | ")
+    sa = console.cmd("sel a")
+    gdb.wait_polls(40)
+    st_a = console.cmd("st").replace("\r\n", " | ")
+    n1 = int(re.search(r"changed (\d+) times", st_a).group(1))
+    check("sel b and sel a move the rtx between the receivers, counted in st",
+          "sel ok" in sb and "active B" in st_b and "sel ok" in sa
+          and "active A" in st_a and n1 == n0 + 2
+          and "sel same" in console.cmd("sel a"))
+
     console.cmd("alt 435000000")
     gdb.wait_polls(60)
     note(f"main set the other tuner to 435 MHz: head alt {gdb.value('state.alt.channel.rx_frequency')}")
@@ -975,6 +993,10 @@ def dsp_update_checks(console):
     note("main bench: " + reply)
     check("bench: the main's idle and busy shares", "bench ms" in reply and "idle" in reply
           and "busy" in reply)
+    reply = console.cmd("dsp voc selftest c2", 4.0)
+    note("main dsp voc selftest c2: " + reply)
+    check("dsp voc selftest c2 (Codec 2, codec 4) without a DSP: -ENODEV",
+          "dsp voc selftest2 -19" in reply)
     # The discriminators' polarity (hwconfig.h DSP_RX_DISC_*): PARAM_M17_POL
     # goes to the DSP once it is up and again after each hello, with the
     # measured bit of each receiver's band (A inverted on UHF and normal on
@@ -1027,6 +1049,12 @@ def voice_checks(console):
           "c2ref match 50/50" in ref)
     # The chain M17 receive voice takes, Codec 2 to the speaker stream: the
     # decoder thread must open the DSP speaker stream and write to it
+    # B's receiver playing, A's knob at half, the test DSP taking the PCM:
+    # the speaker's steps around the stream follow in the SUB frames
+    console.cmd("dsp m17 fake")
+    console.cmd("audio b on")
+    console.cmd("vol a 128")
+    n0 = len(sub_frames())
     play = console.cmd("c2play 400", 8.0)
     note("main c2play: " + play)
     check("c2play: the decoder opens the speaker stream and writes it",
@@ -1034,6 +1062,11 @@ def voice_checks(console):
           and "syncs +0" not in play)
     audio = console.cmd("dsp", 2.0)
     check("dsp: the audio counters show the stream", "audio spk starts=1" in audio)
+    time.sleep(3)
+    speaker_step_checks("c2play", sub_frames()[max(n0 - 1, 0):])
+    console.cmd("dsp m17 fake off")
+    console.cmd("audio b off")
+    console.cmd("vol a 0")
     tx = console.cmd("dsp m17 txtest 100", 3.0)
     note("main dsp m17 txtest: " + tx)
     if tx != "?":
@@ -1050,6 +1083,10 @@ def voice_checks(console):
               in bits)
         check("m17bits: the same back from soft bits as the DSP sends them",
               "m17bits soft lsf 1 streams 6/6" in bits)
+        # The injected call on every voice main, the digital modes' too:
+        # what reset the main there (a700c860a) was the heap Codec 2's
+        # decoder could not get, the SUB traces' static RAM; the call's heap
+        # check now names it
         m17_call_checks(console)
 
 
@@ -1102,6 +1139,41 @@ def snapshot(go, tag):
     return {}
 
 
+def speaker_steps(frames):
+    """Band A's speaker switches frame by frame: (dasel, rmute, afmute,
+    B rmute, B afmute), only the frames that change them."""
+    steps = []
+    for _, r in frames:
+        st = ((r[0x1A] >> 2) & 1, (r[0x1A] >> 3) & 1, (r[0x1B] >> 3) & 1,
+              (r[0x1A] >> 4) & 1, (r[0x1B] >> 4) & 1)
+        if not steps or steps[-1] != st:
+            steps.append(st)
+    return steps
+
+
+def speaker_step_checks(label, frames):
+    """The speaker's steps in the SUB frames over one DSP voice stream, the
+    owner's burst of 4FSK at each voice start (2026-12-18): to start, the
+    DAC selected with A's analog and B's shut while the speaker stays shut,
+    then the speaker open; to stop, the speaker shut while the DAC is still
+    selected, then the DAC handed back."""
+    steps = speaker_steps(frames)
+    note(f"main speaker steps, {label} (dasel rmute afmute Brmute Bafmute): {steps}")
+    on = next((i for i, st in enumerate(steps) if st[0] == 1), None)
+    opened = next((i for i, st in enumerate(steps)
+                   if on is not None and i > on and st[0] == 1 and st[2] == 0), None)
+    off = next((i for i, st in enumerate(steps)
+                if opened is not None and i > opened and st[0] == 0), None)
+    check(f"{label} start: the DAC selected first, A's analog and B's shut, "
+          "the speaker still shut",
+          on is not None and steps[on][1] == 0 and steps[on][2] == 1
+          and steps[on][3] == 0 and steps[on][4] == 1)
+    check(f"{label} start: then the speaker opens on the DAC",
+          opened is not None and steps[opened][1] == 0)
+    check(f"{label} end: the speaker shut before the DAC is handed back",
+          off is not None and steps[off - 1][0] == 1 and steps[off - 1][2] == 1)
+
+
 def m17_call_checks(console):
     """A call as the id5100-dsp firmware hands it over (OP_RX_SYMBOLS soft
     symbols, from its make m17-voice-loop): LSF, 24 stream frames, EOT, fed
@@ -1125,10 +1197,28 @@ def m17_call_checks(console):
 
     for line in call:
         console.cmd(line, 0.4)
+    n0 = len(sub_frames())
     go = console.cmd("J go", 6.0)
     note("main J go: " + go)
+    # The heap Codec 2's decoder left: the static RAM budget's margin
+    # (linker_script.ld), so a shortfall names its cause
+    # Mid-call (the J mid line) the decoder holds its share: what is left
+    # must cover a prompt or a DSP route (the budget's margin)
+    m = re.search(r"J mid .* heap=(\d+)", go)
+    note("main heap free mid-call: " + (m.group(1) if m else "none"))
+    check("M17 call: at least 6 KB of heap free while the decoder runs",
+          m is not None and int(m.group(1)) >= 6144)
+    note("main mem after the call: " + console.cmd("mem", 2.0))
     check(f"J go: the {len(call)} frames handed over",
           f"J played {len(call)} errors 0" in go)
+    # Codec 2 on the DSP (codec 4) is tried first; with no DSP it is
+    # refused and the main's own Codec 2 decodes, as the checks below see
+    dspc = console.cmd("dsp", 2.0)
+    m = re.search(r"codec dsp starts=(\d+) fails=(\d+) err=(-?\d+)", dspc)
+    note("main codec dsp: " + (m.group(0) if m else "missing"))
+    if m:
+        check("M17 call without a DSP: codec 4 refused, the main's Codec 2 runs",
+              m.group(1) == "0" and int(m.group(2)) >= 1)
     m17 = console.cmd("dsp m17", 2.0)
     note("main dsp m17: " + m17)
     check("M17 call: LSF, 24 stream frames with LICH and payload, EOT",
@@ -1141,12 +1231,18 @@ def m17_call_checks(console):
     mid = snapshot(go, "mid")
     check("mid-call: the decoder runs, its speaker stream started",
           mid.get("codec") == 1 and mid.get("spk", 0) >= 1)
-    check("mid-call: the DSP's DAC on A, A's analog off, A's knob's volume",
-          mid.get("dasel") == 1 and mid.get("rmute") == 0
-          and mid.get("afmute") == 0 and 0 <= mid.get("vol", 127) < 127)
+    # The speaker opens once the DSP plays (its start sent): QEMU's CPU may
+    # not be there yet halfway, the steps below see it open
+    shut = mid.get("afmute") == 1 and mid.get("vol") == 127
+    opened = mid.get("afmute") == 0 and 0 <= mid.get("vol", 127) < 127
+    check("mid-call: the DSP's DAC on A, A's analog off, the speaker shut "
+          "or at A's knob",
+          mid.get("dasel") == 1 and mid.get("rmute") == 0 and (shut or opened))
     check("mid-call: B's analog muted while the voice plays",
           mid.get("Brmute") == 0 and mid.get("Bafmute") == 1
           and mid.get("Bvol") == 127)
+    time.sleep(3)
+    speaker_step_checks("M17 call", sub_frames()[max(n0 - 1, 0):])
 
     # A second call, after the first one's end, with the DSP restarting
     # halfway (a hello reply out of the blue): a new speaker stream; the
@@ -1163,7 +1259,7 @@ def m17_call_checks(console):
           f"J played {len(call)} errors" in go)
     check("second call: a new speaker stream, the DSP's DAC on A",
           mid2.get("codec") == 1 and mid2.get("spk") == mid.get("spk", -9) + 1
-          and mid2.get("dasel") == 1 and mid2.get("afmute") == 0)
+          and mid2.get("dasel") == 1)
     check("DSP restart mid-call: the setup reapplied, the player's flags sent",
           hello.get("reapplied") == mid2.get("reapplied", -9) + 1
           and hello.get("flags", 0) > mid2.get("flags", 0))
@@ -1174,6 +1270,13 @@ def m17_call_checks(console):
           after["enters"] == enters0 + 1
           and " on=1 " in console.cmd("dsp m17", 2.0))
 
+    # The PTT held from the console in M17: the encoder starts and stops,
+    # the main keeps running (it rebooted on the bench)
+    tx = console.cmd("dv txtest m17 600", 6.0)
+    note("main dv txtest m17: " + tx)
+    check("dv txtest in M17 keys or is refused, and the main runs on",
+          ("dv txtest mode 3 " in tx or "dv txtest ERR refused" in tx)
+          and "OpenRTX radio" not in tx)
     check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
     check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
     dsp = console.cmd("dsp", 2.0)
@@ -1382,6 +1485,15 @@ def digital_checks(console, gdb):
     check("the vocoder's speech on the DSP switches its band's speaker on",
           any(on.get(b, {}).get("dasel") == 1 and on[b].get("afmute") == 0
               for b in ("A", "B")))
+    # The route plays at once (DMR's AMBE+2, P25, D-STAR): the speaker's
+    # gate (voice-start-fix) opens on it without the player's start
+    spk = console.cmd("dsp voc spk 1")
+    time.sleep(0.3)
+    dsp_on = console.cmd("dsp", 2.0)
+    console.cmd("dsp voc spk 0")
+    time.sleep(0.3)
+    check("a vocoder route counts as playing for the speaker's gate",
+          "playing=1" in dsp_on)
     check("and off again when it ends",
           all(off.get(b, {}).get("dasel") == 0 for b in ("A", "B")))
     auto = [console.cmd(c) for c in ("phy auto", "phy auto 0x10", "phy auto off")]
@@ -1425,6 +1537,35 @@ def digital_checks(console, gdb):
             check("pa gate answers in digital TX builds",
                   r.startswith("pa gate") or r == "?")
 
+    # dmr dump: nothing kept before on; no DMR call heard here (no DSP), so
+    # an empty dump; on and off; bad arguments refused
+    dump = [console.cmd(c) for c in ("dmr dump st", "dmr dump", "dmr dump on",
+                                     "dmr dump", "dmr dump off", "dmr dump",
+                                     "dmr dump x")]
+    note(f"main dmr dump without a call: {dump}")
+    check("dmr dump: off until on, an empty dump, off, bad arguments refused",
+          "DMRDUMP frames 0 call 0 kept 0" in dump[0]
+          and "DMRDUMP ERR off" in dump[1] and "DMRDUMP ON" in dump[2]
+          and "DMRDUMP 0 from 0" in dump[3] and "DMRDUMP END lost 0" in dump[3]
+          and "DMRDUMP OFF" in dump[4] and "DMRDUMP ERR off" in dump[5]
+          and "DMRDUMP ERR args" in dump[6])
+
+    # The other tuner on the selected one's frequency, the selected in a
+    # digital mode: held (it would play the carrier as FM noise)
+    st = console.cmd("st").replace("\r\n", " | ")
+    m = re.search(r"\| A (\d+) sql", st)
+    was = re.search(r"alt ch (\d+)", st)
+    if m and was:
+        console.cmd(f"alt {m.group(1)}")
+        gdb.wait_polls(40)
+        held = console.cmd("st")
+        console.cmd(f"alt {was.group(1)}")
+        gdb.wait_polls(40)
+        free = console.cmd("st")
+        note(f"st with B on A's frequency in a digital mode: {held.splitlines()[0]}")
+        check("B held on A's frequency while A runs a digital mode",
+              "held 1 " in held and "held 0 " in free)
+
     # Back to FM through CAT: the DSP's layer let go
     check("CAT ZM00 back to FM, silent", console.cmd("ZM00;") == "")
     gdb.wait_polls(20)
@@ -1445,6 +1586,20 @@ def digital_settings(sys_, console, gdb):
     gdb.wait_polls(80)
     ids = console.cmd("ids")
     note(f"main ids: {ids}")
+    # The console sets them too, as the head's screens do, and refuses 0
+    set_ids = console.cmd("ids p25 1234567 1234")
+    check("ids p25 sets the P25 unit ID and talkgroup on the main",
+          "p25 1234567 1234 " in set_ids)
+    check("ids p25 0 is refused", "ids ERR value" in console.cmd("ids p25 0"))
+    ts = console.cmd("ids ts 1")
+    cc = console.cmd("ids cc 7")
+    check("ids ts and ids cc set DMR's timeslot and colour code",
+          " cc 7 ts 1 " in cc and " ts 1 " in ts
+          and "ids ERR value" in console.cmd("ids ts 3")
+          and "ids ERR value" in console.cmd("ids cc 16"))
+    console.cmd("ids ts 2")
+    console.cmd("ids cc 1")
+    console.cmd("ids p25 0x2A 10100")  # back to what the checks below set
     check("digital identities set on the head reach the main",
           "ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids
           and ids.endswith("tot 4"))

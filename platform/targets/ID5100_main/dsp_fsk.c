@@ -6,6 +6,7 @@
  * The id5100-dsp firmware's FSK feature over the DSP link, see dsp_fsk.h.
  */
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include "dsp_fsk.h"
 #include "dsp_host.h"
@@ -22,7 +23,9 @@ static volatile uint16_t stCount;
 static volatile uint16_t nakCount;
 static volatile uint8_t nakReason;
 
-static int16_t rxRing[RX_RING];
+/* On the heap while the discriminator streams: 2 KB the RAM cannot keep
+ * for good (the static RAM budget, linker_script.ld) */
+static int16_t *volatile rxRing;
 static volatile uint16_t rxHead, rxTail; /* ISR writes head, thread tail */
 static volatile bool rxOn;
 static volatile uint8_t rxBand;
@@ -140,7 +143,8 @@ void dspFsk_rxIsr(uint8_t op, const uint8_t *p, uint8_t n)
         return;
     }
 
-    if ((op != OP_FSK_RX) || (n < 4) || !rxOn || (p[0] != rxBand))
+    if ((op != OP_FSK_RX) || (n < 4) || !rxOn || (rxRing == NULL)
+        || (p[0] != rxBand))
         return;
 
     /* [band][seq le16][n][samples] */
@@ -339,6 +343,10 @@ uint16_t dspFsk_naks(uint8_t *reason)
 int dspFsk_rxStart(uint8_t band, uint16_t decim, bool invert)
 {
     rxOn = false;
+    if (rxRing == NULL)
+        rxRing = (int16_t *)malloc(RX_RING * sizeof(int16_t));
+    if (rxRing == NULL)
+        return -ENOMEM;
     rxTail = rxHead;
     rxSeqValid = false;
     rxGaps = 0;
@@ -365,7 +373,7 @@ size_t dspFsk_rxRead(int16_t *out, size_t max, uint16_t *gaps)
     uint16_t t = rxTail;
     const uint16_t h = rxHead;
 
-    while ((t != h) && (n < max)) {
+    while ((rxRing != NULL) && (t != h) && (n < max)) {
         out[n++] = rxRing[t];
         t = (uint16_t)((t + 1u) % RX_RING);
     }
@@ -380,4 +388,15 @@ void dspFsk_release(void)
 {
     rxOn = false;
     dspHost_giveBack();
+
+    /* The ring back to the heap; the interrupt fills it only under rxOn */
+#ifdef __RX__
+    __asm volatile("clrpsw i" ::: "memory");
+#endif
+    int16_t *ring = rxRing;
+    rxRing = NULL;
+#ifdef __RX__
+    __asm volatile("setpsw i" ::: "memory");
+#endif
+    free(ring);
 }

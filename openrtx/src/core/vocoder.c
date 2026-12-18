@@ -404,6 +404,9 @@ extern const struct vocoder_ops CONFIG_VOCODER_AMBE_DSTAR;
 #ifdef CONFIG_VOCODER_AMBE2
 extern const struct vocoder_ops CONFIG_VOCODER_AMBE2;
 #endif
+#ifdef CONFIG_VOCODER_CODEC2
+extern const struct vocoder_ops CONFIG_VOCODER_CODEC2;
+#endif
 
 const struct vocoder_ops *vocoder_provider(const enum vocoderCodec codec)
 {
@@ -419,6 +422,10 @@ const struct vocoder_ops *vocoder_provider(const enum vocoderCodec codec)
 #ifdef CONFIG_VOCODER_AMBE2
         case VOCODER_AMBE2:
             return &CONFIG_VOCODER_AMBE2;
+#endif
+#ifdef CONFIG_VOCODER_CODEC2
+        case VOCODER_CODEC2:
+            return &CONFIG_VOCODER_CODEC2;
 #endif
         default:
             return NULL;

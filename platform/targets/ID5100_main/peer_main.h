@@ -36,6 +36,13 @@ void peerMain_configure();
 uint16_t peerMain_configures();
 
 /**
+ * @return true while the other tuner is held muted: it is on the frequency
+ * the selected tuner receives in a digital mode, whose carrier it would
+ * play as FM noise.
+ */
+bool peerMain_monitorHeld();
+
+/**
  * Get a band's [SQL] knob as the head last sent it (diagnostics).
  *
  * @param band: 0 band A, 1 band B.

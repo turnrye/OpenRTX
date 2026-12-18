@@ -33,6 +33,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include "dsp_host.h"
 #include "dsp_m17.h"
@@ -244,7 +245,11 @@ static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
 static volatile bool borrowed;       /* another feature holds the DSP's mode */
 static volatile uint16_t modeEpoch; /* +1 at each mode change, self-test, reset */
 static uint8_t m17Band;             /* the band the DSP was set to */
-static volatile uint8_t m17Pol;     /* PARAM_M17_POL wanted */
+#if DSP_TX_DAC_INVERTED
+static volatile uint8_t m17Pol = POL_TX; /* PARAM_M17_POL wanted */
+#else
+static volatile uint8_t m17Pol; /* PARAM_M17_POL wanted */
+#endif
 /* The receivers' frequencies (Radio::poll()), for their discriminators'
  * polarity (hwconfig.h DSP_RX_DISC_*), and PARAM_M17_POL as last sent since
  * the hello, POL_UNSENT none */
@@ -277,7 +282,9 @@ static volatile bool phyRefused;   /* the DSP NAKed the mode */
 static uint8_t phyTxSeq;
 static long long phyTxEndAt; /* when the symbols sent are all on air, ms */
 static volatile uint16_t phyTxFrames, phyTxNaks;
+static uint16_t phyTxLevel;  /* dspHost_keyPhyLevel(), for the sink's start */
 #ifdef CONFIG_SYMBOL_MODEM
+static bool phyTxEntered;    /* the sink entered the PHY mode for its TX */
 static uint8_t phyTxMode, phyTxLevels;
 static uint16_t phyTxNakMark;
 #endif
@@ -350,7 +357,9 @@ static uint16_t voicePeak; /* silence or speech: what the decoder wrote */
 
 /* The mic, from 0x18 frames: the RXI3 interrupt writes, a reader thread
  * takes */
-static int16_t micBuf[MIC_FIFO];
+/* On the heap while the mic runs: 4 KB an M17 call's Codec 2 decoder needs
+ * more (the static RAM budget, linker_script.ld) */
+static int16_t *volatile micBuf;
 static volatile uint16_t micHead, micTail;
 static volatile bool micOn;
 static volatile uint16_t micFrames, micDrops, micGaps;
@@ -614,7 +623,8 @@ static void rxParse(uint8_t b)
         micFrames++;
         rxFrames++;
         const uint16_t used = dspPcm_ringUsed(micHead, micTail, MIC_FIFO);
-        if (!micOn || (MIC_FIFO - 1u - used < PCM_SAMPLES)) {
+        if (!micOn || (micBuf == NULL)
+            || (MIC_FIFO - 1u - used < PCM_SAMPLES)) {
             micDrops++;
         } else {
             uint16_t h = micHead;
@@ -1157,6 +1167,11 @@ int dspHost_micStart(void)
         || ((ortxProto & 0xFFu) < PCM_PROTO_MINOR))
         return -ENODEV;
 
+    if (micBuf == NULL)
+        micBuf = (int16_t *)malloc(MIC_FIFO * sizeof(int16_t));
+    if (micBuf == NULL)
+        return -ENOMEM;
+
     micTail = micHead;
     micSeqValid = false;
     micOn = true;
@@ -1176,6 +1191,14 @@ void dspHost_micStop(void)
     micOn = false;
     if (ready && ortx)
         (void)setParam(PARAM_MIC, 0);
+
+    /* The ring back to the heap; the interrupt checks it under micOn, and
+     * the reader is the stream that stops it */
+    __asm volatile("clrpsw i" ::: "memory");
+    int16_t *buf = micBuf;
+    micBuf = NULL;
+    __asm volatile("setpsw i" ::: "memory");
+    free(buf);
 }
 
 int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs)
@@ -1187,7 +1210,7 @@ int dspHost_micRead(int16_t *samples, size_t n, unsigned timeoutMs)
             return -ETIMEDOUT;
         sleepFor(0, 2);
     }
-    if (!micOn)
+    if (!micOn || (micBuf == NULL))
         return -EPIPE;
 
     uint16_t t = micTail;
@@ -1236,6 +1259,14 @@ bool dspHost_speakerWanted(void)
 bool dspHost_speakerVoice(void)
 {
     return ((pcmState != PCM_IDLE) && voiceWanted) || (vocBandNow() >= 0);
+}
+
+bool dspHost_speakerPlaying(void)
+{
+    if (vocBandNow() >= 0)
+        return true;
+    return ((pcmState == PCM_PLAY) || (pcmState == PCM_DRAIN))
+        && (playStart >= armedAt);
 }
 
 uint8_t dspHost_speakerBand(void)
@@ -1743,7 +1774,7 @@ int dspHost_setM17Polarity(uint8_t pol)
     int ret = 0;
     pthread_mutex_lock(&m17Mutex);
     m17Pol = pol & (POL_RX_A | POL_RX_B | POL_TX);
-    if (m17On) {
+    if (m17On || phyOn) { /* the PHY profiles take its TX bit too */
         const uint8_t sent = polWanted();
         ret = setParam(PARAM_M17_POL, sent);
         if (ret == 0)
@@ -1789,27 +1820,29 @@ int dspHost_keyM17Level(uint16_t level)
     return ret;
 }
 
+/** The TX level parameter of a PHY mode, 0 for none. */
+static uint8_t phyLevelParam(uint8_t mode)
+{
+    switch (mode) {
+        case MODE_DMR:
+            return PARAM_PHY_LEVEL_DMR;
+        case MODE_P25:
+            return PARAM_PHY_LEVEL_P25;
+        case MODE_DSTAR:
+            return PARAM_PHY_LEVEL_DSTAR;
+        default:
+            return 0;
+    }
+}
+
 int dspHost_keyPhyLevel(uint16_t level)
 {
-    uint8_t param;
-
     pthread_mutex_lock(&m17Mutex);
-    switch (phyOn ? phyRx.mode : 0) {
-        case MODE_DMR:
-            param = PARAM_PHY_LEVEL_DMR;
-            break;
-        case MODE_P25:
-            param = PARAM_PHY_LEVEL_P25;
-            break;
-        case MODE_DSTAR:
-            param = PARAM_PHY_LEVEL_DSTAR;
-            break;
-        default:
-            pthread_mutex_unlock(&m17Mutex);
-            return -ENODEV;
-    }
-
-    const int ret = setParam(param, (level > 32767u) ? 32767u : level);
+    /* Kept for the sink's start: the mode's receiver may have stopped for
+     * the key-up, the DSP left its PHY mode, and the sink enters it again */
+    phyTxLevel = (level > 32767u) ? 32767u : level;
+    const uint8_t param = phyLevelParam(phyOn ? phyRx.mode : 0);
+    const int ret = (param != 0) ? setParam(param, phyTxLevel) : 0;
     pthread_mutex_unlock(&m17Mutex);
     return ret;
 }
@@ -1974,7 +2007,14 @@ static int phyEnter(uint8_t mode)
 
     phyOn = false;
     phyRefused = false;
-    int ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
+    /* The TX polarity (POL_TX) applies to every profile, the receive bits
+     * are where the syncwords' polarity search starts */
+    const uint8_t pol = polWanted();
+    int ret = setParam(PARAM_M17_POL, pol);
+    if (ret == 0) {
+        polSent = pol;
+        ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
+    }
     if (ret == 0)
         ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
     if (ret != 0)
@@ -2073,7 +2113,20 @@ static int phySinkStart(void *priv, struct symbolFormat *format)
     const uint8_t mode = dspPhy_modeOf(format);
     if (mode == 0)
         return -ENOTSUP;
-    if (!phyOn || (phyRx.mode != mode) || phyRefused)
+    /* The receiver stops for a key-up (its source's stop leaves the PHY
+     * mode, MODE_IDLE): the transmission enters the mode itself, with the
+     * level the key-up asked for, and leaves it again at its stop */
+    pthread_mutex_lock(&m17Mutex);
+    if ((!phyOn || (phyRx.mode != mode)) && phyAvailable() && !borrowed) {
+        if (phyEnter(mode) == 0) {
+            phyTxEntered = true;
+            if ((phyTxLevel != 0) && (phyLevelParam(mode) != 0))
+                (void)setParam(phyLevelParam(mode), phyTxLevel);
+        }
+    }
+    const bool ready = phyOn && (phyRx.mode == mode) && !phyRefused;
+    pthread_mutex_unlock(&m17Mutex);
+    if (!ready)
         return -ENODEV;
 
     phyTxMode = mode;
@@ -2140,7 +2193,19 @@ static void phySinkDrain(void *priv)
 
 static void phySinkStop(void *priv)
 {
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
     (void)priv;
+    /* Entered for the transmission alone: idle again, as the receiver's
+     * stop had left it, unless the receiver wants the mode back already */
+    pthread_mutex_lock(&m17Mutex);
+    if (phyTxEntered && (phyWanted == 0) && phyOn) {
+        phyOn = false;
+        dspPhy_rxReset(&phyRx, 0, 0);
+        sendWait(idle, sizeof(idle));
+    }
+    phyTxEntered = false;
+    pthread_mutex_unlock(&m17Mutex);
 }
 
 static const struct symbol_sink_ops phySink = {

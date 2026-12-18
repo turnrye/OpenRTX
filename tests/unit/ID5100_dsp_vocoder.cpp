@@ -37,11 +37,30 @@ static struct {
     bool speaker = false;   // dspHost_vocSpeaker()
     uint8_t speakerBand = 0;
     std::vector<std::vector<uint8_t>> played; // routed OP_VOC_DEC frames
+    uint8_t c2 = VOC_C2_IDLE; // its Codec 2 overlay (codec 4, VST_C2)
+    bool before4 = false;     // a firmware before codec 4: VST is 36 bytes
 } dsp;
 
 static unsigned frameBytes()
 {
+    if (dsp.codec == VOC_CODEC_C2)
+        return 8;
     return (dsp.codec == VOC_CODEC_IMBE) ? 11 : 9;
+}
+
+static std::vector<uint8_t> status()
+{
+    std::vector<uint8_t> st(dsp.before4 ? VST_C2 : VST_LEN, 0);
+    st[VST_IFACE] = 1;
+    st[VST_OVERLAY] = VOC_OVL_READY;
+    st[VST_CODEC] = dsp.codec;
+    st[VST_FLAGS] = dsp.flags;
+    if (!dsp.before4) {
+        st[VST_C2] = dsp.c2;
+        st[VST_C2_ABI] = 1;
+        st[VST_C2_CRC] = 0x5A;
+    }
+    return st;
 }
 
 // The stand-in codec: the frame is the low bytes of samples 0, 17, 34 ...;
@@ -93,20 +112,22 @@ bool dspHost_vocSend(const uint8_t *f, uint8_t n)
     switch (op) {
         case OP_VOC_CFG: {
             REQUIRE(len == 2);
+            // codec 4 loads its overlay: refused when it cannot
+            if ((p[0] == VOC_CODEC_C2)
+                && (dsp.before4
+                    || ((dsp.c2 != VOC_C2_IDLE) && (dsp.c2 != VOC_C2_READY)))) {
+                dspVoc_nakIsr(op, NAK_NOT_READY);
+                break;
+            }
+            if (p[0] == VOC_CODEC_C2)
+                dsp.c2 = VOC_C2_READY;
             dsp.codec = p[0];
             dsp.flags = dsp.routes ? p[1] : 0;
-            std::vector<uint8_t> st(VST_LEN, 0);
-            st[VST_IFACE] = 1;
-            st[VST_OVERLAY] = VOC_OVL_READY;
-            st[VST_CODEC] = dsp.codec;
-            st[VST_FLAGS] = dsp.flags;
-            reply(OP_VOC_STATUS, st);
+            reply(OP_VOC_STATUS, status());
             break;
         }
         case OP_VOC_STATUS_REQ: {
-            std::vector<uint8_t> st(VST_LEN, 0);
-            st[VST_OVERLAY] = VOC_OVL_READY;
-            reply(OP_VOC_STATUS, st);
+            reply(OP_VOC_STATUS, status());
             break;
         }
         case OP_VOC_ENC: {
@@ -232,6 +253,62 @@ TEST_CASE("DSP vocoder: IMBE's 11-byte frames", "[id5100][vocoder]")
     for (unsigned i = 0; i < 160; i++)
         REQUIRE(back[i] == fakeSample(frame, 11, i));
     dsp_vocoder_imbe.terminate();
+}
+
+TEST_CASE("DSP vocoder: Codec 2's 8-byte frames (codec 4)", "[id5100][vocoder]")
+{
+    dsp.before4 = false;
+    dsp.c2 = VOC_C2_IDLE;
+    REQUIRE(dsp_vocoder_codec2.init() == 0);
+    REQUIRE(dsp.codec == VOC_CODEC_C2);
+    REQUIRE(dsp.c2 == VOC_C2_READY);
+    REQUIRE(dsp_vocoder_codec2.frameBytes == 8);
+
+    int16_t pcm[160], back[160];
+    uint8_t frame[8];
+    tone(pcm, 5);
+    REQUIRE(dsp_vocoder_codec2.encode(pcm, frame) == 0);
+    for (unsigned k = 0; k < 8; k++)
+        REQUIRE(frame[k] == (uint8_t)(pcm[17 * k] & 0xFF));
+    REQUIRE(dsp_vocoder_codec2.decode(frame, back) == 0);
+    for (unsigned i = 0; i < 160; i++)
+        REQUIRE(back[i] == fakeSample(frame, 8, i));
+    dsp_vocoder_codec2.terminate();
+    REQUIRE(dsp.codec == VOC_CODEC_OFF);
+
+    uint8_t st;
+    uint32_t crc;
+    REQUIRE(dspVoc_codec2(&st, &crc) == DSPVOC_C2_OK);
+    REQUIRE(crc == 0x5A);
+}
+
+TEST_CASE("DSP vocoder: Codec 2 missing, stale or not in the firmware",
+          "[id5100][vocoder]")
+{
+    uint8_t st;
+    uint32_t crc;
+
+    // Nothing at 0x50000, or a blob of another build: the main's Codec 2
+    dsp.before4 = false;
+    dsp.c2 = VOC_C2_NONE;
+    REQUIRE(dspVoc_codec2(&st, &crc) == DSPVOC_C2_MISSING);
+    REQUIRE(dsp_vocoder_codec2.init() == -ENOENT);
+    dsp.c2 = VOC_C2_ABI;
+    REQUIRE(dspVoc_codec2(&st, &crc) == DSPVOC_C2_STALE);
+    REQUIRE(dsp_vocoder_codec2.init() == -ENOENT);
+    dsp.c2 = VOC_C2_CRC;
+    REQUIRE(dsp_vocoder_codec2.init() == -ENOENT);
+    dsp.c2 = VOC_C2_WAIT;
+    REQUIRE(dsp_vocoder_codec2.init() == -EAGAIN);
+
+    // A firmware before codec 4 answers 36 bytes
+    dsp.before4 = true;
+    REQUIRE(dspVoc_codec2(&st, &crc) == DSPVOC_C2_NOCODEC);
+    REQUIRE(dsp_vocoder_codec2.init() == -ENOTSUP);
+    uint8_t vst[VST_LEN];
+    REQUIRE(dspVoc_status(vst) == VST_C2);
+    dsp.before4 = false;
+    dsp.c2 = VOC_C2_IDLE;
 }
 
 TEST_CASE("DSP vocoder: refusals and broken replies", "[id5100][vocoder]")

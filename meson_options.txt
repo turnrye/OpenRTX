@@ -7,6 +7,7 @@ option('id5100_stock_image', type : 'string', value : '', description : 'ID-5100
 option('id5100_tx', type : 'boolean', value : false, description : 'ID-5100 main unit: build the transmit path (default receive only)')
 option('id5100_m17', type : 'boolean', value : false, description : 'ID-5100 main unit: build the M17 mode on the id5100-dsp firmware (experimental: voice with id5100_voice, transmit with id5100_m17_tx)')
 option('id5100_voice', type : 'boolean', value : false, description : 'ID-5100 main unit: sampled voice through the DSP (voice prompts, and M17 voice with id5100_m17): Codec 2 on the main, its CPU clock at 98.304 MHz')
+option('id5100_c2_dsp', type : 'boolean', value : true, description : 'ID-5100 main unit: M17 voice uses Codec 2 on the DSP (id5100-dsp codec 4, its overlay at flash 0x50000) when the DSP has it, the main\'s own Codec 2 otherwise (needs id5100_m17 and id5100_voice)')
 option('id5100_m17_tx', type : 'boolean', value : false, description : 'ID-5100 main unit: M17 transmits, on the DV path, amateur bands, Low power (needs id5100_tx, id5100_m17 and id5100_voice)')
 option('id5100_digital', type : 'boolean', value : false, description : 'ID-5100 main unit: build DMR, P25 and D-STAR on the id5100-dsp firmware\'s physical layers (receive; P25 and D-STAR transmit with id5100_digital_tx)')
 option('id5100_digital_tx', type : 'boolean', value : false, description : 'ID-5100 main unit: P25 and D-STAR transmit, on the DV path, amateur bands, Low power (needs id5100_digital, id5100_tx and id5100_voice)')

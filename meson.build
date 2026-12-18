@@ -1007,6 +1007,15 @@ if get_option('id5100_m17')
   endif
 endif
 
+# M17's Codec 2 on the DSP (id5100-dsp codec 4): its voice sessions run on
+# the vocoder thread with dsp_vocoder_codec2 whenever the DSP has the codec's
+# overlay, and on the main's Codec 2 otherwise (audio_codec.c)
+id5100_c2_dsp = get_option('id5100_c2_dsp') and get_option('id5100_m17') \
+                and id5100_voice
+if id5100_c2_dsp
+  id5100_main_def += {'CONFIG_VOCODER_CODEC2': 'dsp_vocoder_codec2'}
+endif
+
 # DMR, P25 and D-STAR on the id5100-dsp firmware's physical layers: the DSP is
 # the modes' symbol modem (dsp_phy.c), the frame layers run on the main.
 # Their voice needs a vocoder (id5100_vocoders); without one they run mute.
@@ -1020,6 +1029,10 @@ if id5100_digital
   id5100_main_src += p25_src + p25_src_com + p25_modem_src
   id5100_main_src += dstar_src + dstar_modem_src + dstar_rtx_src
   id5100_main_src += dmr_src + dmr_soft_src + dmr_symbols_src
+  # The console's dmr dump: the AMBE+2 frames of a call, for a vocoder
+  # elsewhere (this radio has none for DMR)
+  id5100_main_def += {'CONFIG_DMR_DUMP': ''}
+  id5100_main_src += ['openrtx/src/core/dmr_dump.c']
   id5100_main_src += ['openrtx/src/core/rtttl.c',
                       'openrtx/src/core/tones.c',
                       'openrtx/src/core/call_session.c']
@@ -1051,6 +1064,12 @@ if id5100_digital
   if not ('imbe-main' in id5100_vocoders)
     id5100_main_def += {'VOCODER_THREAD_STKSIZE': '4096'}
   endif
+endif
+# Codec 2 on the DSP without the digital modes: the vocoder thread, which
+# only hands frames on
+if id5100_c2_dsp and not id5100_digital
+  id5100_main_src += vocoder_src
+  id5100_main_def += {'VOCODER_THREAD_STKSIZE': '4096'}
 endif
 if get_option('id5100_digital_tx')
   if not (id5100_digital and get_option('id5100_tx') and id5100_voice)
@@ -2484,6 +2503,11 @@ dmr_receiver_test = executable('dmr_receiver_test',
                                sources : unit_test_src + ['tests/unit/DMR_receiver.cpp'],
                                kwargs  : unit_test_opts)
 
+dmr_dump_test = executable('dmr_dump_test',
+                           sources : unit_test_src + ['tests/unit/DMR_dump.cpp',
+                                                      'openrtx/src/core/dmr_dump.c'],
+                           kwargs  : unit_test_opts)
+
 dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
                                    sources : unit_test_src + ['tests/unit/DMR_repeaterSlot.cpp'],
                                    kwargs  : unit_test_opts)
@@ -2972,6 +2996,7 @@ test('DMR Data Control Test', dmr_data_control_test)
 test('DMR Link Control Rotation Test', dmr_lc_rotation_test)
 test('DMR Call Control Test', dmr_call_test)
 test('DMR Receiver Test', dmr_receiver_test)
+test('DMR Dump Test', dmr_dump_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('DMR Software Baseband Coding Test', dmr_soft_coding_test)

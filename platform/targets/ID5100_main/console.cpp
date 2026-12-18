@@ -65,6 +65,12 @@
  *     dsp voc selftest2 [n] AMBE+2's self-test on the DSP (codec 3, n tone
  *                           frames, 25 for the reference hashes): flags,
  *                           hashes and cycles per frame each way
+ *     dsp voc selftest c2 [n]  the same for Codec 2 (codec 4, the overlay's;
+ *                           the host's hashes from id5100-dsp make c2-ref)
+ *     dsp voc c2            set Codec 2 (codec 4) up by hand: the DSP loads
+ *                           its overlay from flash 0x50000; "codec2
+ *                           overlay: ok|missing|stale" also prints with
+ *                           dsp voc and dspfw check
  *     dsp voc loop [imbe|ambe2] [n]  n frames of a 500 Hz tone through
  *                           encode and decode over the link (AMBE, IMBE or
  *                           AMBE+2), with the times
@@ -82,6 +88,8 @@
  *                           Icom's loader and OpenRTX's RAM flasher: hex
  *                           lines, then END (sub_update.md)
  *     subfw relay          what the last 34 84 01 relay did
+ *     sel a|b              select the main tuner's receiver, as the head or
+ *                           the mic's MAIN/DUAL would (st counts it)
  *     mode fm|m17|dmr|p25|dstar
  *                          the selected tuner's mode, as the head sets it
  *                           (m17 with -Did5100_m17=true, the others with
@@ -98,9 +106,16 @@
  *                           gives the DSP back to the operating mode
  *     call                 the last call the operating mode heard, as the
  *                           head is told it
+ *     dmr dump on|off       keep the DMR calls' AMBE+2 frames (72 bits on
+ *                           air) and print them as they come, as "F <index>
+ *                           <18 hex digits>" lines, until off. For a vocoder
+ *                           on the PC. on takes 2.3 KB of heap until off:
+ *                           M17's Codec 2 has no room for it, so off first
+ *     dmr dump [st]         while on, the last call's frames, up to 256
+ *                           (5 s), then DMRDUMP END; st counts them
  *     ids                  the digital modes' identities in the settings
- *     ids dmr <id> [tg] [cc] [ts]  set DMR's ID, talkgroup, colour code
- *                           and timeslot (1-2), as the head's menu would
+ *     mem                  the heap free now, its low-water mark since
+ *                           boot, its size
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
@@ -148,6 +163,9 @@ extern "C" {
 #include "rtx/rtx.h"
 #include "M24M02.h"
 #include "adc_rx610.h"
+#ifdef CONFIG_DMR_DUMP
+#include "core/dmr_dump.h"
+#endif
 
 /**
  * The startup.S recovery hook: set to "LOAD" and reset to enter Icom's
@@ -311,6 +329,9 @@ void txDiag()
  * power rules (amateur bands, Low), its header, voice from the mic route
  * (the mic's input as it is: no test tone) and its terminator. Then txd.
  */
+static void dspM17Cmd(const char *args);
+void phyCmd();
+
 void dvTxtest(const char *arg)
 {
     const uint8_t mode = rtx_getStatus()->opMode;
@@ -322,6 +343,16 @@ void dvTxtest(const char *arg)
     unsigned long ms = arg ? std::strtoul(arg, nullptr, 0) : 0;
     if ((ms == 0) || (ms > 3000))
         ms = 1000;
+
+    // P25 refuses a key-up without its own unit ID (OpMode_P25::refuseTx(),
+    // the talk reject tone): say so rather than key nothing
+    if ((mode == OPMODE_P25)
+        && ((rtx_getStatus()->p25SrcId == 0)
+            || (rtx_getStatus()->p25DstId == 0))) {
+        puts5("dv txtest ERR p25 ids (unit ID and talkgroup: set them in "
+              "Settings > P25)\r\n");
+        return;
+    }
 
     const long long start = getTick();
     if (rtx_holdPtt(start + static_cast<long long>(ms)) != 0) {
@@ -343,6 +374,12 @@ void dvTxtest(const char *arg)
                   mode, ms, keyed ? 1u : 0u);
     puts5(out);
     txDiag();
+    // What went to the DSP: the PHY's TX frames and refusals (P25, D-STAR),
+    // M17's symbols, the vocoder's route
+    if (mode == OPMODE_M17)
+        dspM17Cmd("");
+    else
+        phyCmd();
 }
 
 #ifdef CONFIG_RADIO_PA_KEYING
@@ -403,15 +440,16 @@ static void paGate(const char *a1, const char *a2, const char *a3)
 
 void status()
 {
-    char out[96];
+    char out[112];
     uint32_t selN;
     long long selAt;
     peerMain_selectChanges(&selN, &selAt);
     std::snprintf(out, sizeof(out),
-                  "active %c dual %u  selected changed %lu times, last at "
-                  "%lu s\r\n",
+                  "active %c dual %u held %u  selected changed %lu times, "
+                  "last at %lu s\r\n",
                   (Radio::instance().activeBand() == Band::A) ? 'A' : 'B',
-                  state.dualRx ? 1u : 0u, static_cast<unsigned long>(selN),
+                  state.dualRx ? 1u : 0u, peerMain_monitorHeld() ? 1u : 0u,
+                  static_cast<unsigned long>(selN),
                   static_cast<unsigned long>(selAt / 1000));
     puts5(out);
     uint32_t by[SEL_ORIGINS];
@@ -761,7 +799,11 @@ void dspFwEnd(bool restart)
     dspFw = DspFw::Idle;
 }
 
-/** dspfw check: what answers the DSP's hello, without writing anything. */
+static void dspVocC2Line(int ret, const uint8_t *v);
+
+/** dspfw check: what answers the DSP's hello, without writing anything;
+ * with our firmware, also its Codec 2 overlay (flash 0x50000), which an
+ * update writes after Image B. */
 void dspFwCheck()
 {
     struct dspDiag d;
@@ -780,6 +822,10 @@ void dspFwCheck()
     std::snprintf(out, sizeof(out), "DSPFW CHECK %s %s %s\r\n", dspFwName(fw),
                   ver, proto);
     puts5(out);
+    if (fw == DSP_FW_ORTX) {
+        static uint8_t vst[VST_LEN];
+        dspVocC2Line(dspVoc_status(vst), vst);
+    }
 }
 
 /**
@@ -1464,14 +1510,73 @@ static unsigned long vle32(const uint8_t *p)
          | (static_cast<unsigned long>(p[3]) << 24);
 }
 
+/** The Codec 2 overlay's word: what the bench and the flasher read. */
+static const char *c2Word(enum dspVocC2 c)
+{
+    switch (c) {
+        case DSPVOC_C2_OK:
+            return "ok";
+        case DSPVOC_C2_MISSING:
+            return "missing";
+        case DSPVOC_C2_STALE:
+            return "stale";
+        case DSPVOC_C2_WAIT:
+            return "wait";
+        case DSPVOC_C2_NOCODEC:
+            return "nocodec";
+        default:
+            return "nodsp";
+    }
+}
+
+/**
+ * "codec2 overlay: ok|missing|stale|wait|nocodec" and the DSP's state and
+ * the blob's CRC, from an OP_VOC_STATUS payload of ret bytes.
+ */
+static void dspVocC2Line(int ret, const uint8_t *v)
+{
+    static const char *const st[] = { "wait", "ready", "idle",  "none", "bad",
+                                      "abi",  "crc",   "flash", "table" };
+    char out[96];
+    enum dspVocC2 c = DSPVOC_C2_NOCODEC;
+
+    if (ret >= VST_LEN) {
+        switch (v[VST_C2]) {
+            case VOC_C2_READY:
+            case VOC_C2_IDLE:
+                c = DSPVOC_C2_OK;
+                break;
+            case VOC_C2_WAIT:
+                c = DSPVOC_C2_WAIT;
+                break;
+            case VOC_C2_NONE:
+                c = DSPVOC_C2_MISSING;
+                break;
+            default:
+                c = DSPVOC_C2_STALE;
+                break;
+        }
+    } else if (ret < 0) {
+        c = DSPVOC_C2_NOFW;
+    }
+    std::snprintf(out, sizeof(out),
+                  "codec2 overlay: %s (dsp %s abi %u crc %08lX)\r\n", c2Word(c),
+                  (ret >= VST_LEN) ? ((v[VST_C2] < 9) ? st[v[VST_C2]] : "?") :
+                                     "-",
+                  (ret >= VST_LEN) ? v[VST_C2_ABI] : 0u,
+                  (ret >= VST_LEN) ? vle32(&v[VST_C2_CRC]) : 0ul);
+    puts5(out);
+}
+
 static void dspVocStatus(int ret, const uint8_t *v)
 {
-    static const char *const ovl[] = { "wait", "loading", "ready",
-                                       "none", "bad",     "library",
-                                       "crc",  "flash",   "patch" };
+    static const char *const ovl[] = { "wait",  "loading", "ready", "none",
+                                       "bad",   "library", "crc",   "flash",
+                                       "patch", "out" };
     char out[160];
 
-    if (ret < VST_LEN) {
+    // A firmware before codec 4 answers the 36 bytes up to VST_ORDER
+    if (ret < VST_C2) {
         std::snprintf(out, sizeof(out), "dsp voc %d\r\n", ret);
         puts5(out);
         return;
@@ -1479,7 +1584,7 @@ static void dspVocStatus(int ret, const uint8_t *v)
     std::snprintf(out, sizeof(out),
                   "dsp voc overlay %s src %X lib %08lX codec %u flags %u "
                   "enc %lu dec %lu\r\n",
-                  (v[VST_OVERLAY] < 9) ? ovl[v[VST_OVERLAY]] : "?",
+                  (v[VST_OVERLAY] < 10) ? ovl[v[VST_OVERLAY]] : "?",
                   vle16(&v[VST_SRC]), vle32(&v[VST_LIB]), v[VST_CODEC],
                   v[VST_FLAGS], vle32(&v[VST_ENCODED]), vle32(&v[VST_DECODED]));
     puts5(out);
@@ -1490,6 +1595,7 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   vle32(&v[VST_DEC_CYCLES]), vle32(&v[VST_DEC_MAX]),
                   vle16(&v[VST_ORDER]));
     puts5(out);
+    dspVocC2Line(ret, v);
 }
 
 /** The main's own counters of the DSP vocoder, its routes and the voice
@@ -1639,12 +1745,13 @@ static void dspVocSelftest(const char *args)
 }
 
 /**
- * dsp voc selftest2 [n]: AMBE+2's self-test on the DSP (OP_VOC_SELFTEST
- * [n][3], VS2_*), the report in hex and read out. With 25 frames (the
+ * dsp voc selftest2 [n] (AMBE+2, codec 3) and dsp voc selftest c2 [n]
+ * (Codec 2, codec 4): a codec's own self-test on the DSP (OP_VOC_SELFTEST
+ * [n][codec], VS2_*), the report in hex and read out. With 25 frames (the
  * default) "ref 1" says both tone hashes are the host's (id5100-dsp make
- * ambe2-ref); "vec 1" says the speech vectors' are, at any n.
+ * ambe2-ref, make c2-ref); "vec 1" says the speech vectors' are, at any n.
  */
-static void dspVocSelftest2(const char *args)
+static void dspVocSelftest2(uint8_t codec, const char *args)
 {
     static uint8_t rep[VS2_LEN];
     char out[160];
@@ -1652,7 +1759,7 @@ static void dspVocSelftest2(const char *args)
 
     if (args[0] != '\0')
         n = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
-    const int got = dspVoc_selftest2(n, VOC_CODEC_AMBE2, rep, sizeof(rep));
+    const int got = dspVoc_selftest2(n, codec, rep, sizeof(rep));
     std::snprintf(out, sizeof(out), "dsp voc selftest2 %d\r\n", got);
     puts5(out);
     for (int i = 0; i < got; i += 32) {
@@ -1902,9 +2009,15 @@ static void dspVocCmd(const char *args)
         ret = dspVoc_load(vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strncmp(args, "selftest2", 9) == 0) {
-        dspVocSelftest2(args[9] == ' ' ? args + 10 : args + 9);
+        dspVocSelftest2(VOC_CODEC_AMBE2, args[9] == ' ' ? args + 10 : args + 9);
+    } else if (std::strncmp(args, "selftest c2", 11) == 0) {
+        dspVocSelftest2(VOC_CODEC_C2, args[11] == ' ' ? args + 12 : args + 11);
     } else if (std::strncmp(args, "selftest", 8) == 0) {
         dspVocSelftest(args[8] == ' ' ? args + 9 : args + 8);
+    } else if (std::strcmp(args, "c2") == 0) {
+        // Codec 2 (codec 4) set up by hand: loads its overlay
+        ret = dspVoc_config(VOC_CODEC_C2, 0, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strncmp(args, "loop", 4) == 0) {
         dspVocLoop(args[4] == ' ' ? args + 5 : args + 4);
     } else {
@@ -2181,6 +2294,11 @@ void dspCmd(char *args)
                   cd.starts, cd.threadFails, cd.refused, cd.streamFails,
                   cd.streamErr, cd.memFails, cd.exits, cd.stops);
     puts5(out);
+    // Codec 2 on the DSP (codec 4): sessions it ran, and those it could
+    // not start (its error), which the main's own Codec 2 ran instead
+    std::snprintf(out, sizeof(out), "codec dsp starts=%u fails=%u err=%d\r\n",
+                  cd.provStarts, cd.provFails, cd.provErr);
+    puts5(out);
 #endif
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
                   d.reqEdges, d.rxBytes, d.bootMs);
@@ -2197,10 +2315,13 @@ void dspCmd(char *args)
                       (r[0] >> 4) & 1, (r[1] >> 4) & 1, (r[2] >> 4) & 1, v[1]);
         puts5(out);
         // What the radio thread switches them from: the player or the
-        // vocoder wanting a band's speaker, and which
-        std::snprintf(out, sizeof(out), "spk wanted=%u voice=%u band=%c\r\n",
+        // vocoder wanting a band's speaker, which, and whether it plays yet
+        // (the speaker opens then, the DAC before)
+        std::snprintf(out, sizeof(out),
+                      "spk wanted=%u voice=%u playing=%u band=%c\r\n",
                       dspHost_speakerWanted() ? 1u : 0u,
                       dspHost_speakerVoice() ? 1u : 0u,
+                      dspHost_speakerPlaying() ? 1u : 0u,
                       dspHost_speakerBand() ? 'B' : 'A');
         puts5(out);
     }
@@ -2287,11 +2408,12 @@ static void injectSnapshot(const char *tag)
     char out[160];
     std::snprintf(out, sizeof(out),
                   "J %s A dasel=%u rmute=%u afmute=%u vol=%u B rmute=%u "
-                  "afmute=%u vol=%u codec=%u spk=%u flags=%u reapplied=%u\r\n",
+                  "afmute=%u vol=%u codec=%u spk=%u flags=%u reapplied=%u "
+                  "heap=%u\r\n",
                   tag, (r[1] >> 2) & 1, (r[1] >> 3) & 1, (r[2] >> 3) & 1, v[0],
                   (r[1] >> 4) & 1, (r[2] >> 4) & 1, v[1],
                   codec_running() ? 1 : 0, a.spkStarts, d.flagFrames,
-                  d.reapplies);
+                  d.reapplies, miosix::MemoryProfiling::getCurrentFreeHeap());
     puts5(out);
 }
 
@@ -3431,33 +3553,159 @@ void idsCmd()
     puts5(out);
 }
 
-#ifdef CONFIG_DMR
 /**
- * ids dmr <id> [tg] [cc] [ts]: set DMR's identity and channel in the
- * settings, as the head's menu would (a DMR call is refused without an ID),
- * and reconfigure the rtx with them. ts is 1 or 2.
+ * ids p25 <unit> [tg] | ids dmr <id> [tg] | ids ts <1|2> | ids cc <0-15> |
+ * ids call <callsign>: set the digital modes' identities as the head's
+ * settings screens do. The rtx takes them at once, the head through the
+ * link, its settings area keeps them.
  */
-void idsDmrCmd(const char *args)
+void idsSetCmd(char *args)
 {
-    unsigned long id = 0, tg = 0, cc = 0, ts = 0;
-    const int n = std::sscanf(args, "%lu %lu %lu %lu", &id, &tg, &cc, &ts);
-    if ((n < 1) || (id == 0) || (id > 0xFFFFFF) || (tg > 0xFFFFFF) || (cc > 15)
-        || (ts > 2)) {
-        puts5("ids dmr ERR: id 1-16777215 [tg] [cc 0-15] [ts 1-2]\r\n");
+    char *save = nullptr;
+    const char *what = strtok_r(args, " ", &save);
+    const char *a = strtok_r(nullptr, " ", &save);
+    const char *b = strtok_r(nullptr, " ", &save);
+    if ((what == nullptr) || (a == nullptr)) {
+        puts5("ids ERR args\r\n");
         return;
     }
 
+    const unsigned long x = std::strtoul(a, nullptr, 0);
+    const unsigned long y = b ? std::strtoul(b, nullptr, 0) : 0;
+    bool ok = true;
     pthread_mutex_lock(&state_mutex);
-    state.settings.dmr_id = id;
-    if (n >= 2)
-        state.settings.dmr_talkgroup = tg;
-    if (n >= 3)
-        state.settings.dmr_colorcode = cc & 0x0F;
-    if ((n >= 4) && (ts != 0))
-        state.settings.dmr_timeslot = (ts == 2) ? 1 : 0;
+    if (std::strcmp(what, "p25") == 0) {
+        ok = (x != 0) && (x <= P25_UNIT_ID_MAX)
+          && ((b == nullptr) || ((y != 0) && (y <= P25_TALKGROUP_MAX)));
+        if (ok) {
+            state.settings.p25_srcId = static_cast<uint32_t>(x);
+            if (b != nullptr)
+                state.settings.p25_dstId = static_cast<uint32_t>(y);
+        }
+    } else if (std::strcmp(what, "dmr") == 0) {
+        ok = (x != 0) && (x <= 16777215UL) && ((b == nullptr) || (y != 0));
+        if (ok) {
+            state.settings.dmr_id = static_cast<uint32_t>(x);
+            if (b != nullptr)
+                state.settings.dmr_talkgroup = static_cast<uint32_t>(y);
+        }
+    } else if (std::strcmp(what, "ts") == 0) {
+        // DMR's timeslot as shown, 1 or 2 (stored 0 or 1)
+        ok = (x == 1) || (x == 2);
+        if (ok)
+            state.settings.dmr_timeslot = static_cast<uint8_t>(x - 1);
+    } else if (std::strcmp(what, "cc") == 0) {
+        ok = (std::strcmp(a, "0") == 0) || ((x >= 1) && (x <= 15));
+        if (ok)
+            state.settings.dmr_colorcode = static_cast<uint8_t>(x);
+    } else if (std::strcmp(what, "call") == 0) {
+        ok = (std::strlen(a) > 0)
+          && (std::strlen(a) < sizeof(state.settings.callsign));
+        if (ok) {
+            std::memset(state.settings.callsign, 0,
+                        sizeof(state.settings.callsign));
+            std::memcpy(state.settings.callsign, a, std::strlen(a));
+        }
+    } else {
+        ok = false;
+    }
     pthread_mutex_unlock(&state_mutex);
+
+    if (!ok) {
+        puts5("ids ERR value\r\n");
+        return;
+    }
     peerMain_configure();
     idsCmd();
+}
+
+#ifdef CONFIG_DMR_DUMP
+/** dmr dump on: the index of the next frame to print */
+static bool dmrDumpLive;
+static uint32_t dmrDumpNext;
+
+/**
+ * Print one frame of the dump: "F <index> <18 hex digits>".
+ *
+ * @param index: the frame's index (dmr_dump.h).
+ * @return false if the ring no longer holds it.
+ */
+static bool dmrDumpLine(uint32_t index)
+{
+    uint8_t f[DMR_VOICE_FRAME_LENGTH];
+    if (!dmrDump_read(index, f))
+        return false;
+
+    char out[40];
+    int n = std::snprintf(out, sizeof(out), "F %lu ",
+                          static_cast<unsigned long>(index));
+    for (size_t i = 0; i < DMR_VOICE_FRAME_LENGTH; i++)
+        n += std::snprintf(out + n, sizeof(out) - n, "%02X", f[i]);
+    std::snprintf(out + n, sizeof(out) - n, "\r\n");
+    puts5(out);
+    return true;
+}
+
+/**
+ * dmr dump live: print the frames kept since the last poll, a few at a time
+ * so that the console keeps reading lines.
+ */
+static void dmrDumpPoll()
+{
+    const uint32_t count = dmrDump_count();
+    for (int i = 0; (i < 6) && (dmrDumpNext != count); i++) {
+        if (!dmrDumpLine(dmrDumpNext)) {
+            // Fell behind by a whole ring: go on from the oldest kept
+            putsf("DMRDUMP LOST %lu\r\n", count - dmrDumpNext);
+            dmrDumpNext = (count > DMR_DUMP_FRAMES) ? count - DMR_DUMP_FRAMES :
+                                                      0;
+            continue;
+        }
+        dmrDumpNext++;
+    }
+}
+
+/**
+ * dmr dump [on|off|st]: keep and print the AMBE+2 frames of DMR calls
+ * (dmr_dump.h).
+ *
+ * @param args: the arguments, after "dmr dump".
+ */
+static void dmrDumpCmd(const char *args)
+{
+    const uint32_t count = dmrDump_count();
+    const uint32_t first = dmrDump_callFirst();
+
+    if (std::strcmp(args, "on") == 0) {
+        if (!dmrDump_start()) {
+            puts5("DMRDUMP ERR nomem\r\n");
+            return;
+        }
+        dmrDumpNext = count;
+        dmrDumpLive = true;
+        puts5("DMRDUMP ON\r\n");
+    } else if (std::strcmp(args, "off") == 0) {
+        dmrDumpLive = false;
+        dmrDump_stop();
+        puts5("DMRDUMP OFF\r\n");
+    } else if (std::strcmp(args, "st") == 0) {
+        putsf("DMRDUMP frames %lu call %lu kept %lu\r\n", count, count - first,
+              dmrDump_started() ? 1 : 0);
+    } else if (args[0] != '\0') {
+        puts5("DMRDUMP ERR args\r\n");
+    } else if (!dmrDump_started()) {
+        puts5("DMRDUMP ERR off\r\n");
+    } else {
+        uint32_t from = first;
+        if ((count - from) > DMR_DUMP_FRAMES)
+            from = count - DMR_DUMP_FRAMES;
+        putsf("DMRDUMP %lu from %lu\r\n", count - from, from);
+        uint32_t lost = 0;
+        for (uint32_t i = from; i != count; i++)
+            if (!dmrDumpLine(i))
+                lost++;
+        putsf("DMRDUMP END lost %lu\r\n", lost);
+    }
 }
 #endif
 
@@ -3594,17 +3842,34 @@ void run(char *cmd)
         return;
     }
 
+#ifdef CONFIG_DMR_DUMP
+    if (isCmd(cmd, "dmr dump")) {
+        dmrDumpCmd(cmd[8] == ' ' ? cmd + 9 : cmd + 8);
+        return;
+    }
+#endif
+
     if (std::strcmp(cmd, "ids") == 0) {
         idsCmd();
         return;
     }
 
-#ifdef CONFIG_DMR
-    if (isCmd(cmd, "ids dmr")) {
-        idsDmrCmd(cmd + 7);
+    if (std::strcmp(cmd, "mem") == 0) {
+        // The heap now and its low-water mark since boot, and the static
+        // RAM: Codec 2's M17 decoder needs about 49 KB of the heap
+        char out[112];
+        std::snprintf(out, sizeof(out), "mem heap free %u low %u size %u\r\n",
+                      miosix::MemoryProfiling::getCurrentFreeHeap(),
+                      miosix::MemoryProfiling::getAbsoluteFreeHeap(),
+                      miosix::MemoryProfiling::getHeapSize());
+        puts5(out);
         return;
     }
-#endif
+
+    if (std::strncmp(cmd, "ids ", 4) == 0) {
+        idsSetCmd(cmd + 4);
+        return;
+    }
 
     if (isCmd(cmd, "fsk")) {
         fskCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
@@ -3889,6 +4154,23 @@ void run(char *cmd)
                           c.raw[0x080 + b * 6], c.raw[0x081 + b * 6]);
             puts5(out2);
         }
+    } else if (std::strcmp(w0, "sel") == 0 && w1
+               && ((std::strcmp(w1, "a") == 0)
+                   || (std::strcmp(w1, "b") == 0))) {
+        // Select the main tuner's receiver as the head or the mic would:
+        // the radio swaps the tuners in the state, the peer sends the head
+        // both, the rtx moves (st counts it, a local change)
+        const uint8_t want = (w1[0] == 'b') ? 1u : 0u;
+        bool swapped = false;
+        pthread_mutex_lock(&state_mutex);
+        if ((state.selected & 1u) != want) {
+            state_swapTuner(&state);
+            swapped = true;
+        }
+        pthread_mutex_unlock(&state_mutex);
+        if (swapped)
+            peerMain_configure();
+        puts5(swapped ? "sel ok\r\n" : "sel same\r\n");
     } else if (std::strcmp(w0, "alt") == 0 && w1) {
         // Tune the other tuner as the head would: the state, then the peer
         const uint32_t hz = std::strtoul(w1, nullptr, 0);
@@ -3930,13 +4212,16 @@ void run(char *cmd)
             ok = false;
         }
     } else if (std::strcmp(w0, "freq") == 0 && w1) {
-        // The selected tuner's frequency, RX and TX, as the head would set
-        // it: the state, which the peer publishes and gives the rtx
+        // freq <rx_hz> [tx_hz]: the selected tuner's frequencies, TX the
+        // RX one unless given (a repeater's split), as the head would set
+        // them: the state, which the peer publishes and gives the rtx
         const uint32_t hz = std::strtoul(w1, nullptr, 10);
-        if ((hz >= 100000000) && (hz <= 600000000)) {
+        const uint32_t tx = w2 ? std::strtoul(w2, nullptr, 10) : hz;
+        if ((hz >= 100000000) && (hz <= 600000000) && (tx >= 100000000)
+            && (tx <= 600000000)) {
             pthread_mutex_lock(&state_mutex);
             state.channel.rx_frequency = hz;
-            state.channel.tx_frequency = hz;
+            state.channel.tx_frequency = tx;
             pthread_mutex_unlock(&state_mutex);
             puts5("freq set\r\n");
         } else {
@@ -4113,4 +4398,9 @@ void console_poll()
     char end[64];
     if (fsk_takeEnd(end, sizeof(end)))
         puts5(end);
+
+#ifdef CONFIG_DMR_DUMP
+    if (dmrDumpLive)
+        dmrDumpPoll();
+#endif
 }

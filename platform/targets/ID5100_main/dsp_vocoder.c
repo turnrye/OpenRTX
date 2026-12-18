@@ -20,9 +20,13 @@
 #define AMBE_BYTES 9
 #define AMBE_RAW_BYTES 6
 #define IMBE_BYTES 11
+#define C2_BYTES 8
 /** A reply is due within the DSP's codec time plus two frames on the
  *  link (about 4 ms); this leaves room for its main loop. */
 #define REPLY_MS 60
+/** A CFG may load an overlay first: Codec 2's (codec 4, 36 KB) or, after
+ *  it, Icom's again (codec 1, 57 KB), about 0.1 s each from the DSP's flash */
+#define CFG_MS 500
 #define SELFTEST_MS 5000
 /** A 64 KB erase takes the EN25Q40 up to 2 s; the DSP waits up to 3 */
 #define FLASH_MS 4000
@@ -253,7 +257,7 @@ int dspVoc_config(uint8_t codec, uint8_t flags, uint8_t *vst)
     const uint8_t p[2] = { codec, flags };
 
     return exchange(OP_VOC_CFG, p, sizeof(p), OP_VOC_STATUS, 1,
-                    (vst != NULL) ? vst : scratch, VST_LEN, NULL, REPLY_MS);
+                    (vst != NULL) ? vst : scratch, VST_LEN, NULL, CFG_MS);
 }
 
 int dspVoc_encode(const int16_t *pcm, uint8_t *frame, uint8_t *len)
@@ -309,6 +313,36 @@ int dspVoc_decode(const uint8_t *frame, uint8_t len, int16_t *pcm)
     memcpy(&p[1], frame, len);
     return exchange(OP_VOC_DEC, p, (uint8_t)(1 + len), OP_VOC_PCM, 2, NULL, 0,
                     pcm, REPLY_MS);
+}
+
+enum dspVocC2 dspVoc_codec2(uint8_t *state, uint32_t *crc)
+{
+    uint8_t vst[VST_LEN];
+
+    *state = 0;
+    *crc = 0;
+    int ret = dspVoc_status(vst);
+    if (ret == -ENOTSUP)
+        return DSPVOC_C2_NOCODEC;
+    if (ret < 0)
+        return DSPVOC_C2_NOFW;
+    if (ret < VST_LEN)
+        return DSPVOC_C2_NOCODEC; /* a firmware before codec 4 */
+    *state = vst[VST_C2];
+    *crc = (uint32_t)vst[VST_C2_CRC] | ((uint32_t)vst[VST_C2_CRC + 1] << 8)
+         | ((uint32_t)vst[VST_C2_CRC + 2] << 16)
+         | ((uint32_t)vst[VST_C2_CRC + 3] << 24);
+    switch (vst[VST_C2]) {
+        case VOC_C2_READY:
+        case VOC_C2_IDLE:
+            return DSPVOC_C2_OK;
+        case VOC_C2_WAIT:
+            return DSPVOC_C2_WAIT;
+        case VOC_C2_NONE:
+            return DSPVOC_C2_MISSING;
+        default:
+            return DSPVOC_C2_STALE;
+    }
 }
 
 int dspVoc_selftest(uint8_t frames, uint8_t *buf, uint8_t size)
@@ -476,7 +510,9 @@ static int ambeInit(void)
     int ret = dspVoc_status(vst);
     if (ret < 0)
         return ret;
-    if (vst[VST_OVERLAY] != VOC_OVL_READY)
+    /* OUT: Codec 2 holds its RAM; the CFG reads it back (codec 4 DSPs) */
+    if ((vst[VST_OVERLAY] != VOC_OVL_READY)
+        && (vst[VST_OVERLAY] != VOC_OVL_OUT))
         return -ENOENT;
     return dspVoc_config(VOC_CODEC_AMBE, 0, NULL);
 }
@@ -564,6 +600,69 @@ static int ambeRouteStart(pathId path, bool encode)
     (void)path;
     return routeStart(VOC_CODEC_AMBE, AMBE_BYTES, encode);
 }
+
+/* Codec 2 (codec 4): its overlay must be in the DSP's flash and current */
+
+static int c2Init(void)
+{
+    uint8_t state;
+    uint32_t crc;
+
+    switch (dspVoc_codec2(&state, &crc)) {
+        case DSPVOC_C2_OK:
+            break;
+        case DSPVOC_C2_NOFW:
+            return -ENODEV;
+        case DSPVOC_C2_NOCODEC:
+            return -ENOTSUP;
+        case DSPVOC_C2_WAIT:
+            return -EAGAIN;
+        default:
+            return -ENOENT; /* missing or stale: flash the kit's blob */
+    }
+    int ret = dspVoc_config(VOC_CODEC_C2, 0, NULL);
+    /* A NAK: it could not load (a bad CRC while loading, say) */
+    return (ret == -EINVAL) ? -ENOENT : ret;
+}
+
+static int c2Encode(const int16_t *pcm, uint8_t *frame)
+{
+    uint8_t len;
+    int ret = dspVoc_encode(pcm, frame, &len);
+
+    return ((ret == 0) && (len != C2_BYTES)) ? -EIO : ret;
+}
+
+static int c2Decode(const uint8_t *frame, int16_t *pcm)
+{
+    return dspVoc_decode(frame, C2_BYTES, pcm);
+}
+
+static void c2Reset(void)
+{
+    (void)dspVoc_config(VOC_CODEC_C2, 0, NULL);
+}
+
+static int c2RouteStart(pathId path, bool encode)
+{
+    (void)path;
+    return routeStart(VOC_CODEC_C2, C2_BYTES, encode);
+}
+
+const struct vocoder_ops dsp_vocoder_codec2 = {
+    .name = "Codec 2 (DSP)",
+    .init = c2Init,
+    .terminate = ambeTerminate,
+    .encode = c2Encode,
+    .decode = c2Decode,
+    .frameBytes = C2_BYTES,
+    .pcmSamples = FRAME_SAMPLES,
+    .reset = c2Reset,
+    .routeStart = c2RouteStart,
+    .routePlay = routePlay,
+    .routeRecord = routeRecord,
+    .routeStop = routeStop,
+};
 
 const struct vocoder_ops dsp_vocoder_imbe = {
     .name = "IMBE (DSP)",
