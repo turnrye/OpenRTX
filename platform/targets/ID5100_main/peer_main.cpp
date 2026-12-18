@@ -415,6 +415,12 @@ void peerMain_configure()
 #ifdef CONFIG_ID5100_M17_TX
     modeTx = modeTx || (cfg.opMode == OPMODE_M17);
 #endif
+#ifdef CONFIG_ID5100_DIGITAL_TX
+    // DMR, P25 and D-STAR on the DV path, in the amateur bands only, which
+    // radio_enableTx() checks
+    modeTx = modeTx || (cfg.opMode == OPMODE_DMR) || (cfg.opMode == OPMODE_P25)
+          || (cfg.opMode == OPMODE_DSTAR);
+#endif
     if (!modeTx)
         txOk = false;
     if (!txOk) {

@@ -12,6 +12,7 @@
 #include "ctcss_ID5100.h"
 #include "radio_ID5100.h"
 #include "dsp_host.h"
+#include "Id5100Fsk.hpp"
 
 using namespace id5100;
 
@@ -100,6 +101,18 @@ void radio_enableTx()
     bool dv = false;
 #ifdef CONFIG_ID5100_M17_TX
     dv = (config->opMode == OPMODE_M17);
+#endif
+#ifdef CONFIG_ID5100_DIGITAL_TX
+    // DMR, P25 and D-STAR key the same DV path, inside the amateur bands
+    // only (Id5100Fsk's table): a 12.5 kHz channel, all of it in a band
+    if ((config->opMode == OPMODE_DMR) || (config->opMode == OPMODE_P25)
+        || (config->opMode == OPMODE_DSTAR)) {
+        static constexpr uint32_t DV_HALF_CHANNEL_HZ = 6250;
+        const uint32_t f = config->txFrequency;
+        if (!fskBandAllowed(f - DV_HALF_CHANNEL_HZ, f + DV_HALF_CHANNEL_HZ))
+            return;
+        dv = true;
+    }
 #endif
     if ((config->opMode != OPMODE_FM) && !dv)
         return;

@@ -1002,6 +1002,12 @@ if id5100_digital
     id5100_main_dep += [imbe_vocoder_dep]
   endif
 endif
+if get_option('id5100_digital_tx')
+  if not (id5100_digital and get_option('id5100_tx') and id5100_voice)
+    error('id5100_digital_tx needs id5100_digital, id5100_tx and id5100_voice')
+  endif
+  id5100_main_def += {'CONFIG_ID5100_DIGITAL_TX': ''}
+endif
 
 id5100_main_src += rx610_src
 id5100_main_inc += openrtx_inc + rx610_inc
