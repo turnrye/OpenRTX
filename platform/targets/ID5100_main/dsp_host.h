@@ -477,6 +477,13 @@ void dspHost_giveBack(void);
 bool dspHost_borrowed(void);
 
 /**
+ * @return a count that moves whenever the DSP's state may have been
+ * cleared: a mode set or left, a self-test, a DSP restart. What a feature
+ * loaded into the DSP (the FSK table) holds only while it stays the same.
+ */
+uint16_t dspHost_modeEpoch(void);
+
+/**
  * Clock in a frame the DSP has waiting, if any (DSP_REQ), for a thread
  * that waits on a reply.
  */

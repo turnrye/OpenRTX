@@ -239,8 +239,9 @@ static volatile bool m17On;               /* the DSP was put in its M17 mode */
 static volatile bool m17Wanted; /* M17 is started: restore it after a reset */
 static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
 static volatile bool borrowed;       /* another feature holds the DSP's mode */
-static uint8_t m17Band;              /* the band the DSP was set to */
-static volatile uint8_t m17Pol;      /* PARAM_M17_POL wanted */
+static volatile uint16_t modeEpoch; /* +1 at each mode change, self-test, reset */
+static uint8_t m17Band;             /* the band the DSP was set to */
+static volatile uint8_t m17Pol;     /* PARAM_M17_POL wanted */
 static volatile uint16_t m17Level = M17_LEVEL_MAIN; /* PARAM_M17_LEVEL */
 static volatile bool m17LevelSet; /* set by hand: key-ups leave it alone */
 static uint8_t m17TxSeq, m17RxSeq;
@@ -1295,6 +1296,7 @@ static int m17Configure(void)
  */
 static int m17Enter(void)
 {
+    modeEpoch++;
     static const uint8_t mode[] = { 0x03, OP_SET_MODE, MODE_M17, 0xFF };
 
     m17Tail = m17Head;
@@ -1383,6 +1385,7 @@ void dspHost_vocPump(void)
 
 int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size)
 {
+    modeEpoch++;
     const uint8_t f[] = { 0x03, OP_SELFTEST, flags, 0xFF };
 
     if (!ready || !ortx)
@@ -1433,6 +1436,7 @@ int dspHost_ortxParam(uint8_t param, uint16_t value)
 
 int dspHost_borrow(uint8_t mode)
 {
+    modeEpoch++;
     const uint8_t f[] = { 0x03, OP_SET_MODE, mode, 0xFF };
 
     if (!dspHost_ortxReady())
@@ -1452,6 +1456,7 @@ int dspHost_borrow(uint8_t mode)
 
 void dspHost_giveBack(void)
 {
+    modeEpoch++;
     static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
 
     pthread_mutex_lock(&m17Mutex);
@@ -1470,6 +1475,11 @@ void dspHost_giveBack(void)
 bool dspHost_borrowed(void)
 {
     return borrowed;
+}
+
+uint16_t dspHost_modeEpoch(void)
+{
+    return modeEpoch;
 }
 
 void dspHost_pump(void)
@@ -1544,6 +1554,7 @@ void dspHost_poll(void)
  */
 static void reapply(void)
 {
+    modeEpoch++;
     reapplies++;
     initsSent = false;
 
@@ -1851,6 +1862,7 @@ static bool phyAvailable(void)
  */
 static int phyEnter(uint8_t mode)
 {
+    modeEpoch++;
     const uint8_t f[] = { 0x03, OP_SET_MODE, mode, 0xFF };
     const uint8_t band = m17WantBand;
 

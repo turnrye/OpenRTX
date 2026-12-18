@@ -121,6 +121,7 @@ static uint32_t rxLines; // lines the stream sent
 // The DSP path: the table lives on the DSP (dsp_fsk.h), the main keeps
 // what it needs to check and report it
 static bool dReady;         // fsk dload took the DSP, the table is ours
+static uint16_t dEpoch;     // dspHost_modeEpoch() when it was taken
 static char dMode[8] = "-"; // its mode's name
 static uint16_t dCount;     // symbols declared
 static uint16_t dLoaded;    // symbols sent
@@ -1001,6 +1002,7 @@ int fsk_dload(const char *mode, uint32_t periodNs, uint32_t rampNs,
     dWidth = static_cast<uint8_t>(bits);
     dFeature = st.feature;
     dDspMaxMs = maxMs;
+    dEpoch = dspHost_modeEpoch();
     dReady = true;
     return 0;
 }
@@ -1148,6 +1150,10 @@ int fsk_dgo(uint32_t hz, int32_t refc, uint32_t delayMs, uint32_t repeat)
         return ret;
     if (!fskBandAllowed(hz, hz))
         return -EPERM;
+    // A digital mode, a PHY self-test or a DSP restart since the load
+    // emptied the DSP's table (it shares RAM with the PHY): load it again
+    if (dReady && (dEpoch != dspHost_modeEpoch()))
+        dReady = false;
     if (!dReady || (dLoaded != dCount) || !dspHost_borrowed())
         return -ENODATA;
     if ((dNLevels == 0) || (dMaxSym >= dNLevels) || (repeat == 0)
