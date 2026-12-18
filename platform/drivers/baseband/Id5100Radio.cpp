@@ -240,9 +240,33 @@ void Radio::setBandBKeptOn(bool on)
     pthread_mutex_unlock(&mutex);
 }
 
+bool Radio::holdSubLink()
+{
+    pthread_mutex_lock(&mutex);
+    const bool ok = (txFreq == 0);
+    if (ok)
+        subHeld = true;
+    pthread_mutex_unlock(&mutex);
+    return ok;
+}
+
+void Radio::releaseSubLink(bool restarted)
+{
+    pthread_mutex_lock(&mutex);
+    subHeld = false;
+    if (restarted) {
+        subPinged = false;
+        subReleasedAt = getTick();
+    }
+    sub.invalidate();
+    apply();
+    pthread_mutex_unlock(&mutex);
+}
+
 void Radio::apply()
 {
-    if (!subActive)
+    // The SUB's update owns the link (and the SUB may be in its loader)
+    if (!subActive || subHeld)
         return;
 
     while (getTick() < subReleasedAt + SUB_BOOT_MS)
@@ -594,6 +618,10 @@ bool Radio::key(uint32_t hz, bool dv, bool data, int deviation)
         return false;
 
     lock();
+    if ((hz != 0) && subHeld) {
+        unlock();
+        return false;
+    }
     bool ok = true;
     if (hz != 0 && txFreq == 0) {
         // Key: TX PLL pre-tune, TX rows on the expander, wait for lock,

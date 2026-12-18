@@ -191,6 +191,24 @@ public:
     void setBandBKeptOn(bool on);
 
     /**
+     * Take the SUB link for its update or the [DATA] relay (sub_update.md):
+     * no register frames and no key-up until releaseSubLink(). Waits for a
+     * frame in flight.
+     *
+     * @return false while transmitting (nothing taken).
+     */
+    bool holdSubLink();
+
+    /**
+     * Give the SUB link back.
+     *
+     * @param restarted: the SUB was reset: the power-on ping and the whole
+     * register image go again, after its boot time; otherwise the whole
+     * image goes again (what the SUB holds is not known).
+     */
+    void releaseSubLink(bool restarted);
+
+    /**
      * @param band: receiver.
      * @return that receiver.
      */
@@ -590,6 +608,7 @@ private:
     unsigned subSent = 0;
     unsigned subFailed = 0;
     bool subPinged = false;  ///< The power-on ping FB 01 FE has been sent.
+    bool subHeld = false;    ///< holdSubLink(): no SUB traffic here
     bool bandBKeptOn = true; ///< Band B powered while parked, as stock runs.
 };
 
