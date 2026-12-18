@@ -176,12 +176,14 @@ struct UiMemory {
     ComposeDraft *draft;   ///< Compose draft, nullptr when not composing
     uint32_t inboxPinned;  ///< Sequence pinned in the inbox
     uint32_t messageSeq;   ///< Sequence of the message shown in detail
+    int32_t repeaterShift; ///< TX - RX of the repeater left for direct mode
     int16_t messageScroll; ///< Scroll offset of the message body
-    char dstarRepeater[DSTAR_CALL_SIZE]; ///< D-STAR RPT1 kept in direct mode
     uint8_t macroTile;     ///< Macro tile the knob picked
     uint8_t selectedTuner; ///< Tuner the keys act on, from 0
     bool draftReply;       ///< Draft answers a received message
     bool keypadLocked;     ///< Keys are ignored outside the macro menu
+
+    char dstarRepeater[DSTAR_CALL_SIZE]; ///< D-STAR RPT1 kept in direct mode
 };
 
 /** The UI memory. */

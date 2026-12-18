@@ -65,6 +65,7 @@ private:
         RowId,         ///< Radio ID
         RowTalkgroup,  ///< Destination talkgroup
         RowNac,        ///< Network access code
+        RowAccess,     ///< Direct or through a repeater
         RowDstCheck,   ///< Play only calls to us
         RowEmergency,  ///< Emergency state
         RowTrunking,   ///< Trunking mode, enum p25Trunk
