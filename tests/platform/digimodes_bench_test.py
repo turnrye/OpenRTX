@@ -373,6 +373,27 @@ class FastChain(unittest.TestCase):
             dec = [r[3] for r in dm.jt9_decode(wav, "q65", submode="A", period=30)]
         self.assertIn("CQ K1ABC FN42", dec)
 
+    @unittest.skipUnless(have("jt9"), "jt9")
+    def test_rx_centres_sync_heavy_modes_on_tone_0(self):
+        """id5100_hackrf.py rx --auto-center: JT65B and Q65-30A land with tone
+        0 on --audio and decode there (it put them half a span high, and
+        jt9's 200-4000 Hz JT65 search reported an alias)."""
+        for mode, audio, period in (("jt65b", 1270.0, 60), ("q65-30a", 1500.0, 30)):
+            table = dm.make_table(mode, "CQ K1ABC FN42")
+            bb, _, _ = radio_baseband(table, 144173481, 14368, -47, 0.319, pre_tau_s=0.319,
+                                      rate=12000, err_hz=-57.0, lead_s=table.start_s)
+            n = int(period * 12000)
+            bb = np.concatenate([bb, np.zeros(max(0, n - len(bb)), dtype=bb.dtype)])[:n]
+            args = types.SimpleNamespace(mode=mode, auto_center=True, tol=None, audio=audio,
+                                         ramp=None, message="CQ K1ABC FN42",
+                                         repeat_table=None)
+            with tempfile.TemporaryDirectory() as d, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                rep = hrf.analyze_wsjt(bb, 12000, args, d, "t", "CQ K1ABC FN42")
+            msgs = [r[3] for r in rep["decodes"]]
+            self.assertEqual(msgs[:1], ["CQ K1ABC FN42"], (mode, rep["decodes"]))
+            self.assertLess(abs(rep["decodes"][0][2] - audio), 15, (mode, rep["decodes"]))
+
     def test_a_feature1_dsp_refuses_65_levels(self):
         clock = SimClock()
         u = SimUnit(dsp_feature=1)
