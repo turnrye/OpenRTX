@@ -948,6 +948,20 @@ def voice_checks(console):
         m17_call_checks(console)
 
 
+def setup_counters(dsp):
+    """The dsp line "setup hellos=.. reapplied=.. flags=.. m17 enters=..";
+    -1 when it is missing."""
+    out = {"hellos": -1, "reapplied": -1, "flags": -1, "enters": -1}
+    for line in dsp.splitlines():
+        if line.startswith("setup "):
+            words = line.replace("m17 enters", "enters").split()[1:]
+            for w in words:
+                k, _, v = w.partition("=")
+                if k in out and v.isdigit():
+                    out[k] = int(v)
+    return out
+
+
 def m17_call_checks(console):
     """A call as the id5100-dsp firmware hands it over (OP_RX_SYMBOLS soft
     symbols, from its make m17-voice-loop): LSF, 24 stream frames, EOT, fed
@@ -970,6 +984,21 @@ def m17_call_checks(console):
           "call frames=26 lsfs=1 streams=24 lich=24 ok=24 fn=23 " in m17)
     check("M17 call: the voice reaches the Codec 2 decoder",
           " audio=4 " in m17 and " voice=0 " not in m17)
+    # The DSP restarts on its own mid-session (a hello reply out of the
+    # blue): the main must send its setup again, the player's flags for the
+    # stream under way and the M17 mode
+    before = setup_counters(console.cmd("dsp", 2.0))
+    check("dsp m17 hello", "dsp m17 hello" in console.cmd("dsp m17 hello", 2.0))
+    after = setup_counters(console.cmd("dsp", 2.0))
+    note(f"main setup before {before}, after the hello {after}")
+    check("DSP restart: the setup reapplied once",
+          after["reapplied"] == before["reapplied"] + 1
+          and after["hellos"] == before["hellos"] + 1)
+    check("DSP restart: the 0x01 flags frame sent again",
+          after["flags"] > before["flags"])
+    check("DSP restart: the M17 mode entered again",
+          after["enters"] == before["enters"] + 1
+          and " on=1 " in console.cmd("dsp m17", 2.0))
     check("mode fm", "mode set" in console.cmd("mode fm", 2.0))
     check("dsp m17 fake off", "fake off" in console.cmd("dsp m17 fake off"))
     dsp = console.cmd("dsp", 2.0)
