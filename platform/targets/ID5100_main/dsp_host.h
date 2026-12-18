@@ -135,6 +135,34 @@ struct dspPhyTrace {
 void dspHost_phyTrace(struct dspPhyTrace *last, size_t *nLast,
                       struct dspPhyTrace *flips, size_t *nFlips);
 
+/** DMR's bursts timed by the DSP (protocol 0.9): the last report. */
+struct dspDmrTxDiag {
+    uint8_t slotMode;   /* the sink times its bursts on the DSP now */
+    int16_t offset;     /* PARAM_DMR_TX_OFFSET it sends, 48 kHz frames */
+    uint16_t hold;      /* PARAM_DMR_TX_HOLD, 100 ms */
+    uint32_t reports;   /* OP_PHY_TX_BURST received since boot */
+    uint8_t flags;      /* the last one's TXB_* */
+    uint16_t in, len;   /* its time to the burst and length, 48 kHz */
+    uint16_t placed, late, drift, ageMs; /* the DSP's counters */
+};
+
+/**
+ * Read DMR's TX timing state.
+ *
+ * @param out: filled with it.
+ */
+void dspHost_dmrTxDiag(struct dspDmrTxDiag *out);
+
+/**
+ * Set DMR's TX schedule parameters, sent with each transmission's start:
+ * the offset from a received slot's end to a burst, and how old the slot
+ * ends a transmission may start aligned on (the bench's hold test).
+ *
+ * @param offset: 48 kHz frames.
+ * @param hold: 100 ms units, at most 600.
+ */
+void dspHost_setDmrTxTiming(int16_t offset, uint16_t hold);
+
 /**
  * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
  * reset assert, IRQ3 enable, reset release, 410 ms of C5517 self-boot,

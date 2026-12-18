@@ -20,6 +20,8 @@
 #include "interfaces/dmr_codec.h"
 #include "core/dmr_audio.h"
 #include "interfaces/delays.h"
+#include "interfaces/radio.h"
+#include "dmr_symbols.h"
 #include "interfaces/symbolmodem.h"
 #include "protocols/DMR/BurstDecoder.hpp"
 #include "protocols/DMR/BurstFields.hpp"
@@ -72,10 +74,18 @@ static bool following;
  * waiting: a 60 ms frame is 288 symbols, the DSP holds 768.
  *
  * Direct mode only for now: the bursts go out on the radio's own timing,
- * and the PA stays keyed through the other slot (carrier). Through a
- * repeater the bursts must follow its timing, which the modem does not tell
- * yet: the layer above is told it cannot (DMR_TX_UNABLE).
+ * and the PA stays keyed through the other slot (carrier), when the
+ * modem's sink only takes symbols and carrier. A sink that times the bursts
+ * itself (slotTiming(), burst(): the ID-5100's DSP) places each at the
+ * next slot of its schedule, on our own timing in direct mode or on the
+ * repeater's timeslot as its source receives it, and keys the PA around
+ * each; no carrier goes from here. Through a repeater only such a sink can
+ * transmit: one heard in the last DOWNLINK_MS is ready, one not heard is
+ * woken up first (a CSBK on our own timing, ETSI TS 102 361-1 5.1.3.1).
  */
+
+/* A repeater's downlink is known for this long after its last sync, ms */
+static constexpr long long DOWNLINK_MS = 1000;
 
 /* Voice link control headers opening a call, as the HR_C6000 driver sends */
 static constexpr uint8_t TX_HEADERS = 3;
@@ -106,6 +116,7 @@ struct TxState {
     bool sequenceOver;            ///< No more bursts
     bool tailQueued;              ///< The carrier after the last burst
     bool pending;                 ///< burst[] waits for room
+    bool slotMode;                ///< The sink times the bursts
     size_t carrierLeft;           ///< Carrier symbols to queue first
     size_t next;                  ///< Next burst of a DATA job
     size_t count;                 ///< Bursts of a DATA job
@@ -119,6 +130,8 @@ struct TxState {
 };
 
 static std::unique_ptr<TxState> txp;
+static long long downlinkTick;      ///< The downlink's last sync, 0: never
+static long long downlinkHoldMs = DOWNLINK_MS;
 static uint32_t txSent;    ///< Bursts queued, since the boot
 static uint32_t txAborted; ///< Transmissions the sink cut short
 
@@ -182,6 +195,10 @@ static void handleEvent(const Demodulator::Event &ev)
         return;
     }
 
+    // A repeater's downlink: either timeslot's sync keeps it known
+    if (repeaterMode() && (ev.sync != SyncKind::NONE))
+        downlinkTick = getTick();
+
     uint8_t slot = DMR_SLOT_UNKNOWN;
     if (repeaterMode() && (ev.slot >= 0)) {
         slot = static_cast<uint8_t>(ev.slot + 1);
@@ -213,6 +230,7 @@ void dmr_init(const struct dmrConfig *cfg, const struct dmr_rx_ops *ops)
     rxOps = ops;
     config = *cfg;
     following = false;
+    downlinkTick = 0;
     sourceRunning = false;
 
     demod = std::make_unique<Demodulator>();
@@ -293,7 +311,23 @@ void dmr_task()
 static bool txCapable()
 {
     return (txp != nullptr) && (modem != nullptr) && (modem->sink != nullptr)
-        && (modem->sink->carrier != nullptr);
+        && ((modem->sink->carrier != nullptr)
+            || ((modem->sink->slotTiming != nullptr)
+                && (modem->sink->burst != nullptr)));
+}
+
+/**
+ * Whether the sink can time bursts on a repeater's timeslot.
+ */
+static bool slotCapable()
+{
+    return txCapable() && (modem->sink->slotTiming != nullptr)
+        && (modem->sink->burst != nullptr);
+}
+
+static bool downlinkKnown()
+{
+    return (downlinkTick != 0) && ((getTick() - downlinkTick) < downlinkHoldMs);
 }
 
 /**
@@ -389,6 +423,9 @@ static void endTx()
     if (tx.started)
         modem->sink->stop(modem->sinkPriv);
 
+    // After a wake-up, look for the repeater's downlink afresh
+    if (tx.job == TxJob::WAKEUP)
+        downlinkTick = 0;
     tx.job = TxJob::NONE;
     tx.started = false;
 
@@ -421,8 +458,26 @@ static bool startJob()
     tx.tailQueued = false;
     tx.pending = false;
     tx.next = 0;
-    tx.carrierLeft = TX_LEAD_SYMBOLS;
     format.chunk = f.chunk;
+
+    // The bursts timed by the sink if it can: on the repeater's timeslot,
+    // but for the wake-up, which goes on our own timing
+    const uint8_t timeslot =
+        (repeaterMode() && (tx.job != TxJob::WAKEUP)) ? config.timeslot : 0;
+    tx.slotMode = (modem->sink->slotTiming != nullptr)
+               && (modem->sink->burst != nullptr)
+               && (modem->sink->slotTiming(modem->sinkPriv, timeslot) == 0);
+    if (tx.slotMode == false) {
+        // Carrier of our own between the bursts: none through a repeater
+        if (repeaterMode() || (modem->sink->carrier == nullptr))
+            return false;
+#ifdef CONFIG_RADIO_PA_KEYING
+        // Keyed up with the PA off, for bursts the sink would time
+        radio_setPa(true);
+#endif
+    }
+    tx.carrierLeft = tx.slotMode ? 0 : TX_LEAD_SYMBOLS;
+    tx.tailQueued = tx.slotMode;
     if (tx.job == TxJob::VOICE)
         dmrTx_start(&tx.seq, TX_HEADERS);
 
@@ -455,17 +510,21 @@ static void runTx()
             if (ret == 0)
                 tx.carrierLeft -= n;
         } else if (tx.pending) {
-            ret = sink->write(modem->sinkPriv, tx.burst, BURST_SYMBOLS, 0);
+            ret = tx.slotMode ?
+                      sink->burst(modem->sinkPriv, tx.burst, BURST_SYMBOLS, 0) :
+                      sink->write(modem->sinkPriv, tx.burst, BURST_SYMBOLS, 0);
             if (ret == 0) {
                 tx.pending = false;
                 txSent++;
-                tx.carrierLeft = FRAME_SYMBOLS - BURST_SYMBOLS;
+                if (tx.slotMode == false)
+                    tx.carrierLeft = FRAME_SYMBOLS - BURST_SYMBOLS;
             }
         } else if ((tx.sequenceOver == false) && nextBurst()) {
             tx.pending = true;
             continue;
         } else if (tx.tailQueued == false) {
             // The last burst's frame ends with the tail, not a whole slot
+            // (the sink's own carrier and PA when it times the bursts)
             tx.sequenceOver = true;
             tx.tailQueued = true;
             tx.carrierLeft = TX_TAIL_SYMBOLS;
@@ -513,15 +572,29 @@ void dmr_txTask()
 
 enum dmrTxReadiness dmr_txReadiness()
 {
-    if ((txCapable() == false) || repeaterMode())
+    if (txCapable() == false)
+        return DMR_TX_UNABLE;
+    if (repeaterMode() == false)
+        return DMR_TX_READY;
+    if (slotCapable() == false)
         return DMR_TX_UNABLE;
 
-    return DMR_TX_READY;
+    return downlinkKnown() ? DMR_TX_READY : DMR_TX_WAKEUP;
 }
 
 void dmr_startWakeup(const uint8_t *csbk)
 {
-    (void)csbk;
+    if ((repeaterMode() == false) || (slotCapable() == false)
+        || (txp->job != TxJob::NONE))
+        return;
+
+    memcpy(txp->csbk, csbk, DMR_CSBK_LENGTH);
+    txp->job = TxJob::WAKEUP;
+}
+
+void dmrSymbols_setDownlinkHold(uint32_t ms)
+{
+    downlinkHoldMs = (ms > DOWNLINK_MS) ? (long long)ms : DOWNLINK_MS;
 }
 
 void dmr_sendCsbk(const uint8_t *csbk)
@@ -551,9 +624,9 @@ int dmr_sendData(const struct dmrDataBurst *bursts, const size_t count)
         }
     }
 
-    if (dmr_txReadiness() != DMR_TX_READY)
+    if (dmr_txReadiness() == DMR_TX_UNABLE)
         return -ENOTSUP;
-    if (txp->job != TxJob::NONE)
+    if ((dmr_txReadiness() != DMR_TX_READY) || (txp->job != TxJob::NONE))
         return -EAGAIN;
 
     txp->bursts = bursts;

@@ -280,14 +280,60 @@ static int sinkCarrierOp(void *priv, size_t count, uint32_t waitMs)
     return 0;
 }
 
+/*
+ * A sink that times the bursts itself, as the ID-5100's DSP: the timeslot
+ * asked for, and each burst on the air a frame (288 symbols) after the
+ * last, carrier between. It takes no carrier from the baseband.
+ */
+static bool sinkSlots;
+static int slotTimingAsked = -1;
+static size_t slotBursts;
+static size_t carrierWrites;
+
+static int sinkSlotTiming(void *priv, uint8_t timeslot)
+{
+    (void)priv;
+    REQUIRE(sinkRunning);
+    slotTimingAsked = timeslot;
+    return 0;
+}
+
+static int sinkBurst(void *priv, const uint8_t *bits, size_t count,
+                     uint32_t waitMs)
+{
+    (void)waitMs;
+    REQUIRE(slotTimingAsked >= 0);
+    REQUIRE(count == BURST_SYMBOLS);
+    const int ret = sinkWrite(priv, bits, count, 0);
+    if (ret == 0) {
+        sent.carrier(FRAME_SYMBOLS - BURST_SYMBOLS);
+        slotBursts++;
+    }
+    return ret;
+}
+
+static int sinkCarrierCounted(void *priv, size_t count, uint32_t waitMs)
+{
+    carrierWrites++;
+    return sinkCarrierOp(priv, count, waitMs);
+}
+
 static const struct symbol_sink_ops SINK = { sinkStart, sinkWrite, sinkDrain,
                                              sinkStop, sinkCarrierOp };
 static const struct symbol_sink_ops SINK_NO_CARRIER = { sinkStart, sinkWrite,
                                                         sinkDrain, sinkStop,
                                                         nullptr };
+static const struct symbol_sink_ops SINK_SLOTS = {
+    sinkStart, sinkWrite,          sinkDrain, sinkStop,
+    sinkCarrierCounted, sinkSlotTiming, sinkBurst,
+};
 
 extern "C" const struct symbolModem *symbolModem_get(void)
 {
+    static const struct symbolModem slots = { &SRC, nullptr, &SINK_SLOTS,
+                                              nullptr };
+    if (sinkSlots)
+        return &slots;
     static const struct symbolModem modem = { &SRC, nullptr, &SINK, nullptr };
     static const struct symbolModem bare = { &SRC, nullptr, &SINK_NO_CARRIER,
                                              nullptr };
@@ -659,4 +705,122 @@ TEST_CASE("DMR baseband on a symbol modem refuses what it cannot send",
     REQUIRE(r.size() == 2);
     REQUIRE(r[0] == BURST_SYMBOLS);
     dmr_terminate();
+}
+
+/**
+ * A repeater's downlink: CSBKs on both timeslots with their
+ * CACH (TC 0 TS1, 1 TS2) and base station syncs.
+ */
+static void downlink(Stream &st, const size_t slots)
+{
+    for (size_t i = 0; i < slots; i++) {
+        uint8_t cach[CACH_BITS / 8];
+        const struct Tact tact = { static_cast<uint8_t>(i % 2), LCSS_SINGLE,
+                                   true };
+        setTact(cach, tact);
+        const Burst b =
+            dataBurst(DMR_DATA_CSBK, static_cast<uint8_t>(i), BS_DATA_SYNC);
+        st.octets(cach, sizeof(cach), false);
+        st.octets(b.data(), BURST_BYTES, false);
+    }
+}
+
+TEST_CASE("DMR baseband lets a sink that times the bursts place them",
+          "[dmr][symbols][tx]")
+{
+    struct dmrConfig cfg = {};
+    cfg.access = DMR_ACCESS_DIRECT;
+    cfg.colorCode = COLOR_CODE;
+    cfg.timeslot = 2;
+    cfg.ownId = 3100001;
+
+    sinkSlots = true;
+    air = Stream();
+    sent = Stream();
+    sinkCalls = 0;
+    slotTimingAsked = -1;
+    slotBursts = 0;
+    carrierWrites = 0;
+    framesPopped = 0;
+    framesLate = 0;
+    superframes = 0;
+
+    // Direct mode: on the sink's own timing, no carrier from here
+    dmr_init(&cfg, &RX_OPS);
+    REQUIRE(dmr_txReadiness() == DMR_TX_READY);
+    uint8_t lc[LC_BYTES] = { 0x00, 0x00, 0x00, 0x00, 0x00, 91,
+                             0x2F, 0x4D, 0x61 };
+    dmr_startTx(lc, &TX_OPS);
+    for (size_t i = 0; i < 20; i++)
+        dmr_txTask();
+    dmr_stopTx();
+    for (size_t i = 0; dmr_txActive() && (i < 500); i++)
+        dmr_txTask();
+    REQUIRE(dmr_txActive() == false);
+    REQUIRE(slotTimingAsked == 0);
+    REQUIRE(carrierWrites == 0);
+    REQUIRE(slotBursts >= 3 + 6 + 1);
+    REQUIRE(((slotBursts - 4) % 6) == 0);
+    dmr_terminate();
+
+    // What the sink put on the air decodes as the call
+    air = sent;
+    air.carrier(300);
+    heard.clear();
+    voices.clear();
+    followCalls = true;
+    dmr_init(&cfg, &RX_OPS);
+    for (size_t i = 0; i <= (air.symbols.size() / 144); i++)
+        dmr_task();
+    followCalls = false;
+    dmr_terminate();
+    size_t headers = 0, terminators = 0;
+    for (const auto &b : heard) {
+        if ((b.kind == DMR_BURST_DATA) && (b.dataType == DMR_DATA_VOICE_HEADER))
+            headers++;
+        if ((b.kind == DMR_BURST_DATA) && (b.dataType == DMR_DATA_TERMINATOR))
+            terminators++;
+    }
+    REQUIRE(headers == 3);
+    REQUIRE(terminators == 1);
+    REQUIRE(voices.size() == 6u * superframes);
+
+    // Through a repeater not heard: a wake-up first, on our own timing
+    cfg.access = DMR_ACCESS_REPEATER;
+    air = Stream();
+    sent = Stream();
+    slotTimingAsked = -1;
+    slotBursts = 0;
+    dmr_init(&cfg, &RX_OPS);
+    REQUIRE(dmr_txReadiness() == DMR_TX_WAKEUP);
+    struct dmrDataBurst one = {};
+    one.dataType = DMR_DATA_CSBK;
+    REQUIRE(dmr_sendData(&one, 1) == -EAGAIN);
+    uint8_t csbk[10] = { 0xB8, 0x00, 0x00, 0x00, 0xFF, 0xFF,
+                         0xFF, 0x2F, 0x4D, 0x61 };
+    dmr_startWakeup(csbk);
+    for (size_t i = 0; dmr_txActive() && (i < 100); i++)
+        dmr_txTask();
+    REQUIRE(dmr_txActive() == false);
+    REQUIRE(slotTimingAsked == 0);
+    REQUIRE(slotBursts == 1);
+
+    // Its downlink heard: a call goes on its timeslot, no wake-up
+    air = Stream();
+    air.carrier(100);
+    downlink(air, 40);
+    for (size_t i = 0; i < 40; i++)
+        dmr_task();
+    REQUIRE(dmr_txReadiness() == DMR_TX_READY);
+    slotTimingAsked = -1;
+    slotBursts = 0;
+    dmr_startTx(lc, &TX_OPS);
+    dmr_stopTx();
+    for (size_t i = 0; dmr_txActive() && (i < 500); i++)
+        dmr_txTask();
+    REQUIRE(slotTimingAsked == 2);
+    REQUIRE(slotBursts == 3 + 6 + 1);
+    REQUIRE(carrierWrites == 0);
+    dmr_terminate();
+    sinkSlots = false;
 }

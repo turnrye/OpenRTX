@@ -88,6 +88,14 @@ struct radioId5100DvKeyUp {
 void radioId5100_lastDvKeyUp(struct radioId5100DvKeyUp *out);
 
 /**
+ * The PA's ramp for a TDMA mode's bursts (pa gate, Radio::setPaRamp()).
+ *
+ * @param steps: set to the TX_MUTE writes per ramp.
+ * @param us: set to a ramp's length.
+ */
+void radioId5100_paRamp(uint8_t *steps, uint16_t *us);
+
+/**
  * Store a measured outer deviation for the band of the last DV key-up,
  * scaled to level 16384 and reg 6 = 255 with the level and reg 6 it used.
  *

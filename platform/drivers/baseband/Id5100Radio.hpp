@@ -336,6 +336,27 @@ public:
     void setPaRamp(uint8_t steps, uint16_t us);
 
     /**
+     * @param steps: set to setPaRamp()'s steps.
+     * @param us: set to its length.
+     */
+    void paRamp(uint8_t &steps, uint16_t &us) const
+    {
+        steps = paSteps;
+        us = paRampUs;
+    }
+
+    /**
+     * Key up with the PA off (TX_MUTE 0x00), for a TDMA mode whose bursts
+     * then switch it on: until the next key-up.
+     *
+     * @param off: true to key up with the PA off.
+     */
+    void setKeyPaOff(bool off)
+    {
+        keyPaOff = off;
+    }
+
+    /**
      * @return setPa()'s edges since the boot.
      */
     uint32_t paEdges() const
@@ -641,6 +662,7 @@ private:
     volatile uint16_t paRampUs = 600;     ///< setPa()'s edge length, us
     volatile uint32_t paEdgeCount = 0;    ///< setPa()'s edges
     volatile bool paOn = true;            ///< setPa()'s last state
+    bool keyPaOff = false;                ///< key up with the PA off
     uint16_t dvScaleQ8 = DV_SCALE_M17_Q8; ///< DV deviation scale, Q8
     Band active = Band::A;                ///< The receiver the rtx drives
     Fan fan;                              ///< The cooling fan's rule

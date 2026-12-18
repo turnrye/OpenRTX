@@ -1075,8 +1075,10 @@ if get_option('id5100_digital_tx')
   if not (id5100_digital and get_option('id5100_tx') and id5100_voice)
     error('id5100_digital_tx needs id5100_digital, id5100_tx and id5100_voice')
   endif
-  # DMR's bursts key the PA per burst: TX_MUTE ramped (radio_setPa())
+  # DMR's bursts key the PA per burst: TX_MUTE ramped (radio_setPa(), and
+  # at the DSP's times by the keyer, pa_keyer.cpp)
   id5100_main_def += {'CONFIG_ID5100_DIGITAL_TX': '', 'CONFIG_RADIO_PA_KEYING': ''}
+  id5100_main_src += ['platform/targets/ID5100_main/pa_keyer.cpp']
 endif
 
 id5100_main_src += rx610_src
