@@ -119,6 +119,7 @@ extern "C" {
 #include "audio_ID5100.h"
 #include "util/util.h"
 #include "Id5100Bus.hpp"
+#include "sub_diag.h"
 #include "interfaces/m17modem.h"
 #include "rtx/rtx.h"
 #include "M24M02.h"
@@ -3044,6 +3045,11 @@ void run(char *cmd)
     }
 #endif
 
+    if (isCmd(cmd, "sub")) {
+        subDiag_cmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3, puts5);
+        return;
+    }
+
     if (std::strcmp(cmd, "phy") == 0) {
         phyCmd();
         return;
@@ -3491,6 +3497,7 @@ bool console_relayAsked()
 void console_init()
 {
     sci_init(UPDATE_SCI, SCI_BRR_38400, SCI_SEMR_38400);
+    subDiag_init();
     puts5("\r\nID-5100 main: OpenRTX radio\r\n");
 }
 
