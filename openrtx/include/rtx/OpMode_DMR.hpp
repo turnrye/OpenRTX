@@ -319,6 +319,7 @@ private:
     bool wakeupSending = false; ///< The wake-up is being sent.
     uint8_t wakeupCount = 0;    ///< Wake-ups sent for this key-up.
     long long wakeupTick = 0;   ///< When the last wake-up was sent.
+    long long pttHoldUntil = 0; ///< A PTT in a repeater's call keys then.
     bool permitPending = false; ///< The permit tone plays, key-up owed.
     bool rejectTone = false;    ///< The talk reject tone plays.
     uint8_t talkerSeen = 0;     ///< Talker changes put in the status.
