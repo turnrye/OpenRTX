@@ -516,10 +516,34 @@ void Radio::micMuteBitPoke(uint8_t bit)
     unlock();
 }
 
-bool Radio::transmit(uint32_t hz)
+void Radio::setDvScale(uint16_t q8)
+{
+    lock();
+    dvScaleQ8 = (q8 != 0) ? q8 : DV_SCALE_M17_Q8;
+    unlock();
+}
+
+void Radio::dvRegs(uint32_t hz, uint8_t &reg6, uint8_t &reg7)
+{
+    const uint8_t temp = adc8(AN_TEMP);
+
+    // Reg 6 is the level D/A of the modulation (audio-paths.md (a)), an
+    // 8-bit register: stock's line() clamps it to 255 (FUN_fff6684e).
+    // Reg 7, the two-point balance, does not follow the deviation: stock's
+    // FM-N set halves reg 6 and keeps reg 7 (calibration.md 2: VHF reg 6
+    // 150/75, reg 7 141/131), so it stays the DV calibration's
+    const uint32_t v =
+        (static_cast<uint32_t>(cal.dvModulation(6, hz, temp)) * dvScaleQ8 + 128)
+        >> 8;
+    reg6 = static_cast<uint8_t>((v > 255) ? 255 : v);
+    reg7 = cal.dvModulation(7, hz, temp);
+}
+
+bool Radio::transmit(uint32_t hz, bool dv)
 {
 #ifndef CONFIG_ID5100_TX
     (void)hz;
+    (void)dv;
     return false;
 #else
     if (hz != 0 && !txAllowed(hz))
@@ -531,8 +555,14 @@ bool Radio::transmit(uint32_t hz)
         // Key: TX PLL pre-tune, TX rows on the expander, wait for lock,
         // then the SUB raises the PA rails; TX_MUTE released last.
         txFreq = hz;
+        txDv = dv;
         sub.setTx(hz);
         sub.setTxMode(true);
+        // DV: the modulator takes the SC-1445 TX DAC, the DSP's, through
+        // MAIN_DASEL (SUB reg 0x18 b1). Stock holds it for as long as the
+        // channel is DV (FUN_fff647e3); here only while keyed [I: IC104
+        // only switches the TX path, the receivers do not see it]
+        sub.setDvPath(dv);
         apply();
         uint8_t unlk = (hz < 400000000) ? P8_L_UNLK : P8_R_UNLK;
         unsigned waited = TX_LOCK_MS;
@@ -561,13 +591,34 @@ bool Radio::transmit(uint32_t hz)
             const uint8_t temp = adc8(AN_TEMP);
             fanTemp = temp;
             fanTempAt = getTick();
-            sc1445Write(0x02, 0x36);
-            sc1445Write(0x14, 0x44);
-            sc1445Write(0x06, cal.modulation(6, hz, narrow, temp));
-            sc1445Write(0x07, cal.modulation(7, hz, narrow, temp));
-            // The power level, Low while the fan is at its top level
-            apcLevel = fan.overTemp() ? 2 : powerLevel(txPowerMw);
-            if (txToneDeci != 0)
+            if (dv) {
+                // Stock's DV key-up (FUN_fff67861's mode registers in TX
+                // with mode 5): reg 1 = 0x63 (bits 1, 0: FUN_fff67786 /
+                // fff677dc) and reg 2 = 0x37 (bit 0: FUN_fff67834), where
+                // FM has 0x60 / 0x36; the DV deviation and balance at cal
+                // 0x0B8 / 0x0D8 (FUN_fff663cd / fff6660d DV branches)
+                uint8_t r6, r7;
+                dvRegs(hz, r6, r7);
+                sc1445Write(0x01, 0x63);
+                sc1445Write(0x02, 0x37);
+                sc1445Write(0x14, 0x44);
+                sc1445Write(0x06, r6);
+                sc1445Write(0x07, r7);
+                a.reg6 = r6;
+                a.reg7 = r7;
+            } else {
+                sc1445Write(0x02, 0x36);
+                sc1445Write(0x14, 0x44);
+                a.reg6 = cal.modulation(6, hz, narrow, temp);
+                a.reg7 = cal.modulation(7, hz, narrow, temp);
+                sc1445Write(0x06, a.reg6);
+                sc1445Write(0x07, a.reg7);
+            }
+            // The power level, Low while the fan is at its top level. DV
+            // stays at Low until its deviation and spectrum are measured
+            apcLevel = (fan.overTemp() || dv) ? 2 : powerLevel(txPowerMw);
+            // Stock never starts a CTCSS tone in DV (FUN_fff5efdc)
+            if ((txToneDeci != 0) && !dv)
                 ctcss_txStart(txToneDeci, cal.toneLevel(hz, narrow));
             dtmf_setLevel(cal.dtmfLevel(hz, narrow));
             subTxKey(true);
@@ -587,6 +638,8 @@ bool Radio::transmit(uint32_t hz)
         r2a20169Write(11, 0x00);
         sc1445Write(0x0E, 0);
         sc1445Write(0x0F, 0);
+        if (txDv)
+            sc1445Write(0x01, 0x60);
         sc1445Write(0x02, 0x34);
         sc1445Write(0x14, 0x45);
         sc1445Write(0x06, 0x00);
@@ -595,7 +648,9 @@ bool Radio::transmit(uint32_t hz)
         subTxKey(false);
         sleepFor(0, 15);
         txFreq = 0;
+        txDv = false;
         sub.setTxMode(false);
+        sub.setDvPath(false);
         apply();
     }
 

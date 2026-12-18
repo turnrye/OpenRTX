@@ -22,6 +22,10 @@ constexpr uint16_t CAL_FMS = 0x040;    // reg 6: L C H, FM then FM-N, per band
 constexpr uint16_t CAL_FMS_HZ = 0x04C; // their frequencies, u32
 constexpr uint16_t CAL_FMB = 0x07C;    // reg 7, same layout
 constexpr uint16_t CAL_FMB_HZ = 0x088;
+constexpr uint16_t CAL_DVS = 0x0B8;    // DV reg 6 (MDS): L C H, per band
+constexpr uint16_t CAL_DVS_HZ = 0x0C0; // their frequencies, u32
+constexpr uint16_t CAL_DVB = 0x0D8;    // DV reg 7 (MDB), same layout
+constexpr uint16_t CAL_DVB_HZ = 0x0E0;
 constexpr uint16_t CAL_TONE = 0x0F8;   // CTCSS level
 constexpr uint16_t CAL_DTMF = 0x100;   // DTMF level
 constexpr uint16_t CAL_BPF = 0x108;
@@ -280,6 +284,25 @@ uint8_t Calibration::modulation(uint8_t reg, uint32_t hz, bool narrow,
     const uint32_t fL = be32(fo), fC = be32(fo + 4), fH = be32(fo + 8);
 
     // FUN_fff663d3 / fff6660d: the lower segment up to and with the centre
+    const uint8_t v = (hz <= fC) ? line(fC, fL, hz, raw[vo + 1], raw[vo]) :
+                                   line(fH, fC, hz, raw[vo + 2], raw[vo + 1]);
+
+    return modTrim(v, ((reg == 6) ? CAL_FMS_TRIM : CAL_FMB_TRIM) + 2 * b, temp);
+}
+
+uint8_t Calibration::dvModulation(uint8_t reg, uint32_t hz, uint8_t temp) const
+{
+    if (!valid)
+        return 0;
+
+    // FUN_fff663cd's DV branch (0xfff664f7) and FUN_fff6660d's (0xfff66738):
+    // three values and three frequencies per band, no narrow set, the same
+    // two-point line and temperature trims as FM
+    const unsigned b = (hz >= TX_BAND_SPLIT) ? 1 : 0;
+    const uint16_t vo = ((reg == 6) ? CAL_DVS : CAL_DVB) + 3 * b;
+    const uint16_t fo = ((reg == 6) ? CAL_DVS_HZ : CAL_DVB_HZ) + 12 * b;
+    const uint32_t fL = be32(fo), fC = be32(fo + 4), fH = be32(fo + 8);
+
     const uint8_t v = (hz <= fC) ? line(fC, fL, hz, raw[vo + 1], raw[vo]) :
                                    line(fH, fC, hz, raw[vo + 2], raw[vo + 1]);
 

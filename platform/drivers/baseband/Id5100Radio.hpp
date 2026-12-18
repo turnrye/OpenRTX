@@ -22,6 +22,18 @@
 namespace id5100
 {
 
+/**
+ * M17's DV deviation scale, Q8. On the bench (2026-12-18, 446.000 MHz, DV
+ * cal reg 6 = 89), M17 preamble at the DSP's TX level 8192 came out at
+ * 346 Hz outer deviation, and 1128 Hz at 32767, where the DAC clips the
+ * preamble's peaks (1.41 x the level; random symbols 1.46 x). 2400 Hz at
+ * level 16384 would need reg 6 x 3.47 if the deviation follows reg 6
+ * linearly, as stock's FM-N set at half the FM values suggests
+ * (calibration.md 2, 4.1; FM 150 / FM-N 75 at 144.1 MHz): x 3.47 runs
+ * into reg 6's 255 on both bands, and the DSP's level makes up the rest.
+ */
+constexpr uint16_t DV_SCALE_M17_Q8 = 888;
+
 class Radio;
 
 /**
@@ -247,9 +259,19 @@ public:
      * wide TX bands (txAllowed()).
      *
      * @param hz: TX frequency in Hz, 0 to unkey.
+     * @param dv: key the DV path, the DSP's TX DAC into the modulator
+     * (MAIN_DASEL, the DV deviation; Low power only), not the FM mic chain.
      * @return true if transmitting as requested.
      */
-    bool transmit(uint32_t hz);
+    bool transmit(uint32_t hz, bool dv = false);
+
+    /**
+     * @return true while transmitting on the DV path.
+     */
+    bool transmittingDv() const
+    {
+        return (txFreq != 0) && txDv;
+    }
 
     /**
      * @return true while transmitting.
@@ -269,7 +291,37 @@ public:
         uint8_t p8;       ///< Port 8 when the wait for the lock ended
         uint8_t waitedMs; ///< How long the lock took, or the whole wait
         bool locked;      ///< The TX band's PLL locked
+        uint8_t reg6;     ///< SC-1445 reg 6 written (deviation)
+        uint8_t reg7;     ///< and reg 7 (balance)
     };
+
+    /**
+     * The DV deviation scale, Q8 (256 = stock's DV deviation): reg 6 is the
+     * DV calibration's value times it, clamped to 255; reg 7 stays the
+     * calibration's (dvRegs()). Stock calibrates DV for D-STAR's GMSK,
+     * about +-1.05 kHz; M17's outer symbols are +-2.4 kHz.
+     *
+     * @param q8: the scale, 0 for the default (DV_SCALE_M17_Q8).
+     */
+    void setDvScale(uint16_t q8);
+
+    /**
+     * @return the DV deviation scale, Q8.
+     */
+    uint16_t dvScale() const
+    {
+        return dvScaleQ8;
+    }
+
+    /**
+     * SC-1445 reg 6 and 7 a DV key-up writes at a frequency: the DV
+     * calibration (Calibration::dvModulation()) with the deviation scale.
+     *
+     * @param hz: TX frequency.
+     * @param reg6: set to the deviation.
+     * @param reg7: set to the balance.
+     */
+    void dvRegs(uint32_t hz, uint8_t &reg6, uint8_t &reg7);
 
     /**
      * @return the last key-up's attempt.
@@ -405,16 +457,17 @@ private:
     Receiver rxB;
     uint32_t txFreq = 0;
     TxAttempt txAttempt = {};
-    unsigned apcLevel = 2;    ///< TX power level: 0 High, 1 Mid, 2 Low
-    uint8_t apcStep = 0;      ///< PA current foldback, counts
-    int apcOut = -1;          ///< APC last written, -1 none
-    long long apcAt = 0;      ///< Last APC pass, ms
-    bool apcOn = false;       ///< Keyed: the APC is live
-    bool dspAudio = false;    ///< The DSP's DAC on a band's speaker
-    Band dspBand = Band::A;   ///< That band
-    bool txDv = false;        ///< The key-up took the DV path
-    Band active = Band::A;    ///< The receiver the rtx drives
-    Fan fan;                  ///< The cooling fan's rule
+    unsigned apcLevel = 2;  ///< TX power level: 0 High, 1 Mid, 2 Low
+    uint8_t apcStep = 0;    ///< PA current foldback, counts
+    int apcOut = -1;        ///< APC last written, -1 none
+    long long apcAt = 0;    ///< Last APC pass, ms
+    bool apcOn = false;     ///< Keyed: the APC is live
+    bool dspAudio = false;  ///< The DSP's DAC on a band's speaker
+    Band dspBand = Band::A; ///< That band
+    bool txDv = false;      ///< The key-up took the DV path
+    uint16_t dvScaleQ8 = DV_SCALE_M17_Q8; ///< DV deviation scale, Q8
+    Band active = Band::A;                ///< The receiver the rtx drives
+    Fan fan;                              ///< The cooling fan's rule
     long long fanTempAt = -1; ///< Last temperature read for the fan, ms
     uint8_t fanTemp = 0;      ///< That reading
     uint8_t fanCode = 0;      ///< The fan's D/A code last written

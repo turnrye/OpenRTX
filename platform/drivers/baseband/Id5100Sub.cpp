@@ -166,6 +166,14 @@ void SubRegs::setMicMuteBit(uint8_t bit)
     regs[0x19] = static_cast<uint8_t>((regs[0x19] & ~0x02) | (bit ? 0x02 : 0));
 }
 
+void SubRegs::setDvPath(bool dv)
+{
+    /* Reg 0x18 b1, MAIN_DASEL: IC104 sw4 takes the modulator's input from
+     * the SC-1445 TX DAC (the DSP) and sw3, through Q108, drops the FM mic
+     * chain (audio-paths.md (a)). Stock: FUN_fff647e3, mode 5 (DV). */
+    regs[0x18] = static_cast<uint8_t>((regs[0x18] & ~0x02) | (dv ? 0x02 : 0));
+}
+
 void SubRegs::setTxMode(bool tx)
 {
     /* Reg 0x1E b0 is the TX permit -- the only bit here. Reg 0x19 b1 is
