@@ -623,8 +623,9 @@ TEST_CASE("M17 remote modem: the DSP's status, NAK and guess messages",
     p[ST_M17_VERIFIED] = 5;  // band A
     p[ST_M17_DROPS + 3] = 1; // band B, 256
     p[ST_M17_POL] = POL_RX_B | POL_TX;
-    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN, &st) == 0);
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN_0_3, &st) == 0);
     CHECK(st.extended);
+    CHECK(!st.flash);
     CHECK(st.linkDrops == 1);
     CHECK(st.rxsDrops == 2);
     CHECK(st.txsGaps == 3);
@@ -632,6 +633,20 @@ TEST_CASE("M17 remote modem: the DSP's status, NAK and guess messages",
     CHECK(st.locks[1] == 4);
     CHECK(st.verified[0] == 5);
     CHECK(st.held[1] == 256);
+    CHECK(st.pol == (POL_RX_B | POL_TX));
+
+    // Protocol 0.4: the boot flash's CRC-32
+    p[ST_PROTO + 1] = 4;
+    p[ST_FLAGS] |= STF_FLASH_CRC;
+    p[ST_FLASH_CRC] = 0x4A;
+    p[ST_FLASH_CRC + 1] = 0xCE;
+    p[ST_FLASH_CRC + 2] = 0xB3;
+    p[ST_FLASH_CRC + 3] = 0x30;
+    REQUIRE(dspM17_parseStatus(p.data(), ST_LEN, &st) == 0);
+    CHECK(st.extended);
+    CHECK(st.flash);
+    CHECK(st.flashCrc == 0x30B3CE4Au);
+    CHECK((st.flags & STF_FLASH_CRC) != 0);
     CHECK(st.pol == (POL_RX_B | POL_TX));
 
     const uint8_t nak[2] = { OP_TX_SYMBOLS, NAK_NOT_READY };

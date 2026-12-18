@@ -89,7 +89,7 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
     st->underruns = le16(&payload[ST_TX_UNDERRUNS]);
     st->linkErrors = le16(&payload[ST_LINK_ERRORS]);
     st->capDrops = le16(&payload[ST_CAP_DROPS]);
-    if (len < ST_LEN)
+    if (len < ST_LEN_0_3)
         return 0;
 
     st->extended = true;
@@ -102,6 +102,11 @@ int dspM17_parseStatus(const uint8_t *payload, size_t len, struct dspStatus *st)
         st->held[b] = le16(&payload[ST_M17_DROPS + 2 * b]);
     }
     st->pol = le16(&payload[ST_M17_POL]);
+    if (len < ST_LEN)
+        return 0;
+
+    st->flash = true;
+    st->flashCrc = le32(&payload[ST_FLASH_CRC]);
     return 0;
 }
 
