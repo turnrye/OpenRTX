@@ -60,6 +60,27 @@ bool subSendLocked(const uint8_t *frame, size_t n);
 size_t subReceive(uint8_t *buf, size_t max, unsigned waitMs);
 
 /**
+ * One burst of the SUB line, to a SUB running OpenRTX (sub-cpu-study.md
+ * 6.1): wait for SCACK, strobe SCTRG low, wait for SCACK low, then for each
+ * of the n bytes clock eight bits LSB first, sending tx on SCTXD and
+ * sampling SCRXD after each rising edge into rx; SCTXD and SCTRG high.
+ * The stock frame handshake at the link's pace, both ways at once. Takes
+ * the link lock.
+ *
+ * @param tx: bytes to the SUB.
+ * @param rx: filled with the bytes from the SUB.
+ * @param n: bytes each way.
+ * @return false if the SUB did not acknowledge within 10 ms: nothing moved.
+ */
+bool subBurst(const uint8_t *tx, uint8_t *rx, size_t n);
+
+/**
+ * @return true while the SUB holds SCRXD low: a peer SUB with bytes to
+ * send, or a stock SUB asking to send a reply.
+ */
+bool subAttention();
+
+/**
  * Pace of the SUB link: busy-loop iterations per half bit. Only the SUB link
  * follows it (the other buses keep their own), for margin measurements.
  *

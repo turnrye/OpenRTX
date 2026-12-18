@@ -228,6 +228,57 @@ size_t subReceive(uint8_t *buf, size_t max, unsigned waitMs)
     return n;
 }
 
+bool subBurst(const uint8_t *tx, uint8_t *rx, size_t n)
+{
+    bool ok = false;
+
+    // Port H is shared with SCTXS, keyed from another thread: every
+    // read-modify-write here is masked, as subTxKey()'s is
+    subLock();
+    if (waitAck(true)) {
+        uint32_t psw = irqSave();
+        setBits(PH, SCTRG, false);
+        irqRestore(psw);
+        if (waitAck(false)) {
+            for (size_t i = 0; i < n; i++) {
+                // The SUB's TXD changes after the falling edge, its RXD
+                // samples on the rising one (clocked synchronous slave)
+                uint8_t out = tx[i], in = 0;
+                psw = irqSave();
+                for (int b = 0; b < 8; b++) {
+                    setBits(PH, SCSCK, false);
+                    setBits(PH, SCTXD, (out & 1) != 0);
+                    subHalfBit();
+                    setBits(PH, SCSCK, true);
+                    subHalfBit();
+                    in = static_cast<uint8_t>(
+                        (in >> 1) | ((PORT_PORT(PH) & SCRXD) ? 0x80 : 0));
+                    out >>= 1;
+                }
+                irqRestore(psw);
+                rx[i] = in;
+            }
+            ok = true;
+        }
+
+        psw = irqSave();
+        setBits(PH, SCTXD | SCTRG, true);
+        irqRestore(psw);
+    }
+
+    void (*hook)(const uint8_t *, size_t, bool) = subTrace;
+    if (hook)
+        hook(tx, n, ok);
+    subUnlock();
+
+    return ok;
+}
+
+bool subAttention()
+{
+    return (PORT_PORT(PH) & SCRXD) == 0;
+}
+
 void subDryBits(int bits)
 {
     // The same port writes as subByte(), each leaving SCSCK and SCTXD as
@@ -272,7 +323,10 @@ void subSetTraceHook(void (*hook)(const uint8_t *frame, size_t n, bool ok))
 
 void subTxKey(bool on)
 {
+    // Masked: the SUB line's thread changes the other port H bits
+    uint32_t psw = irqSave();
     setBits(PH, SCTXS, on);
+    irqRestore(psw);
 }
 
 void expanderLoad(const uint8_t w[3])
