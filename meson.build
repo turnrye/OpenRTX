@@ -35,6 +35,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/fontData.c',
                'openrtx/src/core/input.c',
                'openrtx/src/core/utils.c',
+               'openrtx/src/core/call_info.c',
                'openrtx/src/core/queue.c',
                'openrtx/src/core/chan.c',
                'openrtx/src/core/gps.c',
@@ -748,7 +749,8 @@ id5100_main_src = ['platform/targets/ID5100_main/startup.S',
                    'openrtx/src/core/data_slicer.c',
                    'openrtx/src/core/rtxlink/FrameCodec.cpp',
                    'openrtx/src/core/rtxlink/Link.cpp',
-                   'openrtx/src/core/utils.c'] + peer_src
+                   'openrtx/src/core/utils.c',
+                   'openrtx/src/core/call_info.c'] + peer_src
 
 id5100_main_inc = ['platform/targets/ID5100_main',
                    'platform/drivers/baseband',
