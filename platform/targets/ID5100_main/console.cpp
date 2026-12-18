@@ -3363,7 +3363,14 @@ void phyCmd()
  */
 void phyTraceCmd()
 {
-    static struct dspPhyTrace last[48], flips[16];
+    // On the heap while the command runs: the main's static RAM is spent
+    auto *last = static_cast<struct dspPhyTrace *>(
+        std::malloc(64 * sizeof(struct dspPhyTrace)));
+    if (last == nullptr) {
+        puts5("phy trace no memory\r\n");
+        return;
+    }
+    struct dspPhyTrace *flips = last + 48;
     size_t nl = 48, nf = 16;
     dspHost_phyTrace(last, &nl, flips, &nf);
 
@@ -3382,6 +3389,7 @@ void phyTraceCmd()
     std::snprintf(out, sizeof(out), "phy trace %u flips %u msgs\r\n",
                   static_cast<unsigned>(nf / 2), static_cast<unsigned>(nl));
     puts5(out);
+    std::free(last);
 }
 
 /**
