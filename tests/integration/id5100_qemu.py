@@ -1548,6 +1548,14 @@ def digital_settings(sys_, console, gdb):
     check("ids p25 sets the P25 unit ID and talkgroup on the main",
           "p25 1234567 1234 " in set_ids)
     check("ids p25 0 is refused", "ids ERR value" in console.cmd("ids p25 0"))
+    ts = console.cmd("ids ts 1")
+    cc = console.cmd("ids cc 7")
+    check("ids ts and ids cc set DMR's timeslot and colour code",
+          " cc 7 ts 1 " in cc and " ts 1 " in ts
+          and "ids ERR value" in console.cmd("ids ts 3")
+          and "ids ERR value" in console.cmd("ids cc 16"))
+    console.cmd("ids ts 2")
+    console.cmd("ids cc 1")
     console.cmd("ids p25 0x2A 10100")  # back to what the checks below set
     check("digital identities set on the head reach the main",
           "ids dmr 3100001 tg 91 " in ids and " 10100 nac 3A1 " in ids

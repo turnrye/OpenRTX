@@ -3458,10 +3458,10 @@ void idsCmd()
 }
 
 /**
- * ids p25 <unit> [tg] | ids dmr <id> [tg] | ids call <callsign>: set the
- * digital modes' identities as the head's settings screens do. The rtx
- * takes them at once, the head through the link, its settings area keeps
- * them.
+ * ids p25 <unit> [tg] | ids dmr <id> [tg] | ids ts <1|2> | ids cc <0-15> |
+ * ids call <callsign>: set the digital modes' identities as the head's
+ * settings screens do. The rtx takes them at once, the head through the
+ * link, its settings area keeps them.
  */
 void idsSetCmd(char *args)
 {
@@ -3493,6 +3493,15 @@ void idsSetCmd(char *args)
             if (b != nullptr)
                 state.settings.dmr_talkgroup = static_cast<uint32_t>(y);
         }
+    } else if (std::strcmp(what, "ts") == 0) {
+        // DMR's timeslot as shown, 1 or 2 (stored 0 or 1)
+        ok = (x == 1) || (x == 2);
+        if (ok)
+            state.settings.dmr_timeslot = static_cast<uint8_t>(x - 1);
+    } else if (std::strcmp(what, "cc") == 0) {
+        ok = (std::strcmp(a, "0") == 0) || ((x >= 1) && (x <= 15));
+        if (ok)
+            state.settings.dmr_colorcode = static_cast<uint8_t>(x);
     } else if (std::strcmp(what, "call") == 0) {
         ok = (std::strlen(a) > 0)
           && (std::strlen(a) < sizeof(state.settings.callsign));
