@@ -4,8 +4,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """ID-5100 MAIN <-> SUB link and PLL bus: decode a logic-analyser capture.
 
-Reads a sigrok session (.sr), a sigrok CSV (sigrok-cli -O csv) or a Saleae
-Logic 2 digital CSV export, and prints:
+Reads a sigrok session (.sr), a VCD (sigrok, KingstVIS, PulseView), a
+KingstVIS CSV export, a sigrok CSV (sigrok-cli -O csv) or a Saleae Logic 2
+digital CSV export, and prints:
 
   - MAIN>SUB frames (SCTRG low, SCSCK rising edges, SCTXD LSB first) with the
     register meanings (FC idx data.. FE, FF escapes), FB commands, and the
@@ -28,6 +29,7 @@ Protocol and maths: radio-re docs/sub-cpu-study.md sections 2.4-2.7 and
 analysis/firmware-maps/rx610-radio-control.md section 3.
 
   sub_capture_decode.py capture.sr
+  sub_capture_decode.py kingst.csv     KingstVIS: File > Export, CSV (or VCD)
   sub_capture_decode.py export.csv --map SCSCK="Channel 0",SCTXD="Channel 1"
   sub_capture_decode.py --golden        the expected PLL words for the bench tunes
   sub_capture_decode.py --selftest      decode a synthetic capture
@@ -196,20 +198,39 @@ def read_sr(path: str, mapping) -> Capture:
     return from_samples(names, rows(), rate, mapping)
 
 
+TIME_UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "µs": 1e-6, "ns": 1e-9}
+
+
+def time_scale(header: str) -> float:
+    """The unit in a time column's name: Time[s], Time (us), Time [ns] ..."""
+    h = header.lower()
+    for sep in "[(":
+        if sep in h:
+            unit = h.split(sep, 1)[1].strip(" ])")
+            return TIME_UNITS.get(unit, 1.0)
+    return 1.0
+
+
 def read_csv(path: str, mapping, rate: float | None) -> Capture:
-    text = open(path, newline="").read()
-    lines = [l for l in text.splitlines() if l and not l.startswith(";")]
-    rd = list(csv.reader(io.StringIO("\n".join(lines))))
+    text = open(path, newline="", encoding="utf-8-sig").read()
+    lines = [l for l in text.splitlines() if l.strip() and not l.startswith(";")]
+    try:
+        dialect = csv.Sniffer().sniff(lines[0], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    rd = [r for r in csv.reader(io.StringIO("\n".join(lines)), dialect) if r]
     head = [h.strip() for h in rd[0]]
     body = rd[1:]
     if head[0].lower().startswith("time"):
-        # Saleae: one row per change, time in seconds in the first column
+        # Saleae and KingstVIS: a time column (seconds unless the header
+        # says otherwise), one row per change or per sample
+        scale = time_scale(head[0])
         cap, cols = Capture(), resolve(head, mapping)
         prev = {}
         for row in body:
-            t = float(row[0])
+            t = float(row[0]) * scale
             for sig, c in cols.items():
-                lv = int(float(row[c]))
+                lv = int(float(row[c].strip() or 0))
                 if sig not in prev:
                     cap.sig[sig] = (lv, [])
                 elif lv != prev[sig]:
@@ -220,6 +241,64 @@ def read_csv(path: str, mapping, rate: float | None) -> Capture:
     if rate is None:
         sys.exit("a CSV without a time column needs --samplerate")
     return from_samples(head, ([int(x) for x in r] for r in body), rate, mapping)
+
+
+def read_vcd(path: str, mapping) -> Capture:
+    """Value change dump (sigrok, KingstVIS, PulseView): 1-bit wires."""
+    cap, ids, scale, t = Capture(), {}, 1e-9, 0.0
+    names = []
+    tokens = open(path, encoding="utf-8", errors="replace").read().split()
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "$timescale":
+            j = i + 1
+            spec = ""
+            while tokens[j] != "$end":
+                spec += tokens[j]
+                j += 1
+            num = "".join(ch for ch in spec if ch.isdigit()) or "1"
+            unit = spec[len(num):] if spec.startswith(num) else spec.lstrip("0123456789")
+            scale = int(num) * {"s": 1, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12,
+                                "fs": 1e-15}.get(unit, 1e-9)
+            i = j + 1
+            continue
+        if tok == "$var":
+            # $var wire 1 <id> <name> [range] $end
+            ident, name = tokens[i + 3], tokens[i + 4]
+            names.append((ident, name))
+            while tokens[i] != "$end":
+                i += 1
+            i += 1
+            continue
+        if tok.startswith("$"):
+            while tokens[i] != "$end" and tok not in ("$dumpvars", "$end"):
+                i += 1
+            i += 1
+            continue
+        if tok.startswith("#"):
+            t = int(tok[1:]) * scale
+            cap.end = max(cap.end, t)
+        else:
+            if tok[0] in "bB":
+                val, ident = tok[1:], tokens[i + 1]
+                i += 1
+            else:
+                val, ident = tok[0], tok[1:]
+            lv = 1 if val[-1:] == "1" else 0
+            sig = ids.get(ident)
+            if sig is None and not ids and names:
+                cols = resolve([n for _, n in names], mapping)
+                ids.update({names[c][0]: sig_ for sig_, c in cols.items()})
+                sig = ids.get(ident)
+            if sig:
+                if sig not in cap.sig:
+                    cap.sig[sig] = (lv, [])
+                elif cap.level(sig, t) != lv or not cap.sig[sig][1]:
+                    if cap.sig[sig][1] or cap.sig[sig][0] != lv:
+                        cap.sig[sig][1].append((t, lv))
+        i += 1
+    return cap
 
 
 # ---- decoders --------------------------------------------------------------
@@ -564,8 +643,12 @@ def main():
         ap.error("a capture, --golden or --selftest")
     mapping = dict(kv.split("=", 1) for kv in a.map.split(",") if "=" in kv)
     mapping = {k.strip().upper(): v for k, v in mapping.items()}
-    cap = read_sr(a.capture, mapping) if a.capture.endswith(".sr") else \
-        read_csv(a.capture, mapping, a.samplerate)
+    if a.capture.endswith(".sr"):
+        cap = read_sr(a.capture, mapping)
+    elif a.capture.lower().endswith(".vcd"):
+        cap = read_vcd(a.capture, mapping)
+    else:
+        cap = read_csv(a.capture, mapping, a.samplerate)
     decode(cap)
 
 
