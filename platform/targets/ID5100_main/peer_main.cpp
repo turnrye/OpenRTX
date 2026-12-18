@@ -165,6 +165,12 @@ static bool monOpen;
  * S-level its squelch sets, with 1 dB of hysteresis either side, and its
  * audio on only while open.
  */
+bool peerMain_monitorHeld()
+{
+    return (state.channel.mode != OPMODE_FM) && state.dualRx
+        && (state.alt.channel.rx_frequency == state.channel.rx_frequency);
+}
+
 static void runMonitorSquelch()
 {
     Radio &radio = Radio::instance();
@@ -181,6 +187,11 @@ static void runMonitorSquelch()
     if (!monOpen && (rssi > (squelch + 1)))
         open = true;
     if (monOpen && (rssi < (squelch - 1)))
+        open = false;
+    // The other tuner on the frequency the selected one receives in a
+    // digital mode would play that mode's carrier as FM noise (the bench,
+    // 2026-12-18: the "chirp" before each call was B's analog): held
+    if (peerMain_monitorHeld())
         open = false;
 
     if (open != monOpen) {
