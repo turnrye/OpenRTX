@@ -299,6 +299,24 @@ bool rtx_rxSquelchOpen()
     return currMode->rxSquelchOpen();
 }
 
+uint32_t rtx_modes()
+{
+    uint32_t modes = 1u << OPMODE_FM;
+#ifdef CONFIG_M17
+    modes |= 1u << OPMODE_M17;
+#endif
+#ifdef CONFIG_DMR
+    modes |= 1u << OPMODE_DMR;
+#endif
+#ifdef CONFIG_P25
+    modes |= 1u << OPMODE_P25;
+#endif
+#ifdef CONFIG_DSTAR
+    modes |= 1u << OPMODE_DSTAR;
+#endif
+    return modes;
+}
+
 /**
  * Check whether a remote controller holds the PTT, ending a hold whose time
  * limit has passed.

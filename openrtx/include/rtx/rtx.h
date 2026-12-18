@@ -327,6 +327,13 @@ void rtx_task();
 rssi_t rtx_getRssi();
 
 /**
+ * Get the operating modes the radio runs. This function can be called from
+ * any thread.
+ * @return bit n set for each enum opmode n.
+ */
+uint32_t rtx_modes();
+
+/**
  * Get current status of the RX squelch. This function is thread-safe and can
  * be called also from threads other than the one running the RTX task.
  * @return true if RX squelch is open.

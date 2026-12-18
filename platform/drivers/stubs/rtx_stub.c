@@ -64,6 +64,11 @@ bool rtx_rxSquelchOpen()
     return false;
 }
 
+uint32_t rtx_modes()
+{
+    return 1u << OPMODE_FM;
+}
+
 int rtx_addPacketRx(struct pktDesc *packet)
 {
     (void)packet;
