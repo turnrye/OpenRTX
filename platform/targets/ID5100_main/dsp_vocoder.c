@@ -36,6 +36,12 @@ static int16_t *volatile pcmOut;  /* OP_VOC_PCM halves */
 static volatile uint8_t nakOp, nakReason;
 static volatile bool naked;
 
+/* Frames the DSP sent by itself (the mic route), for dspVoc_micFrame() */
+#define MIC_FRAMES 8
+static uint8_t micBuf[MIC_FRAMES][IMBE_BYTES];
+static uint8_t micLen[MIC_FRAMES];
+static volatile uint8_t micHead, micTail; /* ISR writes head, thread tail */
+
 /* Counters for the console (dspVoc_diag) */
 static struct dspVocDiag diag;
 
@@ -51,6 +57,20 @@ void dspVoc_rxIsr(uint8_t op, const uint8_t *p, uint8_t n)
     diag.lastOp = op;
     diag.lastLen = n;
     if ((op != wantOp) || (wantLeft == 0)) {
+        /* Frames the DSP encodes from the mic by itself (VOC_CF_MIC on
+         * id5100-dsp's vocoder-voice): [seq][n][n bytes][r] */
+        if ((op == OP_VOC_BITS) && (n >= 2) && (p[1] <= IMBE_BYTES)
+            && (n >= 2 + p[1])) {
+            uint8_t h = micHead;
+            if ((uint8_t)(h - micTail) < MIC_FRAMES) {
+                micLen[h % MIC_FRAMES] = p[1];
+                memcpy(micBuf[h % MIC_FRAMES], &p[2], p[1]);
+                micHead = (uint8_t)(h + 1);
+            } else {
+                diag.micDrops++;
+            }
+            return;
+        }
         diag.unexpected++;
         return;
     }
@@ -72,6 +92,17 @@ void dspVoc_rxIsr(uint8_t op, const uint8_t *p, uint8_t n)
         outLen = k;
     }
     wantLeft--;
+}
+
+int dspVoc_micFrame(uint8_t *frame, uint8_t *len)
+{
+    const uint8_t t = micTail;
+    if (t == micHead)
+        return -EAGAIN;
+    *len = micLen[t % MIC_FRAMES];
+    memcpy(frame, micBuf[t % MIC_FRAMES], *len);
+    micTail = (uint8_t)(t + 1);
+    return 0;
 }
 
 void dspVoc_nakIsr(uint8_t op, uint8_t reason)

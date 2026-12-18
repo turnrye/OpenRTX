@@ -121,9 +121,21 @@ struct dspVocDiag {
     uint16_t naks;       ///< NAKs of vocoder commands
     uint16_t timeouts;   ///< exchanges that got no reply in time
     uint16_t sendFails;  ///< frames the link did not take
+    uint16_t micDrops;   ///< frames the DSP sent by itself, queue full
     uint8_t lastOp;      ///< the latest reply's opcode
     uint8_t lastLen;     ///< and its payload's length
 };
+
+/**
+ * Take a frame the DSP encoded from the mic by itself: the mic route of
+ * id5100-dsp's vocoder-voice (VOC_CF_MIC), which sends OP_VOC_BITS every
+ * 20 ms with no request. Eight are kept.
+ *
+ * @param frame: room for 11 bytes.
+ * @param len: set to its length.
+ * @return 0, or -EAGAIN when none is waiting.
+ */
+int dspVoc_micFrame(uint8_t *frame, uint8_t *len);
 
 /**
  * Read the counters.
