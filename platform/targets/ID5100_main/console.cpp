@@ -85,6 +85,8 @@
  *                           -Did5100_digital=true only)
  *     phy                  the DSP's physical layer of DMR, P25 and D-STAR:
  *                           the mode asked and taken, messages, locks
+ *     phy trace            the last 48 PHY messages' headers and the last
+ *                           polarity flips (PHF_INVERTED changing)
  *     phy auto [bits|off]  the DSP's auto mode on both bands, for the bench:
  *                           it listens for M17 (1), DMR (2), P25 (4),
  *                           D-STAR (8), default all; dsp m17 st shows what
@@ -3224,6 +3226,35 @@ void phyCmd()
 }
 
 /**
+ * phy trace: the last 48 OP_PHY_RX headers the DSP sent (any mode) and the
+ * last polarity flips (PHF_INVERTED changing between two messages of a
+ * band, each shown with the one before): number, mode, band, flags (PHF_*
+ * and the PHK_* kind), start, sync_at, quality, slot parity, symbols.
+ */
+void phyTraceCmd()
+{
+    static struct dspPhyTrace last[48], flips[16];
+    size_t nl = 48, nf = 16;
+    dspHost_phyTrace(last, &nl, flips, &nf);
+
+    char out[96];
+    auto line = [&out](const char *what, const struct dspPhyTrace &t) {
+        std::snprintf(out, sizeof(out),
+                      "phy trace %s %lu m%u b%u f%02X s%u y%u q%u i%u n%u\r\n",
+                      what, static_cast<unsigned long>(t.n), t.mode, t.band,
+                      t.flags, t.start, t.syncAt, t.quality, t.info, t.nsym);
+        puts5(out);
+    };
+    for (size_t i = 0; i < nf; i++)
+        line((i & 1) ? "flip" : "pre", flips[i]);
+    for (size_t i = 0; i < nl; i++)
+        line("msg", last[i]);
+    std::snprintf(out, sizeof(out), "phy trace %u flips %u msgs\r\n",
+                  static_cast<unsigned>(nf / 2), static_cast<unsigned>(nl));
+    puts5(out);
+}
+
+/**
  * phy auto [bits|off]: the DSP's auto mode (MODE_AUTO) on both bands,
  * borrowed from the operating mode, which hears nothing meanwhile; what
  * each band heard is in the status's PHY section (dsp m17 st).
@@ -3446,6 +3477,11 @@ void run(char *cmd)
 
     if (std::strcmp(cmd, "phy") == 0) {
         phyCmd();
+        return;
+    }
+
+    if (isCmd(cmd, "phy trace")) {
+        phyTraceCmd();
         return;
     }
 

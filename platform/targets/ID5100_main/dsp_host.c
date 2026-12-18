@@ -211,6 +211,7 @@ static void reapply(void);
 static bool initsSent; /* the parameter blocks followed the hello reply */
 static void sendInits(void);
 static int setParam(uint8_t param, uint16_t value);
+static void phyTraceIn(const uint8_t *p, size_t len);
 static uint8_t polWanted(void);
 static void polUpdate(void);
 static bool phyAvailable(void);
@@ -571,6 +572,7 @@ static void rxParse(uint8_t b)
         m17RxIn(&rxBuf[1], (uint8_t)(rxLen - 2));
         rxFrames++;
     } else if (ortx && (rxBuf[0] == OP_PHY_RX)) {
+        phyTraceIn(&rxBuf[1], (size_t)(rxLen - 2));
         if (phyOn)
             dspPhy_rxPush(&phyRx, &rxBuf[1], (size_t)(rxLen - 2));
         rxFrames++;
@@ -2152,6 +2154,63 @@ const struct symbolModem *symbolModem_get(void)
     return &modem;
 }
 #endif
+
+/* The last OP_PHY_RX headers and the polarity flips (dspHost_phyTrace()):
+ * the receive interrupt writes them, the console copies them out */
+#define PHY_TRACE_LAST 48u
+#define PHY_TRACE_FLIPS 16u
+static struct dspPhyTrace phyTraceLast[PHY_TRACE_LAST];
+static struct dspPhyTrace phyTraceFlips[PHY_TRACE_FLIPS];
+static struct dspPhyTrace phyTracePrev;
+static uint32_t phyTraceN, phyTraceFlipN;
+
+/** Note an OP_PHY_RX's header. Receive interrupt context. */
+static void phyTraceIn(const uint8_t *p, size_t len)
+{
+    if (len < PHR_SYMBOLS)
+        return;
+
+    struct dspPhyTrace t;
+    t.n = phyTraceN;
+    t.mode = p[PHR_MODE];
+    t.band = p[PHR_BAND];
+    t.flags = p[PHR_FLAGS];
+    t.start = p[PHR_START];
+    t.syncAt = p[PHR_SYNC_AT];
+    t.quality = p[PHR_QUALITY];
+    t.info = p[PHR_INFO];
+    t.nsym = p[PHR_NSYM];
+    if ((phyTraceN > 0) && (t.band == phyTracePrev.band)
+        && (((t.flags ^ phyTracePrev.flags) & PHF_INVERTED) != 0)) {
+        phyTraceFlips[phyTraceFlipN % PHY_TRACE_FLIPS] = phyTracePrev;
+        phyTraceFlipN++;
+        phyTraceFlips[phyTraceFlipN % PHY_TRACE_FLIPS] = t;
+        phyTraceFlipN++;
+    }
+    phyTraceLast[phyTraceN % PHY_TRACE_LAST] = t;
+    phyTracePrev = t;
+    phyTraceN++;
+}
+
+void dspHost_phyTrace(struct dspPhyTrace *last, size_t *nLast,
+                      struct dspPhyTrace *flips, size_t *nFlips)
+{
+    __asm volatile("clrpsw i" ::: "memory");
+    const uint32_t n = phyTraceN, f = phyTraceFlipN;
+    size_t k = (n < PHY_TRACE_LAST) ? n : PHY_TRACE_LAST;
+    if (k > *nLast)
+        k = *nLast;
+    for (size_t i = 0; i < k; i++)
+        last[i] = phyTraceLast[(n - k + i) % PHY_TRACE_LAST];
+    *nLast = k;
+    k = (f < PHY_TRACE_FLIPS) ? f : PHY_TRACE_FLIPS;
+    if (k > *nFlips)
+        k = *nFlips;
+    for (size_t i = 0; i < k; i++)
+        flips[i] = phyTraceFlips[(f - k + i) % PHY_TRACE_FLIPS];
+    *nFlips = k;
+    __asm volatile("setpsw i" ::: "memory");
+}
 
 void dspHost_phyDiag(struct dspPhyDiag *out)
 {
