@@ -29,12 +29,23 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import id5100_digimodes as dm  # noqa: E402
+from digimodes import decoders  # noqa: E402
 
 WSJT = ("ft8", "q65", "jt65")
+# The modes digimodes/modes.py added, decoded by analyze_fast(): periodic
+# ones on the UTC schedule, the others in a --seconds window
+FAST_PERIODIC = ("ft4", "msk144", "fsk441", "wspr")
+FAST_NOW = ("pocsag", "g3ruh", "psk31", "bpsk31")
+MAX_LNA, MAX_VGA = 16, 20     # while the radio keys into the pad
 
 
 def family(mode):
     m = mode.lower()
+    for f in FAST_PERIODIC + FAST_NOW:
+        if m.startswith(f):
+            return f
+    if m.startswith("rtty") and m != "rtty":
+        return "rtty"
     for f in WSJT + ("rtty", "qrss", "dfcw"):
         if m.startswith(f):
             return f
@@ -51,7 +62,10 @@ def table_for(args, message=None):
     f = family(args.mode)
     if f in ("qrss", "dfcw"):
         kw.update(dit_s=args.dit, shift_hz=args.shift)
-    return dm.make_table(args.mode, msg, **kw)
+    t = dm.make_table(args.mode, msg, **kw)
+    if getattr(args, "repeat_table", None):
+        t.repeat = args.repeat_table
+    return t
 
 
 def submode(mode):
@@ -176,15 +190,98 @@ def analyze_slow(bb, fs, args, out_dir, tag):
     return {"tag": tag, "carrier_hz": round(peak, 1), "text": text}
 
 
+def analyze_fast(bb, fs, args, out_dir, tag, table):
+    """The modes of digimodes/modes.py, the dial at 0 Hz: an SSB receiver's
+    audio for FT4 / MSK144 / FSK441 / WSPR / PSK31, an FM discriminator's for
+    POCSAG and 9600 bd, then the decoders (digimodes/decoders.py)."""
+    f = family(args.mode)
+    rep = {"tag": tag, "mode": args.mode}
+    if f in ("pocsag", "g3ruh"):
+        # The channel centre sits on the dial (the table's mean)
+        dev = 4500.0 if f == "pocsag" else 3000.0
+        baud = 1.0 / table.unit_s
+        rate = decoders.MULTIMON_RATE if f == "pocsag" else 48000
+        tr, mag = dm.freq_trace(bb, fs, 0.0, bw_hz=min(rate / 2 - 100, dev + 1.5 * baud),
+                                out_rate=rate, magnitude=True)
+        on = np.nonzero(dm.present(mag, rate))[0]
+        rep["carrier_hz"] = float(np.median(tr[on])) if len(on) else None
+        if len(on):
+            tr = tr[max(0, on[0] - rate // 20):on[-1] + rate // 20]
+            tr = tr - np.median(tr)
+        disc = tr / (2 * dev)
+        if f == "pocsag":
+            rep["decodes"] = [list(p) for p in
+                              decoders.pocsag_decode(disc, rate, baud=int(round(baud)))]
+        else:
+            rep["decodes"] = decoders.ax25_decode(disc, rate) or decoders.g3ruh_decode(disc, rate)
+        np.save(os.path.join(out_dir, f"{tag}_disc.npy"), tr.astype(np.float32))
+        return rep
+    # Centre the burst where the table puts it: the HackRF's and the radio's
+    # frequency errors (a few hundred Hz on 2 m) would take PSK31 out of its
+    # decoder's +-40 Hz and shift every report
+    from digimodes.modes import mean_offset_hz
+    want = table.audio_hz + mean_offset_hz(table)
+    span = (max(table.offsets_mhz()) - min(table.offsets_mhz())) / 1000.0
+    tr, mag = dm.freq_trace(bb, fs, want, bw_hz=min(1900.0, span / 2 + 300), out_rate=4000,
+                            magnitude=True)
+    on = np.nonzero(dm.present(mag, 4000))[0]
+    if len(on) > 400:
+        delta = float(np.mean(tr[on]) - want)
+        rep["carrier_offset_hz"] = round(delta, 1)
+        if not args.no_centre:
+            bb = bb * np.exp(-2j * np.pi * delta * np.arange(len(bb)) / fs).astype(np.complex64)
+    audio = dm.usb_audio(bb, fs)
+    wav = os.path.join(out_dir, f"{tag}.wav")
+    dm.write_wav(wav, audio)
+    rep["wav"] = wav
+    if f == "ft4":
+        rep["decodes"] = decoders.ft4_decode(audio)
+    elif f == "msk144":
+        rep["decodes"] = decoders.msk144_decode(audio)
+    elif f == "wspr":
+        rep["decodes"] = decoders.wspr_decode(audio, dial_mhz=args.dial / 1e6)
+    elif f == "fsk441":
+        rep["text"] = decoders.fsk441_decode(audio, audio_hz=table.audio_hz)
+    else:
+        rep["text"] = decoders.psk31_decode(audio, audio_hz=table.audio_hz)
+    return rep
+
+
 # ---- commands ----------------------------------------------------------------
 
 def cmd_rx(args):
     f = family(args.mode)
     os.makedirs(args.out, exist_ok=True)
-    stream = dm.HackrfStream(args.dial, args.lna, args.vga, args.amp, args.ppm)
+    if args.lna > MAX_LNA or args.vga > MAX_VGA:
+        raise SystemExit(f"with the radio keying into the pad: --lna <= {MAX_LNA}, "
+                         f"--vga <= {MAX_VGA}, never the RF amp")
+    # Receiving the radio: never the HackRF's RF amp
+    stream = dm.HackrfStream(args.dial, args.lna, args.vga, False, args.ppm)
     reports = []
     try:
-        if f in WSJT:
+        if f in FAST_PERIODIC + FAST_NOW:
+            table = table_for(args, args.expect or args.message)
+            n = args.periods if (f in FAST_PERIODIC and table.period_s) else 1
+            for i in range(n):
+                if f in FAST_PERIODIC and table.period_s:
+                    t0 = dm.utc_next_start(table.period_s, 0.0, 0.5 if i == 0 else 0.0)
+                    t1 = t0 + table.period_s
+                else:
+                    t0 = time.time() + 0.5
+                    t1 = t0 + args.seconds
+                dm.log(f"capturing {time.strftime('%H:%M:%S', time.gmtime(t0))} UTC "
+                       f"+ {t1 - t0:.1f} s")
+                while time.time() < t1 + 0.3:
+                    time.sleep(0.1)
+                bb = stream.window(t0, t1)
+                rep = analyze_fast(bb, dm.STAGE1_RATE, args, args.out,
+                                   time.strftime("%H%M%S", time.gmtime(t0)), table)
+                rep["clip_fraction"] = stream.clip_fraction()
+                dm.log(json.dumps(rep, default=str))
+                reports.append(rep)
+                if args.save_iq:
+                    np.save(os.path.join(args.out, rep["tag"] + ".npy"), bb)
+        elif f in WSJT:
             table = table_for(args, args.expect or "CQ K1ABC FN42")
             for i in range(args.periods):
                 t0 = dm.utc_next_start(table.period_s, 0.0, 0.5 if i == 0 else 0.0)
@@ -202,6 +299,11 @@ def cmd_rx(args):
                 if args.save_iq:
                     np.save(os.path.join(args.out, rep["tag"] + ".npy"), bb)
         else:
+            if f == "rtty" and args.mode.lower() != "rtty":
+                # rtty75 / rtty100 / -850: the table knows its rate and shift
+                t = table_for(args, "RY")
+                args.baud = 1.0 / (2 * t.unit_s)
+                args.shift = t.spacing_mhz / 1000.0
             t0 = time.time() + 0.5
             time.sleep(args.seconds + 0.8)
             bb = stream.window(t0, t0 + args.seconds)
@@ -210,8 +312,13 @@ def cmd_rx(args):
             reports.append(rep)
     finally:
         stream.close()
-    json.dump(reports, open(os.path.join(args.out, "rx_report.json"), "w"), indent=1)
+    json.dump(reports, open(os.path.join(args.out, "rx_report.json"), "w"), indent=1,
+              default=str)
     ok = [r for r in reports if r.get("decodes") or r.get("text")]
+    clip = max((r.get("clip_fraction", 0.0) for r in reports), default=stream.clip_fraction())
+    if clip > 0.001:
+        print(f"HackRF overload: {100 * clip:.2f} % of samples clipped (more attenuation, "
+              "lower --lna/--vga)")
     print(f"{len(ok)}/{len(reports)} with a decode")
     return 0 if ok else 1
 
@@ -219,7 +326,8 @@ def cmd_rx(args):
 def cmd_carrier(args):
     """A steady carrier near `freq`: mean offset and drift over the time."""
     os.makedirs(args.out, exist_ok=True)
-    stream = dm.HackrfStream(args.freq, args.lna, args.vga, args.amp, args.ppm)
+    # The radio keys into the pad: never the RF amp
+    stream = dm.HackrfStream(args.freq, args.lna, args.vga, False, args.ppm)
     try:
         t0 = time.time() + 0.5
         time.sleep(args.seconds + 0.8)
@@ -254,7 +362,9 @@ def tx_waveform(args):
             tr12 = dm.gfsk_trace(table.tones, sps, table.spacing_mhz / 1000.0)
             trace = dm.upsample_trace(tr12, dm.AUDIO_RATE, rate)
         else:
-            trace = dm.upsample_trace(table.freq_trace(1000), 1000, rate)
+            # Fast modes need the trace at a rate that holds their symbols
+            tr_rate = 1000 if table.unit_s >= 0.01 else 96000
+            trace = dm.upsample_trace(table.freq_trace(tr_rate), tr_rate, rate)
         period = table.period_s
         if period:
             # One whole period: silence, the start offset, the signal
@@ -351,7 +461,8 @@ def main(argv=None):
         if message:
             p.add_argument("--message", default="CQ K1ABC FN42")
         p.add_argument("--audio", type=float, help="tone 0's audio frequency, Hz")
-        p.add_argument("--ramp", type=int, help="transition ms")
+        p.add_argument("--ramp", type=float, help="transition ms")
+        p.add_argument("--repeat-table", type=int, help="table plays (MSK144 / FSK441)")
         p.add_argument("--dit", type=float, default=3.0, help="QRSS dit, s")
         p.add_argument("--shift", type=float, default=0.0,
                        help="RTTY shift (170) / QRSS shift (5) Hz")
@@ -359,9 +470,10 @@ def main(argv=None):
         p.add_argument("--out", default="hackrf_out")
 
     def hw(p):
-        p.add_argument("--lna", type=int, default=16)
-        p.add_argument("--vga", type=int, default=20)
-        p.add_argument("--amp", action="store_true")
+        # Low by default: the radio at Low through a 50 dB pad is about -13 dBm
+        p.add_argument("--lna", type=int, default=0, help=f"LNA dB, <= {MAX_LNA} for rx")
+        p.add_argument("--vga", type=int, default=4, help=f"VGA dB, <= {MAX_VGA} for rx")
+        p.add_argument("--amp", action="store_true", help="sim/carrier only; rx never")
         p.add_argument("--ppm", type=float, default=0.0, help="the HackRF's error, if known")
 
     p = sub.add_parser("rx")
@@ -375,6 +487,8 @@ def main(argv=None):
                    help="move the strongest line to the expected audio (HackRF ppm)")
     p.add_argument("--tol", type=int, help="jt9 -F")
     p.add_argument("--save-iq", action="store_true")
+    p.add_argument("--no-centre", action="store_true",
+                   help="fast modes: do not move the burst to where its table puts it")
     p.set_defaults(func=cmd_rx)
 
     p = sub.add_parser("carrier")
@@ -396,7 +510,8 @@ def main(argv=None):
     p.add_argument("--steps", default="0,500,-500,1000,-1000,0", help="steps mode: Hz list")
     p.add_argument("--step-s", type=float, default=2.0)
     p.add_argument("--audio", type=float, default=0.0)
-    p.add_argument("--ramp", type=int)
+    p.add_argument("--ramp", type=float)
+    p.add_argument("--repeat-table", type=int)
     p.add_argument("--dit", type=float, default=3.0)
     p.add_argument("--shift", type=float, default=5.0)
     p.set_defaults(func=cmd_tx)
