@@ -91,6 +91,18 @@ struct Calibration {
                        uint8_t temp) const;
 
     /**
+     * DV deviation (reg 6, MDS) or balance (reg 7, MDB) for a TX frequency:
+     * three points per band at cal 0x0B8 / 0x0D8, no narrow set, the FM
+     * temperature trims (stock FUN_fff663cd / fff6660d, DV branches).
+     *
+     * @param reg: 6 or 7.
+     * @param hz: TX frequency.
+     * @param temp: the TEMP reading.
+     * @return the register value.
+     */
+    uint8_t dvModulation(uint8_t reg, uint32_t hz, uint8_t temp) const;
+
+    /**
      * TX power, APC (SC-1445 reg 0x0E VHF, 0x0F UHF), for a frequency and
      * level: two points per level and the band-edge lines, plus the
      * temperature step [4.2].
