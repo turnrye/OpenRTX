@@ -303,6 +303,34 @@ int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n);
  */
 int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size);
 
+/*
+ * The link for dsp_vocoder.c: a vocoder exchange holds the lock the M17
+ * modem and the console's requests share, sends its frames and clocks the
+ * replies in itself.
+ */
+
+/** Take the link for an exchange of several frames. */
+void dspHost_vocLock(void);
+
+/** Release it. */
+void dspHost_vocUnlock(void);
+
+/** @return true when the id5100-dsp firmware answered the hello and no
+ *  boot-flash update owns the link. */
+bool dspHost_ortxReady(void);
+
+/**
+ * Send one frame, retrying for up to 100 ms while a burst is in flight.
+ *
+ * @param f: [LEN]..[FF].
+ * @param n: its length, at most 166 bytes.
+ * @return false if it could not go.
+ */
+bool dspHost_vocSend(const uint8_t *f, uint8_t n);
+
+/** Clock in a frame the DSP has waiting (DSP_REQ), if any. */
+void dspHost_vocPump(void);
+
 #ifdef __cplusplus
 }
 #endif

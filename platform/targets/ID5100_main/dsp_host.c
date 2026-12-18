@@ -38,6 +38,7 @@
 #include "dsp_m17.h"
 #include "dsp_proto.h"
 #include "dsp_update.h"
+#include "dsp_vocoder.h"
 #include "interfaces/m17modem.h"
 #include "toneSine_ID5100.h"
 #include "hwconfig.h"
@@ -473,12 +474,18 @@ static void rxParse(uint8_t b)
         sltLen = n;
         sltWant = false;
         rxFrames++;
+    } else if (ortx && (rxBuf[0] >= OP_VOC_STATUS) && (rxBuf[0] <= 0x8F)) {
+        /* the vocoder's replies (dsp_vocoder.c) */
+        dspVoc_rxIsr(rxBuf[0], &rxBuf[1], (uint8_t)(rxLen - 2));
+        rxFrames++;
     } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)) {
         naks++;
         nakOp = rxBuf[1];
         nakReason = rxBuf[2];
         if (rxBuf[1] == OP_TX_SYMBOLS)
             m17TxNaks++;
+        if ((rxBuf[1] >= OP_VOC_CFG) && (rxBuf[1] < OP_VOC_STATUS))
+            dspVoc_nakIsr(rxBuf[1], rxBuf[2]);
         rxFrames++;
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
@@ -975,6 +982,31 @@ int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n)
     pthread_mutex_unlock(&m17Mutex);
 
     return (ret == 0) ? capGot : ret;
+}
+
+void dspHost_vocLock(void)
+{
+    pthread_mutex_lock(&m17Mutex);
+}
+
+void dspHost_vocUnlock(void)
+{
+    pthread_mutex_unlock(&m17Mutex);
+}
+
+bool dspHost_ortxReady(void)
+{
+    return ready && ortx && !updating;
+}
+
+bool dspHost_vocSend(const uint8_t *f, uint8_t n)
+{
+    return (n <= sizeof(txFrame)) && sendWait(f, n);
+}
+
+void dspHost_vocPump(void)
+{
+    pumpReq();
 }
 
 int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size)
