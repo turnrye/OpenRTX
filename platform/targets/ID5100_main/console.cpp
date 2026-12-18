@@ -40,8 +40,15 @@
  *     dspfw check          what runs on the DSP, and whether it can be updated
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
- *     mode fm|m17          the selected tuner's mode, as the head sets it
- *                           (m17 with -Did5100_m17=true only)
+ *     mode fm|m17|dmr|p25|dstar
+ *                          the selected tuner's mode, as the head sets it
+ *                           (m17 with -Did5100_m17=true, the others with
+ *                           -Did5100_digital=true only)
+ *     phy                  the DSP's physical layer of DMR, P25 and D-STAR:
+ *                           the mode asked and taken, messages, locks
+ *     call                 the last call the operating mode heard, as the
+ *                           head is told it
+ *     ids                  the digital modes' identities in the settings
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
@@ -106,6 +113,7 @@ extern "C" {
 #include "dtmf_ID5100.h"
 #include "dsp_host.h"
 #include "dsp_proto.h"
+#include "core/peer.h"
 #include "dsp_m17.h"
 #include "dsp_update.h"
 }
@@ -1809,6 +1817,67 @@ void fskCmd(char *args)
     }
 }
 
+/**
+ * phy: the DSP's physical layer of DMR, P25 and D-STAR, as the modes of the
+ * modem engine use it.
+ */
+void phyCmd()
+{
+    struct dspPhyDiag d;
+    dspHost_phyDiag(&d);
+
+    char out[160];
+    std::snprintf(out, sizeof(out),
+                  "phy want %u on %u refused %u avail %u band %c msgs %u "
+                  "locks %u gaps %u drops %u kind %u q %u tx %u naks %u\r\n",
+                  d.wanted, d.on, d.refused, d.available, d.band ? 'B' : 'A',
+                  d.messages, d.locks, d.gaps, d.drops, d.kind, d.quality,
+                  d.txFrames, d.txNaks);
+    puts5(out);
+}
+
+/**
+ * call: the last call the operating mode heard, as the head gets it.
+ */
+void callCmd()
+{
+    static struct peerCall c;
+    peer_callFromStatus(rtx_getStatus(), rtx_rxSquelchOpen(), &c);
+
+    char out[200];
+    std::snprintf(out, sizeof(out),
+                  "call mode %u seq %u flags %02X src %lu dst %lu access %u "
+                  "'%s' '%s' '%s' '%s' '%s' '%s' modes %02lX\r\n",
+                  c.mode, c.seq, c.flags, static_cast<unsigned long>(c.srcId),
+                  static_cast<unsigned long>(c.dstId), c.access, c.src,
+                  c.srcExt, c.dst, c.rpt1, c.rpt2, c.text,
+                  static_cast<unsigned long>(rtx_modes()));
+    puts5(out);
+}
+
+/**
+ * ids: the digital modes' identities and routing in the settings, as the
+ * main keeps them.
+ */
+void idsCmd()
+{
+    pthread_mutex_lock(&state_mutex);
+    const struct settings s = state.settings;
+    pthread_mutex_unlock(&state_mutex);
+
+    char out[200];
+    std::snprintf(out, sizeof(out),
+                  "ids dmr %lu tg %lu cc %u ts %u p25 %lu %lu nac %03X "
+                  "dstar '%s' '%s' '%s' '%s' '%s' tot %u\r\n",
+                  static_cast<unsigned long>(s.dmr_id),
+                  static_cast<unsigned long>(s.dmr_talkgroup), s.dmr_colorcode,
+                  s.dmr_timeslot + 1u, static_cast<unsigned long>(s.p25_srcId),
+                  static_cast<unsigned long>(s.p25_dstId), s.p25_nac,
+                  s.dstar_suffix, s.dstar_ur, s.dstar_rpt1, s.dstar_rpt2,
+                  s.dstar_message, s.tx_timeout);
+    puts5(out);
+}
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -1884,6 +1953,21 @@ void run(char *cmd)
         return;
     }
 #endif
+
+    if (std::strcmp(cmd, "phy") == 0) {
+        phyCmd();
+        return;
+    }
+
+    if (std::strcmp(cmd, "call") == 0) {
+        callCmd();
+        return;
+    }
+
+    if (std::strcmp(cmd, "ids") == 0) {
+        idsCmd();
+        return;
+    }
 
     if (isCmd(cmd, "fsk")) {
         fskCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
@@ -2170,6 +2254,18 @@ void run(char *cmd)
 #ifdef CONFIG_M17
         else if (std::strcmp(w1, "m17") == 0)
             mode = OPMODE_M17;
+#endif
+#ifdef CONFIG_DMR
+        else if (std::strcmp(w1, "dmr") == 0)
+            mode = OPMODE_DMR;
+#endif
+#ifdef CONFIG_P25
+        else if (std::strcmp(w1, "p25") == 0)
+            mode = OPMODE_P25;
+#endif
+#ifdef CONFIG_DSTAR
+        else if (std::strcmp(w1, "dstar") == 0)
+            mode = OPMODE_DSTAR;
 #endif
         if (mode != OPMODE_NONE) {
             pthread_mutex_lock(&state_mutex);
