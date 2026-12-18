@@ -2482,6 +2482,11 @@ dmr_receiver_test = executable('dmr_receiver_test',
                                sources : unit_test_src + ['tests/unit/DMR_receiver.cpp'],
                                kwargs  : unit_test_opts)
 
+dmr_dump_test = executable('dmr_dump_test',
+                           sources : unit_test_src + ['tests/unit/DMR_dump.cpp',
+                                                      'openrtx/src/core/dmr_dump.c'],
+                           kwargs  : unit_test_opts)
+
 dmr_repeater_slot_test = executable('dmr_repeater_slot_test',
                                    sources : unit_test_src + ['tests/unit/DMR_repeaterSlot.cpp'],
                                    kwargs  : unit_test_opts)
@@ -2931,6 +2936,7 @@ test('DMR Data Control Test', dmr_data_control_test)
 test('DMR Link Control Rotation Test', dmr_lc_rotation_test)
 test('DMR Call Control Test', dmr_call_test)
 test('DMR Receiver Test', dmr_receiver_test)
+test('DMR Dump Test', dmr_dump_test)
 test('DMR Repeater Slot Test', dmr_repeater_slot_test)
 test('DMR Voice Sequence Test', dmr_voice_sequence_test)
 test('DMR Software Baseband Coding Test', dmr_soft_coding_test)
