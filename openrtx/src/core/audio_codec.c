@@ -22,6 +22,9 @@
 #include "core/dsp.h"
 #include "core/utils.h"
 #include "hwconfig.h"
+#ifdef CONFIG_VOCODER_CODEC2
+#include "core/vocoder.h"
+#endif
 
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
@@ -56,6 +59,17 @@ static uint64_t dataBuffer[BUF_SIZE];
 static void *encodeFunc(void *arg);
 static void *decodeFunc(void *arg);
 static struct codecDiag diag;
+
+/*
+ * Codec 2 on a coprocessor (CONFIG_VOCODER_CODEC2): when preferred, a
+ * session runs on the codec thread of core/vocoder.h with that provider,
+ * set up at its start and released at its end, so no other mode's codec is
+ * disturbed; the MCU's Codec 2 runs only if the provider fails to start.
+ */
+static bool provPreferred;
+#ifdef CONFIG_VOCODER_CODEC2
+static bool provRun; /* the session in force is the provider's */
+#endif
 
 static bool startThread(const pathId path, void *(*func)(void *),
                         const uint8_t gain);
@@ -100,6 +114,11 @@ bool codec_startDecode(const pathId path, const uint8_t gain)
     return startThread(path, decodeFunc, gain);
 }
 
+void codec_preferProvider(const bool on)
+{
+    provPreferred = on;
+}
+
 void codec_stop(const pathId path)
 {
     if (running == false)
@@ -118,6 +137,10 @@ void codec_getDiag(struct codecDiag *out)
 
 bool codec_running()
 {
+#ifdef CONFIG_VOCODER_CODEC2
+    if (provRun)
+        return vocoder_running();
+#endif
     return running;
 }
 
@@ -126,6 +149,10 @@ bool codec_queueEmpty(const pathId path)
     if ((running == false) || (audioPath != path))
         return true;
 
+#ifdef CONFIG_VOCODER_CODEC2
+    if (provRun)
+        return vocoder_queueEmpty(path);
+#endif
     return numElements == 0;
 }
 
@@ -133,6 +160,11 @@ int codec_popFrame(uint8_t *frame, const bool blocking)
 {
     if (running == false)
         return -EPERM;
+
+#ifdef CONFIG_VOCODER_CODEC2
+    if (provRun)
+        return vocoder_popFrame(frame, blocking);
+#endif
 
     uint64_t element;
 
@@ -168,6 +200,11 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
 {
     if (running == false)
         return -EPERM;
+
+#ifdef CONFIG_VOCODER_CODEC2
+    if (provRun)
+        return vocoder_pushFrame(frame, blocking, 100);
+#endif
 
     // Copy data to a temporary variable before mutex lock to reduce execution
     // time spent inside the critical section
@@ -395,6 +432,34 @@ static void *decodeFunc(void *arg)
     return NULL;
 }
 
+#ifdef CONFIG_VOCODER_CODEC2
+/**
+ * Start a session on the provider: its init() (on the ID-5100 a CFG of the
+ * DSP's codec 4, which loads its overlay), then its codec thread.
+ *
+ * @return 0, or the error that sends the session to the MCU's Codec 2.
+ */
+static int provStart(const pathId path, const bool encode)
+{
+    const struct vocoder_ops *ops = vocoder_provider(VOCODER_CODEC2);
+    if (ops == NULL)
+        return -ENOTSUP;
+
+    int ret = vocoder_init(ops);
+    if (ret == 0)
+        ret = encode ? vocoder_startEncode(path) : vocoder_startDecode(path);
+    if (ret != 0) {
+        vocoder_terminate();
+        diag.provFails++;
+        diag.provErr = (int16_t)ret;
+        return ret;
+    }
+
+    diag.provStarts++;
+    return 0;
+}
+#endif
+
 static bool startThread(const pathId path, void *(*func)(void *),
                         const uint8_t gain)
 {
@@ -405,6 +470,11 @@ static bool startThread(const pathId path, void *(*func)(void *),
     // Handle access contention when starting the codec thread to ensure that
     // only one call at a time can effectively start the thread.
     pthread_mutex_lock(&init_mutex);
+#ifdef CONFIG_VOCODER_CODEC2
+    // The provider's thread ended by itself (its path closed): release it
+    if (running && provRun && (vocoder_running() == false))
+        stopThread();
+#endif
     if (running) {
         // Same path as before, path open, codec already running: all good.
         if (path == audioPath) {
@@ -424,6 +494,18 @@ static bool startThread(const pathId path, void *(*func)(void *),
             stopThread();
         }
     }
+
+#ifdef CONFIG_VOCODER_CODEC2
+    // The provider first, if preferred; the MCU's codec when it fails
+    if (provPreferred && (provStart(path, func == encodeFunc) == 0)) {
+        running = true;
+        provRun = true;
+        audioPath = path;
+        diag.starts++;
+        pthread_mutex_unlock(&init_mutex);
+        return true;
+    }
+#endif
 
     running = true;
     audioPath = path;
@@ -480,6 +562,15 @@ static void threadStopped()
 static void stopThread()
 {
     diag.stops++;
+#ifdef CONFIG_VOCODER_CODEC2
+    if (provRun) {
+        vocoder_stop(audioPath);
+        vocoder_terminate();
+        provRun = false;
+        running = false;
+        return;
+    }
+#endif
     reqStop = true;
     pthread_join(codecThread, NULL);
     running = false;
