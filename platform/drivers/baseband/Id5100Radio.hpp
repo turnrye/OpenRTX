@@ -343,6 +343,16 @@ public:
     }
 
     /**
+     * Send the SUB the whole register image again (after bring-up frames sent
+     * behind the driver, console `sub raw`).
+     */
+    void subResend()
+    {
+        sub.invalidate();
+        apply();
+    }
+
+    /**
      * @param band: the band.
      * @return the reference trim the SUB holds for that band.
      */

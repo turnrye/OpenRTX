@@ -91,6 +91,18 @@ bool waitAck(bool level)
     return false;
 }
 
+constexpr uint8_t SCRXD = 0x02; // PH1 in, SUB data (low = SUB asks to send)
+
+volatile int subHalfLoops = HALF_BIT_LOOPS;
+pthread_mutex_t subMutex = PTHREAD_MUTEX_INITIALIZER;
+void (*volatile subTrace)(const uint8_t *, size_t, bool) = nullptr;
+
+inline void subHalfBit()
+{
+    for (volatile int i = 0; i < subHalfLoops; i++)
+        ;
+}
+
 /** One byte to the SUB, LSB first; the SUB samples on the rising edge. */
 void subByte(uint8_t b)
 {
@@ -98,12 +110,29 @@ void subByte(uint8_t b)
     for (int i = 0; i < 8; i++) {
         setBits(PH, SCSCK, false);
         setBits(PH, SCTXD, (b & 1) != 0);
-        halfBit();
+        subHalfBit();
         setBits(PH, SCSCK, true);
-        halfBit();
+        subHalfBit();
         b >>= 1;
     }
     irqRestore(psw);
+}
+
+/** One byte from the SUB, LSB first: its TXD changes after the falling
+ *  edge, sampled after the rising one (stock FUN_fff01d2f). */
+uint8_t subByteIn()
+{
+    uint8_t b = 0;
+    uint32_t psw = irqSave();
+    for (int i = 0; i < 8; i++) {
+        setBits(PH, SCSCK, false);
+        subHalfBit();
+        setBits(PH, SCSCK, true);
+        subHalfBit();
+        b = static_cast<uint8_t>((b >> 1) | ((PORT_PORT(PH) & SCRXD) ? 0x80 : 0));
+    }
+    irqRestore(psw);
+    return b;
 }
 
 /** One byte on DATA/CK, MSB first. */
@@ -131,22 +160,114 @@ void subRelease()
         (PORT_DDR(PH) | SCSCK | SCTXD | SCTXS | SCTRG) & ~SCRES);
 }
 
-bool subSend(const uint8_t *frame, size_t n)
+void subLock()
 {
-    if (!waitAck(true))
-        return false;
+    pthread_mutex_lock(&subMutex);
+}
 
-    setBits(PH, SCTRG, false);
-    if (!waitAck(false)) {
-        setBits(PH, SCTRG, true);
-        return false;
+void subUnlock()
+{
+    pthread_mutex_unlock(&subMutex);
+}
+
+bool subSendLocked(const uint8_t *frame, size_t n)
+{
+    bool ok = false;
+
+    if (waitAck(true)) {
+        setBits(PH, SCTRG, false);
+        if (waitAck(false)) {
+            for (size_t i = 0; i < n; i++)
+                subByte(frame[i]);
+            ok = true;
+        }
+
+        setBits(PH, SCTXD | SCTRG, true);
     }
 
-    for (size_t i = 0; i < n; i++)
-        subByte(frame[i]);
+    void (*hook)(const uint8_t *, size_t, bool) = subTrace;
+    if (hook)
+        hook(frame, n, ok);
 
-    setBits(PH, SCTXD | SCTRG, true);
-    return true;
+    return ok;
+}
+
+bool subSend(const uint8_t *frame, size_t n)
+{
+    subLock();
+    bool ok = subSendLocked(frame, n);
+    subUnlock();
+    return ok;
+}
+
+size_t subReceive(uint8_t *buf, size_t max, unsigned waitMs)
+{
+    // The SUB asks with SCRXD low, about 1 ms after the frame in stock
+    unsigned waited = 0;
+    while ((PORT_PORT(PH) & SCRXD) != 0) {
+        if (waited >= waitMs * 10)
+            return 0;
+
+        delayUs(100);
+        waited++;
+    }
+
+    // Grant (SCTXD low), 50 us, then bytes until FE (stock FUN_fff5d638)
+    setBits(PH, SCTXD, false);
+    delayUs(50);
+    size_t n = 0;
+    while (n < max) {
+        uint8_t b = subByteIn();
+        buf[n++] = b;
+        delayUs(1);
+        if (b == 0xFE)
+            break;
+    }
+
+    setBits(PH, SCTXD, true);
+    return n;
+}
+
+void subDryBits(int bits)
+{
+    // The same port writes as subByte(), each leaving SCSCK and SCTXD as
+    // they are (idle high), interrupts masked per byte as there
+    while (bits > 0) {
+        uint32_t psw = irqSave();
+        for (int i = 0; (i < 8) && (bits > 0); i++, bits--) {
+            setBits(PH, SCSCK, true);
+            setBits(PH, SCTXD, true);
+            subHalfBit();
+            setBits(PH, SCSCK, true);
+            subHalfBit();
+        }
+        irqRestore(psw);
+    }
+}
+
+void subSetPace(int loops)
+{
+    if (loops <= 0)
+        loops = HALF_BIT_LOOPS;
+    if (loops > 4096)
+        loops = 4096;
+
+    subHalfLoops = loops;
+}
+
+int subPace()
+{
+    return subHalfLoops;
+}
+
+int subDefaultPace()
+{
+    return HALF_BIT_LOOPS;
+}
+
+void subSetTraceHook(void (*hook)(const uint8_t *frame, size_t n, bool ok))
+{
+    subTrace = hook;
 }
 
 void subTxKey(bool on)

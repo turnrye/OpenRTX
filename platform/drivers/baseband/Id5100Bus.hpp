@@ -35,6 +35,55 @@ void subRelease();
 bool subSend(const uint8_t *frame, size_t n);
 
 /**
+ * Hold the SUB link for a sequence that must not interleave with the radio
+ * driver's frames (a frame and the reply it asks for). subSend() takes the
+ * same lock, so call subSendLocked() inside.
+ */
+void subLock();
+void subUnlock();
+
+/**
+ * subSend() for a caller holding subLock().
+ */
+bool subSendLocked(const uint8_t *frame, size_t n);
+
+/**
+ * Read a reply the SUB asked to send (the hello's version string): wait for
+ * the SUB's request (SCRXD low), grant it (SCTXD low), clock bytes LSB first
+ * until FE, release the grant. Stock FUN_fff5d638 / FUN_fff01d2f.
+ *
+ * @param buf: reply bytes, FC ... FE as received (escapes left in).
+ * @param max: buffer size.
+ * @param waitMs: how long to wait for the request.
+ * @return bytes read, 0 if the SUB never asked, max if no FE came.
+ */
+size_t subReceive(uint8_t *buf, size_t max, unsigned waitMs);
+
+/**
+ * Pace of the SUB link: busy-loop iterations per half bit. Only the SUB link
+ * follows it (the other buses keep their own), for margin measurements.
+ *
+ * @param loops: 1 (fastest) to 4096; 0 restores the default.
+ */
+void subSetPace(int loops);
+int subPace();
+int subDefaultPace();
+
+/**
+ * Run the SUB link's bit loop for a number of bits with no edge on any line
+ * (SCSCK stays high), to time the pace. Call with subLock() held.
+ *
+ * @param bits: bits to run.
+ */
+void subDryBits(int bits);
+
+/**
+ * Called after every frame subSend() tried, with whether the SUB took it
+ * (bring-up trace). nullptr to stop.
+ */
+void subSetTraceHook(void (*hook)(const uint8_t *frame, size_t n, bool ok));
+
+/**
  * Drive the SUB's TX key request line (SCTXS, PH3).
  *
  * @param on: true to key.
