@@ -58,6 +58,13 @@
  *     dsp voc load          read the overlay from flash again
  *     dsp voc selftest [n]  its self-test, the report in hex for
  *                           id5100-dsp's tools/vocselftest.py
+ *     dsp voc selftest c2 [n]  Codec 2's own self-test (codec 4, the
+ *                           overlay's): hashes against the host's
+ *                           (id5100-dsp make c2-ref) and cycles per 20 ms
+ *     dsp voc c2            set Codec 2 (codec 4) up by hand: the DSP loads
+ *                           its overlay from flash 0x50000; "codec2
+ *                           overlay: ok|missing|stale" also prints with
+ *                           dsp voc and dspfw check
  *     dsp voc loop [imbe] [n]  n frames of a 500 Hz tone through encode
  *                           and decode over the link (AMBE, or IMBE), with
  *                           the times
@@ -707,7 +714,11 @@ void dspFwEnd(bool restart)
     dspFw = DspFw::Idle;
 }
 
-/** dspfw check: what answers the DSP's hello, without writing anything. */
+static void dspVocC2Line(int ret, const uint8_t *v);
+
+/** dspfw check: what answers the DSP's hello, without writing anything;
+ * with our firmware, also its Codec 2 overlay (flash 0x50000), which an
+ * update writes after Image B. */
 void dspFwCheck()
 {
     struct dspDiag d;
@@ -726,6 +737,10 @@ void dspFwCheck()
     std::snprintf(out, sizeof(out), "DSPFW CHECK %s %s %s\r\n", dspFwName(fw),
                   ver, proto);
     puts5(out);
+    if (fw == DSP_FW_ORTX) {
+        static uint8_t vst[VST_LEN];
+        dspVocC2Line(dspVoc_status(vst), vst);
+    }
 }
 
 /**
@@ -1410,14 +1425,74 @@ static unsigned long vle32(const uint8_t *p)
          | (static_cast<unsigned long>(p[3]) << 24);
 }
 
+/** The Codec 2 overlay's word: what the bench and the flasher read. */
+static const char *c2Word(enum dspVocC2 c)
+{
+    switch (c) {
+        case DSPVOC_C2_OK:
+            return "ok";
+        case DSPVOC_C2_MISSING:
+            return "missing";
+        case DSPVOC_C2_STALE:
+            return "stale";
+        case DSPVOC_C2_WAIT:
+            return "wait";
+        case DSPVOC_C2_NOCODEC:
+            return "nocodec";
+        default:
+            return "nodsp";
+    }
+}
+
+/**
+ * "codec2 overlay: ok|missing|stale|wait|nocodec" and the DSP's state and
+ * the blob's CRC, from an OP_VOC_STATUS payload of ret bytes.
+ */
+static void dspVocC2Line(int ret, const uint8_t *v)
+{
+    static const char *const st[] = { "wait", "ready", "idle", "none", "bad",
+                                      "abi",  "crc",   "flash", "table" };
+    char out[96];
+    enum dspVocC2 c = DSPVOC_C2_NOCODEC;
+
+    if (ret >= VST_LEN) {
+        switch (v[VST_C2]) {
+            case VOC_C2_READY:
+            case VOC_C2_IDLE:
+                c = DSPVOC_C2_OK;
+                break;
+            case VOC_C2_WAIT:
+                c = DSPVOC_C2_WAIT;
+                break;
+            case VOC_C2_NONE:
+                c = DSPVOC_C2_MISSING;
+                break;
+            default:
+                c = DSPVOC_C2_STALE;
+                break;
+        }
+    } else if (ret < 0) {
+        c = DSPVOC_C2_NOFW;
+    }
+    std::snprintf(out, sizeof(out),
+                  "codec2 overlay: %s (dsp %s abi %u crc %08lX)\r\n",
+                  c2Word(c),
+                  (ret >= VST_LEN) ? ((v[VST_C2] < 9) ? st[v[VST_C2]] : "?") :
+                                     "-",
+                  (ret >= VST_LEN) ? v[VST_C2_ABI] : 0u,
+                  (ret >= VST_LEN) ? vle32(&v[VST_C2_CRC]) : 0ul);
+    puts5(out);
+}
+
 static void dspVocStatus(int ret, const uint8_t *v)
 {
-    static const char *const ovl[] = { "wait", "loading", "ready",
-                                       "none", "bad",     "library",
-                                       "crc",  "flash",   "patch" };
+    static const char *const ovl[] = { "wait", "loading", "ready", "none",
+                                       "bad",  "library", "crc",   "flash",
+                                       "patch", "out" };
     char out[160];
 
-    if (ret < VST_LEN) {
+    // A firmware before codec 4 answers the 36 bytes up to VST_ORDER
+    if (ret < VST_C2) {
         std::snprintf(out, sizeof(out), "dsp voc %d\r\n", ret);
         puts5(out);
         return;
@@ -1425,7 +1500,7 @@ static void dspVocStatus(int ret, const uint8_t *v)
     std::snprintf(out, sizeof(out),
                   "dsp voc overlay %s src %X lib %08lX codec %u flags %u "
                   "enc %lu dec %lu\r\n",
-                  (v[VST_OVERLAY] < 9) ? ovl[v[VST_OVERLAY]] : "?",
+                  (v[VST_OVERLAY] < 10) ? ovl[v[VST_OVERLAY]] : "?",
                   vle16(&v[VST_SRC]), vle32(&v[VST_LIB]), v[VST_CODEC],
                   v[VST_FLAGS], vle32(&v[VST_ENCODED]), vle32(&v[VST_DECODED]));
     puts5(out);
@@ -1436,6 +1511,7 @@ static void dspVocStatus(int ret, const uint8_t *v)
                   vle32(&v[VST_DEC_CYCLES]), vle32(&v[VST_DEC_MAX]),
                   vle16(&v[VST_ORDER]));
     puts5(out);
+    dspVocC2Line(ret, v);
 }
 
 /** The main's own counters of the DSP vocoder, its routes and the voice
@@ -1563,6 +1639,49 @@ static void dspVocSelftest(const char *args)
                   vle32(&rep[VSLT_IMBE_REF_ENC_HASH]),
                   vle32(&rep[VSLT_IMBE_REF_DEC_HASH]),
                   vle32(&rep[VSLT_IMBE_REF_ENC_CYCLES]));
+    puts5(out);
+}
+
+/**
+ * dsp voc selftest c2 [n]: a codec's own self-test on the DSP (Codec 2,
+ * codec 4: the overlay's, from id5100-dsp's codec2-dsp): the report in hex,
+ * then the verdict, which id5100-dsp's make c2-ref gives on the host.
+ */
+static void dspVocSelftest2(uint8_t codec, const char *args)
+{
+    static uint8_t rep[VS2_LEN];
+    char out[160];
+    uint8_t n = 0;
+
+    if (args[0] != '\0')
+        n = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+    const int got = dspVoc_selftest2(codec, n, rep, sizeof(rep));
+    std::snprintf(out, sizeof(out), "dsp voc selftest2 %u %d\r\n", codec, got);
+    puts5(out);
+    if (got <= 0)
+        return;
+    int k = std::snprintf(out, sizeof(out), "dsp voc selftest2 +000 ");
+    for (int j = 0; j < got; j++)
+        k += std::snprintf(out + k, sizeof(out) - k, "%02X", rep[j]);
+    std::snprintf(out + k, sizeof(out) - k, "\r\n");
+    puts5(out);
+    if (got < VS2_LEN)
+        return;
+    const unsigned f = rep[VS2_FLAGS];
+    std::snprintf(out, sizeof(out),
+                  "dsp voc selftest2 ran %u vec %u (%08lX) ref %u (%08lX "
+                  "%08lX) tone %u (%u/1000)\r\n",
+                  (f & VS2F_RAN) != 0, (f & VS2F_VEC_OK) != 0,
+                  vle32(&rep[VS2_VEC_HASH]), (f & VS2F_REF_OK) != 0,
+                  vle32(&rep[VS2_ENC_HASH]), vle32(&rep[VS2_DEC_HASH]),
+                  (f & VS2F_TONE_OK) != 0, vle16(&rep[VS2_TONE]));
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "dsp voc selftest2 cycles/20ms enc %lu (max %lu) dec %lu "
+                  "(max %lu) speech dec %lu (max %lu)\r\n",
+                  vle32(&rep[VS2_ENC_CYCLES]), vle32(&rep[VS2_ENC_MAX]),
+                  vle32(&rep[VS2_DEC_CYCLES]), vle32(&rep[VS2_DEC_MAX]),
+                  vle32(&rep[VS2_VEC_CYCLES]), vle32(&rep[VS2_VEC_MAX]));
     puts5(out);
 }
 
@@ -1771,8 +1890,14 @@ static void dspVocCmd(const char *args)
     } else if (std::strcmp(args, "load") == 0) {
         ret = dspVoc_load(vst);
         dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
+    } else if (std::strncmp(args, "selftest c2", 11) == 0) {
+        dspVocSelftest2(VOC_CODEC_C2, args[11] == ' ' ? args + 12 : args + 11);
     } else if (std::strncmp(args, "selftest", 8) == 0) {
         dspVocSelftest(args[8] == ' ' ? args + 9 : args + 8);
+    } else if (std::strcmp(args, "c2") == 0) {
+        // Codec 2 (codec 4) set up by hand: loads its overlay
+        ret = dspVoc_config(VOC_CODEC_C2, 0, vst);
+        dspVocStatus((ret == 0) ? VST_LEN : ret, vst);
     } else if (std::strncmp(args, "loop", 4) == 0) {
         dspVocLoop(args[4] == ' ' ? args + 5 : args + 4);
     } else {
@@ -2046,6 +2171,11 @@ void dspCmd(char *args)
                   "nomem=%u exits=%u stops=%u\r\n",
                   cd.starts, cd.threadFails, cd.refused, cd.streamFails,
                   cd.streamErr, cd.memFails, cd.exits, cd.stops);
+    puts5(out);
+    // Codec 2 on the DSP (codec 4): sessions it ran, and those it could
+    // not start (its error), which the main's own Codec 2 ran instead
+    std::snprintf(out, sizeof(out), "codec dsp starts=%u fails=%u err=%d\r\n",
+                  cd.provStarts, cd.provFails, cd.provErr);
     puts5(out);
 #endif
     std::snprintf(out, sizeof(out), "reqEdges=%u rxBytes=%u bootMs=%u\r\n",
