@@ -123,7 +123,11 @@
 #error "struct dspDiag's m17Kinds does not hold every RXK_* kind"
 #endif
 #define M17_SYMBOL_RATE 4800u
+#ifdef CONFIG_ID5100_M17_TX
+#define M17_TX_PATH 1   /* the DV transmit path is built (radio_enableTx()) */
+#else
 #define M17_TX_PATH 0   /* see m17modem_send() */
+#endif
 #define M17_DRAIN_MS 15 /* the DAC lead and the shaper's tail, rounded up */
 
 /*
@@ -1390,13 +1394,22 @@ int m17modem_send(const uint8_t *dibits, size_t nsym)
     if (!m17On)
         return -ENODEV;
 
-    /* No DV transmit path on this unit yet: radio_enableTx() keys the FM
-     * mic path, and MAIN_DASEL (SUB reg 0x18 bit 1) and the SC-1445's DV
-     * deviation are not decoded from the stock firmware
-     * (rx610-radio-control.md 3.4; handoff-2026-12-16 section 6 step 6). The DSP gets no
-     * symbol to modulate. */
+    /* Only builds with the DV transmit path (CONFIG_ID5100_M17_TX:
+     * radio_enableTx() keys MAIN_DASEL and the DV deviation) give the DSP
+     * symbols to modulate */
     if (!M17_TX_PATH)
         return -EPERM;
+
+    /* A transmission starts once the last one's symbols are on air: the
+     * DSP's refusals count from here */
+    const long long start = getTick();
+    if (start > m17TxEndAt + M17_DRAIN_MS)
+        m17TxNakMark = m17TxNaks;
+
+    /* The DSP refused symbols of this transmission (no TX rate, not in
+     * M17 mode, queue full): it has a hole, end it */
+    if (m17TxNaks != m17TxNakMark)
+        return -EIO;
 
     /* DSP_REMP low: the DSP holds two frames already */
     if ((PORT_PORT(4) & P47_FLOW) == 0)

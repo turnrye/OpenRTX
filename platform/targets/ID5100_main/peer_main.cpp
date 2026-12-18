@@ -407,8 +407,12 @@ void peerMain_configure()
     bool txOk = false;
 #endif
     // TX only where the radio may transmit: the amateur bands, TX builds,
-    // FM (radio_enableTx() has no digital path to key)
-    if (cfg.opMode != OPMODE_FM)
+    // FM, and M17 in the builds with its DV path (radio_enableTx())
+    bool modeTx = (cfg.opMode == OPMODE_FM);
+#ifdef CONFIG_ID5100_M17_TX
+    modeTx = modeTx || (cfg.opMode == OPMODE_M17);
+#endif
+    if (!modeTx)
         txOk = false;
     if (!txOk) {
         cfg.txDisable = 1;
