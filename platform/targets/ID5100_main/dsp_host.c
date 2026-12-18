@@ -331,6 +331,7 @@ static uint16_t voiceGaps;        /* samples the stream lacked, filled silent */
 /* Playing streams, per poll: the flow line high or low when the stream had
  * a frame due; and the polls a voice frame waited for its samples */
 static uint16_t flowHigh, flowLow, voiceWaits;
+static uint16_t voicePeak; /* silence or speech: what the decoder wrote */
 
 /* The mic, from 0x18 frames: the RXI3 interrupt writes, a reader thread
  * takes */
@@ -1078,6 +1079,7 @@ bool dspHost_voiceAvailable(void)
 
 void dspHost_voiceOpen(void)
 {
+    voicePeak = 0;
     voiceWanted = true;
 }
 
@@ -1108,6 +1110,11 @@ int dspHost_voiceWrite(const int16_t *samples, size_t n)
 
         uint16_t h = voiceHead;
         for (uint16_t i = 0; (i < room) && (done < n); i++) {
+            const int16_t s = samples[done];
+            const uint16_t mag = (s < 0) ? (uint16_t)(-(int32_t)s) :
+                                           (uint16_t)s;
+            if (mag > voicePeak)
+                voicePeak = mag;
             voiceBuf[h] = samples[done++];
             h = (uint16_t)((h + 1u) % VOICE_FIFO);
         }
@@ -1497,6 +1504,33 @@ void dspHost_poll(void)
             phyEnter(phyWanted);
         pthread_mutex_unlock(&m17Mutex);
     }
+}
+
+void dspHost_fakeOrtx(bool on)
+{
+    ortx = on;
+    ortxProto = on ? (uint16_t)((PROTO_MAJOR << 8) | PROTO_MINOR) : 0;
+    ready = on;
+}
+
+int dspHost_injectRx(const uint8_t *payload, uint8_t len)
+{
+    const long long end = getTick() + 500;
+
+    if (!m17On)
+        return -ENODEV;
+
+    /* Wait for a slot as the DSP's real 40 ms pace would leave one */
+    while ((uint8_t)((m17Head + 1u) % M17_RX_SLOTS) == m17Tail) {
+        if (getTick() >= end)
+            return -EAGAIN;
+        sleepFor(0, 5);
+    }
+
+    __asm volatile("clrpsw i" ::: "memory");
+    m17RxIn(payload, len);
+    __asm volatile("setpsw i" ::: "memory");
+    return 0;
 }
 
 void dspHost_setRxBand(uint8_t band)
@@ -2010,6 +2044,7 @@ void dspHost_diag(struct dspDiag *out)
     out->voiceGaps = voiceGaps;
     out->voiceFill = voiceFill();
     out->voiceWaits = voiceWaits;
+    out->voicePeak = voicePeak;
     out->flowHigh = flowHigh;
     out->flowLow = flowLow;
     out->micFrames = micFrames;
