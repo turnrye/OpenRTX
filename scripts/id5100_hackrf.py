@@ -204,7 +204,13 @@ def analyze_fast(bb, fs, args, out_dir, tag, table):
         tr, mag = dm.freq_trace(bb, fs, 0.0, bw_hz=min(rate / 2 - 100, dev + 1.5 * baud),
                                 out_rate=rate, magnitude=True)
         on = np.nonzero(dm.present(mag, rate))[0]
-        rep["carrier_hz"] = float(np.median(tr[on])) if len(on) else None
+        # The burst alone, by its envelope (a median over what present()
+        # also let in of the noise read -5074 Hz for a POCSAG page on the
+        # bench): FSK's mean is its channel centre
+        sm = np.convolve(mag, np.ones(rate // 100) / (rate // 100), mode="same")
+        burst = sm > 0.3 * sm.max() if len(sm) else sm.astype(bool)
+        rep["carrier_hz"] = float(np.mean(tr[burst])) if burst.any() else None
+        rep["burst_s"] = round(float(burst.sum()) / rate, 3)
         if len(on):
             tr = tr[max(0, on[0] - rate // 20):on[-1] + rate // 20]
             tr = tr - np.median(tr)
@@ -251,6 +257,7 @@ def analyze_fast(bb, fs, args, out_dir, tag, table):
 
 def cmd_rx(args):
     f = family(args.mode)
+    args.message = args.expect or "CQ K1ABC FN42"
     os.makedirs(args.out, exist_ok=True)
     if args.lna > MAX_LNA or args.vga > MAX_VGA:
         raise SystemExit(f"with the radio keying into the pad: --lna <= {MAX_LNA}, "
@@ -262,9 +269,15 @@ def cmd_rx(args):
         if f in FAST_PERIODIC + FAST_NOW:
             table = table_for(args, args.expect or args.message)
             n = args.periods if (f in FAST_PERIODIC and table.period_s) else 1
+            first = (dm.utc_next_start(table.period_s, 0.0, 0.5)
+                     if (f in FAST_PERIODIC and table.period_s) else None)
             for i in range(n):
-                if f in FAST_PERIODIC and table.period_s:
-                    t0 = dm.utc_next_start(table.period_s, 0.0, 0.5 if i == 0 else 0.0)
+                if first is not None:
+                    # Consecutive periods: the stream keeps every sample, so a
+                    # window is cut after its period whatever the analysis of
+                    # the last one took (the first version waited for the
+                    # next period start after it, so it heard every other one)
+                    t0 = first + i * table.period_s
                     t1 = t0 + table.period_s
                 else:
                     t0 = time.time() + 0.5
@@ -283,8 +296,10 @@ def cmd_rx(args):
                     np.save(os.path.join(args.out, rep["tag"] + ".npy"), bb)
         elif f in WSJT:
             table = table_for(args, args.expect or "CQ K1ABC FN42")
+            first = dm.utc_next_start(table.period_s, 0.0, 0.5)
             for i in range(args.periods):
-                t0 = dm.utc_next_start(table.period_s, 0.0, 0.5 if i == 0 else 0.0)
+                # Consecutive periods (see the fast modes above)
+                t0 = first + i * table.period_s
                 if i == 0:
                     dm.log(f"capturing from {time.strftime('%H:%M:%S', time.gmtime(t0))} UTC")
                 while time.time() < t0 + table.period_s + 0.3:
@@ -457,7 +472,9 @@ def main(argv=None):
 
     def mode_args(p, message=True):
         p.add_argument("--mode", required=True,
-                       help="ft8, q65[-15|30|60|120|300][a-e], jt65[a|b|c], rtty, qrss, dfcw")
+                       help="ft8, ft4, q65[-15|30|60|120|300][a-e], jt65[a|b|c], wspr, msk144, "
+                            "fsk441, rtty, rtty75, rtty100, qrss, dfcw, "
+                            "pocsag[512|1200|2400], psk31, g3ruh")
         if message:
             p.add_argument("--message", default="CQ K1ABC FN42")
         p.add_argument("--audio", type=float, help="tone 0's audio frequency, Hz")
@@ -482,7 +499,9 @@ def main(argv=None):
     p.add_argument("--dial", type=int, required=True, help="USB dial frequency, Hz")
     p.add_argument("--periods", type=int, default=4)
     p.add_argument("--seconds", type=float, default=30.0, help="RTTY / QRSS capture")
-    p.add_argument("--expect", help="the message sent, for the tone residuals")
+    p.add_argument("--expect", "--message", dest="expect",
+                   help="the message sent (for the table: POCSAG address, AX.25 call, ...; "
+                        "and the tone residuals)")
     p.add_argument("--auto-center", action="store_true",
                    help="move the strongest line to the expected audio (HackRF ppm)")
     p.add_argument("--tol", type=int, help="jt9 -F")
