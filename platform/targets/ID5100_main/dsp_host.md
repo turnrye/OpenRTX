@@ -84,8 +84,12 @@ adds the polarity parameter and the longer status:
   sampled audio: `dsp` also shows the player's band, voice gaps and the
   mic, `dsp m17 st` the DSP's player and mic counters (0.6); `voice <hz>
   [ms]` a sine through the voice FIFO; `clock` ICLK and PCLK; in voice
-  builds `c2bench [n]` Codec 2's time per frame on this CPU and `vp` the
-  voice prompts received.
+  builds `c2bench [n]` Codec 2's time per frame on this CPU, `c2play [ms]`
+  a Codec 2 tone through the chain M17 receive voice takes (audio
+  path at the prompts' priority, decoder thread, speaker stream), and `vp` the voice prompts received.
+  `dsp` also shows the flow line's state when frames were due, voice FIFO
+  waits, the audio streams' starts and the free heap; `dsp m17` the rtx's
+  CAN check and callsign.
 
 `-Did5100_m17=true` builds the M17 mode (`CONFIG_M17`,
 `CONFIG_M17_REMOTE_MODEM`); voice needs `-Did5100_voice=true`
@@ -125,7 +129,8 @@ With `-Did5100_voice=true` the main runs Codec 2 (core/audio_codec.c) on
 these streams: M17 voice both ways, and the voice prompts, whose Codec 2
 frames the head sends over `ID5100_PORT_VOICE` (`voice_link.h`,
 `voice_main.c`; the head's `codec_link.c` stands in for its codec). Codec 2
-needs the CPU at 98.304 MHz (`bsp.cpp`): ICLK x8, PCLK and BCLK unchanged.
+needs the CPU at 98.304 MHz (`bsp.cpp`): ICLK x8, PCLK and BCLK unchanged;
+`fastmath_rx.c` puts its square roots on the FPU.
 
 ## M17 transmit: the DV path
 
@@ -135,6 +140,20 @@ bit 1 (MAIN_DASEL: the modulator takes the SC-1445 TX DAC), SC-1445 reg 1 =
 (cal 0x0B8 / 0x0D8, stock FUN_fff663cd / fff6660d's DV branches, the FM
 line and trims), no CTCSS, and Low power until deviation and spectrum are
 measured. Only in the amateur bands (`txAllowed()`).
+
+The deviation is the SC-1445's DV gain times the DSP's TX DAC level of a
++3 symbol (`dsp m17 level`, 16384 from this main). Stock's DV calibration
+is for D-STAR's GMSK, about +-1.05 kHz; M17's outer symbols are +-2.4 kHz.
+The bench measured 346 Hz outer at level 8192 and reg 6 = 89 (446 MHz), and
+the DAC clips above about 22,000 (M17's shaped symbols peak at 1.46 times
+the level). So a DV key-up for M17 writes reg 6 = the DV calibration's value
+times a scale (`DV_SCALE_M17_Q8`, `dsp m17 dev [q8]` to trim it), clamped
+to the register's 255; reg 7, the two-point balance, stays the
+calibration's (stock's FM-N set halves reg 6 and keeps reg 7). `txd` shows
+the reg 6 / 7 of the last key-up. The bench sets the product:
+`dsp m17 txtest [ms]` keys the DV path on the tuner's TX frequency with M17
+preamble, a 2.4 kHz tone of sqrt(2) times the outer deviation (M17:
+2400 Hz outer, a 3394 Hz tone).
 ## The DSP's boot flash
 
 `dspfw` writes a new id5100-dsp Image B through Icom's Image A, over this
