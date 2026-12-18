@@ -158,6 +158,23 @@ the stock one byte for byte and that a test pattern round-trips.
 sh platform/targets/ID5100_head/test/build.sh
 ```
 
+## APRS
+
+The head runs the APRS station on the main's APRS mode (a main built with
+`-Did5100_aprs=true`): the message inbox with its acks and retries, the
+stations heard, the traffic log and the beacon from this head's GPS or a
+fixed position. Frames cross the link on core/peer's packet port (0x15): the
+main sends each frame its mode or the data band hears, the head the frames to
+send, and the main answers how each went. The settings are an "APRS" record
+on the main (`KIND_APRS`), read once the link is up and written back three
+seconds after a change. Menu > APRS: Stations, Messages, Beacon Now,
+Settings (also Settings > APRS). The other tuner set to APRS is the data
+band: its packets are heard while this tuner carries voice.
+
+RAM: the tables are sized for this part (24 messages in 2 KB, 32 stations,
+12 lines of traffic); the static RAM is 27 KB, and the heap had 20 KB free
+with the inbox open in QEMU.
+
 ## Open points
 
 - Pixel polarity, dial direction and transitions per detent.
