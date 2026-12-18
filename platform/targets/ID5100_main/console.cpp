@@ -32,6 +32,11 @@
  *                           syncword, and the rtx's callsigns in M17 mode
  *     dsp m17 st           the id5100-dsp firmware's status counters
  *     dsp m17 pol [rx|tx 0|1]  its M17 polarity; rx: the selected tuner's band
+ *     dsp m17 selftest [flags]  its M17 self-test on a recorded capture
+ *                           (flags: 1 inverted, the default; 2 flat filter;
+ *                           4 its demodulator instance in SARAM),
+ *                           the report in hex for id5100-dsp's
+ *                           tools/m17selftest.py
  *     dspfw check          what runs on the DSP, and whether it can be updated
  *     dspfw LLLLL CCCCCCCC a new DSP Image B through Icom's Image A: hex
  *                           lines like eerestore's, then END (dsp_update.md)
@@ -972,6 +977,56 @@ static void dspM17Pol(const char *args)
 }
 
 /**
+ * dsp m17 selftest [flags]: run the id5100-dsp firmware's M17 self-test and
+ * print its report in hex, 32 bytes a line with the offset, then a summary.
+ * id5100-dsp's tools/m17selftest.py compares the lines with the host's.
+ */
+static void dspM17Selftest(const char *args)
+{
+    static uint8_t rep[SLT_LEN];
+    uint8_t flags = 1;
+    char out[128];
+
+    if (args[0] != '\0')
+        flags = static_cast<uint8_t>(std::strtoul(args, nullptr, 0));
+
+    const int got = dspHost_selftest(flags, rep, sizeof(rep));
+    std::snprintf(out, sizeof(out), "dsp selftest %d flags %u\r\n", got, flags);
+    puts5(out);
+    if (got <= 0)
+        return;
+
+    for (int i = 0; i < got; i += 32) {
+        int k = std::snprintf(out, sizeof(out), "dsp selftest +%03d ", i);
+        for (int j = i; (j < got) && (j < i + 32); j++)
+            k += std::snprintf(out + k, sizeof(out) - k, "%02X", rep[j]);
+        std::snprintf(out + k, sizeof(out) - k, "\r\n");
+        puts5(out);
+    }
+    if (got < SLT_CORE_LEN)
+        return;
+
+    auto le16 = [](const uint8_t *p) {
+        return static_cast<unsigned>(p[0] | (p[1] << 8));
+    };
+    std::snprintf(out, sizeof(out),
+                  "dsp selftest frames lsf %u stream %u none %u lost %u "
+                  "acquired %u verified %u\r\n",
+                  le16(&rep[SLT_FRAMES + 2 * RXK_LSF]),
+                  le16(&rep[SLT_FRAMES + 2 * RXK_STREAM]),
+                  le16(&rep[SLT_FRAMES + 2 * RXK_NONE]),
+                  le16(&rep[SLT_FRAMES + 2 * RXK_LOST]),
+                  le16(&rep[SLT_ACQUIRED]), le16(&rep[SLT_VERIFIED]));
+    puts5(out);
+    std::snprintf(out, sizeof(out),
+                  "dsp selftest peaks %u scored %u locked %u (host flags 1: "
+                  "stream 3 verified 1 peaks 187)\r\n",
+                  le16(&rep[SLT_PEAKS]), le16(&rep[SLT_SCORED]),
+                  le16(&rep[SLT_LOCKED]));
+    puts5(out);
+}
+
+/**
  * dsp m17 [on|off|st|pol ...]: start or stop the M17 modem by hand, or show
  * what it received, counted as the frames arrive by syncword, for the
  * bench. With the rtx in M17 mode the frames are its; otherwise nothing
@@ -999,6 +1054,11 @@ static void dspM17Cmd(const char *args)
 
     if (std::strncmp(args, "pol", 3) == 0) {
         dspM17Pol(args[3] == ' ' ? args + 4 : args + 3);
+        return;
+    }
+
+    if (std::strncmp(args, "selftest", 8) == 0) {
+        dspM17Selftest(args[8] == ' ' ? args + 9 : args + 8);
         return;
     }
 

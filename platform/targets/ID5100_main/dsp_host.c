@@ -101,6 +101,7 @@
  * tail is under 2 ms (id5100-dsp docs/protocol.md). */
 #define M17_PROTO_MINOR 2u
 #define POL_PROTO_MINOR 3u
+#define SELFTEST_PROTO_MINOR 5u /* OP_SELFTEST, the M17 self-test */
 #define M17_RX_SLOTS 4u
 #define M17_RX_PAYLOAD (RXS_SYMBOLS + RX_M17_SYMBOLS)
 #define M17_KINDS (RXK_LOST + 1u)
@@ -205,6 +206,12 @@ static pthread_mutex_t m17Mutex = PTHREAD_MUTEX_INITIALIZER;
 static int16_t *volatile capBuf;
 static volatile uint16_t capWant;
 static volatile uint16_t capGot;
+
+/* dspHost_selftest(): the OP_SELFTEST_REPLY payload goes to sltBuf while
+ * sltWant is set */
+static uint8_t *volatile sltBuf;
+static volatile uint8_t sltSize, sltLen;
+static volatile bool sltWant;
 
 /* The id5100-dsp firmware's replies, from the RXI3 interrupt */
 static uint8_t ortxStatus[ST_LEN]; /* the latest OP_STATUS payload */
@@ -457,6 +464,14 @@ static void rxParse(uint8_t b)
         uint8_t n = (uint8_t)((rxLen - 6) / 2);
         for (uint8_t i = 0; (i < n) && (capGot < capWant); i++)
             capBuf[capGot++] = (int16_t)(s[2 * i] | (s[2 * i + 1] << 8));
+        rxFrames++;
+    } else if (ortx && (rxBuf[0] == OP_SELFTEST_REPLY) && sltWant) {
+        uint8_t n = (uint8_t)(rxLen - 2);
+        if (n > sltSize)
+            n = sltSize;
+        memcpy(sltBuf, &rxBuf[1], n);
+        sltLen = n;
+        sltWant = false;
         rxFrames++;
     } else if (ortx && (rxLen == 0x04) && (rxBuf[0] == OP_NAK)) {
         naks++;
@@ -960,6 +975,40 @@ int dspHost_capture(uint8_t src, int16_t *buf, uint16_t n)
     pthread_mutex_unlock(&m17Mutex);
 
     return (ret == 0) ? capGot : ret;
+}
+
+int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size)
+{
+    const uint8_t f[] = { 0x03, OP_SELFTEST, flags, 0xFF };
+
+    if (!ready || !ortx)
+        return -ENODEV;
+    if ((protoMajor() != PROTO_MAJOR) || (protoMinor() < SELFTEST_PROTO_MINOR))
+        return -ENOTSUP;
+
+    pthread_mutex_lock(&m17Mutex);
+    const uint16_t nakMark = naks;
+    sltBuf = buf;
+    sltSize = size;
+    sltLen = 0;
+    sltWant = true;
+    int ret = sendWait(f, sizeof(f)) ? 0 : -EIO;
+
+    /* The run takes the DSP's main loop for tens of ms; the reply needs
+     * the MAIN's clocks: pump the requests meanwhile */
+    long long end = getTick() + 3000;
+    while ((ret == 0) && sltWant && (getTick() < end)) {
+        if ((naks != nakMark) && (nakOp == OP_SELFTEST))
+            ret = -EINVAL;
+        pumpReq();
+        sleepFor(0, 1);
+    }
+    if ((ret == 0) && sltWant)
+        ret = -ETIMEDOUT;
+    sltWant = false;
+    pthread_mutex_unlock(&m17Mutex);
+
+    return (ret == 0) ? sltLen : ret;
 }
 
 void dspHost_poll(void)
