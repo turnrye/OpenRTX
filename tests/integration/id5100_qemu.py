@@ -220,9 +220,18 @@ class Tap:
             return r
         raise RuntimeError(f"no reply to the {'write' if write else 'read'} of {kind}/{index}")
 
-    def area(self):
-        """The head's settings area as the main holds it."""
-        r = self.request(False, peer.K_NVM, 0, length=peer.AREA_SIZE)
+    def area(self, tries=3):
+        """The head's settings area as the main holds it. The main answers
+        after the EEPROM writes queued before the read (a head's shutdown
+        writes its whole area back): on a loaded host that can outlast one
+        request's wait, so the read is asked again."""
+        for t in range(tries):
+            try:
+                r = self.request(False, peer.K_NVM, 0, length=peer.AREA_SIZE)
+                break
+            except RuntimeError:
+                if t == tries - 1:
+                    raise
         return bytes(r.data) if r.status == peer.pb().STORE_OK and len(r.data) == peer.AREA_SIZE else None
 
     def send_head(self, f):
@@ -421,7 +430,8 @@ class Console:
         """eedump: the whole EEPROM, CRC-32 checked (framing: main README)."""
         self.log.write("\n>>> eedump\n")
         self.s.sendall(b"eedump\r")
-        buf, end = b"", time.time() + 240
+        # 256 KB at the console's rate: about 120 s, longer on a loaded host
+        buf, end = b"", time.time() + 400
         while time.time() < end:
             try:
                 buf += self.s.recv(65536)
