@@ -12,6 +12,7 @@
 #endif
 
 #include <cstdint>
+#include <array>
 #include "views/View.hpp"
 #include "layout/Flex.hpp"
 #include "widgets/TopBar.hpp"
@@ -71,13 +72,17 @@ public:
     /** Fill a row from the menu table. */
     void rowAt(uint16_t index, ListItem &out) const override;
 
-private:
-    Screen tree;                   ///< Widget tree root
-    Flex root;                     ///< Top bar over the list
-    List listBox;                  ///< Menu rows
+    /** Most rows a menu has. */
+    static constexpr uint8_t ROWS_MAX = 16;
 
-    const MenuRow *rows = nullptr; ///< Static row table
-    uint8_t count = 0;             ///< Number of rows
+private:
+    Screen tree;                              ///< Widget tree root
+    Flex root;                                ///< Top bar over the list
+    List listBox;                             ///< Menu rows
+
+    const MenuRow *rows = nullptr;            ///< Static row table
+    std::array<uint8_t, ROWS_MAX> shown = {}; ///< Rows shown, into rows
+    uint8_t count = 0;                        ///< Number of rows shown
 };
 
 } // namespace ortxui

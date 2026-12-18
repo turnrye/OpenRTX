@@ -45,8 +45,10 @@ enum class ViewId : uint8_t {
     Messages,        ///< Message inbox
     MessageDetail,   ///< One message
     MessageCompose,  ///< Compose form
-    EnterBootloader, ///< Settings > Restart into Loader (ID5100 head); last,
-                     ///< so the ids before it keep their values
+    EnterBootloader, ///< Settings > Restart into Loader (ID5100 head)
+    Dmr,             ///< Settings > DMR
+    P25,             ///< Settings > P25
+    Dstar,           ///< Settings > D-STAR
     Count,           ///< Number of screens
 };
 

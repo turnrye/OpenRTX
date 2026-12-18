@@ -97,6 +97,19 @@ TEST_CASE("Every screen builds and is destroyed", "[ui][slot]")
         if (id == ViewId::EnterBootloader)
             continue;
 #endif
+#ifndef CONFIG_DMR
+        if (id == ViewId::Dmr)
+            continue;
+#endif
+#ifndef CONFIG_P25
+        if (id == ViewId::P25)
+            continue;
+#endif
+#ifndef CONFIG_DSTAR
+        // The settings of a mode the target is built without
+        if (id == ViewId::Dstar)
+            continue;
+#endif
 
         View *v = slot.build(id);
         REQUIRE(slot.view() == v);
