@@ -16,6 +16,9 @@
 #define POWER_ADDR 0x000FFu /* last byte of the first header page */
 #define DVCAL_ADDR 0x001F0u /* the DV deviation record, in the second's */
 #define DVCAL_LEN 8u        /* "DV", VHF u16, UHF u16, CRC-16 */
+#define APRS_A 0x00020u     /* the APRS settings, in the header pages */
+#define APRS_B 0x00120u
+#define APRS_MAX 120u       /* its record's longest */
 #define NVM_BASE 0x00200u
 #define CH_BASE 0x00400u
 #define CT_BASE 0x28400u
@@ -36,6 +39,7 @@
 #define LAYOUT_2 2u    /* layout 3 with a 42nd bank for the radio's area */
 
 static const uint8_t TAG_HDR[4] = { 'O', 'R', 'T', 'X' };
+static const uint8_t TAG_APRS[4] = { 'A', 'P', 'R', 'S' };
 
 /* The layout must fill the area and no more */
 _Static_assert(CH_BASE + STORE_CH_MAX * CH_SLOT == CT_BASE, "channels");
@@ -45,6 +49,12 @@ _Static_assert(RADIO_BASE + STORE_RADIO_AREA_SIZE == STORE_AREA_END, "radio");
 _Static_assert(NVM_BASE + STORE_UI_AREA_SIZE == CH_BASE, "head area");
 _Static_assert(HDR_A + SLOT_HEAD + HDR_LEN + 2u <= POWER_ADDR, "power state");
 _Static_assert(HDR_B + SLOT_HEAD + HDR_LEN + 2u <= DVCAL_ADDR, "DV record");
+_Static_assert((HDR_A + SLOT_HEAD + HDR_LEN + 2u <= APRS_A)
+                   && (APRS_A + SLOT_HEAD + APRS_MAX + 2u <= POWER_ADDR),
+               "APRS slot A");
+_Static_assert((HDR_B + SLOT_HEAD + HDR_LEN + 2u <= APRS_B)
+                   && (APRS_B + SLOT_HEAD + APRS_MAX + 2u <= DVCAL_ADDR),
+               "APRS slot B");
 _Static_assert(CH_SLOT >= CH_LEN, "channel slot");
 _Static_assert(CT_SLOT >= CT_LEN, "contact slot");
 _Static_assert(BK_SLOT >= BK_HDR_LEN + 2u * BK_MAX_CH, "bank slot");
@@ -437,6 +447,43 @@ static int notReady()
     return (state == STORE_FAILED) ? -EIO : -ENODEV;
 }
 
+/** The APRS record: the newer valid slot. */
+static int aprsRead(uint8_t *data, size_t *len)
+{
+    struct slot win;
+    uint32_t next;
+
+    if (state != STORE_OK)
+        return notReady();
+    if (pickSlot(APRS_A, APRS_B, TAG_APRS, &win, &next) < 0)
+        return -EIO;
+    if (!win.valid)
+        return -ENOENT;
+    if (*len < win.len)
+        return -EINVAL;
+
+    memcpy(data, &page[SLOT_HEAD], win.len);
+    *len = win.len;
+    return 0;
+}
+
+/** The APRS record: into the older slot, one sequence on. */
+static int aprsWrite(const uint8_t *data, size_t n)
+{
+    struct slot win;
+    uint32_t next;
+
+    if (state != STORE_OK)
+        return notReady();
+    if ((n == 0) || (n > APRS_MAX))
+        return -EINVAL;
+    if (pickSlot(APRS_A, APRS_B, TAG_APRS, &win, &next) < 0)
+        return -EIO;
+
+    const uint32_t seq = win.valid ? win.seq + 1u : 1u;
+    return (writeSlot(next, TAG_APRS, seq, data, (uint16_t)n) < 0) ? -EIO : 0;
+}
+
 int store_cpsRead(uint8_t kind, uint32_t index, uint8_t *data, size_t *len)
 {
     if (kind == STORE_KIND_INFO) {
@@ -452,6 +499,9 @@ int store_cpsRead(uint8_t kind, uint32_t index, uint8_t *data, size_t *len)
         *len = INFO_LEN;
         return 0;
     }
+
+    if (kind == STORE_KIND_APRS)
+        return (index == 0) ? aprsRead(data, len) : -EINVAL;
 
     if ((kind < STORE_KIND_CHANNEL) || (kind > STORE_KIND_BANK))
         return -EINVAL;
@@ -496,6 +546,9 @@ int store_cpsWrite(uint8_t kind, uint32_t index, const uint8_t *rec, size_t n)
 
         return (writeHeader(c) < 0) ? -EIO : 0;
     }
+
+    if (kind == STORE_KIND_APRS)
+        return (index == 0) ? aprsWrite(rec, n) : -EINVAL;
 
     if ((kind < STORE_KIND_CHANNEL) || (kind > STORE_KIND_BANK))
         return -EINVAL;

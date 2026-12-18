@@ -579,3 +579,60 @@ TEST_CASE("ID-5100 store keeps the M17 DV deviation record", "[id5100][store]")
     chip.mem[0x1F3] ^= 0x01;
     REQUIRE(store_dvCalRead(hz) == -ENODATA);
 }
+
+TEST_CASE("ID-5100 store keeps the APRS settings' record", "[id5100][store]")
+{
+    uint8_t rec[128];
+    size_t len = sizeof(rec);
+    uint8_t a[90], b[90];
+    for (size_t i = 0; i < sizeof(a); i++) {
+        a[i] = static_cast<uint8_t>(i + 1);
+        b[i] = static_cast<uint8_t>(200 - i);
+    }
+
+    // Not before eeinit
+    blank(0x00);
+    store_init(&io);
+    REQUIRE(store_cpsRead(STORE_KIND_APRS, 0, rec, &len) == -ENODEV);
+    REQUIRE(store_cpsWrite(STORE_KIND_APRS, 0, a, sizeof(a)) == -ENODEV);
+    REQUIRE(chip.commits == 0);
+
+    blank(0xFF);
+    store_init(&io);
+    REQUIRE(store_format() == 0);
+    len = sizeof(rec);
+    REQUIRE(store_cpsRead(STORE_KIND_APRS, 0, rec, &len) == -ENOENT);
+
+    // Written, read back, across a restart and eeinit's header writes
+    REQUIRE(store_cpsWrite(STORE_KIND_APRS, 0, a, sizeof(a)) == 0);
+    REQUIRE(store_cpsWrite(STORE_KIND_APRS, 0, b, sizeof(b)) == 0);
+    store_init(&io);
+    REQUIRE(store_format() == 0);
+    len = sizeof(rec);
+    REQUIRE(store_cpsRead(STORE_KIND_APRS, 0, rec, &len) == 0);
+    REQUIRE(len == sizeof(b));
+    CHECK(memcmp(rec, b, sizeof(b)) == 0);
+
+    // Both slots used: a damaged newer one leaves the older
+    CHECK(memcmp(&chip.mem[0x20], "APRS", 4) == 0);
+    CHECK(memcmp(&chip.mem[0x120], "APRS", 4) == 0);
+    chip.mem[0x120 + 20] ^= 0x01;
+    len = sizeof(rec);
+    REQUIRE(store_cpsRead(STORE_KIND_APRS, 0, rec, &len) == 0);
+    CHECK(memcmp(rec, a, sizeof(a)) == 0);
+
+    // The header, the power state and the DV record are untouched
+    const uint16_t cal[2] = { 2100, 1971 };
+    uint16_t hz[2];
+    REQUIRE(store_dvCalWrite(cal) == 0);
+    REQUIRE(store_cpsWrite(STORE_KIND_APRS, 0, b, sizeof(b)) == 0);
+    REQUIRE(store_dvCalRead(hz) == 0);
+    store_init(&io);
+    CHECK(store_state() == STORE_OK);
+
+    // Other indexes and lengths are refused
+    CHECK(store_cpsWrite(STORE_KIND_APRS, 1, a, sizeof(a)) == -EINVAL);
+    uint8_t big[130] = { 0 };
+    CHECK(store_cpsWrite(STORE_KIND_APRS, 0, big, sizeof(big)) == -EINVAL);
+    CHECK(calIntact());
+}

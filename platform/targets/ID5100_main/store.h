@@ -29,6 +29,7 @@ extern "C" {
  * | Address         | Content                                         |
  * |-----------------|-------------------------------------------------|
  * | 0x00000/0x00100 | header, two slots                               |
+ * | 0x00020/0x00120 | the APRS settings, two slots (STORE_KIND_APRS)  |
  * | 0x000FF         | power state: 0 after a power-off by the key     |
  * | 0x001F0-0x001F7 | DV deviation record (store_dvCalRead())         |
  * | 0x00200-0x003FF | the head's settings area, 512 B                 |
@@ -36,6 +37,11 @@ extern "C" {
  * | 0x28400-0x2ABFF | 256 contacts, 40-byte slots (39 used)           |
  * | 0x2AC00-0x2FDFF | 41 banks, 512-byte slots                        |
  * | 0x2FE00-0x2FFFF | the radio's settings and VFO, 512 B (layout 3)  |
+ *
+ * The APRS settings are a record the head keeps here (core/aprs_settings.h,
+ * versioned by its own first byte), in slots framed as the header's with the
+ * tag "APRS", in the free part of the header pages: a write goes to the
+ * older slot, so a power loss leaves the previous one.
  *
  * A header slot is `tag[4], seq u32, len u16, data[len], crc16`
  * (CRC-16/CCITT-FALSE over tag..data), in one EEPROM page; the valid slot
@@ -84,6 +90,7 @@ enum storeKind {
     STORE_KIND_CONTACT = 2,
     STORE_KIND_BANK = 3,
     STORE_KIND_INFO = 4, ///< Counts and capacities
+    STORE_KIND_APRS = 5, ///< The APRS settings' record, index 0
 };
 
 /** EEPROM access, 0 on success, negative errno code on failure. */

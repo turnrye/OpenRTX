@@ -96,6 +96,7 @@ enum peerStoreKind {
     PEER_KIND_CONTACT = 2,
     PEER_KIND_BANK = 3,
     PEER_KIND_INFO = 4,
+    PEER_KIND_APRS = 5, ///< The APRS settings' record
 };
 
 /** Longest record or area block a storage message carries. */

@@ -38,7 +38,8 @@ typedef enum _StoreKind {
     StoreKind_KIND_CHANNEL = 1,
     StoreKind_KIND_CONTACT = 2,
     StoreKind_KIND_BANK = 3,
-    StoreKind_KIND_INFO = 4
+    StoreKind_KIND_INFO = 4,
+    StoreKind_KIND_APRS = 5 /* The APRS settings' record (core/aprs_settings.h) */
 } StoreKind;
 
 /* Struct definitions */
@@ -469,8 +470,8 @@ extern "C" {
 #define _StoreStatus_ARRAYSIZE ((StoreStatus)(StoreStatus_STORE_FULL+1))
 
 #define _StoreKind_MIN StoreKind_KIND_NVM
-#define _StoreKind_MAX StoreKind_KIND_INFO
-#define _StoreKind_ARRAYSIZE ((StoreKind)(StoreKind_KIND_INFO+1))
+#define _StoreKind_MAX StoreKind_KIND_APRS
+#define _StoreKind_ARRAYSIZE ((StoreKind)(StoreKind_KIND_APRS+1))
 
 #define Hello_role_ENUMTYPE Role
 

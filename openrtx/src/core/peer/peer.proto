@@ -254,6 +254,7 @@ enum StoreKind {
     KIND_CONTACT = 2;
     KIND_BANK    = 3;
     KIND_INFO    = 4;
+    KIND_APRS    = 5; // The APRS settings' record (core/aprs_settings.h)
 }
 
 message StoreMsg {
