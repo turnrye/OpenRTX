@@ -9,7 +9,9 @@
 #include "base/Event.hpp"
 #include "base/UiFormat.hpp"
 #include "core/beeps.h"
+#include "core/cps.h"
 #include "core/voicePromptUtils.h"
+#include "interfaces/cps_io.h"
 #include "interfaces/delays.h"
 #include "interfaces/keyboard.h"
 #include "widgets/TopBar.hpp"
@@ -132,8 +134,52 @@ void HeardView::rowAt(uint16_t index, ListItem &out) const
     out.value = valueBuf;
 }
 
+#ifdef CONFIG_CPS_WRITE
+/**
+ * Keep a station heard in the contacts, its ID or callsign as its name, if
+ * no contact has it. M17 contacts are left out: their address is encoded,
+ * and a UI without the M17 stack cannot encode it.
+ *
+ * @param h: station.
+ * @return false if it could not be kept.
+ */
+static bool saveContact(const struct heardEntry &h)
+{
+    if (h.mode == OPMODE_M17)
+        return false;
+
+    uint16_t free = 0;
+    contact_t ct;
+    while (cps_readContact(&ct, free) == 0) {
+        if ((ct.mode == h.mode)
+            && (strncmp(ct.name, h.call, sizeof(ct.name)) == 0))
+            return false;
+        free++;
+    }
+
+    memset(&ct, 0, sizeof(ct));
+    strncpy(ct.name, h.call, sizeof(ct.name));
+    ct.mode = h.mode;
+    ct.info.dmr.id = h.srcId;
+    ct.info.dmr.contactType = PRIVATE;
+    /* A codeplug stored in records appends by writing past the last one,
+     * a codeplug file by inserting there. */
+    return (cps_writeContact(ct, free) == 0)
+        || (cps_insertContact(ct, free) == 0);
+}
+#endif
+
 NavIntent HeardView::onEvent(const Event &e)
 {
+#ifdef CONFIG_CPS_WRITE
+    if ((e.kind == EvKind::Key) && ((e.keys & KEY_HASH) != 0u)
+        && (heard_count() > 0)) {
+        const bool saved = saveContact(*heard_get(listBox.selected()));
+        vp_beep(saved ? BEEP_FUNCTION_LATCH_ON : BEEP_REFUSED, LONG_BEEP);
+        return NavIntent::none();
+    }
+#endif
+
     if ((e.kind != EvKind::Key) || ((e.keys & KEY_ENTER) == 0u)
         || (heard_count() == 0))
         return View::onEvent(e);
