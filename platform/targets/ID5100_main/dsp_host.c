@@ -142,11 +142,6 @@
  * radio_enableTx()). */
 #define PHY_PROTO_MINOR 6u
 #define PHY_POLL_MS 2u
-/* Outer deviation with SC-1445 reg 6 at its clamp, 255, and the TX level
- * 16384: the bench's measurement of 2026-12-18 (M17 preamble, 446 MHz),
- * the deviation taken as linear in the level from there */
-#define DSP_DV_HZ_FULL 1971u
-#define DSP_DV_LEVEL_FULL 16384u
 #ifdef CONFIG_ID5100_DIGITAL_TX
 #define PHY_TX_PATH 1
 #else
@@ -1460,6 +1455,31 @@ int dspHost_keyM17Level(uint16_t level)
     return ret;
 }
 
+int dspHost_keyPhyLevel(uint16_t level)
+{
+    uint8_t param;
+
+    pthread_mutex_lock(&m17Mutex);
+    switch (phyOn ? phyRx.mode : 0) {
+        case MODE_DMR:
+            param = PARAM_PHY_LEVEL_DMR;
+            break;
+        case MODE_P25:
+            param = PARAM_PHY_LEVEL_P25;
+            break;
+        case MODE_DSTAR:
+            param = PARAM_PHY_LEVEL_DSTAR;
+            break;
+        default:
+            pthread_mutex_unlock(&m17Mutex);
+            return -ENODEV;
+    }
+
+    const int ret = setParam(param, (level > 32767u) ? 32767u : level);
+    pthread_mutex_unlock(&m17Mutex);
+    return ret;
+}
+
 int dspHost_requestStatus(void)
 {
     static const uint8_t get[] = { 0x02, OP_GET_STATUS, 0xFF };
@@ -1605,43 +1625,6 @@ static bool phyAvailable(void)
 }
 
 /**
- * The DSP's TX level of a PHY mode: its outer deviation, with reg 6 at its
- * clamp as radio_enableTx() keys these modes (DV_SCALE_FULL_Q8), from the
- * deviation measured there (DV_OUTER_HZ_FULL at DV_LEVEL_FULL), linear in
- * the level. DMR +-1944 Hz (ETSI TS 102 361-1 10.2.1), P25 +-1800 Hz
- * (TIA-102.BAAA 9.1), D-STAR's GMSK +-1200 Hz (modulation index 0.5 at
- * 4800 bit/s). m17Mutex held.
- *
- * @return zero on success, -EIO if the link stayed busy.
- */
-static int phyLevel(uint8_t mode)
-{
-    uint8_t param;
-    uint32_t hz;
-
-    switch (mode) {
-        case MODE_DMR:
-            param = PARAM_PHY_LEVEL_DMR;
-            hz = 1944u;
-            break;
-        case MODE_P25:
-            param = PARAM_PHY_LEVEL_P25;
-            hz = 1800u;
-            break;
-        case MODE_DSTAR:
-            param = PARAM_PHY_LEVEL_DSTAR;
-            hz = 1200u;
-            break;
-        default:
-            return 0;
-    }
-
-    const uint32_t level = (hz * DSP_DV_LEVEL_FULL + (DSP_DV_HZ_FULL / 2u))
-                         / DSP_DV_HZ_FULL;
-    return setParam(param, (uint16_t)level);
-}
-
-/**
  * Put the DSP in a PHY mode on the rtx's receiver, the polarity found from
  * the syncwords: the parameters first, as setting one restarts the mode.
  * m17Mutex held.
@@ -1656,8 +1639,6 @@ static int phyEnter(uint8_t mode)
     phyOn = false;
     phyRefused = false;
     int ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
-    if (ret == 0)
-        ret = phyLevel(mode);
     if (ret == 0)
         ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
     if (ret != 0)

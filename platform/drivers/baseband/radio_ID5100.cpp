@@ -116,11 +116,22 @@ void radio_enableTx()
             return;
         dv = true;
 
-        // Reg 6 at its clamp: the DSP's TX level of each mode sets its
-        // deviation (dsp_host.c); M17's trim comes back at the unkey
+        // Reg 6 at its clamp, whatever the unit's DV calibration, and the
+        // DSP's TX level of the mode for its deviation, as M17's from the
+        // DV deviation calibration; M17's scale comes back at the unkey
         Radio &radio = Radio::instance();
         keptDvScale = radio.dvScale();
         radio.setDvScale(DV_SCALE_FULL_Q8);
+
+        // Outer deviations: DMR +-1944 Hz (ETSI TS 102 361-1 10.2.1), P25
+        // +-1800 Hz (TIA-102.BAAA 9.1), D-STAR's GMSK +-1200 Hz (index 0.5
+        // at 4800 bit/s)
+        uint32_t outer = 1200;
+        if (config->opMode == OPMODE_DMR)
+            outer = 1944;
+        else if (config->opMode == OPMODE_P25)
+            outer = 1800;
+        dspHost_keyPhyLevel(radioId5100_dvLevel(f, outer));
     }
 #endif
     if ((config->opMode != OPMODE_FM) && !dv)
@@ -211,7 +222,7 @@ constexpr uint32_t TX_BAND_SPLIT_HZ = 300000000; // stock's TX band b
 
 } // namespace
 
-uint16_t radioId5100_m17Level(uint32_t hz)
+uint16_t radioId5100_dvLevel(uint32_t hz, uint32_t outerHz)
 {
     uint16_t cal[2];
     if (store_dvCalRead(cal) != 0)
@@ -224,16 +235,21 @@ uint16_t radioId5100_m17Level(uint32_t hz)
         return M17_LEVEL_REF;
 
     // The outer deviation at the reference level with this reg 6, then the
-    // level that makes it M17's: deviation follows level and reg 6
+    // level that makes it the mode's: deviation follows level and reg 6
     // linearly (bench, 2026-12-18)
     const uint32_t dev = (static_cast<uint32_t>(dev16k) * reg6) / 255;
-    uint32_t level = (M17_LEVEL_REF * RADIO_ID5100_M17_OUTER_HZ) / dev;
+    uint32_t level = (M17_LEVEL_REF * outerHz) / dev;
     if (level > M17_LEVEL_MAX)
         level = M17_LEVEL_MAX;
     if (level < M17_LEVEL_MIN)
         level = M17_LEVEL_MIN;
 
     return static_cast<uint16_t>(level);
+}
+
+uint16_t radioId5100_m17Level(uint32_t hz)
+{
+    return radioId5100_dvLevel(hz, RADIO_ID5100_M17_OUTER_HZ);
 }
 
 int radioId5100_m17DevCal(uint16_t measuredHz, uint16_t level, uint16_t *stored)

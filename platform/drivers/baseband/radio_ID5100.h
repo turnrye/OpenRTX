@@ -39,6 +39,16 @@ void radioId5100_select(uint8_t band);
 uint16_t radioId5100_m17Level(uint32_t hz);
 
 /**
+ * The DSP's TX level that gives an outer deviation at a frequency, as
+ * radioId5100_m17Level() M17's, with the reg 6 the next DV key-up writes.
+ *
+ * @param hz: TX frequency.
+ * @param outerHz: the outer deviation wanted, Hz.
+ * @return the level, 2048 to 21000.
+ */
+uint16_t radioId5100_dvLevel(uint32_t hz, uint32_t outerHz);
+
+/**
  * Store a measured outer deviation for the band of the last DV key-up,
  * scaled to level 16384 and reg 6 = 255 with the level and reg 6 it used.
  *

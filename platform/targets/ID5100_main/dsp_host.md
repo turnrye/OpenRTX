@@ -190,8 +190,8 @@ main, as on the CS7000-PLUS line.
 - Transmit only with `-Did5100_digital_tx` (the DV path, amateur bands, Low): `67` frames of up
   to 192 symbols, flow on DSP_REMP as `62`; a refused frame ends the transmission. They key with
   reg 6 at its clamp (`DV_SCALE_FULL_Q8`) and set each mode's outer deviation (DMR 1944, P25 1800,
-  D-STAR 1200 Hz) with the DSP's TX level, from the bench's 1971 Hz at reg 6 = 255 and level
-  16384, taken as linear (`phyLevel()`); M17's `dsp m17 dev` trim stays M17's.
+  D-STAR 1200 Hz) with the DSP's TX level at the key-up, from the DV deviation calibration as
+  M17's (`radioId5100_dvLevel()`, `dsp m17 devcal`); M17's `dsp m17 dev` scale stays M17's.
 - The console's `phy` shows the state, `call` the last call heard as the head gets it.
 
 ## The DSP's boot flash

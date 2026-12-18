@@ -311,6 +311,17 @@ int dspHost_setM17Level(uint16_t level);
 int dspHost_keyM17Level(uint16_t level);
 
 /**
+ * The TX level of the PHY mode the DSP runs (PARAM_PHY_LEVEL_DMR, _P25 or
+ * _DSTAR), for a DV key-up: sent before the first symbol (a parameter
+ * restarts the mode, which empties its symbol queue).
+ *
+ * @param level: 1 to 32767.
+ * @return zero on success, -ENODEV without a PHY mode running, -EIO if the
+ * link stayed busy.
+ */
+int dspHost_keyPhyLevel(uint16_t level);
+
+/**
  * Ask the id5100-dsp firmware for its status (OP_GET_STATUS); the reply
  * lands in dspHost_ortxStatus() a few milliseconds later.
  *
