@@ -79,6 +79,9 @@
 #define PCM_ARM_MS 20    /* the player on this long before its first frame */
 #define PCM_DRAIN_MS 100 /* the DSP's output ring, 62 ms, and margin */
 #define PCM_EVENTS 16    /* tone changes queued ahead of their time */
+/* Frames a poll sends at most: 4 x 166 bytes, well inside the DSP's 1024-byte
+ * receive ring (fw/hostlink.c), and still 4 times real time */
+#define PCM_BURST 4u
 #define PCM_SPMS (PCM_RATE / 1000u) /* samples per ms */
 #define PCM_C9_PLAY 0x08u   /* C9.3, channel 0 (C9.0 = 0): band A's speaker */
 #define PCM_CA_START 0x10u  /* CA.4 */
@@ -1000,7 +1003,9 @@ static void pcmStep(void)
             else
                 flowLow++;
         }
-        while (((long long)genSamples + PCM_SAMPLES <= target) && pcmRoom()) {
+        unsigned burst = 0;
+        while (((long long)genSamples + PCM_SAMPLES <= target) && pcmRoom()
+               && (burst < PCM_BURST)) {
             /* Voice: a frame waits for its samples, unless it is due soon
              * and the DSP would otherwise run dry */
             const long long genAt = streamStart + genSamples / PCM_SPMS;
@@ -1010,6 +1015,7 @@ static void pcmStep(void)
                 break;
             }
             sendPcm();
+            burst++;
         }
 
         if (pcmSeq >= PCM_MIN_FRAMES) {
