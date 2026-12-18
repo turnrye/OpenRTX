@@ -85,6 +85,9 @@ extern "C" {
 #if defined(CONFIG_ID5100_VOICE) || defined(CONFIG_M17)
 #include "core/audio_codec.h"
 #endif
+#ifdef CONFIG_M17
+#include "m17_bits.h"
+#endif
 #ifdef CONFIG_ID5100_VOICE
 #include <pthread.h>
 #include "codec2.h"
@@ -1724,6 +1727,36 @@ void voiceCmd(char *args)
     puts5("voice ok\r\n");
 }
 
+#ifdef CONFIG_M17
+/**
+ * m17bits: encode a fixed M17 transmission and decode it back on this
+ * big-endian CPU; the CRC must equal a little-endian host's (m17_bits.h).
+ */
+void m17bitsCmd()
+{
+    struct m17BitsResult r;
+    m17Bits_run(&r);
+    char out[112];
+    std::snprintf(out, sizeof(out),
+                  "m17bits crc %08lX type %04X lsf %u gnss %u streams %u/%u "
+                  "eos %u lich %u\r\n",
+                  static_cast<unsigned long>(r.crc), r.type, r.lsfOk, r.gnssOk,
+                  r.streamsOk, M17_BITS_STREAMS, r.eosOk, r.lichOk);
+    puts5(out);
+    int k = std::snprintf(out, sizeof(out), "m17bits lsf");
+    for (uint8_t b : r.lsf)
+        k += std::snprintf(out + k, sizeof(out) - k, " %02X", b);
+    std::snprintf(out + k, sizeof(out) - k, "\r\n");
+    puts5(out);
+    k = std::snprintf(out, sizeof(out), "m17bits frames");
+    for (uint32_t c : r.frameCrc)
+        k += std::snprintf(out + k, sizeof(out) - k, " %08lX",
+                           static_cast<unsigned long>(c));
+    std::snprintf(out + k, sizeof(out) - k, "\r\n");
+    puts5(out);
+}
+#endif
+
 /** clock: the CPU's clocks, from SCKCR. */
 void clockCmd()
 {
@@ -2198,6 +2231,13 @@ void run(char *cmd)
         clockCmd();
         return;
     }
+
+#ifdef CONFIG_M17
+    if (std::strcmp(cmd, "m17bits") == 0) {
+        m17bitsCmd();
+        return;
+    }
+#endif
 
 #ifdef CONFIG_ID5100_VOICE
     if (isCmd(cmd, "c2bench")) {
