@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copied unchanged below this comment from the id5100-dsp firmware
- * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at 795090d),
+ * (Forgejo turnrye/id5100-dsp, lib/link/include/link/proto.h at b26cad1),
  * the other end of the link: update it from there, never by hand.
  */
 /**
@@ -12,14 +12,15 @@
  * @brief Opcodes and payload layouts of the id5100-dsp host link.
  *
  * Stock framing (frame.h). Multi-byte fields are little-endian. 0x00 is the
- * stock hello; 0x60-0x6F go MAIN to DSP and 0x70-0x7F DSP to MAIN, a range
- * the stock firmware does not use. docs/protocol.md has the details.
+ * stock hello and 0xC1 the stock update request; 0x60-0x6F go MAIN to DSP
+ * and 0x70-0x7F DSP to MAIN, a range the stock firmware does not use.
+ * docs/protocol.md has the details.
  */
 #ifndef LINK_PROTO_H
 #define LINK_PROTO_H
 
 #define PROTO_MAJOR 0
-#define PROTO_MINOR 3
+#define PROTO_MINOR 4
 
 /* Hello reply: 8-byte magic, 8-byte version, then these 4 bytes. */
 #define HELLO_MAGIC "ORTX-DSP"
@@ -34,6 +35,7 @@
 #define OP_GET_STATUS 0x64 /**< []; reply OP_STATUS */
 #define OP_TX_FRAME 0x65   /**< reserved: [kind][bytes] (AX.25 etc.) */
 #define OP_PCM_IN 0x17     /**< reserved: stock 8 kHz PCM shape */
+#define OP_UPDATE 0xC1     /**< [34][84] (stock, 0.4): to Image A, below */
 
 /* DSP to MAIN. */
 #define OP_STATUS 0x70     /**< status_t layout below */
@@ -108,11 +110,24 @@
 #define ST_M17_VERIFIED 32 /**< le16 per band: locks past probation */
 #define ST_M17_POL 36      /**< le16 PARAM_M17_POL in force */
 #define ST_M17_DROPS 38    /**< le16 per band: held frames a new lock dropped */
-#define ST_LEN 42
+#define ST_LEN_0_3 42      /**< status length of protocol 0.3 */
+#define ST_FLASH_CRC 42    /**< le32 CRC-32 of flash 0x10000-0x3FFFB (0.4) */
+#define ST_LEN 46
 
 #define STF_CODECS_ON 0x01  /**< PCM3008 running */
 #define STF_I2S2_CLOCK 0x02 /**< SC-1445 frames seen */
 #define STF_WOKE 0x04       /**< first status after a DSP_PD wake */
+#define STF_FLASH_CRC 0x08  /**< ST_FLASH_CRC holds the finished CRC (0.4) */
+#define STF_FLASH_ERR 0x10  /**< the boot flash could not be read (0.4) */
+
+/* OP_UPDATE (0.4): the stock request. Image A erases 0x10000-0x3FFFF, then
+ * takes 0A CF <8 bytes> FF frames written from FLASH_IMAGE_B up, one 02 CE
+ * reply each; the last 4 bytes of the area are the marker. */
+#define UPDATE_KEY0 0x34
+#define UPDATE_KEY1 0x84
+#define FLASH_IMAGE_B 0x10000UL    /**< Image B; Image A writes from here */
+#define FLASH_MARKER 0x3FFFCUL     /**< "ICOM": Image A boots Image B */
+#define FLASH_UPDATE_END 0x40000UL /**< end of the area Image A erases */
 
 /* OP_RX_SYMBOLS payload offsets: one message per received frame. */
 #define RXS_BAND 0         /**< 0 band A, 1 band B */

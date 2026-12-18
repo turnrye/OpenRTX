@@ -25,7 +25,8 @@ extern "C" {
 
 /**
  * An OP_STATUS payload. The fields after capDrops came with protocol 0.3;
- * they read zero from an older DSP (extended false).
+ * they read zero from an older DSP (extended false). flashCrc came with
+ * 0.4 (flash false before).
  */
 struct dspStatus {
     uint32_t mcbspFrames; ///< PCM3008 frames since boot
@@ -42,11 +43,14 @@ struct dspStatus {
     uint16_t verified[2]; ///< Of those, past probation
     uint16_t held[2];     ///< Held frames a new lock dropped
     uint16_t pol;         ///< PARAM_M17_POL in force
+    uint32_t flashCrc;    ///< CRC-32 of boot flash 0x10000-0x3FFFB, with
+                          ///< STF_FLASH_CRC in flags
     uint8_t major;        ///< Protocol version, major
     uint8_t minor;        ///< and its minor
     uint8_t mode;         ///< MODE_*
     uint8_t flags;        ///< STF_*
     bool extended;        ///< The 0.3 fields are there
+    bool flash;           ///< The 0.4 field is there
 };
 
 /**
