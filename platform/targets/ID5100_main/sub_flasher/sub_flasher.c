@@ -191,6 +191,10 @@ granted:
     TDR = b;
     while (!(SSR & SSR_TEND))
         ;
+    /* TEND comes as bit 7 starts (HM 21.4.3): TE stays on, and bit 7 on
+     * TXD, until the main has clocked it in and lets go of the grant */
+    while (!(PDR2 & SCTXD))
+        ;
     PDR2 |= SCRXD; /* the port's level once the pin is a port again */
     SCR3 &= (uint8_t)~SCR3_TE;
     PMR2 &= (uint8_t)~PMR2_TXD;
