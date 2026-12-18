@@ -11,6 +11,9 @@ a stand-in for Icom's loader. The head's USART3 connects to the main's SCI1
 capture). The head UI is driven through gdb by injecting key presses.
 
 Checked, in OUT/report.txt:
+  - the destination picker: # on the tuners opens it; it offers the main's
+    contacts and the stations heard as one types, switches a DMR talkgroup to
+    a private call with #, and what is picked reaches the main; D-STAR's UR;
   - tuning the head VFO to 146.520 then 446.000 MHz reaches the SUB CPU
     (main sub.log tune frames);
   - RTX_STATUS reaches the head: squelch opened from the main's monitor
@@ -109,10 +112,12 @@ LINK_PORT, CONSOLE_PORT, NMEA_PORT, TAP_PORT, GDB_PORT = range(PORT_BASE, PORT_B
 MON = os.path.join(OUT, "main_monitor.sock")
 
 KEY_ENTER, KEY_ESC, KEY_UP, KEY_DOWN = 0x1000, 0x2000, 0x4000, 0x8000
-KEY_5, KEY_MONI, KEY_F2 = 1 << 5, 1 << 18, 1 << 20
+KEY_3, KEY_5, KEY_HASH = 1 << 3, 1 << 5, 1 << 11
+KEY_MONI, KEY_F2 = 1 << 18, 1 << 20
 # Main menu rows (MenuView.cpp MAIN_MENU, head with CONFIG_GPS) and ViewIds.
 MENU_ROW_CHANNELS, MENU_ROW_HEARD, MENU_ROW_GPS, MENU_ROW_SETTINGS = 1, 3, 4, 5
 VIEW_TUNER, VIEW_MAIN_MENU, VIEW_SETTINGS_MENU, VIEW_CHANNELS, VIEW_HEARD = 0, 1, 2, 13, 27
+VIEW_TEXT_INPUT = 16
 PEER_MODES = 11  # enum peerValue
 EE_SIZE, CAL_ADDR, CAL_LEN, NVM_ADDR = 0x40000, 0x3FB80, 588, 0x200
 TEST_CODEPLUG = [{"name": "Simplex 2m", "rx": 146520000, "mode": "FM", "bw": 25, "power": 5000,
@@ -1232,6 +1237,17 @@ def mode_tile(gdb):
         gdb.key(KEY_ESC)
 
 
+def tile_to(gdb, mode):
+    """Step the selected tuner with the mode tile until it is in a mode, as
+    a user would: a press that only woke the display, or one taken twice,
+    is made up for. The mode the head shows at the end."""
+    for _ in CYCLE:
+        if head_mode(gdb, mode, tries=2) == mode:
+            break
+        mode_tile(gdb)
+    return head_mode(gdb, mode)
+
+
 def mode_checks(console, gdb):
     """The digital modes: the head offers the modes the main says it runs,
     switches mode from the macro menu, shows each mode's call on the tuner
@@ -1269,13 +1285,12 @@ def mode_checks(console, gdb):
           and gdb.num("'heard.c'::entries[0].srcId") == 3138207)
     head_call(gdb, OPMODE_DMR, CALL_GROUP, srcId=3138207, dstId=91, access=1)
 
-    mode_tile(gdb)                       # DMR, then P25
-    check("the mode tile steps DMR to P25", head_mode(gdb, OPMODE_P25) == OPMODE_P25)
+    check("the mode tile steps DMR to P25", tile_to(gdb, OPMODE_P25) == OPMODE_P25)
     head_call(gdb, OPMODE_P25, CALL_ACTIVE | CALL_GROUP, srcId=1234567, dstId=100, access=0x293)
     gdb.screenshot("22_p25_call")
     head_call(gdb, OPMODE_P25, CALL_GROUP, srcId=1234567, dstId=100, access=0x293)
 
-    mode_tile(gdb)                       # P25, then D-STAR
+    tile_to(gdb, OPMODE_DSTAR)
     head_call(gdb, OPMODE_DSTAR, CALL_ACTIVE, src="KJ4OVA", dst="CQCQCQ",
               rpt1="W4BS   B", rpt2="W4BS   G", text="Hello from Memphis")
     gdb.screenshot("23_dstar_call")
@@ -1322,6 +1337,91 @@ def mode_checks(console, gdb):
     while gdb.num("nav.depth") > 1:
         gdb.key(KEY_ESC)
     gdb.run("set var state.channel.mode = 1")
+    gdb.settle()
+
+
+# DMR contacts the picker offers: a talkgroup and a private call (dmrContact_t)
+PICKER_CONTACTS = [{"name": "Tennessee", "mode": 2, "info": struct.pack("<IBB", 3100, 0, 0).hex()},
+                   {"name": "Alice", "mode": 2, "info": struct.pack("<IBB", 3138207, 1, 0).hex()}]
+
+
+def picker_rows(gdb):
+    """The rows the destination picker shows."""
+    return gdb.num("ortxui::uiMemory.edit.suggest->shownCount")
+
+
+def open_picker(gdb):
+    """Open the selected tuner's destination picker with #, from the tuners."""
+    while gdb.num("nav.depth") > 1:
+        gdb.key(KEY_ESC)
+    gdb.key(KEY_HASH)
+    gdb.wait_polls(20)
+    return gdb.num(f"(int)nav.stack._M_elems[nav.depth - 1]") == VIEW_TEXT_INPUT
+
+
+def picker_checks(sys_, console, gdb):
+    """The destination picker: the main's contacts and the stations heard
+    offered as one types, # between a DMR talkgroup and a private call,
+    D-STAR's UR; what is picked reaches the main."""
+    ok = peer.pb().STORE_OK
+    for i, c in enumerate(PICKER_CONTACTS):
+        r = sys_.tap.request(True, peer.K_CONTACT, i, peer.pack_contact(c))
+        check(f"codeplug write: contact {i} ({c['name']})", r.status == ok)
+    # The main's state after eeinit reaches the head first: a resync landing
+    # on the picker's choice would undo it
+    gdb.wait_polls(200)
+    gdb.settle()
+
+    gdb.run("set var state.settings.dmr_private_call = 0")
+    gdb.run("set var state.settings.dmr_talkgroup = 9")
+    while gdb.num("nav.depth") > 1:
+        gdb.key(KEY_ESC)
+    tile_to(gdb, OPMODE_DMR)
+    check("the mode tile brings DMR", head_mode(gdb, OPMODE_DMR) == OPMODE_DMR)
+    gdb.settle()
+    check("# opens the DMR destination picker", open_picker(gdb))
+    rows = picker_rows(gdb)
+    note(f"DMR picker rows: {rows}")
+    gdb.screenshot("28_picker_dmr")
+    check("the DMR picker offers the talkgroups and the main's contact", rows >= 3)
+    gdb.key(KEY_3)                       # only TG3100 starts with 3
+    gdb.wait_polls(10)
+    gdb.screenshot("29_picker_dmr_typed")
+    check("typing 3 keeps the contact's talkgroup", picker_rows(gdb) == 1)
+    gdb.key(KEY_DOWN)
+    gdb.key(KEY_ENTER)
+    gdb.wait_polls(20)
+    check("the talkgroup picked is the one called",
+          gdb.num("state.settings.dmr_talkgroup") == 3100
+          and gdb.num("state.settings.dmr_private_call") == 0)
+    gdb.settle()
+    check("the talkgroup picked reaches the main's settings", gdb.applied(3))
+
+    check("still DMR", head_mode(gdb, OPMODE_DMR) == OPMODE_DMR)
+    check("# opens the picker again", open_picker(gdb))
+    gdb.key(KEY_HASH)                    # a private call
+    gdb.wait_polls(10)
+    gdb.screenshot("30_picker_dmr_private")
+    rows = picker_rows(gdb)
+    note(f"DMR private picker rows: {rows}")
+    check("# switches to a private call: the contact and the station heard, once",
+          gdb.value("ortxui::uiMemory.edit.alt") == "true" and rows == 1)
+    gdb.key(KEY_DOWN)
+    gdb.key(KEY_ENTER)
+    gdb.wait_polls(20)
+    check("the station picked is called privately",
+          gdb.num("state.settings.dmr_talkgroup") == 3138207
+          and gdb.num("state.settings.dmr_private_call") == 1)
+
+    tile_to(gdb, OPMODE_DSTAR)
+    gdb.settle()
+    check("# opens the D-STAR UR picker", open_picker(gdb))
+    gdb.screenshot("31_picker_dstar_ur")
+    check("the UR picker offers CQCQCQ, the commands and the station heard",
+          picker_rows(gdb) >= 5)
+    gdb.key(KEY_ESC)
+
+    tile_to(gdb, OPMODE_FM)
     gdb.settle()
 
 
@@ -1430,6 +1530,8 @@ def storage_checks(sys_, console, gdb, stock):
         check(f"codeplug write: channel {i} ({ch['name']})", r.status == ok)
     r = sys_.tap.request(True, peer.K_BANK, 0, peer.pack_bank({"name": "Simplex", "channels": [0, 1]}))
     check("codeplug write: bank 0", r.status == ok)
+    # With a codeplug on the main, the destination picker offers its contacts
+    picker_checks(sys_, console, gdb)
     note("main eest: " + console.cmd("eest"))
 
     # A setting changed on the head settles and is written back
