@@ -2098,8 +2098,10 @@ static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
     if (phyTxNaks != phyTxNakMark)
         return -EPERM;
 
-    const size_t n = dspPhy_buildTx(f, phyTxMode, phyTxSeq, bits, count,
-                                    phyTxLevels);
+    const size_t n = (bits != NULL) ?
+                         dspPhy_buildTx(f, phyTxMode, phyTxSeq, bits, count,
+                                        phyTxLevels) :
+                         dspPhy_buildCarrier(f, phyTxMode, phyTxSeq, count);
     if (n == 0)
         return -EINVAL;
 
@@ -2121,6 +2123,12 @@ static int phySinkWrite(void *priv, const uint8_t *bits, size_t count,
     return 0;
 }
 
+/* Carrier: an OP_PHY_TX of PHT_CARRIER, as write() sends symbols */
+static int phySinkCarrier(void *priv, size_t count, uint32_t waitMs)
+{
+    return phySinkWrite(priv, NULL, count, waitMs);
+}
+
 static void phySinkDrain(void *priv)
 {
     (void)priv;
@@ -2140,6 +2148,7 @@ static const struct symbol_sink_ops phySink = {
     .write = phySinkWrite,
     .drain = phySinkDrain,
     .stop = phySinkStop,
+    .carrier = phySinkCarrier,
 };
 
 const struct symbolModem *symbolModem_get(void)

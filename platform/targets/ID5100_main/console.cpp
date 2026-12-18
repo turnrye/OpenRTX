@@ -43,7 +43,10 @@
  *                           status section now, the routes and the codec
  *                           thread's counters
  *     dv txtest [mode] <ms>  key the selected tuner's digital mode (M17, P25,
- *                           D-STAR) up to 3 s, as its PTT would, then txd
+ *                           D-STAR, DMR) up to 3 s, as its PTT would, then txd
+ *     pa gate [ms] [steps] [us]  key a DV carrier (Low) and gate the PA as
+ *                           DMR's bursts: 27.5 ms on in 60, TX_MUTE ramped
+ *                           in steps over us (the setting); for the bench
  *     dsp voc trace [n]     the last n (32) vocoder frames on the link: sent
  *                           (op, length, first bytes: CFG codec and flags),
  *                           refused, replies, NAKs, with their times
@@ -96,6 +99,8 @@
  *     call                 the last call the operating mode heard, as the
  *                           head is told it
  *     ids                  the digital modes' identities in the settings
+ *     ids dmr <id> [tg] [cc] [ts]  set DMR's ID, talkgroup, colour code
+ *                           and timeslot (1-2), as the head's menu would
  *     tone <hz> [ms]        a tone through the DSP (default 300 ms)
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
@@ -301,7 +306,7 @@ void txDiag()
 
 /**
  * dv txtest <ms>: key the selected tuner in its digital mode (M17, P25,
- * D-STAR) for at most 3 s, as the HM-207's PTT would, through the PTT a
+ * D-STAR, DMR) for at most 3 s, as the HM-207's PTT would, through the PTT a
  * controller holds (rtx_holdPtt()): the mode's own key-up, its band and
  * power rules (amateur bands, Low), its header, voice from the mic route
  * (the mic's input as it is: no test tone) and its terminator. Then txd.
@@ -309,9 +314,9 @@ void txDiag()
 void dvTxtest(const char *arg)
 {
     const uint8_t mode = rtx_getStatus()->opMode;
-    if ((mode != OPMODE_M17) && (mode != OPMODE_P25)
-        && (mode != OPMODE_DSTAR)) {
-        puts5("dv txtest ERR mode (m17, p25 or dstar)\r\n");
+    if ((mode != OPMODE_M17) && (mode != OPMODE_P25) && (mode != OPMODE_DSTAR)
+        && (mode != OPMODE_DMR)) {
+        puts5("dv txtest ERR mode (m17, p25, dstar or dmr)\r\n");
         return;
     }
     unsigned long ms = arg ? std::strtoul(arg, nullptr, 0) : 0;
@@ -339,6 +344,62 @@ void dvTxtest(const char *arg)
     puts5(out);
     txDiag();
 }
+
+#ifdef CONFIG_RADIO_PA_KEYING
+/**
+ * pa gate [ms] [steps] [us]: key the DV path on the tuner's TX frequency
+ * (the amateur bands only, Low power) with the DSP's DAC idle, an
+ * unmodulated carrier, and gate the PA (Radio::setPa(), TX_MUTE) as a DMR
+ * mobile's bursts: on 27.5 ms in each 60 ms, from the tick. For the bench to
+ * measure the edges and what leaks between the bursts. steps and us set the
+ * ramp from then on (default 4 over 600 us). At most 3 s.
+ */
+static void paGate(const char *a1, const char *a2, const char *a3)
+{
+    unsigned long ms = a1 ? std::strtoul(a1, nullptr, 0) : 0;
+    if ((ms == 0) || (ms > 3000))
+        ms = 1000;
+
+    id5100::Radio &radio = id5100::Radio::instance();
+    if (a2 != nullptr)
+        radio.setPaRamp(
+            static_cast<uint8_t>(std::strtoul(a2, nullptr, 0)),
+            static_cast<uint16_t>(a3 ? std::strtoul(a3, nullptr, 0) : 600));
+
+    char out[96];
+    const uint32_t hz = rtx_getStatus()->txFrequency;
+    if (!id5100::txAllowed(hz) || (rtx_getStatus()->opStatus == TX)
+        || !radio.transmit(hz, true)) {
+        std::snprintf(out, sizeof(out), "pa gate refused: %lu Hz\r\n",
+                      static_cast<unsigned long>(hz));
+        puts5(out);
+        return;
+    }
+
+    // The PA from off, then a burst every 60 ms: on at 0, off at 27.5 (the
+    // tick's ms: 27 or 28)
+    const uint32_t edges = radio.paEdges();
+    radio.setPa(false);
+    const long long start = getTick() + 10;
+    unsigned bursts = 0;
+    for (long long t = start; t + 60 <= start + static_cast<long long>(ms);
+         t += 60) {
+        sleepUntil(t);
+        radio.setPa(true);
+        sleepUntil(t + 27 + (bursts & 1));
+        radio.setPa(false);
+        bursts++;
+    }
+    sleepFor(0, 20);
+    radio.transmit(0);
+
+    std::snprintf(out, sizeof(out),
+                  "pa gate %lu Hz %lu ms bursts %u edges %lu\r\n",
+                  static_cast<unsigned long>(hz), ms, bursts,
+                  static_cast<unsigned long>(radio.paEdges() - edges));
+    puts5(out);
+}
+#endif
 
 void status()
 {
@@ -3370,6 +3431,36 @@ void idsCmd()
     puts5(out);
 }
 
+#ifdef CONFIG_DMR
+/**
+ * ids dmr <id> [tg] [cc] [ts]: set DMR's identity and channel in the
+ * settings, as the head's menu would (a DMR call is refused without an ID),
+ * and reconfigure the rtx with them. ts is 1 or 2.
+ */
+void idsDmrCmd(const char *args)
+{
+    unsigned long id = 0, tg = 0, cc = 0, ts = 0;
+    const int n = std::sscanf(args, "%lu %lu %lu %lu", &id, &tg, &cc, &ts);
+    if ((n < 1) || (id == 0) || (id > 0xFFFFFF) || (tg > 0xFFFFFF) || (cc > 15)
+        || (ts > 2)) {
+        puts5("ids dmr ERR: id 1-16777215 [tg] [cc 0-15] [ts 1-2]\r\n");
+        return;
+    }
+
+    pthread_mutex_lock(&state_mutex);
+    state.settings.dmr_id = id;
+    if (n >= 2)
+        state.settings.dmr_talkgroup = tg;
+    if (n >= 3)
+        state.settings.dmr_colorcode = cc & 0x0F;
+    if ((n >= 4) && (ts != 0))
+        state.settings.dmr_timeslot = (ts == 2) ? 1 : 0;
+    pthread_mutex_unlock(&state_mutex);
+    peerMain_configure();
+    idsCmd();
+}
+#endif
+
 /** True if cmd is word, alone or followed by a space. */
 bool isCmd(const char *cmd, const char *word)
 {
@@ -3507,6 +3598,13 @@ void run(char *cmd)
         idsCmd();
         return;
     }
+
+#ifdef CONFIG_DMR
+    if (isCmd(cmd, "ids dmr")) {
+        idsDmrCmd(cmd + 7);
+        return;
+    }
+#endif
 
     if (isCmd(cmd, "fsk")) {
         fskCmd(cmd[3] == ' ' ? cmd + 4 : cmd + 3);
@@ -3742,6 +3840,11 @@ void run(char *cmd)
         status();
     else if (std::strcmp(w0, "txd") == 0)
         txDiag();
+#ifdef CONFIG_RADIO_PA_KEYING
+    else if ((std::strcmp(w0, "pa") == 0) && w1
+             && (std::strcmp(w1, "gate") == 0))
+        paGate(w2, w3, w4);
+#endif
     else if ((std::strcmp(w0, "dv") == 0) && w1
              && (std::strcmp(w1, "txtest") == 0))
         // dv txtest [mode] <ms>: a mode word is skipped, the selected

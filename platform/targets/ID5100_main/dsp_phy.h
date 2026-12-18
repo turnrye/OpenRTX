@@ -142,6 +142,19 @@ size_t dspPhy_rxTake(struct dspPhyRx *rx, struct softSymbol *out, size_t max);
 size_t dspPhy_buildTx(uint8_t *out, uint8_t mode, uint8_t seq,
                       const uint8_t *bits, size_t count, uint8_t levels);
 
+/**
+ * Build an OP_PHY_TX frame of carrier (PHT_CARRIER): symbols of no
+ * deviation, in line with the others.
+ *
+ * @param out: room for DSPPHY_TX_FRAME_MAX bytes.
+ * @param mode: MODE_* of the stream.
+ * @param seq: its sequence number, +1 per frame.
+ * @param count: symbols, 1 to DSPPHY_TX_CHUNK.
+ * @return the frame's length, zero if count is out of range.
+ */
+size_t dspPhy_buildCarrier(uint8_t *out, uint8_t mode, uint8_t seq,
+                           size_t count);
+
 #ifdef __cplusplus
 }
 #endif
