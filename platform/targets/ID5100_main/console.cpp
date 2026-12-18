@@ -70,6 +70,7 @@ extern "C" {
 #endif
 }
 #include "Id5100Radio.hpp"
+#include "Id5100Sub.hpp"
 #include "audio_ID5100.h"
 #include "util/util.h"
 #include "Id5100Bus.hpp"
@@ -206,6 +207,9 @@ void txDiag()
              "tx %lu %s after %u ms P8=%02X sub17=%02X exp %02X %02X %02X\r\n",
              static_cast<unsigned long>(a.hz), a.locked ? "locked" : "UNLOCKED",
              a.waitedMs, a.p8, a.sub17, a.exp[0], a.exp[1], a.exp[2]);
+    puts5(out);
+    snprintf(out, sizeof(out), "tx reg6=%u reg7=%u%s\r\n", a.reg6, a.reg7,
+             Radio::instance().transmittingDv() ? " dv" : "");
     puts5(out);
 }
 
@@ -1008,6 +1012,109 @@ static void dspM17Pol(const char *args)
 }
 
 /**
+ * dsp m17 level [n]: show or set the M17 TX DAC level of a +3 symbol (Q15,
+ * the firmware's default 8192): with the SC-1445's DV deviation from the
+ * calibration it sets the deviation, which the bench measures.
+ */
+static void dspM17Level(const char *args)
+{
+    int ret = 0;
+    if (args[0] != '\0')
+        ret = dspHost_setM17Level(
+            static_cast<uint16_t>(std::strtoul(args, nullptr, 0)));
+
+    struct dspDiag d;
+    dspHost_diag(&d);
+    char out[48];
+    std::snprintf(out, sizeof(out), "m17 level=%u %d\r\n", d.m17Level, ret);
+    puts5(out);
+}
+
+/**
+ * dsp m17 dev [q8]: show or set the DV deviation scale (Q8, 256 = stock's
+ * DV deviation, 0 = the M17 default) and the SC-1445 reg 6 / 7 a DV key-up
+ * writes at the tuner's TX frequency with it. Until the next restart.
+ */
+static void dspM17Dev(const char *args)
+{
+    id5100::Radio &radio = id5100::Radio::instance();
+    if (args[0] != '\0')
+        radio.setDvScale(static_cast<uint16_t>(std::strtoul(args, nullptr, 0)));
+
+    const uint32_t hz = rtx_getStatus()->txFrequency;
+    uint8_t r6, r7;
+    radio.dvRegs(hz, r6, r7);
+    char out[80];
+    std::snprintf(out, sizeof(out),
+                  "m17 dev scale=%u/256 at %lu Hz reg6=%u reg7=%u%s\r\n",
+                  radio.dvScale(), static_cast<unsigned long>(hz), r6, r7,
+                  (r6 == 255) ? " (clamped)" : "");
+    puts5(out);
+}
+
+#ifdef CONFIG_ID5100_M17_TX
+/**
+ * dsp m17 txtest [ms]: key the DV path on the tuner's TX frequency (the
+ * amateur bands only, Low power) and send M17 preamble, +3 -3 +3 -3...: a
+ * 2.4 kHz tone at the outer deviation, for the bench's first deviation and
+ * spectrum check. At most 3 s: the console holds the main thread.
+ */
+static void dspM17TxTest(const char *args)
+{
+    unsigned long ms = std::strtoul(args, nullptr, 0);
+    if ((ms == 0) || (ms > 3000))
+        ms = 1000;
+
+    char out[112];
+    const uint32_t hz = rtx_getStatus()->txFrequency;
+    if (!id5100::txAllowed(hz)) {
+        std::snprintf(out, sizeof(out), "m17 txtest refused: %lu Hz\r\n",
+                      static_cast<unsigned long>(hz));
+        puts5(out);
+        return;
+    }
+
+    const bool wasOn = (rtx_getStatus()->opMode == OPMODE_M17);
+    int err = m17modem_start();
+    id5100::Radio &radio = id5100::Radio::instance();
+    if ((err == 0) && !radio.transmit(hz, true))
+        err = -EIO;
+
+    struct dspDiag d;
+    dspHost_diag(&d);
+    const uint16_t naks = d.m17TxNaks;
+    unsigned frames = 0;
+    if (err == 0) {
+        uint8_t pre[48];
+        std::memset(pre, 0x77, sizeof(pre)); // RemoteModulator's preamble
+        const long long end = getTick() + static_cast<long long>(ms);
+        while (getTick() < end) {
+            const int r = m17modem_send(pre, 192);
+            if (r == 0)
+                frames++;
+            else if (r == -EAGAIN)
+                sleepFor(0, 5);
+            else {
+                err = r;
+                break;
+            }
+        }
+        m17modem_drain();
+        radio.transmit(0);
+    }
+    if (!wasOn)
+        m17modem_stop();
+
+    dspHost_diag(&d);
+    std::snprintf(out, sizeof(out),
+                  "m17 txtest %lu Hz %lu ms frames %u naks %u level %u %d\r\n",
+                  static_cast<unsigned long>(hz), ms, frames,
+                  static_cast<unsigned>(d.m17TxNaks - naks), d.m17Level, err);
+    puts5(out);
+}
+#endif
+
+/**
  * dsp m17 selftest [flags]: run the id5100-dsp firmware's M17 self-test and
  * print its report in hex, 32 bytes a line with the offset, then a summary.
  * id5100-dsp's tools/m17selftest.py compares the lines with the host's.
@@ -1092,6 +1199,23 @@ static void dspM17Cmd(const char *args)
         dspM17Selftest(args[8] == ' ' ? args + 9 : args + 8);
         return;
     }
+
+    if (std::strncmp(args, "level", 5) == 0) {
+        dspM17Level(args[5] == ' ' ? args + 6 : args + 5);
+        return;
+    }
+
+    if (std::strncmp(args, "dev", 3) == 0) {
+        dspM17Dev(args[3] == ' ' ? args + 4 : args + 3);
+        return;
+    }
+
+#ifdef CONFIG_ID5100_M17_TX
+    if (std::strncmp(args, "txtest", 6) == 0) {
+        dspM17TxTest(args[6] == ' ' ? args + 7 : args + 6);
+        return;
+    }
+#endif
 
     if (args[0] != '\0') {
         puts5("?\r\n");
