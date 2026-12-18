@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <memory>
+#include <new>
 #include <cstdlib>
 #include <cstring>
 #include "m17_bits.h"
@@ -71,13 +73,22 @@ payload_t payload(uint8_t n)
 
 void m17Bits_run(struct m17BitsResult *r)
 {
-    // Static: the coders and the frames are a few kB, more than the console's
-    // stack holds (one caller at a time)
-    static FrameEncoder enc;
-    static FrameDecoder dec, dec2;
-    static frame_t frames[1 + M17_BITS_STREAMS];
-
+    // The coders and the frames are a few kB, more than the console's stack
+    // holds, and more than the RAM keeps for a test: on the heap while it
+    // runs
+    struct Work {
+        FrameEncoder enc;
+        FrameDecoder dec, dec2;
+        frame_t frames[1 + M17_BITS_STREAMS];
+    };
     std::memset(r, 0, sizeof(*r));
+    std::unique_ptr<Work> work(new (std::nothrow) Work());
+    if (!work)
+        return;
+    FrameEncoder &enc = work->enc;
+    FrameDecoder &dec = work->dec;
+    FrameDecoder &dec2 = work->dec2;
+    frame_t(&frames)[1 + M17_BITS_STREAMS] = work->frames;
 
     // The LSF: callsigns, a voice stream on CAN 3, GNSS metadata (bit fields
     // and big-endian fields of every kind)

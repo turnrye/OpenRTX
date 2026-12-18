@@ -77,6 +77,8 @@
  *     fsk ...               direct-carrier FSK and the discriminator
  *                           stream (fsk.h; "fsk help" lists them)
  */
+#include <memory>
+#include <new>
 #include <cerrno>
 #include <climits>
 #include <cmath>
@@ -2411,7 +2413,13 @@ void *c2playThread(void *arg)
  */
 void c2playCmd(char *args)
 {
-    static C2Play p;
+    // On the heap while it runs: 1.2 kB the RAM cannot keep for a test
+    std::unique_ptr<C2Play> held(new (std::nothrow) C2Play());
+    if (!held) {
+        puts5("c2play no memory\r\n");
+        return;
+    }
+    C2Play &p = *held;
     unsigned long ms = std::strtoul(args, nullptr, 0);
     if ((ms < 20) || (ms > 3000))
         ms = 1000;
@@ -3156,10 +3164,17 @@ void run(char *cmd)
     else if (std::strcmp(w0, "miccap") == 0) {
         // A 3 s tight-loop capture of P27 (98_DATA) transitions: the pulse
         // widths of one mic-key press, printed as loop-count deltas.
-        static struct {
+        struct Edge {
             uint32_t t;
             bool lvl;
-        } edges[200];
+        };
+        // On the heap while it runs: 1.6 kB the RAM cannot keep for a test
+        std::unique_ptr<Edge[]> held(new (std::nothrow) Edge[200]);
+        Edge *edges = held.get();
+        if (edges == nullptr) {
+            puts5("miccap no memory\r\n");
+            return;
+        }
         unsigned n = 0;
         bool lastL = (*(volatile uint8_t *)0x8C042 & 0x80) != 0;
         uint32_t t = 0;
