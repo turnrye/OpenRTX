@@ -1057,6 +1057,33 @@ void dspCmd(char *args)
         return;
     }
 
+    if ((std::strncmp(args, "cap ", 4) == 0)
+        && ((args[4] == 'a') || (args[4] == 'b'))) {
+        /* dsp cap a|b [n]: n raw discriminator samples at 24 kHz (default
+         * 1200, at most 4096) from the id5100-dsp firmware, in hex, 16 per
+         * line; the DSP goes back to the mode it ran */
+        static int16_t buf[4096];
+        unsigned long n = 1200;
+        if (args[5] == ' ')
+            n = std::strtoul(args + 6, nullptr, 10);
+        if ((n == 0) || (n > 4096))
+            n = 1200;
+        const uint8_t src = (args[4] == 'a') ? CAP_SRC_DISC_A : CAP_SRC_DISC_B;
+        const int got = dspHost_capture(src, buf, static_cast<uint16_t>(n));
+        char out[96];
+        std::snprintf(out, sizeof(out), "dsp cap %c %d\r\n", args[4], got);
+        puts5(out);
+        for (int i = 0; i < got; i += 16) {
+            int k = 0;
+            for (int j = i; (j < got) && (j < i + 16); j++)
+                k += std::snprintf(out + k, sizeof(out) - k, "%04X ",
+                                   static_cast<uint16_t>(buf[j]));
+            std::snprintf(out + k, sizeof(out) - k, "\r\n");
+            puts5(out);
+        }
+        return;
+    }
+
     if (std::strncmp(args, "clock ", 6) == 0) {
         // Clock filler bytes by hand, then show what came back
         dspHost_clock(static_cast<uint8_t>(std::strtoul(args + 6, nullptr, 0)));
