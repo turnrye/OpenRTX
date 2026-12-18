@@ -109,6 +109,32 @@ struct dspPhyDiag {
  */
 void dspHost_phyDiag(struct dspPhyDiag *out);
 
+/** One OP_PHY_RX message's header, for dspHost_phyTrace(). */
+struct dspPhyTrace {
+    uint32_t n;      /* message count since boot */
+    uint8_t mode;    /* PHR_MODE */
+    uint8_t band;    /* PHR_BAND */
+    uint8_t flags;   /* PHR_FLAGS: PHF_* and the PHK_* kind */
+    uint8_t start;   /* PHR_START */
+    uint8_t syncAt;  /* PHR_SYNC_AT */
+    uint8_t quality; /* PHR_QUALITY */
+    uint8_t info;    /* PHR_INFO: DMR's slot parity */
+    uint8_t nsym;    /* PHR_NSYM */
+};
+
+/**
+ * The last OP_PHY_RX headers received (whatever mode runs), oldest first,
+ * and the messages at which PHF_INVERTED changed: where a polarity flip
+ * happened in a call.
+ *
+ * @param last: the last ones, at most 48.
+ * @param nLast: their room; set to how many.
+ * @param flips: the flips' messages and the one before each, at most 16.
+ * @param nFlips: their room; set to how many.
+ */
+void dspHost_phyTrace(struct dspPhyTrace *last, size_t *nLast,
+                      struct dspPhyTrace *flips, size_t *nFlips);
+
 /**
  * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
  * reset assert, IRQ3 enable, reset release, 410 ms of C5517 self-boot,
