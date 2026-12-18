@@ -345,6 +345,42 @@ class FastChain(unittest.TestCase):
             return [r[3] for r in dm.jt9_decode(wav, "ft8")]
 
     @unittest.skipUnless(have("jt9"), "jt9")
+    def test_q65_on_the_dsp_65_levels(self):
+        """Q65-30A's 65 tones: 8-bit symbols and 65 levels (the DSP's FSK
+        feature 2), through the 0.32 s coupling, pre-compensated."""
+        table = dm.make_table("q65-30a", "CQ K1ABC FN42")
+        self.assertGreater(max(table.tones), 15)
+        clock = SimClock()
+        con = SimConsole(clock)
+        radio = Id5100("sim", ser=con)
+        radio.check("fsk par a h -47", "fsk par")
+        radio.dsp_upload(table, 319)
+        radio.dsp_go(144175000, 0, [100 * i for i in range(65)], 100)
+        dload = next(c for c in con.commands if c.startswith("fsk dload"))
+        self.assertTrue(dload.endswith(" 8"), dload)
+        self.assertEqual(sum(1 for c in con.commands if c.startswith("fsk dlev @")), 4)
+        self.assertEqual(con.dsp["levels"], [100 * i for i in range(65)])
+        bb, refc, _ = radio_baseband(table, 144173481, 14368, -47, 0.319, pre_tau_s=0.319,
+                                     rate=12000, err_hz=0.0)
+        self.assertEqual(refc, 0)
+        audio = dm.usb_audio(bb, 12000)
+        a = np.zeros(int(30 * dm.AUDIO_RATE))
+        n0 = int(0.3 * dm.AUDIO_RATE)
+        a[n0:n0 + len(audio)] = audio[:len(a) - n0]
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, "q65.wav")
+            dm.write_wav(wav, a)
+            dec = [r[3] for r in dm.jt9_decode(wav, "q65", submode="A", period=30)]
+        self.assertIn("CQ K1ABC FN42", dec)
+
+    def test_a_feature1_dsp_refuses_65_levels(self):
+        clock = SimClock()
+        u = SimUnit(dsp_feature=1)
+        radio = Id5100("sim", ser=SimConsole(clock, u))
+        with self.assertRaises(ValueError):
+            radio.dsp_upload(dm.make_table("q65-30a", "CQ K1ABC FN42"))
+
+    @unittest.skipUnless(have("jt9"), "jt9")
     def test_ft4_on_the_dsp(self):
         rep = self.chain("ft4", "CQ K1ABC FN42")
         self.assertIn("CQ K1ABC FN42", rep["decodes"])

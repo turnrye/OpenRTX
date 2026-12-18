@@ -68,6 +68,7 @@ class SimUnit:
     write_latency_s: float = 0.006  # a console command to its SUB write
     snr_db: float = 45.0
     dsp: bool = True              # the id5100-dsp firmware with its FSK feature
+    dsp_feature: int = 2          # its level: 2 = 128 levels, 8-bit symbols, long plays
 
 
 class SimConsole:
@@ -183,31 +184,50 @@ class SimConsole:
             if not self.u.dsp:
                 return "fsk ERR nodsp"
             d = self.dsp
-            return (f"fsk dsp idle f 1 rate 48000 loaded {d['loaded']} crc {d['crc']:04X} "
+            return (f"fsk dsp idle f {self.u.dsp_feature} rate 48000 loaded {d['loaded']} "
+                    f"crc {d['crc']:04X} "
                     f"cap 16384 end none played 0 lv {len(d['levels'])} rx 0 drops 0 "
                     f"clamps 0 und 0{' held' if d['held'] else ''}")
         if c == "dload":
             if not self.u.dsp:
                 return "fsk ERR nodsp"
+            bits = int(w[7]) if len(w) > 7 else 4
+            if bits == 8 and self.u.dsp_feature < 2:
+                return "fsk ERR dspold"
             self.dsp.update(table=[], want=int(w[5]), period_ns=int(w[3]), held=True,
-                            loaded=0, crc=0xFFFF)
+                            loaded=0, crc=0xFFFF, bits=bits)
             return "fsk dload ok"
         if c == "dsym":
-            self.dsp["table"] += [int(x, 16) for x in w[2]]
+            if self.dsp.get("bits", 4) == 8:
+                self.dsp["table"] += [int(w[2][i:i + 2], 16) for i in range(0, len(w[2]), 2)]
+            else:
+                self.dsp["table"] += [int(x, 16) for x in w[2]]
             if len(self.dsp["table"]) > self.dsp["want"]:
                 return "fsk ERR full"
             return f"fsk dsym ok {len(self.dsp['table'])}"
         if c == "dsum":
             tb = self.dsp["table"]
-            digits = "".join(f"{x:X}" for x in tb)
-            packed = bytes(int(digits[i:i + 2].ljust(2, "0"), 16)
-                           for i in range(0, len(digits), 2))
+            if self.dsp.get("bits", 4) == 8:
+                packed = bytes(tb)
+            else:
+                digits = "".join(f"{x:X}" for x in tb)
+                packed = bytes(int(digits[i:i + 2].ljust(2, "0"), 16)
+                               for i in range(0, len(digits), 2))
             crc = crc16_ccitt_false(packed)
             self.dsp.update(loaded=len(tb), crc=crc)
             return f"fsk dsum ok {len(tb)}/{self.dsp['want']} {crc:04X} dsp {len(tb)} {crc:04X}"
         if c == "dlev":
-            self.dsp["levels"] = [int(x) for x in w[2:]]
-            return f"fsk dlev ok {len(w) - 2}"
+            vals = w[2:]
+            first = 0
+            if vals and vals[0].startswith("@"):
+                first = int(vals[0][1:])
+                vals = vals[1:]
+            if first == 0:
+                self.dsp["levels"] = []
+            if first != len(self.dsp["levels"]):
+                return "fsk ERR inval"
+            self.dsp["levels"] += [int(x) for x in vals]
+            return f"fsk dlev ok {len(self.dsp['levels'])}"
         if c == "dgo":
             hz, refc = int(w[2]), int(w[3])
             delay = int(w[4]) / 1000 if len(w) > 4 else 0.0
