@@ -93,7 +93,8 @@ aprs_src = ['openrtx/src/protocols/APRS/packet.c',
 
 # The APRS station: its settings, messages with acks and retries, the
 # stations heard and the traffic log, the beacon (core/messages' source)
-aprs_app_src = ['openrtx/src/core/aprs_msg.c',
+aprs_app_src = ['openrtx/src/core/aprs_station.c',
+                'openrtx/src/core/aprs_msg.c',
                 'openrtx/src/core/aprs_traffic.c',
                 'openrtx/src/core/stations.c',
                 'openrtx/src/core/beacon.c',

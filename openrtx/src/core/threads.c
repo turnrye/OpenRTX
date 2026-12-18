@@ -22,6 +22,7 @@
 #include "core/gps.h"
 #include "core/voicePrompts.h"
 #include "core/messages.h"
+#include "core/aprs_station.h"
 #include "protocols/M17/MessageSource.h"
 #include "core/beeps.h"
 #include "core/peer.h"
@@ -53,6 +54,10 @@ void *ui_threadFunc(void *arg)
     messages_registerSource(&m17_sms_src);
     #endif
 
+    #if defined(CONFIG_MESSAGES) && defined(CONFIG_APRS)
+    aprsStation_init();
+    #endif
+
     // Load initial state
     ui_saveState();
 
@@ -78,7 +83,12 @@ void *ui_threadFunc(void *arg)
 
         vp_tick();                           // continue playing voice prompts in progress if any.
 
-        #if defined(CONFIG_MESSAGES)
+        #if defined(CONFIG_MESSAGES) && defined(CONFIG_APRS)
+        // APRS takes the inbox while either tuner is in APRS mode
+        if(messages_task(aprsStation_inboxMode(state.channel.mode)) > 0)
+            vp_beep(BEEP_NEW_MESSAGE, LONG_BEEP);
+        aprsStation_task(time);
+        #elif defined(CONFIG_MESSAGES)
         if(messages_task(state.channel.mode) > 0)
             vp_beep(BEEP_NEW_MESSAGE, LONG_BEEP);
         #endif
