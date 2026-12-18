@@ -105,6 +105,28 @@ TEST_CASE("UHF key keeps band B's TX LO mode and VCO table", "[id5100]")
     REQUIRE(e[2] == 0xE2);
 }
 
+TEST_CASE("The DV path is MAIN_DASEL alone", "[id5100]")
+{
+    // SUB reg 0x18 b1 (stock FUN_fff647e3); MIC1/MIC2 and every other
+    // register stay as they were
+    SubRegs s;
+    s.setRx(Band::A, 146520000);
+    const uint8_t r18 = s.reg(0x18);
+    REQUIRE((r18 & 0x02) == 0);
+    uint8_t before[SUB_REGS];
+    for (size_t i = 0; i < SUB_REGS; i++)
+        before[i] = s.reg(i);
+
+    s.setDvPath(true);
+    REQUIRE(s.reg(0x18) == (r18 | 0x02));
+    for (size_t i = 0; i < SUB_REGS; i++)
+        if (i != 0x18)
+            REQUIRE(s.reg(i) == before[i]);
+
+    s.setDvPath(false);
+    REQUIRE(s.reg(0x18) == r18);
+}
+
 TEST_CASE("TX band limits", "[id5100]")
 {
     REQUIRE(txAllowed(146520000));

@@ -2081,6 +2081,12 @@ id5100_dsp_update_test = executable('id5100_dsp_update_test',
                                                'platform/targets/ID5100_main/dsp_update.c'],
                                     kwargs  : unit_test_opts)
 
+# The voice prompts' link messages and the DSP's PCM frames
+id5100_voice_test = executable('id5100_voice_test',
+                               sources : ['tests/unit/id5100_voice.cpp',
+                                          'platform/targets/ID5100_main/dsp_m17.c'],
+                               kwargs  : unit_test_opts)
+
 # OpMode_M17 on a remote modem: the test stands in for the modem and speaks
 # the ID-5100 DSP's messages
 m17_remote_def = ['-DCONFIG_M17_REMOTE_MODEM']
@@ -2111,6 +2117,7 @@ test('ID5100 SUB Test',       id5100_sub_test)
 test('ID-5100 Calibration Test', id5100_cal_test)
 test('ID-5100 Tuner Store Test', id5100_tuner_store_test)
 test('ID-5100 DSP Update Test', id5100_dsp_update_test)
+test('ID-5100 Voice Test', id5100_voice_test)
 test('ID-5100 Fan Test', id5100_fan_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
