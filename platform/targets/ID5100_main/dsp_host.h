@@ -353,6 +353,52 @@ int dspHost_updateCf(void *ctx, const uint8_t *frame, size_t len);
 void dspHost_diag(struct dspDiag *out);
 
 /**
+ * @return true when the id5100-dsp firmware answered, in a protocol of
+ * the major version this driver speaks.
+ */
+bool dspHost_ortxReady(void);
+
+/**
+ * Send a frame to the id5100-dsp firmware, for a feature outside this
+ * file (dsp_fsk.c): [LEN][OP][payload][0xFF].
+ *
+ * @return 0, -ENODEV without the firmware, -EIO if the link stayed busy.
+ */
+int dspHost_ortxSend(const uint8_t *frame, uint8_t len);
+
+/**
+ * Set one of the id5100-dsp firmware's parameters (OP_SET_PARAM).
+ *
+ * @return 0, -ENODEV, -EIO.
+ */
+int dspHost_ortxParam(uint8_t param, uint16_t value);
+
+/**
+ * Take the DSP from M17 (or idle) into another mode for a while: M17
+ * stops receiving, and starts again at dspHost_giveBack().
+ *
+ * @param mode: the mode to set.
+ * @return 0, -ENODEV, -EIO.
+ */
+int dspHost_borrow(uint8_t mode);
+
+/**
+ * End dspHost_borrow(): the DSP back in M17 if M17 is started, else idle.
+ */
+void dspHost_giveBack(void);
+
+/**
+ * @return true between dspHost_borrow() and dspHost_giveBack().
+ */
+bool dspHost_borrowed(void);
+
+/**
+ * Clock in a frame the DSP has waiting, if any (DSP_REQ), for a thread
+ * that waits on a reply.
+ */
+void dspHost_pump(void);
+
+/**
  * Capture raw samples from the id5100-dsp firmware (MODE_CAPTURE at 24 kHz),
  * then put the DSP back in the mode it ran (M17 or idle). For the console.
  *
