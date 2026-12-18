@@ -18,7 +18,11 @@
  *   FA<hz>       the rtx receiver (the selected tuner's), 9 digits in Hz;
  *                FA000146520 sets 146.52 MHz
  *   FB<hz>       TX frequency, 9 digits in Hz, as VFO-B is in split
- *   MD<d>        4 = FM wide, B = FM narrow; other modes are refused
+ *   MD<d>        4 = FM wide, B = FM narrow, which also leaves a digital
+ *                mode for FM; a read in a digital mode answers "?"
+ *   ZM<nn>       OpenRTX's mode: 00 FM, 01 FM narrow, 02 M17, 03 DMR,
+ *                04 P25, 05 D-STAR (06 TETRA); a mode the main was not
+ *                built with is refused. As fork test/cs7000p-p25's CAT
  *   SQ0<pct>     squelch, 000-100 percent of the knob's range
  *   SM0          S-meter, 000-255 from the RSSI
  *   TX<d>        0 receive, 1 transmit (the FA frequency)
@@ -33,6 +37,8 @@
 #include "cat.h"
 #include "Id5100Radio.hpp"
 #include "ctcss_ID5100.h"
+#include "core/state.h"
+#include "rtx/rtx.h"
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -110,12 +116,32 @@ bool cmdF(char *args, size_t len, bool bandB)
     return true;
 }
 
-/// MD: 4 = FM wide, B = FM narrow; the only mode the radio has.
+/// The selected tuner's operating mode, as the head would set it: the state,
+/// which the peer publishes to the head and hands to the rtx.
+uint8_t currentMode()
+{
+    pthread_mutex_lock(&state_mutex);
+    const uint8_t mode = state.channel.mode;
+    pthread_mutex_unlock(&state_mutex);
+    return mode;
+}
+
+void setMode(uint8_t mode)
+{
+    pthread_mutex_lock(&state_mutex);
+    state.channel.mode = mode;
+    pthread_mutex_unlock(&state_mutex);
+}
+
+/// MD: 4 = FM wide, B = FM narrow; a digital mode reads as none.
 bool cmdMD(char *args, size_t len)
 {
     id5100::Receiver &a = rtxReceiver();
 
     if (len == 0) {
+        if (currentMode() != OPMODE_FM)
+            return false;
+
         char out[8];
         snprintf(out, sizeof(out), "MD%c;", a.isNarrow() ? 'B' : '4');
         puts5(out);
@@ -125,10 +151,62 @@ bool cmdMD(char *args, size_t len)
     if (len != 1)
         return false;
     if ((args[0] == '4') || (args[0] == 'b') || (args[0] == 'B')) {
+        if (currentMode() != OPMODE_FM)
+            setMode(OPMODE_FM);
         a.setBandwidth((args[0] == 'b') || (args[0] == 'B'));
         return true;
     }
     return false;
+}
+
+/// The modes of ZM, numbered as fork test/cs7000p-p25's CAT
+enum class ZmMode : uint8_t {
+    FM = 0,
+    NFM = 1,
+    M17 = 2,
+    DMR = 3,
+    P25 = 4,
+    DSTAR = 5,
+    TETRA = 6,
+};
+
+/// ZM: OpenRTX's operating mode, among the ones the main runs.
+bool cmdZM(char *args, size_t len)
+{
+    static constexpr uint8_t OPMODE_OF[] = {
+        OPMODE_FM,  OPMODE_FM,    OPMODE_M17,   OPMODE_DMR,
+        OPMODE_P25, OPMODE_DSTAR, OPMODE_TETRA,
+    };
+
+    if (len == 0) {
+        const uint8_t mode = currentMode();
+        ZmMode zm = ZmMode::FM;
+        if (mode == OPMODE_FM)
+            zm = rtxReceiver().isNarrow() ? ZmMode::NFM : ZmMode::FM;
+        else
+            for (uint8_t i = 0; i < sizeof(OPMODE_OF); i++)
+                if ((i > 1) && (OPMODE_OF[i] == mode))
+                    zm = static_cast<ZmMode>(i);
+
+        char out[8];
+        snprintf(out, sizeof(out), "ZM%02u;", static_cast<unsigned>(zm));
+        puts5(out);
+        return true;
+    }
+
+    bool ok;
+    const uint32_t v = parseDigits(args, len, ok);
+    if (!ok || (len != 2) || (v >= sizeof(OPMODE_OF)))
+        return false;
+
+    const uint8_t mode = OPMODE_OF[v];
+    if ((rtx_modes() & (1u << mode)) == 0)
+        return false;
+
+    setMode(mode);
+    if (mode == OPMODE_FM)
+        rtxReceiver().setBandwidth(static_cast<ZmMode>(v) == ZmMode::NFM);
+    return true;
 }
 
 /// SQ0<000-100>: the squelch knob as a percentage of its range.
@@ -299,6 +377,8 @@ bool catRun(char *line, size_t len)
         return cmdF(args, argLen, true);
     if ((c0 == 'M') && (c1 == 'D'))
         return cmdMD(args, argLen);
+    if ((c0 == 'Z') && (c1 == 'M'))
+        return cmdZM(args, argLen);
     if ((c0 == 'S') && (c1 == 'Q'))
         return cmdSQ(args, argLen);
     if ((c0 == 'S') && (c1 == 'M'))
