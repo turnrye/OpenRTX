@@ -35,6 +35,9 @@ enum Mod17Flags {
 #define CONFIG_BAT_LIPO
 #define CONFIG_BAT_NCELLS 2
 
+/* The codeplug file can be written */
+#define CONFIG_CPS_WRITE
+
 /* A second tuner, so the code of two-receiver radios is built and tested */
 #define CONFIG_DUAL_RX
 

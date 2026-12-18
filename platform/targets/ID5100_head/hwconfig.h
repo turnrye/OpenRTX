@@ -90,6 +90,9 @@ extern const struct Adc adc1;
 #define CONFIG_P25
 #define CONFIG_DSTAR
 
+/* The codeplug, on the main unit, can be written from the head */
+#define CONFIG_CPS_WRITE
+
 /* Two receivers: a second tuner, receiving beside the selected one */
 #define CONFIG_DUAL_RX
 
