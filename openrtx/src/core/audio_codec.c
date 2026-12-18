@@ -55,6 +55,8 @@ static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
 static void *decodeFunc(void *arg);
+static struct codecDiag diag;
+
 static bool startThread(const pathId path, void *(*func)(void *),
                         const uint8_t gain);
 static void stopThread();
@@ -107,6 +109,11 @@ void codec_stop(const pathId path)
         return;
 
     stopThread();
+}
+
+void codec_getDiag(struct codecDiag *out)
+{
+    *out = diag;
 }
 
 bool codec_running()
@@ -288,8 +295,10 @@ exit:
 
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.
-    if (reqStop == false)
+    if (reqStop == false) {
+        diag.exits++;
         pthread_detach(pthread_self());
+    }
 
     threadStopped();
     return NULL;
@@ -307,12 +316,21 @@ static void *decodeFunc(void *arg)
     oStream = audioStream_start(oPath, audioBuf, DMA_BUF_SAMPLES, 8000,
                                 STREAM_OUTPUT | BUF_CIRC_DOUBLE);
     if (oStream < 0) {
+        diag.streamFails++;
+        diag.streamErr = (int16_t)oStream;
         pthread_detach(pthread_self());
         threadStopped();
         return NULL;
     }
 
     codec2 = codec2_create(CODEC2_MODE_3200);
+    if (codec2 == NULL) {
+        diag.memFails++;
+        audioStream_stop(oStream);
+        pthread_detach(pthread_self());
+        threadStopped();
+        return NULL;
+    }
 
     // Ensure that thread start is correctly synchronized with the output
     // stream to avoid having the decode function writing in a memory area
@@ -368,8 +386,10 @@ static void *decodeFunc(void *arg)
 
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.
-    if (reqStop == false)
+    if (reqStop == false) {
+        diag.exits++;
         pthread_detach(pthread_self());
+    }
 
     threadStopped();
     return NULL;
@@ -397,6 +417,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
         pathInfo_t newPath = audioPath_getInfo(path);
         pathInfo_t curPath = audioPath_getInfo(audioPath);
         if ((curPath.status == PATH_OPEN) && (curPath.prio >= newPath.prio)) {
+            diag.refused++;
             pthread_mutex_unlock(&init_mutex);
             return false;
         } else {
@@ -431,10 +452,15 @@ static bool startThread(const pathId path, void *(*func)(void *),
                           CODEC2_THREAD_STKSIZE);
 #endif
 
-    // Start thread
+    // Start thread. pthread_create() returns a positive error number: a thread
+    // that could not be created must not leave the codec marked running.
     int ret = pthread_create(&codecThread, &codecAttr, func, &audioPath);
-    if (ret < 0)
+    if (ret != 0) {
+        diag.threadFails++;
         running = false;
+    } else {
+        diag.starts++;
+    }
 
     return running;
 }
@@ -453,6 +479,7 @@ static void threadStopped()
 
 static void stopThread()
 {
+    diag.stops++;
     reqStop = true;
     pthread_join(codecThread, NULL);
     running = false;
