@@ -2109,6 +2109,26 @@ m17_rrc_test = executable('m17_rrc_test',
                           sources: unit_test_src + ['tests/unit/M17_rrc.cpp'],
                           kwargs: unit_test_opts)
 
+# The SUB running OpenRTX: its node, line and RF code on a computer
+id5100_sub_peer_src = ['openrtx/src/core/peer/rf_node.c',
+                       'openrtx/src/core/peer/sub_peer.pb.c',
+                       'openrtx/src/core/rtxlink/frame_codec.c',
+                       'openrtx/src/core/crc.c',
+                       'platform/drivers/baseband/MB15A02.c',
+                       'platform/targets/ID5100_sub/sub_rf.c',
+                       'platform/targets/ID5100_sub/sub_line.c'] + nanopb_proj.get_variable('nanopb_src')
+id5100_sub_peer_inc = ['openrtx/include', 'openrtx/src/core/peer',
+                       'platform/drivers/baseband', 'platform/targets/ID5100_sub',
+                       nanopb_proj.get_variable('nanopb_inc')]
+# The SUB firmware on a computer, for the QEMU main's sub-peer= socket
+if not meson.is_cross_build()
+id5100_sub_sim = executable('openrtx_id5100_sub_sim',
+                            sources : id5100_sub_peer_src +
+                                      ['platform/targets/ID5100_sub_sim/main.c'],
+                            include_directories : id5100_sub_peer_inc,
+                            c_args : peer_args + ['-DGIT_VERSION="' + git_version + '"'])
+endif
+
 id5100_cal_test = executable('id5100_cal_test',
                              sources : ['tests/unit/id5100_cal.cpp',
                                         'platform/drivers/baseband/Id5100Cal.cpp'],
