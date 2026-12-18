@@ -5,6 +5,9 @@
  */
 
 #include "views/ContactsView.hpp"
+#include "views/TxTarget.hpp"
+#include "core/beeps.h"
+#include "core/voicePromptUtils.h"
 
 extern "C" {
 #include "interfaces/cps_io.h"
@@ -26,6 +29,30 @@ int ContactsView::readName(uint16_t index, char *name) const
         copyName(name, ct.name);
 
     return ret;
+}
+
+NavIntent ContactsView::pick(uint16_t row)
+{
+    contact_t ct;
+    char name[CPS_STR_SIZE];
+    if (cps_readContact(&ct, row) != 0)
+        return NavIntent::none();
+    copyName(name, ct.name);
+
+    /* M17 and D-STAR contacts are named by their callsign. */
+    TxTarget t;
+    t.mode = ct.mode;
+    t.call = name;
+    t.id = ct.info.dmr.id;
+    t.group = (ct.info.dmr.contactType != PRIVATE);
+    if (!setTxTarget(t)) {
+        vp_beep(BEEP_REFUSED, LONG_BEEP);
+        return NavIntent::none();
+    }
+
+    requestSyncRtx();
+    vp_announceRadioMode(t.mode, vp_getVoiceLevelQueueFlags());
+    return NavIntent::popToRoot();
 }
 
 } // namespace ortxui

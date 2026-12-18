@@ -32,6 +32,12 @@ public:
 private:
     /** Read a contact's name. */
     int readName(uint16_t index, char *name) const override;
+
+    /**
+     * Call the contact: its talkgroup or ID in DMR and P25, its name as the
+     * callsign in M17 and D-STAR, and show the tuner screen.
+     */
+    NavIntent pick(uint16_t row) override;
 };
 
 } // namespace ortxui
