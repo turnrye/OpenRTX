@@ -75,13 +75,64 @@ def load_cal(radio, args, band):
     return unit_store(radio, args).band(band)
 
 
+def refc_unfit(table, cal):
+    """Why the measured REFC cannot carry this table's tones, or None.
+    REFC's response (id5100_fsk_cal.py): the share of a step reached within
+    a symbol, and its counts against the tone spacing."""
+    if not cal.get("k_mhz"):
+        return "REFC is not calibrated"
+    if cal.get("refc_t90_ms") is None:
+        return None                      # a calibration from before the step response
+    sym_ms = min(table.units) * table.unit_s * 1000
+    k = abs(cal["k_mhz"]) / 1000
+    why = []
+    if cal["refc_t90_ms"] > 0.1 * sym_ms:
+        why.append(f"REFC needs {cal['refc_t90_ms']:.0f} ms to settle, a symbol is "
+                   f"{sym_ms:.0f} ms")
+    if table.spacing_mhz and k > table.spacing_mhz / 1000 and not cal.get("da_mhz"):
+        why.append(f"a REFC count is {k:.1f} Hz, the tones {table.spacing_mhz / 1000:.2f} Hz apart")
+    return "; ".join(why) or None
+
+
 def choose_lever(table, cal, want):
-    """slow (REFC) or fast (the DSP): the table's need, then what is measured."""
+    """slow (REFC) or fast (the DSP): the table's need, then what is measured:
+    a slow table goes on the DSP (its coupling pre-compensated) when REFC's
+    measured response cannot follow its symbols."""
     if want != "auto":
         return want
-    if table.path in ("slow", "fast"):
-        return table.path
-    return "slow" if cal.get("k_mhz") else "fast"
+    if table.path == "fast":
+        return "fast"
+    why = refc_unfit(table, cal)
+    if why is None:
+        return "slow"
+    if cal.get("dsp_mhz"):
+        dm.log(f"{table.mode}: on the DSP's TX DAC ({why})")
+        return "fast"
+    return "slow"
+
+
+def mean_on_grid(table, target_hz, grid=5000):
+    """The grid point nearest the table's mean, and tone 0's offset from it
+    that puts the mean exactly there: REFC then stays at its centre (its
+    slow poles never excited) and the AC-coupled lever carries no DC."""
+    offs = table.offsets_mhz()
+    sym = table.expanded().tones
+    mean = sum(offs[t] for t in sym) / len(sym) / 1000.0
+    g = int(round((target_hz + mean) / grid)) * grid
+    return g, -mean
+
+
+def cmd_dial(args):
+    """The dial that puts a table's mean on a grid point, at the audio
+    frequency asked: what the DSP path keys with REFC left at its centre."""
+    table = table_from(args)
+    offs = table.offsets_mhz()
+    sym = table.expanded().tones
+    mean = sum(offs[t] for t in sym) / len(sym) / 1000.0
+    dial = args.grid - table.audio_hz - mean
+    print(f"{table.mode}: tone 0 at {table.audio_hz:.0f} Hz, mean {mean:+.1f} Hz above it: "
+          f"--dial {int(round(dial))} puts the mean on {args.grid} Hz (REFC 0 counts)")
+    return 0
 
 
 def radio_centre(radio, band):
@@ -188,7 +239,14 @@ def cmd_tx(args):
         radio.upload(table)
         how = f"REFC {cal['k_mhz']} mHz/count around {centre}"
     else:
-        carrier, offset = radio.plan_fast(table, target)
+        # The mean on the grid point: REFC stays at its centre
+        carrier, offset = mean_on_grid(table, target)
+        shift = carrier + offset - target
+        if abs(shift) >= 1:
+            dm.log(f"{table.mode}: tone 0 {shift:+.0f} Hz from dial + audio, at "
+                   f"{table.audio_hz + shift:.0f} Hz audio (the mean on {carrier} Hz); "
+                   f"`dial --mode {table.mode} --grid {carrier}` gives the dial for "
+                   f"{table.audio_hz:.0f} Hz")
         radio.dsp_upload(table, cal.get("dsp_tau_ms") or 0)
         refc, levels = radio.dsp_plan(table, offset, cal.get("k_mhz") or 0, cal["dsp_mhz"])
         how = (f"DSP {cal['dsp_mhz']} mHz/count, REFC {refc:+d} counts, levels "
@@ -523,6 +581,11 @@ def main(argv=None, default_radio="id5100"):
     p = sub.add_parser("encode")
     mode(p)
     p.set_defaults(func=cmd_encode)
+
+    p = sub.add_parser("dial", help="the dial that puts a mode's mean on a grid point")
+    mode(p)
+    p.add_argument("--grid", type=int, default=144175000)
+    p.set_defaults(func=cmd_dial)
 
     p = sub.add_parser("status")
     common(p)
