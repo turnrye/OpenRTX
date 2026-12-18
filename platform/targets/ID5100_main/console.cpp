@@ -2232,6 +2232,16 @@ static void aprsCmd(const char *args)
                   "aprs tx frames %u naks %u dones %u end %u level %u\r\n",
                   d.txFrames, d.txNaks, d.txDones, d.txEnd, d.level);
     puts5(out);
+    uint16_t p[4];
+    peer_packetStats(p);
+    const rtxStatus_t *st = rtx_getStatus();
+    std::snprintf(out, sizeof(out),
+                  "aprs link rx %u lost %u tx %u failed %u rtx mode %u op %u "
+                  "txoff %u heap %u min %u\r\n",
+                  p[0], p[1], p[2], p[3], st->opMode, st->opStatus,
+                  st->txDisable, miosix::MemoryProfiling::getCurrentFreeHeap(),
+                  miosix::MemoryProfiling::getAbsoluteFreeHeap());
+    puts5(out);
 }
 
 static void injectFrameCmd(const char *arg)
