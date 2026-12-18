@@ -40,6 +40,9 @@
 #include "dsp_proto.h"
 #include "dsp_update.h"
 #include "dsp_vocoder.h"
+#ifdef CONFIG_ID5100_DIGIMODES
+#include "dsp_fsk.h"
+#endif
 #include "interfaces/m17modem.h"
 #include "toneSine_ID5100.h"
 #include "hwconfig.h"
@@ -232,6 +235,7 @@ static volatile uint8_t m17Head, m17Tail; /* ISR writes head, thread tail */
 static volatile bool m17On;               /* the DSP was put in its M17 mode */
 static volatile bool m17Wanted; /* M17 is started: restore it after a reset */
 static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
+static volatile bool borrowed;       /* another feature holds the DSP's mode */
 static uint8_t m17Band;              /* the band the DSP was set to */
 static volatile uint8_t m17Pol;      /* PARAM_M17_POL wanted */
 static volatile uint16_t m17Level = M17_LEVEL_MAIN; /* PARAM_M17_LEVEL */
@@ -611,7 +615,16 @@ static void rxParse(uint8_t b)
             phyRefused = true;
         if ((rxBuf[1] >= OP_VOC_CFG) && (rxBuf[1] < OP_VOC_STATUS))
             dspVoc_nakIsr(rxBuf[1], rxBuf[2]);
+#ifdef CONFIG_ID5100_DIGIMODES
+        dspFsk_rxIsr(OP_NAK, &rxBuf[1], 2);
+#endif
         rxFrames++;
+#ifdef CONFIG_ID5100_DIGIMODES
+    } else if (ortx && (rxBuf[0] >= OP_FSK_FIRST)
+               && (rxBuf[0] <= OP_FSK_LAST)) {
+        dspFsk_rxIsr(rxBuf[0], &rxBuf[1], (uint8_t)(rxLen - 2));
+        rxFrames++;
+#endif
     } else if ((rxLen == 0x04) && (rxBuf[0] == 0x02)) {
         /* unsolicited status: bit 7 playback busy, bit 6 announce busy */
         statusByte = rxBuf[1];
@@ -1307,7 +1320,7 @@ void dspHost_vocUnlock(void)
 
 bool dspHost_ortxReady(void)
 {
-    return ready && ortx && !updating;
+    return ready && ortx && (protoMajor() == PROTO_MAJOR) && !updating;
 }
 
 bool dspHost_vocSend(const uint8_t *f, uint8_t n)
@@ -1354,6 +1367,68 @@ int dspHost_selftest(uint8_t flags, uint8_t *buf, uint8_t size)
     return (ret == 0) ? sltLen : ret;
 }
 
+int dspHost_ortxSend(const uint8_t *frame, uint8_t len)
+{
+    if (!dspHost_ortxReady())
+        return -ENODEV;
+
+    return sendWait(frame, len) ? 0 : -EIO;
+}
+
+int dspHost_ortxParam(uint8_t param, uint16_t value)
+{
+    if (!dspHost_ortxReady())
+        return -ENODEV;
+
+    return setParam(param, value);
+}
+
+int dspHost_borrow(uint8_t mode)
+{
+    const uint8_t f[] = { 0x03, OP_SET_MODE, mode, 0xFF };
+
+    if (!dspHost_ortxReady())
+        return -ENODEV;
+
+    /* M17 and the PHY modes stop receiving until dspHost_giveBack(); the
+     * poll leaves the mode alone meanwhile */
+    pthread_mutex_lock(&m17Mutex);
+    borrowed = true;
+    m17On = false;
+    phyOn = false;
+    const int ret = sendWait(f, sizeof(f)) ? 0 : -EIO;
+    pthread_mutex_unlock(&m17Mutex);
+
+    return ret;
+}
+
+void dspHost_giveBack(void)
+{
+    static const uint8_t idle[] = { 0x03, OP_SET_MODE, MODE_IDLE, 0xFF };
+
+    pthread_mutex_lock(&m17Mutex);
+    if (borrowed) {
+        borrowed = false;
+        if (m17Wanted && m17modem_available())
+            (void)m17Enter();
+        else if ((phyWanted != 0) && phyAvailable())
+            (void)phyEnter(phyWanted);
+        else if (ready && ortx)
+            (void)sendWait(idle, sizeof(idle));
+    }
+    pthread_mutex_unlock(&m17Mutex);
+}
+
+bool dspHost_borrowed(void)
+{
+    return borrowed;
+}
+
+void dspHost_pump(void)
+{
+    pumpReq();
+}
+
 void dspHost_poll(void)
 {
     if (resetReq) {
@@ -1375,11 +1450,12 @@ void dspHost_poll(void)
 
     /* A bring-up left the DSP idle under a running M17 mode, or the rtx
      * moved to the other receiver */
-    const bool restore = m17Wanted && !m17On && m17modem_available();
+    const bool restore = !borrowed && m17Wanted && !m17On
+                      && m17modem_available();
     const bool moved = m17On && (m17Band != m17WantBand);
     if (restore || moved) {
         pthread_mutex_lock(&m17Mutex);
-        if (m17Wanted && !m17On && m17modem_available())
+        if (!borrowed && m17Wanted && !m17On && m17modem_available())
             m17Enter();
         else if (m17On && (m17Band != m17WantBand))
             m17Configure();
@@ -1387,12 +1463,13 @@ void dspHost_poll(void)
     }
 
     /* The same for the PHY modes */
-    const bool phyRestore = (phyWanted != 0) && !phyOn && phyAvailable();
+    const bool phyRestore = !borrowed && (phyWanted != 0) && !phyOn
+                         && phyAvailable();
     const bool phyMoved = phyOn && (phyBand != m17WantBand);
     if (phyRestore || phyMoved) {
         pthread_mutex_lock(&m17Mutex);
-        if ((phyWanted != 0) && (!phyOn || (phyBand != m17WantBand))
-            && phyAvailable())
+        if (!borrowed && (phyWanted != 0)
+            && (!phyOn || (phyBand != m17WantBand)) && phyAvailable())
             phyEnter(phyWanted);
         pthread_mutex_unlock(&m17Mutex);
     }
@@ -1520,7 +1597,8 @@ int m17modem_start(void)
     int ret = 0;
     pthread_mutex_lock(&m17Mutex);
     m17Wanted = true;
-    if (!m17On)
+    /* Borrowed (dspHost_borrow()): M17 starts when it is given back */
+    if (!m17On && !borrowed)
         ret = m17Enter();
     pthread_mutex_unlock(&m17Mutex);
 
@@ -1673,7 +1751,7 @@ static int phySourceStart(void *priv, struct symbolFormat *format)
     pthread_mutex_lock(&m17Mutex);
     phyWanted = mode;
     int ret = 0;
-    if (phyAvailable())
+    if (phyAvailable() && !borrowed)
         ret = phyEnter(mode);
     else
         dspPhy_rxReset(&phyRx, mode, m17WantBand);
