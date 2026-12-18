@@ -19,7 +19,8 @@
  *
  * Assets: id5100_dmr_call.phr and id5100_dmr_call_bs.phr (each message a
  * byte of its length, then the payload; the second the same call from a
- * repeater, dmr_call_bs.iq, on TS1 with idle bursts on TS2) and
+ * repeater, dmr_call_bs.iq, on TS1 with idle bursts on TS2), the _inv
+ * ones through an inverted discriminator (PHY_INVERT=1 phy_msgdump), and
  * dmr_call.ambe72 (the call's 504 frames, 9 bytes each).
  */
 
@@ -246,4 +247,25 @@ TEST_CASE("A simplex channel does not take a repeater's DMR call",
     run(phr, 0, DMR_ACCESS_DIRECT, 1);
     REQUIRE(calls == 0);
     REQUIRE(frames.empty());
+}
+
+TEST_CASE("A DMR call through an inverted discriminator gives every frame "
+          "from the first call",
+          "[id5100][dsp][dmr][voice]")
+{
+    // The DSP starts on the polarity of POL_* (normal) after it starts; a
+    // band whose discriminator is the other way round is found from the
+    // first burst's slot type: the call's voice headers, not a superframe
+    // later (which lost 33 frames of the first call after every boot)
+    const std::vector<uint8_t> sent = readAsset("dmr_call.ambe72");
+
+    run(readAsset("id5100_dmr_call_inv.phr"), 0);
+    REQUIRE(calls == 1);
+    REQUIRE(frames.size() == sent.size());
+    REQUIRE(std::memcmp(frames.data(), sent.data(), sent.size()) == 0);
+
+    run(readAsset("id5100_dmr_call_bs_inv.phr"), 0, DMR_ACCESS_REPEATER, 1);
+    REQUIRE(calls == 1);
+    REQUIRE(frames.size() == sent.size());
+    REQUIRE(std::memcmp(frames.data(), sent.data(), sent.size()) == 0);
 }
