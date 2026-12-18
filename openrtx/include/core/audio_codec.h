@@ -61,6 +61,27 @@ bool codec_startDecode(const pathId path, const uint8_t gain);
 void codec_stop(const pathId path);
 
 /**
+ * What the codec thread did since boot, for diagnostics.
+ */
+struct codecDiag {
+    uint16_t starts;      ///< Threads started
+    uint16_t threadFails; ///< Threads that could not be created
+    uint16_t refused;     ///< Starts refused: a higher priority path runs
+    uint16_t streamFails; ///< Threads ended: their audio stream did not start
+    int16_t streamErr;    ///< The last such stream's error
+    uint16_t memFails;    ///< Threads ended: no memory for Codec 2
+    uint16_t exits;       ///< Threads ended on their own (path or stream)
+    uint16_t stops;       ///< Threads stopped by a caller
+};
+
+/**
+ * Get the codec thread's counters.
+ *
+ * @param out: where to copy them.
+ */
+void codec_getDiag(struct codecDiag *out);
+
+/**
  * Get current oprational status of the codec thread.
  *
  * @return true if the codec thread is active.
