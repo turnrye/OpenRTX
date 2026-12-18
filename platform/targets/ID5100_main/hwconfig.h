@@ -58,4 +58,12 @@ void rtcI2c_init();
  * both driven from dsp_host.c. */
 #define DSP_SCI 3
 
+/* The TX DAC's gain is negative: a positive count lowers the carrier
+ * (id5100-dsp docs/protocol.md, measured -47 mHz per count on 2 m, -44 on
+ * 70 cm), so symbols sent as they are go out inverted. The DSP's TX
+ * polarity (POL_TX) is set for M17 and every PHY profile; `dsp m17 pol tx`
+ * overrides it (the bench, 2026-12-18: M17 and D-STAR decoded only with
+ * it). */
+#define DSP_TX_DAC_INVERTED 1
+
 #endif /* HWCONFIG_H */

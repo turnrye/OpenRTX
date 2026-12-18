@@ -241,7 +241,11 @@ static volatile uint8_t m17WantBand; /* the rtx's receiver: 0 A, 1 B */
 static volatile bool borrowed;       /* another feature holds the DSP's mode */
 static volatile uint16_t modeEpoch; /* +1 at each mode change, self-test, reset */
 static uint8_t m17Band;             /* the band the DSP was set to */
-static volatile uint8_t m17Pol;     /* PARAM_M17_POL wanted */
+#if DSP_TX_DAC_INVERTED
+static volatile uint8_t m17Pol = POL_TX; /* PARAM_M17_POL wanted */
+#else
+static volatile uint8_t m17Pol; /* PARAM_M17_POL wanted */
+#endif
 static volatile uint16_t m17Level = M17_LEVEL_MAIN; /* PARAM_M17_LEVEL */
 static volatile bool m17LevelSet; /* set by hand: key-ups leave it alone */
 static uint8_t m17TxSeq, m17RxSeq;
@@ -1661,7 +1665,7 @@ int dspHost_setM17Polarity(uint8_t pol)
     int ret = 0;
     pthread_mutex_lock(&m17Mutex);
     m17Pol = pol & (POL_RX_A | POL_RX_B | POL_TX);
-    if (m17On)
+    if (m17On || phyOn) /* the PHY profiles take its TX bit too */
         ret = setParam(PARAM_M17_POL, m17Pol);
     pthread_mutex_unlock(&m17Mutex);
 
@@ -1890,7 +1894,11 @@ static int phyEnter(uint8_t mode)
 
     phyOn = false;
     phyRefused = false;
-    int ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
+    /* The TX polarity (POL_TX) applies to every profile, the receive bits
+     * are where the syncwords' polarity search starts */
+    int ret = setParam(PARAM_M17_POL, m17Pol);
+    if (ret == 0)
+        ret = setParam(PARAM_PHY_POL_AUTO, 0x03u);
     if (ret == 0)
         ret = setParam(PARAM_M17_BANDS, (uint16_t)(1u << band));
     if (ret != 0)
