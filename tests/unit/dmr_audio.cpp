@@ -9,6 +9,11 @@
  * and the vocoder: received frames decoded and played in order with silence
  * in between, the playback queue's depth, and microphone frames encoded, or
  * replaced by the silence frame when the gate finds no voice in them.
+ *
+ * Built again with CONFIG_VOCODER_AMBE2 (dmr_audio_route_test): a provider
+ * that plays and records by itself (the ID-5100's DSP) takes the frames to
+ * play and gives those to send, and the samples never come here; while its
+ * route refuses (routeOn false) the pipeline above runs unchanged.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -26,7 +31,9 @@ extern "C" {
 #include "core/dmr_debug.h"
 #include "interfaces/dmr_codec.h"
 #include "protocols/DMR/VoiceFrame.h"
+#include "core/vocoder.h"
 }
+#include <cerrno>
 
 /* ---------------------------------------------------------------- the fakes */
 
@@ -159,6 +166,68 @@ void dmrDebug_log(const enum dmrDebugChannel channel, const char *fmt, ...)
     (void)fmt;
 }
 
+#ifdef CONFIG_VOCODER_AMBE2
+/* A provider with routes: frames played noted, frames recorded numbered */
+static bool routeOn;
+static int routeStarts, routeStops;
+static std::vector<int> routePlayed;
+static uint8_t routeCount;
+
+static int fakeRouteStart(pathId path, bool encode)
+{
+    (void)path;
+    (void)encode;
+    std::lock_guard<std::mutex> lk(fakeMutex);
+    if (!routeOn)
+        return -ENOTSUP;
+    routeStarts++;
+    return 0;
+}
+
+static int fakeRoutePlay(const uint8_t *frame, uint8_t gainPercent)
+{
+    (void)gainPercent;
+    std::lock_guard<std::mutex> lk(fakeMutex);
+    routePlayed.push_back(frame[0]);
+    return 0;
+}
+
+static int fakeRouteRecord(uint8_t *frame)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    memset(frame, 0, DMR_CODEC_FRAME_BYTES);
+    frame[0] = 0xD0;
+    frame[1] = routeCount++;
+    return 0;
+}
+
+static void fakeRouteStop(void)
+{
+    std::lock_guard<std::mutex> lk(fakeMutex);
+    routeStops++;
+}
+
+const struct vocoder_ops fake_ambe2 = {
+    .name = "fake AMBE+2",
+    .init = nullptr,
+    .terminate = nullptr,
+    .encode = nullptr,
+    .decode = nullptr,
+    .frameBytes = DMR_CODEC_FRAME_BYTES,
+    .pcmSamples = DMR_CODEC_PCM_SAMPLES,
+    .reset = nullptr,
+    .routeStart = fakeRouteStart,
+    .routePlay = fakeRoutePlay,
+    .routeRecord = fakeRouteRecord,
+    .routeStop = fakeRouteStop,
+};
+
+const struct vocoder_ops *vocoder_provider(const enum vocoderCodec codec)
+{
+    return (codec == VOCODER_AMBE2) ? &fake_ambe2 : nullptr;
+}
+#endif
+
 } // extern "C"
 
 /* ---------------------------------------------------------------- scenarios */
@@ -166,6 +235,12 @@ void dmrDebug_log(const enum dmrDebugChannel channel, const char *fmt, ...)
 static void resetFakes()
 {
     std::lock_guard<std::mutex> lk(fakeMutex);
+#ifdef CONFIG_VOCODER_AMBE2
+    routeOn = false;
+    routeStarts = routeStops = 0;
+    routePlayed.clear();
+    routeCount = 0;
+#endif
     codecAvailable = true;
     pathsRequested = pathsReleased = 0;
     pathStatus = PATH_OPEN;
@@ -408,3 +483,58 @@ TEST_CASE("DMR capture gives the microphone back when another path takes it",
     dmrAudio_stopTx();
     REQUIRE(released() == 1);
 }
+
+#ifdef CONFIG_VOCODER_AMBE2
+TEST_CASE("DMR playback hands the frames to a codec that plays them itself",
+          "[dmr][audio][route]")
+{
+    resetFakes();
+    routeOn = true;
+    REQUIRE(dmrAudio_startRx());
+    REQUIRE(waitFor([] {
+        std::lock_guard<std::mutex> lk(fakeMutex);
+        return routeStarts == 1;
+    }));
+
+    for (uint8_t n = 1; n <= 5; n++)
+        dmrAudio_pushFrame(frame(n).data());
+
+    // At the speech's pace, in order; no samples played here
+    REQUIRE(waitFor([] {
+        std::lock_guard<std::mutex> lk(fakeMutex);
+        return routePlayed.size() == 5;
+    }));
+    {
+        std::lock_guard<std::mutex> lk(fakeMutex);
+        REQUIRE(routePlayed == std::vector<int>({ 1, 2, 3, 4, 5 }));
+        REQUIRE(played.empty());
+    }
+
+    dmrAudio_stopRx();
+    REQUIRE_FALSE(dmrAudio_running());
+    REQUIRE(routeStops == 1);
+    REQUIRE(pathsReleased == 1);
+}
+
+TEST_CASE("DMR capture takes the frames a codec records itself",
+          "[dmr][audio][route]")
+{
+    resetFakes();
+    routeOn = true;
+    REQUIRE(dmrAudio_startTx());
+
+    uint8_t f[DMR_CODEC_FRAME_BYTES];
+    std::vector<uint8_t> got;
+    REQUIRE(waitFor([&] {
+        while (dmrAudio_popFrame(f))
+            got.push_back(f[1]);
+        return got.size() >= 4;
+    }));
+    REQUIRE(f[0] == 0xD0);
+    for (size_t i = 1; i < got.size(); i++)
+        REQUIRE(got[i] == static_cast<uint8_t>(got[i - 1] + 1));
+
+    dmrAudio_stopTx();
+    REQUIRE(routeStops == 1);
+}
+#endif

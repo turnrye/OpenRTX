@@ -34,6 +34,13 @@ extern "C" {
 /** Longest OP_PHY_TX frame on the wire: LEN, OP, header, bits, 0xFF */
 #define DSPPHY_TX_FRAME_MAX (2u + PHT_BITS + (DSPPHY_TX_CHUNK / 4u) + 1u)
 
+/**
+ * Symbols of a DMR slot, a message of the DSP's: the CACH's 12 and a burst's
+ * 132. The DSP sends no message for a slot that carries nothing (the other
+ * timeslot of a direct-mode call): the queue puts its symbols back.
+ */
+#define DSPPHY_DMR_SLOT 144u
+
 /** A lock lasts this long without symbols */
 #define DSPPHY_LOCK_TIMEOUT_MS 250u
 
@@ -82,6 +89,11 @@ struct dspPhyRx {
     uint16_t locks;          ///< Locks started (PHF_BREAK)
     uint8_t lastKind;        ///< PHK_* of the last syncword read
     uint8_t lastQuality;     ///< Quality of the last message read
+    uint8_t slot;            ///< DMR: slot parity of the last message read
+    bool slotValid;          ///< slot holds one, in this lock
+    uint8_t fill;            ///< DMR: blank symbols still to give, a slot
+    bool slotSeen;           ///< DMR: the tail message's parity is taken
+    uint16_t slotsFilled;    ///< DMR: slots the DSP left out, put back
 };
 
 /**

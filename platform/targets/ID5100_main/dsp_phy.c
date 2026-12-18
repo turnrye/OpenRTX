@@ -49,6 +49,9 @@ void dspPhy_rxReset(struct dspPhyRx *rx, uint8_t mode, uint8_t band)
     rx->offset = 0;
     rx->seqValid = false;
     rx->endPending = false;
+    rx->slotValid = false;
+    rx->fill = 0;
+    rx->slotSeen = false;
     rx->band = band & 1u;
     rx->mode = mode;
 }
@@ -106,6 +109,37 @@ size_t dspPhy_rxTake(struct dspPhyRx *rx, struct softSymbol *out, size_t max)
         const uint8_t nsym = msg[PHR_NSYM];
         const uint8_t flags = msg[PHR_FLAGS];
 
+        /*
+         * DMR: the DSP leaves out a slot that carries nothing, the other
+         * timeslot of a direct-mode call, and says each message's slot
+         * parity. A whole slot that follows one of the same parity had one
+         * left out before it: its symbols go back in, blank, so that the
+         * demodulator finds the bursts 60 ms apart, as on the air, and the
+         * voice bursts without a sync where they are. A slot realigned on
+         * a sync (not starting at 0) goes on from the one before.
+         */
+        if ((rx->offset == 0) && !rx->slotSeen && (rx->mode == MODE_DMR)
+            && (nsym > 0)) {
+            const uint8_t slot = msg[PHR_INFO] & 1u;
+            rx->slotSeen = true;
+            if ((flags & PHF_BREAK) != 0)
+                rx->slotValid = false;
+            if (rx->slotValid && (slot == rx->slot) && (msg[PHR_START] == 0)) {
+                rx->fill = DSPPHY_DMR_SLOT;
+                rx->slotsFilled++;
+            }
+            rx->slot = slot;
+            rx->slotValid = true;
+        }
+        if (rx->fill > 0) {
+            out[n].value = 0;
+            out[n].reliability = 0;
+            out[n].flags = 0;
+            n++;
+            rx->fill--;
+            continue;
+        }
+
         /* First look at a message: its sequence and its kind */
         if (rx->offset == 0) {
             const uint8_t seq = msg[PHR_SEQ];
@@ -137,9 +171,12 @@ size_t dspPhy_rxTake(struct dspPhyRx *rx, struct softSymbol *out, size_t max)
             break;
 
         /* The message is read: its end of lock comes after its symbols */
-        if ((flags & PHF_END) != 0)
+        if ((flags & PHF_END) != 0) {
             rx->endPending = true;
+            rx->slotValid = false;
+        }
         rx->offset = 0;
+        rx->slotSeen = false;
         rx->tail = (uint8_t)((rx->tail + 1u) % DSPPHY_RX_SLOTS);
     }
 
