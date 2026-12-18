@@ -21,7 +21,8 @@ Checked, in OUT/report.txt:
     refuses an empty image, one past the marker and a malformed request,
     and leaves no session open;
   - the DSP's M17 self-test command: with no DSP it answers -ENODEV;
-  - the DSP vocoder's commands: with no DSP they answer -ENODEV;
+  - the DSP vocoder's commands: with no DSP they answer -ENODEV (AMBE+2's
+    self-test and set-up too); the CPU load bench answers;
   - storage: on a stock-formatted EEPROM the main writes nothing and the head shows
     "not initialised"; eeinit is refused before a backup; eedump returns the image
     unchanged (CRC checked); after eeinit a codeplug written over the link shows in
@@ -964,6 +965,16 @@ def dsp_update_checks(console):
     reply = console.cmd("dsp voc selftest", 4.0)
     note("main dsp voc selftest: " + reply)
     check("dsp voc selftest without a DSP: -ENODEV", "dsp voc selftest -19" in reply)
+    # AMBE+2's (codec 3) self-test and set-up, the same
+    reply = console.cmd("dsp voc selftest2", 4.0)
+    note("main dsp voc selftest2: " + reply)
+    check("dsp voc selftest2 without a DSP: -ENODEV", "dsp voc selftest2 -19" in reply)
+    check("dsp voc ambe2 without a DSP: -ENODEV", "dsp voc -19" in console.cmd("dsp voc ambe2", 4.0))
+    # The CPU load bench: a lowest-priority thread against its calibration
+    reply = console.cmd("bench 200", 8.0)
+    note("main bench: " + reply)
+    check("bench: the main's idle and busy shares", "bench ms" in reply and "idle" in reply
+          and "busy" in reply)
 
 
 def voice_checks(console):
