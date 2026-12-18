@@ -97,6 +97,10 @@ modem_src = ['openrtx/src/core/dsp_kernels.c',
              'openrtx/src/protocols/modem/Synchronizer.cpp',
              'openrtx/src/protocols/modem/SymbolSink.cpp']
 
+# Block and convolutional codes of the digital modes, shared by them
+fec_src = ['openrtx/src/core/golay.c',
+           'openrtx/src/core/hamming.c']
+
 # The vocoder interface (core/vocoder.h): one codec thread for the digital
 # voice modes, whatever codec the mode and the target provide
 vocoder_src = ['openrtx/src/core/vocoder.c',
@@ -526,7 +530,7 @@ linux_def = {'PLATFORM_LINUX': '', 'VP_USE_FILESYSTEM':''}
 
 sdl_dep     = dependency('SDL2',     required: false)
 threads_dep = dependency('threads',  required: false)
-linux_src  += openrtx_src + modem_src + vocoder_src
+linux_src  += openrtx_src + fec_src + modem_src + vocoder_src
 linux_inc  += openrtx_inc
 linux_def  += openrtx_def
 linux_def  += {'sniprintf':'snprintf', 'vsniprintf':'vsnprintf'}
@@ -2012,6 +2016,33 @@ m17_replay_test = executable('m17_replay_test',
                              sources : unit_test_src + m17_replay_src + m17_signal_src + ['tests/unit/M17_replay.cpp'],
                              kwargs  : m17_replay_test_opts)
 
+golay_test = executable('golay_test',
+                        sources : ['tests/unit/golay.cpp',
+                                   'openrtx/src/core/golay.c'],
+                        kwargs  : unit_test_opts)
+
+hamming_test = executable('hamming_test',
+                          sources : ['tests/unit/hamming.cpp',
+                                     'openrtx/src/core/hamming.c'],
+                          kwargs  : unit_test_opts)
+
+crc_test = executable('crc_test',
+                      sources : ['tests/unit/crc.cpp',
+                                 'openrtx/src/core/crc.c'],
+                      kwargs  : unit_test_opts)
+
+bch_test = executable('bch_test',
+                      sources : ['tests/unit/bch.cpp'],
+                      kwargs  : unit_test_opts)
+
+reed_solomon_test = executable('reed_solomon_test',
+                               sources : ['tests/unit/reed_solomon.cpp'],
+                               kwargs  : unit_test_opts)
+
+trellis_test = executable('trellis_test',
+                          sources : ['tests/unit/trellis.cpp'],
+                          kwargs  : unit_test_opts)
+
 ringbuf_test = executable('ringbuf_test',
                           sources : ['tests/unit/ringbuf.cpp'],
                           kwargs  : unit_test_opts)
@@ -2194,6 +2225,12 @@ test('GFX Fill Mono Test',   gfx_fill_tests['gfx_fill_bw_test'])
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
 test('Ring Buffer Test', ringbuf_test)
+test('Golay Unit Test', golay_test)
+test('Hamming Unit Test', hamming_test)
+test('CRC Test', crc_test)
+test('BCH Unit Test', bch_test)
+test('Reed-Solomon Unit Test', reed_solomon_test)
+test('Trellis Unit Test', trellis_test)
 test('Input Repeat Test',    input_repeat_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
