@@ -50,6 +50,8 @@
  *     dsp voc trace [n]     the last n (32) vocoder frames on the link: sent
  *                           (op, length, first bytes: CFG codec and flags),
  *                           refused, replies, NAKs, with their times
+ *     dsp voc route 0|1     tests: the route's state as a speaker route
+ *                           playing leaves it, no DSP (the speaker's gate)
  *     dsp voc spk 0|1       tests: the speaker switched as for the speech
  *                           the vocoder plays on the DSP
  *     dsp voc on [raw] | imbe | ambe2 [raw] | off  set its AMBE codec up
@@ -1996,6 +1998,12 @@ static void dspVocCmd(const char *args)
         std::snprintf(out, sizeof(out), "dsp voc trace %u\r\n",
                       static_cast<unsigned>(n));
         puts5(out);
+    } else if (std::strncmp(args, "route ", 6) == 0) {
+        // Tests: the route's own state as a playing speaker route leaves
+        // it (any codec, 4 among them), no DSP needed
+        dspVoc_testRoute(args[6] == '1', dspHost_rxBand());
+        puts5((args[6] == '1') ? "dsp voc route on\r\n" :
+                                 "dsp voc route off\r\n");
     } else if (std::strncmp(args, "spk ", 4) == 0) {
         // Tests: the speaker switched as for the vocoder's routed speech
         dspHost_vocSpeaker(args[4] == '1', dspHost_rxBand());

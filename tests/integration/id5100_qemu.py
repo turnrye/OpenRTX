@@ -1286,6 +1286,25 @@ def m17_call_checks(console):
           after["enters"] == enters0 + 1
           and " on=1 " in console.cmd("dsp m17", 2.0))
 
+    # The speaker's gate on a DSP route, as a codec 4 (Codec 2 on the DSP)
+    # call plays it: the route's own state, the knob as the call left it.
+    # The AF steps reach the open speaker at A's volume, and close again
+    rr = console.cmd("dsp voc route 1")
+    time.sleep(0.5)
+    dsp_route = console.cmd("dsp", 2.0)
+    note("main dsp voc route 1: " + rr + " | " + " | ".join(
+        l for l in dsp_route.splitlines() if l.startswith(("spk ", "af "))))
+    on = af_state(dsp_route)
+    console.cmd("dsp voc route 0")
+    time.sleep(0.5)
+    off = af_state(console.cmd("dsp", 2.0))
+    note(f"af with a DSP route playing: {on}; after: {off}")
+    check("a DSP route (codec 4's) opens A's speaker: DAC on, AF unmuted, A's volume",
+          on.get("A", {}).get("dasel") == 1 and on["A"].get("afmute") == 0
+          and 0 <= on["A"].get("vol", 127) < 127)
+    check("and shuts it when the route ends",
+          off.get("A", {}).get("dasel") == 0 and off["A"].get("vol") == 127)
+
     # The PTT held from the console in M17: the encoder starts and stops,
     # the main keeps running (it rebooted on the bench)
     tx = console.cmd("dv txtest m17 600", 6.0)

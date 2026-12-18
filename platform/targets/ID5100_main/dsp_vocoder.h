@@ -55,12 +55,12 @@ extern const struct vocoder_ops dsp_vocoder_codec2;
 
 /** The DSP's Codec 2 overlay, as dspVoc_codec2() reads it. */
 enum dspVocC2 {
-    DSPVOC_C2_NOFW = 0,  ///< no id5100-dsp firmware, or no reply
-    DSPVOC_C2_NOCODEC,   ///< a firmware without codec 4
-    DSPVOC_C2_OK,        ///< loaded or loadable (VOC_C2_READY, _IDLE)
-    DSPVOC_C2_MISSING,   ///< nothing at flash 0x50000 (VOC_C2_NONE)
-    DSPVOC_C2_STALE,     ///< another ABI, a bad header, a bad CRC
-    DSPVOC_C2_WAIT,      ///< the DSP has not read it yet: ask again
+    DSPVOC_C2_NOFW = 0, ///< no id5100-dsp firmware, or no reply
+    DSPVOC_C2_NOCODEC,  ///< a firmware without codec 4
+    DSPVOC_C2_OK,       ///< loaded or loadable (VOC_C2_READY, _IDLE)
+    DSPVOC_C2_MISSING,  ///< nothing at flash 0x50000 (VOC_C2_NONE)
+    DSPVOC_C2_STALE,    ///< another ABI, a bad header, a bad CRC
+    DSPVOC_C2_WAIT,     ///< the DSP has not read it yet: ask again
 };
 
 /**
@@ -226,6 +226,16 @@ size_t dspVoc_trace(struct dspVocTrace *out, size_t max);
  * 1 B), -1 with no such route: what the speaker switches follow.
  */
 int dspVoc_routedSpeaker(void);
+
+/**
+ * Tests: put the route in the state routeStart() leaves a speaker route in
+ * (VOC_CF_SPEAKER on a band), or clear it, with no DSP: the speaker's gate
+ * as a codec 4 (Codec 2), AMBE, IMBE or AMBE+2 route plays.
+ *
+ * @param on: true for the route playing.
+ * @param band: its band, 0 A, 1 B.
+ */
+void dspVoc_testRoute(bool on, uint8_t band);
 
 /**
  * A vocoder reply (OP_VOC_STATUS..0x8F) from the link's receive interrupt.

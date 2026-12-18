@@ -449,6 +449,15 @@ static int routeStart(uint8_t codec, uint8_t bytes, bool encode)
     return 0;
 }
 
+void dspVoc_testRoute(bool on, uint8_t band)
+{
+    /* The route's state as routeStart() leaves it for the codec 4 (or any)
+     * route playing, without a DSP to configure: for the speaker's gate */
+    routeFlags = on ? (uint8_t)(VOC_CF_SPEAKER | (band ? VOC_CF_CHAN_B : 0u)) :
+                      0u;
+    diag.routeFlags = routeFlags;
+}
+
 int dspVoc_routedSpeaker(void)
 {
     const uint8_t f = routeFlags;
