@@ -547,3 +547,35 @@ TEST_CASE("ID-5100 store remembers the power state", "[id5100][store]")
     REQUIRE(store_powerOn());
     REQUIRE(chip.mem[0xFF] == 1);
 }
+
+TEST_CASE("ID-5100 store keeps the M17 DV deviation record", "[id5100][store]")
+{
+    uint16_t hz[2];
+    const uint16_t cal[2] = { 2100, 1971 };
+
+    // Not before eeinit: a stock EEPROM's page is not ours to write
+    blank(0x00);
+    store_init(&io);
+    REQUIRE(store_dvCalRead(hz) == -ENODATA);
+    REQUIRE(store_dvCalWrite(cal) == -EPERM);
+    REQUIRE(chip.commits == 0);
+
+    blank(0xFF);
+    store_init(&io);
+    REQUIRE(store_format() == 0);
+    REQUIRE(store_dvCalRead(hz) == -ENODATA);
+    REQUIRE(store_dvCalWrite(cal) == 0);
+    REQUIRE(chip.mem[0x1F0] == 'D');
+    REQUIRE(chip.mem[0x1F1] == 'V');
+
+    // Across a restart and the header's own writes
+    store_init(&io);
+    REQUIRE(store_format() == 0);
+    REQUIRE(store_dvCalRead(hz) == 0);
+    REQUIRE(hz[0] == 2100);
+    REQUIRE(hz[1] == 1971);
+
+    // A damaged record is no record
+    chip.mem[0x1F3] ^= 0x01;
+    REQUIRE(store_dvCalRead(hz) == -ENODATA);
+}
