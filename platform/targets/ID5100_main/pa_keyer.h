@@ -68,6 +68,26 @@ void paKeyer_burst(uint32_t inUs, uint32_t lenUs);
  */
 void paKeyer_stats(struct paKeyerStats *out);
 
+/**
+ * Move the PA's edges out from the burst: TX_MUTE acts through the PA's
+ * own slower rise and fall (the bench, 2026-12-18: the RF's 10-90 % rise
+ * 740 us whatever the ramp, bursts 3.3 ms short of 27.5 ms at half
+ * amplitude), so the ramp up has to end this much before the burst's start
+ * on air, and the ramp down to start this much after its end. Taken at the
+ * next arm.
+ *
+ * @param leadUs: the ramp up's end before the burst, beyond the guard tick,
+ * at most 5000.
+ * @param lagUs: the ramp down's start after it, at most 3000.
+ */
+void paKeyer_setEdges(uint16_t leadUs, uint16_t lagUs);
+
+/**
+ * @param leadUs: set to paKeyer_setEdges()'s lead.
+ * @param lagUs: set to its lag.
+ */
+void paKeyer_edges(uint16_t *leadUs, uint16_t *lagUs);
+
 #ifdef __cplusplus
 }
 #endif

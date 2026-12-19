@@ -46,9 +46,11 @@
  *                           default, until it passes on the bench)
  *     dv txtest [mode] <ms>  key the selected tuner's digital mode (M17, P25,
  *                           D-STAR, DMR) up to 3 s, as its PTT would, then txd
- *     dmr tx [offset n] [hold n]  DMR's DSP-timed bursts: the offset from
- *                           a received slot to the uplink (48 kHz frames),
- *                           the hold (100 ms), the last report, the PA keyer
+ *     dmr tx [offset n] [hold n] [lead us] [lag us]  DMR's DSP-timed
+ *                           bursts: the offset from a received slot to the
+ *                           uplink (48 kHz frames), the hold (100 ms), the
+ *                           PA's ramps moved out by lead and lag; the last
+ *                           report, the PA keyer
  *     pa gate [ms] [steps] [us]  key a DV carrier (Low) and gate the PA as
  *                           DMR's bursts: 27.5 ms on in 60, TX_MUTE ramped
  *                           in steps over us (the setting); for the bench
@@ -3830,13 +3832,15 @@ static void dmrTxSwitch(bool on)
 }
 
 /**
- * dmr tx [offset <frames>] [hold <100 ms>]: DMR's bursts timed by the DSP
+ * dmr tx [offset <frames>] [hold <100 ms>] [lead <us>] [lag <us>]: DMR's
+ * bursts timed by the DSP
  * (protocol 0.9): set the offset from a received slot's end to an uplink
  * burst, in 48 kHz frames, and the hold (how old the downlink may be for a
  * transmission to start on its timing: the bench's test with the downlink
  * stopped before the key-up; 10 = 1 s, the default); then the state: the
  * DSP's last burst report (TXB_*: 1 aligned, 2 late, 4 lapsed, 8 first),
- * its counters, and the PA keyer's.
+ * its counters, and the PA keyer's. lead and lag move the PA's ramps out
+ * from each burst (paKeyer_setEdges()), from the next transmission.
  */
 static void dmrTxCmd(const char *args)
 {
@@ -3845,6 +3849,8 @@ static void dmrTxCmd(const char *args)
 
     int16_t offset = d.offset;
     uint16_t hold = d.hold;
+    uint16_t lead = 0, lag = 0;
+    paKeyer_edges(&lead, &lag);
     char word[8];
     long v = 0;
     int used = 0;
@@ -3853,6 +3859,10 @@ static void dmrTxCmd(const char *args)
             offset = static_cast<int16_t>(v);
         else if (std::strcmp(word, "hold") == 0)
             hold = static_cast<uint16_t>((v < 0) ? 0 : ((v > 600) ? 600 : v));
+        else if (std::strcmp(word, "lead") == 0)
+            lead = static_cast<uint16_t>((v < 0) ? 0 : ((v > 5000) ? 5000 : v));
+        else if (std::strcmp(word, "lag") == 0)
+            lag = static_cast<uint16_t>((v < 0) ? 0 : ((v > 3000) ? 3000 : v));
         else
             break;
         args += used;
@@ -3860,6 +3870,8 @@ static void dmrTxCmd(const char *args)
             args++;
     }
     dspHost_setDmrTxTiming(offset, hold);
+    paKeyer_setEdges(lead, lag);
+    paKeyer_edges(&lead, &lag);
     dmrSymbols_setDownlinkHold(static_cast<uint32_t>(hold) * 100u);
     dspHost_dmrTxDiag(&d);
 
@@ -3868,12 +3880,13 @@ static void dmrTxCmd(const char *args)
     char out[256];
     std::snprintf(
         out, sizeof(out),
-        "dmr tx %s slot %u offset %d hold %u reports %lu flags %02X in "
+        "dmr tx %s slot %u offset %d hold %u lead %u lag %u reports %lu "
+        "flags %02X in "
         "%u len %u placed %u late %u drift %u age %u | pa armed %u "
         "bursts %lu edges %lu late %lu dropped %lu ok\r\n",
-        dspHost_dmrTxOn() ? "on" : "off", d.slotMode, d.offset, d.hold,
-        static_cast<unsigned long>(d.reports), d.flags, d.in, d.len, d.placed,
-        d.late, d.drift, d.ageMs, k.armed ? 1u : 0u,
+        dspHost_dmrTxOn() ? "on" : "off", d.slotMode, d.offset, d.hold, lead,
+        lag, static_cast<unsigned long>(d.reports), d.flags, d.in, d.len,
+        d.placed, d.late, d.drift, d.ageMs, k.armed ? 1u : 0u,
         static_cast<unsigned long>(k.bursts),
         static_cast<unsigned long>(k.edges), static_cast<unsigned long>(k.late),
         static_cast<unsigned long>(k.dropped));

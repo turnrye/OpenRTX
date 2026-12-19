@@ -26,9 +26,13 @@ static Edge *volatile events;
 static volatile uint16_t evHead;
 static volatile uint16_t evCount;
 static volatile uint32_t tick;
-static uint8_t ramp[16]; ///< A ramp up's values, the last 0xFF
+static uint8_t ramp[16];   ///< A ramp up's values, the last 0xFF
 static uint8_t rampSteps = 1;
-static uint32_t rampGap; ///< Ticks between its steps
+static uint32_t rampGap;   ///< Ticks between its steps
+static uint16_t leadUs;    ///< paKeyer_setEdges()
+static uint16_t lagUs;
+static uint32_t leadTicks; ///< Taken at the arm
+static uint32_t lagTicks;
 static struct paKeyerStats stats;
 
 static inline uint32_t irqMask()
@@ -97,6 +101,8 @@ bool paKeyer_arm(uint8_t steps, uint16_t us)
         ramp[i - 1] = static_cast<uint8_t>((255.0f * (1.0f - c) * 0.5f) + 0.5f);
     }
     rampSteps = steps;
+    leadTicks = leadUs / PAK_TICK_US;
+    lagTicks = lagUs / PAK_TICK_US;
     rampGap = (steps > 1) ? ((us / PAK_TICK_US) / (steps - 1u)) : 0;
     if ((steps > 1) && (rampGap == 0))
         rampGap = 1;
@@ -156,7 +162,7 @@ void paKeyer_burst(uint32_t inUs, uint32_t lenUs)
 
     // Up in the guard before it, the last step GUARD_TICKS ahead; at once
     // if that has passed
-    uint32_t up = start - GUARD_TICKS - span;
+    uint32_t up = start - GUARD_TICKS - leadTicks - span;
     if ((int32_t)(up - (now + 1u)) < 0) {
         up = now + 1u;
         stats.late++;
@@ -165,7 +171,7 @@ void paKeyer_burst(uint32_t inUs, uint32_t lenUs)
         push(up + (i * rampGap), ramp[i]);
 
     // Down in the guard after it
-    const uint32_t down = end + GUARD_TICKS;
+    const uint32_t down = end + GUARD_TICKS + lagTicks;
     for (unsigned i = 0; i < rampSteps; i++)
         push(down + (i * rampGap), static_cast<uint8_t>(255u - ramp[i]));
 
@@ -180,4 +186,16 @@ void paKeyer_stats(struct paKeyerStats *out)
     out->ticks = stats.ticks + (stats.armed ? tick : 0u);
     out->pending = evCount;
     irqRestore(psw);
+}
+
+void paKeyer_setEdges(uint16_t lead, uint16_t lag)
+{
+    leadUs = (lead > 5000u) ? 5000u : lead;
+    lagUs = (lag > 3000u) ? 3000u : lag;
+}
+
+void paKeyer_edges(uint16_t *lead, uint16_t *lag)
+{
+    *lead = leadUs;
+    *lag = lagUs;
 }
