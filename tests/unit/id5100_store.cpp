@@ -579,3 +579,45 @@ TEST_CASE("ID-5100 store keeps the M17 DV deviation record", "[id5100][store]")
     chip.mem[0x1F3] ^= 0x01;
     REQUIRE(store_dvCalRead(hz) == -ENODATA);
 }
+
+TEST_CASE("ID-5100 store keeps the bench flags", "[id5100][store]")
+{
+    uint16_t f = 0xFFFF;
+
+    // Not before eeinit: all off, nothing written
+    blank(0x00);
+    store_init(&io);
+    REQUIRE(store_flagsRead(&f) == -ENODATA);
+    REQUIRE(f == 0);
+    REQUIRE(store_flagsWrite(STORE_FLAG_DMR_TX) == -EPERM);
+    REQUIRE(chip.commits == 0);
+
+    blank(0xFF);
+    store_init(&io);
+    REQUIRE(store_format() == 0);
+    REQUIRE(store_flagsRead(&f) == -ENODATA);
+    REQUIRE(f == 0);
+    REQUIRE(store_flagsWrite(STORE_FLAG_DMR_TX) == 0);
+    REQUIRE(chip.mem[0x1E8] == 'T');
+    REQUIRE(chip.mem[0x1E9] == 'F');
+
+    // Across a restart, beside the DV record
+    const uint16_t cal[2] = { 2100, 1971 };
+    REQUIRE(store_dvCalWrite(cal) == 0);
+    store_init(&io);
+    REQUIRE(store_flagsRead(&f) == 0);
+    REQUIRE(f == STORE_FLAG_DMR_TX);
+    uint16_t hz[2];
+    REQUIRE(store_dvCalRead(hz) == 0);
+    REQUIRE(hz[0] == 2100);
+
+    REQUIRE(store_flagsWrite(0) == 0);
+    REQUIRE(store_flagsRead(&f) == 0);
+    REQUIRE(f == 0);
+
+    // A damaged record reads all off
+    REQUIRE(store_flagsWrite(STORE_FLAG_DMR_TX) == 0);
+    chip.mem[0x1EA] ^= 0x01;
+    REQUIRE(store_flagsRead(&f) == -ENODATA);
+    REQUIRE(f == 0);
+}

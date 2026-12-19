@@ -30,6 +30,7 @@ extern "C" {
  * |-----------------|-------------------------------------------------|
  * | 0x00000/0x00100 | header, two slots                               |
  * | 0x000FF         | power state: 0 after a power-off by the key     |
+ * | 0x001E8-0x001ED | bench flags record (store_flagsRead())          |
  * | 0x001F0-0x001F7 | DV deviation record (store_dvCalRead())         |
  * | 0x00200-0x003FF | the head's settings area, 512 B                 |
  * | 0x00400-0x283FF | 1024 channels, 160-byte slots (158 used)        |
@@ -156,6 +157,29 @@ int store_dvCalRead(uint16_t hz[2]);
  * @return 0, -EPERM without an OpenRTX store, or a write error.
  */
 int store_dvCalWrite(const uint16_t hz[2]);
+
+/** Bench flags (store_flagsRead()): DMR may transmit (dspHost_setDmrTx()). */
+#define STORE_FLAG_DMR_TX 0x0001u
+
+/**
+ * The bench flags, STORE_FLAG_*: features kept off until they pass on the
+ * bench ("TF", flags u16, CRC-16/CCITT-FALSE; in the second header page,
+ * before the DV record). No record, a damaged one or no OpenRTX store
+ * reads all off.
+ *
+ * @param flags: filled with them, 0 on an error.
+ * @return 0, -ENODATA if there is none (or no OpenRTX store), or a read
+ * error.
+ */
+int store_flagsRead(uint16_t *flags);
+
+/**
+ * Store the bench flags (store_flagsRead()).
+ *
+ * @param flags: STORE_FLAG_* bits.
+ * @return 0, -EPERM without an OpenRTX store, or a write error.
+ */
+int store_flagsWrite(uint16_t flags);
 
 /**
  * Read the head's settings area.

@@ -1573,11 +1573,36 @@ def digital_checks(console, gdb):
         check(f"{name}: the head shows the mode the main set",
               head_mode(gdb, mode) == mode)
         if name == "dmr":
-            # DMR transmits in direct mode on the DSP's sink; without a DSP
-            # the PTT finds no sink to start and nothing keys
+            # DMR TX is off until the bench lets it (dmr tx on, kept in
+            # the store; this EEPROM has none): no key-up, as before DMR TX
+            st = console.cmd("dmr tx", 2.0)
+            note(f"main dmr tx at boot: {st}")
+            has_flag = st != "?"
+            if has_flag:
+                check("dmr tx: off at boot without the store's flag",
+                      st.startswith("dmr tx off ") and st.endswith(" ok"))
             r = console.cmd("dv txtest 300", 6.0)
-            note(f"main dv txtest (dmr): {r}")
-            check("dmr: dv txtest takes the mode", "dv txtest mode" in r)
+            note(f"main dv txtest (dmr, off): {r}")
+            check("dmr: dv txtest refused while DMR TX is off",
+                  r.startswith("dv txtest ERR dmr"))
+            if has_flag:
+                # On: DMR transmits in direct mode on the DSP's sink; without
+                # a DSP the PTT finds no sink to start and nothing keys
+                on = console.cmd("dmr tx on", 2.0)
+                note(f"main dmr tx on: {on}")
+                check("dmr tx on: taken, not stored without an OpenRTX store",
+                      on.startswith("dmr tx on (not stored") and on.endswith(" ok"))
+                check("dmr tx reads on",
+                      console.cmd("dmr tx", 2.0).startswith("dmr tx on "))
+                r = console.cmd("dv txtest 300", 6.0)
+                note(f"main dv txtest (dmr, on): {r}")
+                check("dmr: dv txtest takes the mode with DMR TX on",
+                      "dv txtest mode" in r)
+                off = console.cmd("dmr tx off", 2.0)
+                check("dmr tx off: DMR refuses again",
+                      off.startswith("dmr tx off ")
+                      and console.cmd("dv txtest 300", 6.0).startswith(
+                          "dv txtest ERR dmr"))
             # The PA gating diagnostic answers, keyed or refused (only the
             # builds with id5100_digital_tx have it)
             r = console.cmd("pa gate 120", 4.0)

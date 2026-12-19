@@ -164,6 +164,21 @@ void dspHost_dmrTxDiag(struct dspDmrTxDiag *out);
 void dspHost_setDmrTxTiming(int16_t offset, uint16_t hold);
 
 /**
+ * Let DMR transmit (off at boot until the store's flag says otherwise).
+ * Off, the symbol sink offers DMR neither its carrier nor its timed bursts,
+ * so DMR's TX readiness is DMR_TX_UNABLE and a PTT in DMR keys nothing, as
+ * before DMR TX existed; M17, P25 and D-STAR are not affected.
+ *
+ * @param on: true to let DMR transmit.
+ */
+void dspHost_setDmrTx(bool on);
+
+/**
+ * @return true if DMR may transmit (dspHost_setDmrTx()).
+ */
+bool dspHost_dmrTxOn(void);
+
+/**
  * Power-on bring-up, stock FUN_fff62e9b's sequence: DSP_PD release, DSP
  * reset assert, IRQ3 enable, reset release, 410 ms of C5517 self-boot,
  * then the hello frame; SCI3 is set up at the start of each burst, as

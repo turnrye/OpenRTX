@@ -2347,18 +2347,44 @@ static const struct symbol_sink_ops phySink = {
     .burst = phySinkBurst,
 };
 
+/* The sink while DMR may not transmit: the same without DMR's carrier and
+ * timed bursts (dspHost_setDmrTx()) */
+static const struct symbol_sink_ops phySinkNoDmr = {
+    .start = phySinkStart,
+    .write = phySinkWrite,
+    .drain = phySinkDrain,
+    .stop = phySinkStop,
+};
+
+/* Its sink is switched by dspHost_setDmrTx(); dmr_symbols reads it at each
+ * use (one pointer: no torn read) */
+static struct symbolModem phyModem = {
+    .source = &phySource,
+    .sourcePriv = NULL,
+    .sink = &phySinkNoDmr,
+    .sinkPriv = NULL,
+};
+
 const struct symbolModem *symbolModem_get(void)
 {
-    static const struct symbolModem modem = {
-        .source = &phySource,
-        .sourcePriv = NULL,
-        .sink = &phySink,
-        .sinkPriv = NULL,
-    };
-
-    return &modem;
+    return &phyModem;
 }
 #endif
+
+static bool dmrTxOn;
+
+void dspHost_setDmrTx(bool on)
+{
+    dmrTxOn = on;
+#ifdef CONFIG_SYMBOL_MODEM
+    phyModem.sink = on ? &phySink : &phySinkNoDmr;
+#endif
+}
+
+bool dspHost_dmrTxOn(void)
+{
+    return dmrTxOn;
+}
 
 /* The last OP_PHY_RX headers and the polarity flips (dspHost_phyTrace()):
  * the receive interrupt writes them, the console copies them out */

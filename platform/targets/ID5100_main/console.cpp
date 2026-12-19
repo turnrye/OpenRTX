@@ -42,6 +42,8 @@
  *                           cycles (id5100-dsp docs/vocoder.md), its 0.7
  *                           status section now, the routes and the codec
  *                           thread's counters
+ *     dmr tx on|off        let DMR transmit, kept in the store (off by
+ *                           default, until it passes on the bench)
  *     dv txtest [mode] <ms>  key the selected tuner's digital mode (M17, P25,
  *                           D-STAR, DMR) up to 3 s, as its PTT would, then txd
  *     dmr tx [offset n] [hold n]  DMR's DSP-timed bursts: the offset from
@@ -376,6 +378,10 @@ void dvTxtest(const char *arg)
     if ((mode != OPMODE_M17) && (mode != OPMODE_P25) && (mode != OPMODE_DSTAR)
         && (mode != OPMODE_DMR)) {
         puts5("dv txtest ERR mode (m17, p25, dstar or dmr)\r\n");
+        return;
+    }
+    if ((mode == OPMODE_DMR) && !dspHost_dmrTxOn()) {
+        puts5("dv txtest ERR dmr (DMR TX off: dmr tx on)\r\n");
         return;
     }
     unsigned long ms = arg ? std::strtoul(arg, nullptr, 0) : 0;
@@ -3805,6 +3811,25 @@ static void dmrDumpCmd(const char *args)
 
 #if defined(CONFIG_DMR) && defined(CONFIG_RADIO_PA_KEYING)
 /**
+ * dmr tx on|off: let DMR transmit or not, kept in the store's bench flags
+ * (off at boot without them): off, a PTT in DMR keys nothing and dv txtest
+ * in DMR answers ERR. Off until DMR TX passes on the bench.
+ */
+static void dmrTxSwitch(bool on)
+{
+    uint16_t flags;
+    store_flagsRead(&flags);
+    flags = on ? (flags | STORE_FLAG_DMR_TX) : (flags & ~STORE_FLAG_DMR_TX);
+    const int ret = store_flagsWrite(flags);
+    dspHost_setDmrTx(on);
+    char out[96];
+    std::snprintf(out, sizeof(out), "dmr tx %s (%s) ok\r\n", on ? "on" : "off",
+                  (ret == 0) ? "stored" :
+                               "not stored: no OpenRTX store, until a restart");
+    puts5(out);
+}
+
+/**
  * dmr tx [offset <frames>] [hold <100 ms>]: DMR's bursts timed by the DSP
  * (protocol 0.9): set the offset from a received slot's end to an uplink
  * burst, in 48 kHz frames, and the hold (how old the downlink may be for a
@@ -3840,18 +3865,18 @@ static void dmrTxCmd(const char *args)
 
     struct paKeyerStats k;
     paKeyer_stats(&k);
-    char out[200];
-    std::snprintf(out, sizeof(out),
-                  "dmr tx slot %u offset %d hold %u reports %lu flags %02X in "
-                  "%u len %u placed %u late %u drift %u age %u | pa armed %u "
-                  "bursts %lu edges %lu late %lu dropped %lu\r\n",
-                  d.slotMode, d.offset, d.hold,
-                  static_cast<unsigned long>(d.reports), d.flags, d.in, d.len,
-                  d.placed, d.late, d.drift, d.ageMs, k.armed ? 1u : 0u,
-                  static_cast<unsigned long>(k.bursts),
-                  static_cast<unsigned long>(k.edges),
-                  static_cast<unsigned long>(k.late),
-                  static_cast<unsigned long>(k.dropped));
+    char out[256];
+    std::snprintf(
+        out, sizeof(out),
+        "dmr tx %s slot %u offset %d hold %u reports %lu flags %02X in "
+        "%u len %u placed %u late %u drift %u age %u | pa armed %u "
+        "bursts %lu edges %lu late %lu dropped %lu ok\r\n",
+        dspHost_dmrTxOn() ? "on" : "off", d.slotMode, d.offset, d.hold,
+        static_cast<unsigned long>(d.reports), d.flags, d.in, d.len, d.placed,
+        d.late, d.drift, d.ageMs, k.armed ? 1u : 0u,
+        static_cast<unsigned long>(k.bursts),
+        static_cast<unsigned long>(k.edges), static_cast<unsigned long>(k.late),
+        static_cast<unsigned long>(k.dropped));
     puts5(out);
 }
 #endif
@@ -3991,7 +4016,12 @@ void run(char *cmd)
 
 #if defined(CONFIG_DMR) && defined(CONFIG_RADIO_PA_KEYING)
     if (isCmd(cmd, "dmr tx")) {
-        dmrTxCmd(cmd[6] == ' ' ? cmd + 7 : cmd + 6);
+        const char *a = (cmd[6] == ' ') ? cmd + 7 : cmd + 6;
+        if (isCmd(a, "on") || isCmd(a, "off")) {
+            dmrTxSwitch(a[1] == 'n');
+            return;
+        }
+        dmrTxCmd(a);
         return;
     }
 #endif

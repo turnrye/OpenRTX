@@ -22,6 +22,7 @@
 #include "peer_main.h"
 #include "tuner_store.h"
 #include "store.h"
+#include "dsp_host.h"
 #include "power.h"
 #include "fsk.h"
 #include "Id5100Bus.hpp"
@@ -82,6 +83,11 @@ int main()
 #endif
     // The power state at DC connect is in the store
     store_init(&storeEeprom);
+    // DMR transmits only once the bench lets it (dmr tx on): off without
+    // the store's flag
+    uint16_t benchFlags;
+    store_flagsRead(&benchFlags);
+    dspHost_setDmrTx((benchFlags & STORE_FLAG_DMR_TX) != 0);
     power_init();
     platform_init();
     console_init();
