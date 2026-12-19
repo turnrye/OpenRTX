@@ -28,13 +28,13 @@ extern "C" {
 
 /** The keyer's counters. */
 struct paKeyerStats {
-    uint32_t bursts;   ///< Bursts keyed
-    uint32_t edges;    ///< TX_MUTE writes
-    uint32_t late;     ///< Bursts whose ramp up had to start at once
-    uint32_t dropped;  ///< Edges that found the queue full
-    uint32_t ticks;    ///< Ticks while armed
-    uint16_t pending;  ///< Edges queued
-    bool armed;        ///< The tick runs
+    uint32_t bursts;  ///< Bursts keyed
+    uint32_t edges;   ///< TX_MUTE writes
+    uint32_t late;    ///< Bursts whose ramp up had to start at once
+    uint32_t dropped; ///< Edges that found the queue full
+    uint32_t ticks;   ///< Ticks while armed
+    uint16_t pending; ///< Edges queued
+    bool armed;       ///< The tick runs
 };
 
 /**

@@ -28,7 +28,7 @@ static volatile uint16_t evCount;
 static volatile uint32_t tick;
 static uint8_t ramp[16]; ///< A ramp up's values, the last 0xFF
 static uint8_t rampSteps = 1;
-static uint32_t rampGap;  ///< Ticks between its steps
+static uint32_t rampGap; ///< Ticks between its steps
 static struct paKeyerStats stats;
 
 static inline uint32_t irqMask()
@@ -69,7 +69,8 @@ static void push(uint32_t at, uint8_t value)
 extern "C" __attribute__((interrupt)) void isr_vector_29()
 {
     tick = tick + 1u;
-    while ((events != nullptr) && (evCount > 0) && ((int32_t)(events[evHead].at - tick) <= 0)) {
+    while ((events != nullptr) && (evCount > 0)
+           && ((int32_t)(events[evHead].at - tick) <= 0)) {
         id5100::r2a20169Write(DA_TX_MUTE, events[evHead].value);
         evHead = (uint16_t)((evHead + 1u) % PAK_EVENTS);
         evCount = (uint16_t)(evCount - 1u);
@@ -93,8 +94,7 @@ bool paKeyer_arm(uint8_t steps, uint16_t us)
     for (unsigned i = 1; i <= steps; i++) {
         const float c = cosf(3.14159265f * static_cast<float>(i)
                              / static_cast<float>(steps));
-        ramp[i - 1] =
-            static_cast<uint8_t>((255.0f * (1.0f - c) * 0.5f) + 0.5f);
+        ramp[i - 1] = static_cast<uint8_t>((255.0f * (1.0f - c) * 0.5f) + 0.5f);
     }
     rampSteps = steps;
     rampGap = (steps > 1) ? ((us / PAK_TICK_US) / (steps - 1u)) : 0;
@@ -128,7 +128,8 @@ bool paKeyer_arm(uint8_t steps, uint16_t us)
 void paKeyer_disarm(void)
 {
     CMT_CMSTR0 &= static_cast<uint16_t>(~CMSTR_STR1);
-    ICU_IER(VECT_CMT1_CMI1) &= static_cast<uint8_t>(~ICU_IER_BIT(VECT_CMT1_CMI1));
+    ICU_IER(VECT_CMT1_CMI1) &=
+        static_cast<uint8_t>(~ICU_IER_BIT(VECT_CMT1_CMI1));
 
     const uint32_t psw = irqMask();
     stats.ticks += tick;

@@ -130,10 +130,10 @@ struct TxState {
 };
 
 static std::unique_ptr<TxState> txp;
-static long long downlinkTick;      ///< The downlink's last sync, 0: never
+static long long downlinkTick; ///< The downlink's last sync, 0: never
 static long long downlinkHoldMs = DOWNLINK_MS;
-static uint32_t txSent;    ///< Bursts queued, since the boot
-static uint32_t txAborted; ///< Transmissions the sink cut short
+static uint32_t txSent;        ///< Bursts queued, since the boot
+static uint32_t txAborted;     ///< Transmissions the sink cut short
 
 static bool repeaterMode()
 {
@@ -462,8 +462,9 @@ static bool startJob()
 
     // The bursts timed by the sink if it can: on the repeater's timeslot,
     // but for the wake-up, which goes on our own timing
-    const uint8_t timeslot =
-        (repeaterMode() && (tx.job != TxJob::WAKEUP)) ? config.timeslot : 0;
+    const uint8_t timeslot = (repeaterMode() && (tx.job != TxJob::WAKEUP)) ?
+                                 config.timeslot :
+                                 0;
     tx.slotMode = (modem->sink->slotTiming != nullptr)
                && (modem->sink->burst != nullptr)
                && (modem->sink->slotTiming(modem->sinkPriv, timeslot) == 0);

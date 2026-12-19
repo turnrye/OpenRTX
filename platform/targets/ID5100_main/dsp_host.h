@@ -137,12 +137,12 @@ void dspHost_phyTrace(struct dspPhyTrace *last, size_t *nLast,
 
 /** DMR's bursts timed by the DSP (protocol 0.9): the last report. */
 struct dspDmrTxDiag {
-    uint8_t slotMode;   /* the sink times its bursts on the DSP now */
-    int16_t offset;     /* PARAM_DMR_TX_OFFSET it sends, 48 kHz frames */
-    uint16_t hold;      /* PARAM_DMR_TX_HOLD, 100 ms */
-    uint32_t reports;   /* OP_PHY_TX_BURST received since boot */
-    uint8_t flags;      /* the last one's TXB_* */
-    uint16_t in, len;   /* its time to the burst and length, 48 kHz */
+    uint8_t slotMode; /* the sink times its bursts on the DSP now */
+    int16_t offset;   /* PARAM_DMR_TX_OFFSET it sends, 48 kHz frames */
+    uint16_t hold;    /* PARAM_DMR_TX_HOLD, 100 ms */
+    uint32_t reports; /* OP_PHY_TX_BURST received since boot */
+    uint8_t flags;    /* the last one's TXB_* */
+    uint16_t in, len; /* its time to the burst and length, 48 kHz */
     uint16_t placed, late, drift, ageMs; /* the DSP's counters */
 };
 

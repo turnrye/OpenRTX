@@ -324,7 +324,7 @@ static const struct symbol_sink_ops SINK_NO_CARRIER = { sinkStart, sinkWrite,
                                                         sinkDrain, sinkStop,
                                                         nullptr };
 static const struct symbol_sink_ops SINK_SLOTS = {
-    sinkStart, sinkWrite,          sinkDrain, sinkStop,
+    sinkStart,          sinkWrite,      sinkDrain, sinkStop,
     sinkCarrierCounted, sinkSlotTiming, sinkBurst,
 };
 
@@ -718,8 +718,8 @@ static void downlink(Stream &st, const size_t slots)
         const struct Tact tact = { static_cast<uint8_t>(i % 2), LCSS_SINGLE,
                                    true };
         setTact(cach, tact);
-        const Burst b =
-            dataBurst(DMR_DATA_CSBK, static_cast<uint8_t>(i), BS_DATA_SYNC);
+        const Burst b = dataBurst(DMR_DATA_CSBK, static_cast<uint8_t>(i),
+                                  BS_DATA_SYNC);
         st.octets(cach, sizeof(cach), false);
         st.octets(b.data(), BURST_BYTES, false);
     }
@@ -748,8 +748,9 @@ TEST_CASE("DMR baseband lets a sink that times the bursts place them",
     // Direct mode: on the sink's own timing, no carrier from here
     dmr_init(&cfg, &RX_OPS);
     REQUIRE(dmr_txReadiness() == DMR_TX_READY);
-    uint8_t lc[LC_BYTES] = { 0x00, 0x00, 0x00, 0x00, 0x00, 91,
-                             0x2F, 0x4D, 0x61 };
+    uint8_t lc[LC_BYTES] = {
+        0x00, 0x00, 0x00, 0x00, 0x00, 91, 0x2F, 0x4D, 0x61
+    };
     dmr_startTx(lc, &TX_OPS);
     for (size_t i = 0; i < 20; i++)
         dmr_txTask();
@@ -796,8 +797,8 @@ TEST_CASE("DMR baseband lets a sink that times the bursts place them",
     struct dmrDataBurst one = {};
     one.dataType = DMR_DATA_CSBK;
     REQUIRE(dmr_sendData(&one, 1) == -EAGAIN);
-    uint8_t csbk[10] = { 0xB8, 0x00, 0x00, 0x00, 0xFF, 0xFF,
-                         0xFF, 0x2F, 0x4D, 0x61 };
+    uint8_t csbk[10] = { 0xB8, 0x00, 0x00, 0x00, 0xFF,
+                         0xFF, 0xFF, 0x2F, 0x4D, 0x61 };
     dmr_startWakeup(csbk);
     for (size_t i = 0; dmr_txActive() && (i < 100); i++)
         dmr_txTask();

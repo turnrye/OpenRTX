@@ -292,13 +292,13 @@ static int16_t dmrTxOffset = -50;
 static uint16_t dmrTxHold = 10;
 static volatile uint32_t txbCount;
 static volatile uint8_t txbLast[TXB_LEN_ALL];
-static volatile bool phyRefused;   /* the DSP NAKed the mode */
+static volatile bool phyRefused; /* the DSP NAKed the mode */
 static uint8_t phyTxSeq;
-static long long phyTxEndAt; /* when the symbols sent are all on air, ms */
+static long long phyTxEndAt;     /* when the symbols sent are all on air, ms */
 static volatile uint16_t phyTxFrames, phyTxNaks;
-static uint16_t phyTxLevel;  /* dspHost_keyPhyLevel(), for the sink's start */
+static uint16_t phyTxLevel; /* dspHost_keyPhyLevel(), for the sink's start */
 #ifdef CONFIG_SYMBOL_MODEM
-static bool phyTxEntered;    /* the sink entered the PHY mode for its TX */
+static bool phyTxEntered;   /* the sink entered the PHY mode for its TX */
 static uint8_t phyTxMode, phyTxLevels;
 static uint16_t phyTxNakMark;
 #endif
@@ -2257,14 +2257,13 @@ static int phySinkSlotTiming(void *priv, uint8_t timeslot)
 {
     (void)priv;
 #ifdef CONFIG_RADIO_PA_KEYING
-    if (!phyOn || (phyTxMode != MODE_DMR)
-        || (protoMinor() < DMR_TX_PROTO_MINOR) || (timeslot > 2))
+    if (!phyOn || (phyTxMode != MODE_DMR) || (protoMinor() < DMR_TX_PROTO_MINOR)
+        || (timeslot > 2))
         return -ENOTSUP;
 
-    const uint16_t slot = (timeslot == 0) ?
-                              0 :
-                              (uint16_t)(0x10u | (phyBand << 1)
-                                         | (timeslot - 1u));
+    const uint16_t slot = (timeslot == 0) ? 0 :
+                                            (uint16_t)(0x10u | (phyBand << 1)
+                                                       | (timeslot - 1u));
     pthread_mutex_lock(&m17Mutex);
     int ret = setParam(PARAM_DMR_TX_SLOT, slot);
     if (ret == 0)
