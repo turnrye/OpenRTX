@@ -20,8 +20,9 @@ static const char sync[9] = { 'I', 'C', 'O', 'M', '3', '4', '8', '4', 'S' };
 static const char version[8] = { '0', '.', '0', '0', '-', '0', '0', '0' };
 
 /* The boot block's test for an application (0x110E): 9 bytes at 0x17FF0 */
-static const uint8_t signature[9] = { 'I', 'c', 'o', 'm', ' ',
-                                      'I', 'n', 'c', 0 };
+static const uint8_t signature[9] = {
+    'I', 'c', 'o', 'm', ' ', 'I', 'n', 'c', 0
+};
 
 uint32_t subUpd_crc32(uint32_t crc, const uint8_t *p, size_t n)
 {
@@ -40,15 +41,15 @@ uint16_t subUpd_crc16(uint16_t crc, const uint8_t *p, size_t n)
     while (n--) {
         crc ^= (uint16_t)(*p++ << 8);
         for (int i = 0; i < 8; i++)
-            crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u)
-                                  : (uint16_t)(crc << 1);
+            crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) :
+                                    (uint16_t)(crc << 1);
     }
 
     return crc;
 }
 
-void subUpd_scramble(uint8_t key, uint8_t code, const uint8_t *in,
-                     uint8_t *out, size_t n)
+void subUpd_scramble(uint8_t key, uint8_t code, const uint8_t *in, uint8_t *out,
+                     size_t n)
 {
     uint8_t prev = key ^ code;
     uint8_t counter = 0x54;
@@ -70,8 +71,7 @@ int subUpd_checkImage(const uint8_t *area, size_t len)
     const uint8_t *vp = &area[SUBUPD_VECT_PTR - SUBUPD_APP_START];
     const uint32_t table = ((uint32_t)vp[0] << 24) | ((uint32_t)vp[1] << 16)
                          | ((uint32_t)vp[2] << 8) | vp[3];
-    const uint32_t reset = ((uint32_t)area[0] << 24)
-                         | ((uint32_t)area[1] << 16)
+    const uint32_t reset = ((uint32_t)area[0] << 24) | ((uint32_t)area[1] << 16)
                          | ((uint32_t)area[2] << 8) | area[3];
     if ((memcmp(sig, signature, sizeof(signature)) != 0)
         || (table != SUBUPD_APP_START) || (reset < SUBUPD_APP_START)
@@ -265,8 +265,9 @@ static int takeReply(struct subUpd *u, const struct subUpdIo *io, uint8_t op,
             continue;
         u->rx[u->rxLen++] = b;
         /* An error status comes without data */
-        const uint8_t want =
-            ((u->rxLen >= 3) && (u->rx[2] != SUBF_OK)) ? 5 : 5 + len;
+        const uint8_t want = ((u->rxLen >= 3) && (u->rx[2] != SUBF_OK)) ?
+                                 5 :
+                                 5 + len;
         if (u->rxLen < want)
             continue;
 
@@ -334,8 +335,8 @@ static bool pageIn(struct subUpd *u, const struct subUpdIo *io, uint32_t addr,
     uint8_t args[6];
     put24(&args[0], addr);
     put24(&args[3], addr + SUBF_PAGE);
-    return (command(u, io, SUBF_OP_CRC, args, sizeof(args), 4,
-                    SUBUPD_REPLY_MS, true)
+    return (command(u, io, SUBF_OP_CRC, args, sizeof(args), 4, SUBUPD_REPLY_MS,
+                    true)
             == 0)
         && (u->status == SUBF_OK)
         && (replyCrc(u) == subUpd_crc32(0, data, SUBF_PAGE));
@@ -376,8 +377,7 @@ static int sendProgram(struct subUpd *u, const struct subUpdIo *io,
 }
 
 /** A page is complete: program it, hold the signature's back. */
-static int flushPage(struct subUpd *u, const struct subUpdIo *io,
-                     uint32_t addr)
+static int flushPage(struct subUpd *u, const struct subUpdIo *io, uint32_t addr)
 {
     int ret = 0;
     if (addr == SUBUPD_SIG_PAGE) {
@@ -481,7 +481,8 @@ int subUpd_poll(struct subUpd *u, const struct subUpdIo *io)
             if ((command(u, io, SUBF_OP_HELLO, NULL, 0, sizeof(u->hello),
                          SUBUPD_REPLY_MS, true)
                  != 0)
-                || (u->status != SUBF_OK) || (memcmp(&u->rx[3], "ORTX", 4) != 0))
+                || (u->status != SUBF_OK)
+                || (memcmp(&u->rx[3], "ORTX", 4) != 0))
                 return fail(u, -EIO);
             memcpy(u->hello, &u->rx[3], sizeof(u->hello));
             u->step = SUBUPD_STEP_NONE;

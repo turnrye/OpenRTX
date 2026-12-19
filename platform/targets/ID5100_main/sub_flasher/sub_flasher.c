@@ -105,8 +105,7 @@ static void crcByte(uint8_t b)
 {
     uint16_t c = ST.crc ^ (uint16_t)((uint16_t)b << 8);
     for (uint8_t i = 0; i < 8; i++)
-        c = (c & 0x8000U) ? (uint16_t)((c << 1) ^ 0x1021U)
-                          : (uint16_t)(c << 1);
+        c = (c & 0x8000U) ? (uint16_t)((c << 1) ^ 0x1021U) : (uint16_t)(c << 1);
     ST.crc = c;
 }
 
@@ -134,7 +133,7 @@ static uint8_t rxTry(uint8_t *b)
         ret = 0;
     }
     if (s & SSR_ERRS) {
-        SSR = (uint8_t)~(SSR_ERRS | 0x01);
+        SSR = (uint8_t) ~(SSR_ERRS | 0x01);
         ret = 2;
     }
 
@@ -316,7 +315,7 @@ void flasherMain(void)
     SCR3 = 0;
     SMR = 0x80; /* clocked synchronous */
     SCR3 = SCR3_CKE1;
-    PMR2 = (uint8_t)((PMR2 & (uint8_t)~(PMR2_RXD | PMR2_TXD)) | PMR2_SCK);
+    PMR2 = (uint8_t)((PMR2 & (uint8_t) ~(PMR2_RXD | PMR2_TXD)) | PMR2_SCK);
     PDR2 |= SCRXD;
     PDRB |= SCACK;
     FLMCR1 = FMWUS; /* EW0, word commands, commands off */

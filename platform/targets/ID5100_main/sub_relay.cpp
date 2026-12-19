@@ -22,12 +22,12 @@ namespace
 /** What the last SUB relay did, kept across its reset for the console. */
 struct RelayStats {
     uint32_t magic;
-    uint32_t toSub;   // bytes from [DATA] to the SUB
-    uint32_t toPc;    // bytes from the SUB to [DATA]
-    uint32_t busy;    // times the SUB was not ready for a byte
+    uint32_t toSub;     // bytes from [DATA] to the SUB
+    uint32_t toPc;      // bytes from the SUB to [DATA]
+    uint32_t busy;      // times the SUB was not ready for a byte
     uint16_t errors[2]; // [DATA] overrun, framing
     uint32_t ms;
-    uint8_t why;      // 'E' end message, 'I' idle, 'F' FIFO full, 'S' SUB stuck
+    uint8_t why; // 'E' end message, 'I' idle, 'F' FIFO full, 'S' SUB stuck
     uint8_t lastToSub[16];
     uint8_t lastToPc[16];
 };
@@ -136,8 +136,8 @@ void subRelay_run()
                 || (stuck > STUCK_MS)) {
                 if (st.why == 0)
                     st.why = (stuck > STUCK_MS) ? 'S' :
-                             (idle > IDLE_MS)  ? 'I' :
-                                                 'E';
+                             (idle > IDLE_MS)   ? 'I' :
+                                                  'E';
                 power_reset();
             }
         }

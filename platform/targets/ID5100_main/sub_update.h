@@ -100,23 +100,23 @@ struct subUpdIo {
  * A session: one application image into the SUB's flash.
  */
 struct subUpd {
-    uint32_t crcWant; ///< CRC-32 of 0x4000-0x17FFF, from the sender
-    uint32_t crcRun;  ///< Of what was taken so far, gaps as 0xFF
-    uint32_t crcBody; ///< Of 0x4000-0x17EFF, once the stream passed it
-    uint32_t next;    ///< Address of the next byte to take
-    uint32_t written; ///< The gate's next allowed page
+    uint32_t crcWant;        ///< CRC-32 of 0x4000-0x17FFF, from the sender
+    uint32_t crcRun;         ///< Of what was taken so far, gaps as 0xFF
+    uint32_t crcBody;        ///< Of 0x4000-0x17EFF, once the stream passed it
+    uint32_t next;           ///< Address of the next byte to take
+    uint32_t written;        ///< The gate's next allowed page
     uint32_t deadline;
-    uint32_t pages;   ///< Pages programmed
-    uint32_t got;     ///< A CRC the flasher reported (ERR VERIFY)
+    uint32_t pages;          ///< Pages programmed
+    uint32_t got;            ///< A CRC the flasher reported (ERR VERIFY)
     uint8_t page[SUBF_PAGE]; ///< The page being filled
     uint8_t sig[SUBF_PAGE];  ///< The signature page, held back
     uint8_t rx[16];          ///< A reply coming in
     uint8_t rxLen;
-    uint8_t state;   ///< enum subUpdState
-    uint8_t step;    ///< enum subUpdStep, after a handshake failure
-    uint8_t status;  ///< The flasher's last status (SUBF_*)
-    uint8_t hello[6];///< The flasher's HELLO data
-    int16_t lastRx;  ///< The last handshake byte from the loader, -1 none
+    uint8_t state;           ///< enum subUpdState
+    uint8_t step;            ///< enum subUpdStep, after a handshake failure
+    uint8_t status;          ///< The flasher's last status (SUBF_*)
+    uint8_t hello[6];        ///< The flasher's HELLO data
+    int16_t lastRx; ///< The last handshake byte from the loader, -1 none
 };
 
 /** Timeouts, ms. */
@@ -175,8 +175,8 @@ int subUpd_probe(struct subUpd *u, const struct subUpdIo *io);
  * the tests and the PC side): b ^ (prev + counter), prev starting at
  * key ^ code and then the previous plain byte, counter at 0x54.
  */
-void subUpd_scramble(uint8_t key, uint8_t code, const uint8_t *in,
-                     uint8_t *out, size_t n);
+void subUpd_scramble(uint8_t key, uint8_t code, const uint8_t *in, uint8_t *out,
+                     size_t n);
 
 /**
  * Take the next image bytes. Addresses go up; a gap is 0xFF (erased).

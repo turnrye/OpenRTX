@@ -35,17 +35,17 @@ enum class SubFw : uint8_t {
 
 SubFw subFw;
 struct subUpd subFwUpd;
-long long subFwDeadline;                   // ms: a quiet PC ends the session
+long long subFwDeadline;              // ms: a quiet PC ends the session
 constexpr long long SUBFW_LINE_MS = 60000;
-constexpr unsigned SCRES_MS = 210;         // stock's RESET pulse
-constexpr unsigned SUB_BOOT_MS = 150;      // Id5100Radio's
-constexpr unsigned SUB_INIT_MS = 400;      // after the ping, Id5100Radio's
+constexpr unsigned SCRES_MS = 210;    // stock's RESET pulse
+constexpr unsigned SUB_BOOT_MS = 150; // Id5100Radio's
+constexpr unsigned SUB_INIT_MS = 400; // after the ping, Id5100Radio's
 constexpr size_t LINE_DATA = 64;
 
-const char *const stepName[] = { "-",      "SYNC",   "ZERO",
-                                  "KEY",    "CODE",   "VERSION",
-                                  "LENGTH", "UPLOAD", "ERASE",
-                                  "HELLO" };
+const char *const stepName[] = {
+    "-",       "SYNC",   "ZERO",   "KEY",   "CODE",
+    "VERSION", "LENGTH", "UPLOAD", "ERASE", "HELLO"
+};
 
 void outf(const char *fmt, unsigned long a = 0, unsigned long b = 0)
 {
@@ -94,7 +94,8 @@ bool hello(char *ver, size_t n)
     // Two versions of six characters, "301E00" and "100E00" on the bench:
     // shown as sub hello does, 3.01-E00/1.00-E00
     size_t chars = 0;
-    while ((2 + chars < len - 1) && (r[2 + chars] >= 0x21) && (r[2 + chars] < 0x7F))
+    while ((2 + chars < len - 1) && (r[2 + chars] >= 0x21)
+           && (r[2 + chars] < 0x7F))
         chars++;
     size_t o = 0;
     const size_t half = chars / 2;
@@ -114,9 +115,9 @@ bool hello(char *ver, size_t n)
 
 /** How the SUB went to the loader. */
 enum class Entry : uint8_t {
-    App,     // the application took FB 02 FE
-    Loader,  // no application: the loader after a reset
-    Stayed,  // the application still answers its hello after FB 02 FE
+    App,    // the application took FB 02 FE
+    Loader, // no application: the loader after a reset
+    Stayed, // the application still answers its hello after FB 02 FE
 };
 
 /**
@@ -201,8 +202,9 @@ void printTrace()
         subLink_traceLine(i, line, sizeof(line));
         puts5(line);
     }
-    outf("SUBFW TRACE %lu events (steps: 1 SYNC 2 ZERO 3 KEY 4 CODE 5 VERSION 6 LENGTH)\r\n",
-         static_cast<unsigned long>(n));
+    outf(
+        "SUBFW TRACE %lu events (steps: 1 SYNC 2 ZERO 3 KEY 4 CODE 5 VERSION 6 LENGTH)\r\n",
+        static_cast<unsigned long>(n));
 }
 
 /**
@@ -225,9 +227,11 @@ void probe(char *args)
             char *v = std::strtok(nullptr, " ");
             const int n = v ? std::atoi(v) : -1;
             sample = (n > 64) ? 64 : n;
-        } else if ((std::strcmp(w, "grant") == 0) || (std::strcmp(w, "gap") == 0)) {
+        } else if ((std::strcmp(w, "grant") == 0)
+                   || (std::strcmp(w, "gap") == 0)) {
             char *v = std::strtok(nullptr, " ");
-            const unsigned us = v ? static_cast<unsigned>(std::strtoul(v, nullptr, 0)) : 0;
+            const unsigned us =
+                v ? static_cast<unsigned>(std::strtoul(v, nullptr, 0)) : 0;
             if (w[1] == 'r')
                 grant = (us > 5000) ? 5000 : us;
             else
@@ -269,11 +273,11 @@ void probe(char *args)
     if (show)
         printTrace();
     char out[96];
-    std::snprintf(out, sizeof(out),
-                  "SUBFW TIMING grant %u us, gap %u us, sample %d; last byte from the loader %02X%s\r\n",
-                  grant ? grant : 100u, gap, (sample < 0) ? 1 : sample,
-                  (lastRx >= 0) ? lastRx : 0,
-                  (lastRx >= 0) ? "" : " (none)");
+    std::snprintf(
+        out, sizeof(out),
+        "SUBFW TIMING grant %u us, gap %u us, sample %d; last byte from the loader %02X%s\r\n",
+        grant ? grant : 100u, gap, (sample < 0) ? 1 : sample,
+        (lastRx >= 0) ? lastRx : 0, (lastRx >= 0) ? "" : " (none)");
     puts5(out);
     if (ret != 0)
         std::snprintf(out, sizeof(out), "SUBFW PROBE ERR %s %s\r\n",
@@ -340,9 +344,9 @@ void line(char *l)
     if (std::strcmp(l, "END") == 0) {
         const int ret = subUpd_finish(&subFwUpd, &subLinkIo);
         if (ret != 0) {
-            fail(ret == -EBADMSG   ? "SUBFW ERR CRC\r\n" :
-                 ret == -ENOEXEC   ? "SUBFW ERR SIGNATURE\r\n" :
-                                     "SUBFW ERR SUB\r\n");
+            fail(ret == -EBADMSG ? "SUBFW ERR CRC\r\n" :
+                 ret == -ENOEXEC ? "SUBFW ERR SIGNATURE\r\n" :
+                                   "SUBFW ERR SUB\r\n");
             return;
         }
         subFw = SubFw::Checking;
@@ -404,14 +408,13 @@ void step()
     if (subFw == SubFw::Erasing) {
         if (ret != 0) {
             outs("SUBFW ERR %s\r\n", (ret == -ETIMEDOUT) ?
-                                          "ERASE TIMEOUT" :
-                                          stepName[subFwUpd.step]);
+                                         "ERASE TIMEOUT" :
+                                         stepName[subFwUpd.step]);
             end();
             puts5("SUBFW the SUB waits in Icom's loader: run subfw again\r\n");
             return;
         }
-        outf("SUBFW READY %05lX %lu\r\n", SUBUPD_APP_START,
-             subFwUpd.hello[4]);
+        outf("SUBFW READY %05lX %lu\r\n", SUBUPD_APP_START, subFwUpd.hello[4]);
         subFw = SubFw::Writing;
         subFwDeadline = getTick() + SUBFW_LINE_MS;
         return;

@@ -140,7 +140,7 @@ TEST_CASE("The bit is read after the SUB put it out, before TE drops",
 {
     SubTx slow = loader(0x55);
     slow.dataDelay = 2;
-    CHECK(readEarly(slow, 0) != 0x55); // too early: the bit before
+    CHECK(readEarly(slow, 0) != 0x55);         // too early: the bit before
     CHECK(readEarly(slow, 1) == 0x55);
     CHECK(readEarly(loader(0x55), 3) == 0xD5); // too late: TE dropped
     for (int pace : { 1, 8, 64, 4096 }) {

@@ -129,7 +129,8 @@ uint8_t subByteIn()
         subHalfBit();
         setBits(PH, SCSCK, true);
         subHalfBit();
-        b = static_cast<uint8_t>((b >> 1) | ((PORT_PORT(PH) & SCRXD) ? 0x80 : 0));
+        b = static_cast<uint8_t>((b >> 1)
+                                 | ((PORT_PORT(PH) & SCRXD) ? 0x80 : 0));
     }
     irqRestore(psw);
     return b;

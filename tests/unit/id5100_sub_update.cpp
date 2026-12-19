@@ -229,10 +229,9 @@ public:
         std::fill(flash.begin() + APP, flash.end(), 0xFF);
         out.push_back(0xAA);
         // jsr 0xFFE0FC: ours, or nothing this model can run
-        const bool ours = (ram.size() == SUB_FLASHER_LEN)
-                       && (std::memcmp(ram.data(), subFlasherBlob,
-                                       SUB_FLASHER_LEN)
-                           == 0);
+        const bool ours =
+            (ram.size() == SUB_FLASHER_LEN)
+            && (std::memcmp(ram.data(), subFlasherBlob, SUB_FLASHER_LEN) == 0);
         mode = ours ? Mode::Flasher : Mode::Hung;
         cmd.clear();
     }
@@ -295,14 +294,15 @@ public:
             return; // the power went
         commands++;
         c.resize(std::max<size_t>(c.size(), 7));
-        const uint32_t a = (uint32_t(c[1]) << 16) | (uint32_t(c[2]) << 8) | c[3];
+        const uint32_t a = (uint32_t(c[1]) << 16) | (uint32_t(c[2]) << 8)
+                         | c[3];
         if (c[0] == SUBF_OP_HELLO) {
             reply(c[0], SUBF_OK, { 'O', 'R', 'T', 'X', SUBF_PROTO_VERSION, 0 });
         } else if (c[0] == SUBF_OP_PROGRAM) {
             reply(c[0], program(a, &c[4]), {});
         } else {
-            const uint32_t end =
-                (uint32_t(c[4]) << 16) | (uint32_t(c[5]) << 8) | c[6];
+            const uint32_t end = (uint32_t(c[4]) << 16) | (uint32_t(c[5]) << 8)
+                               | c[6];
             if ((a >= end) || (end > FLASH)) {
                 reply(c[0], SUBF_ERR_ADDR, {});
                 return;
@@ -548,7 +548,8 @@ TEST_CASE("Only our flasher is uploaded", "[sub_update]")
     Session s;
     s.sub.enterLoader();
     subUpd_open(&s.u, 0);
-    std::vector<uint8_t> other(subFlasherBlob, subFlasherBlob + SUB_FLASHER_LEN);
+    std::vector<uint8_t> other(subFlasherBlob,
+                               subFlasherBlob + SUB_FLASHER_LEN);
     other[100] ^= 1;
     CHECK(subUpd_upload(&s.u, &s.io, other.data(), other.size()) == -EINVAL);
     CHECK(subUpd_upload(&s.u, &s.io, subFlasherBlob, 1000) == -EINVAL);
@@ -657,7 +658,7 @@ TEST_CASE("The probe runs the handshake and erases nothing", "[sub_update]")
     s.sub.enterLoader();
     subUpd_open(&s.u, 0);
     REQUIRE(subUpd_probe(&s.u, &s.io) == 0);
-    CHECK(s.sub.state == 6);    // waiting for the program
+    CHECK(s.sub.state == 6); // waiting for the program
     CHECK(s.sub.ram.empty());
     CHECK(s.sub.flash == before);
     CHECK(s.sub.out.empty());

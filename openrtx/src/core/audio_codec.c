@@ -69,7 +69,7 @@ static struct codecDiag diag;
 static bool provPreferred;
 static bool provBlocked; /* a test's override: the MCU's Codec 2 only */
 #ifdef CONFIG_VOCODER_CODEC2
-static bool provRun; /* the session in force is the provider's */
+static bool provRun;     /* the session in force is the provider's */
 #endif
 
 static bool startThread(const pathId path, void *(*func)(void *),
