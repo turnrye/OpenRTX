@@ -8,8 +8,8 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-02-13 19:26\n"
-"PO-Revision-Date: 2026-02-13 23:49+0000\n"
-"Last-Translator: Loïc Fejoz <loic@fejoz.net>\n"
+"PO-Revision-Date: 2026-12-17 17:51+0000\n"
+"Last-Translator: Arka Khorchidian <arkakhorchidianbrand@gmail.com>\n"
 "Language-Team: French <https://hosted.weblate.org/projects/openrtx/openrtx/"
 "fr/>\n"
 "Language: fr\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
-"X-Generator: Weblate 5.16-dev\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. This should be the endonym for the language/locale; it is used in the
 #. locale selection menu
@@ -170,22 +170,22 @@ msgid "ERROR"
 msgstr "ERREUR"
 
 msgid "Flash Backup"
-msgstr ""
+msgstr "Sauvegarde flash"
 
 msgid "Connect to RTXTool"
 msgstr "Connecter à RTXTool"
 
 msgid "to backup flash and"
-msgstr ""
+msgstr "pour sauvegarder la flash et"
 
 msgid "press PTT to start."
 msgstr "appuyez PTT pour démarrer."
 
 msgid "Flash Restore"
-msgstr ""
+msgstr "Restauration flash"
 
 msgid "to restore flash and"
-msgstr ""
+msgstr "pour restaurer la flash et"
 
 msgid "OpenRTX"
 msgstr "OpenRTX"
@@ -230,10 +230,10 @@ msgid "Radio Settings"
 msgstr "Paramètres Radio"
 
 msgid "Offset"
-msgstr ""
+msgstr "Décalage"
 
 msgid "Macro Latch"
-msgstr ""
+msgstr "Verrouillage macro"
 
 msgid "No GPS"
 msgstr "Aucun signal GPS"
@@ -269,10 +269,10 @@ msgid "Radio"
 msgstr "Radio"
 
 msgid "CAN"
-msgstr ""
+msgstr "CAN"
 
 msgid "CAN RX Check"
-msgstr ""
+msgstr "Vérif. réception CAN"
 
 #, c-format
 #~ msgid "%d.%d"

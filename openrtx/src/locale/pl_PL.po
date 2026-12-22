@@ -8,8 +8,9 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-02-13 19:26\n"
-"PO-Revision-Date: 2026-02-13 23:49+0000\n"
-"Last-Translator: Ryan Turner <ryan@turnrye.com>\n"
+"PO-Revision-Date: 2026-12-22 07:51+0000\n"
+"Last-Translator: Wojciech Kaczmarski "
+"<sp5wwp@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Polish <https://hosted.weblate.org/projects/openrtx/openrtx/"
 "pl/>\n"
 "Language: pl_PL\n"
@@ -18,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 "
 "|| n%100>=20) ? 1 : 2);\n"
-"X-Generator: Weblate 5.16-dev\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. This should be the endonym for the language/locale; it is used in the
 #. locale selection menu
@@ -266,10 +267,10 @@ msgid "Radio"
 msgstr "Radio"
 
 msgid "CAN"
-msgstr ""
+msgstr "CAN"
 
 msgid "CAN RX Check"
-msgstr ""
+msgstr "Filtr RX CAN"
 
 #, c-format
 #~ msgid "%d.%d"
